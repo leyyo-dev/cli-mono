@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
 import { parseClusterFile, type ClusterFileDto } from './cluster-file.ts';
 import { Project } from './project.ts';
+import { commit as commitProject, publish as publishProject } from './local/release.ts';
 import { nodeShell, type Shell } from './shell.ts';
 
 const log = logger.named('leyyo.cli.Cluster');
@@ -152,14 +153,14 @@ export class Cluster {
 
   /**
    * Publishes the changed projects and every project that uses them, in dependency order:
-   * the ranges of the packages just published are raised, then `npm install`,
-   * `npm run version:bump`, `npm run check`, a commit with the staged message (or the projects
-   * that made it publish), `git push` and `npm run publish:<registry>`. A project that fails
-   * stops the projects that use it; the others go on.
+   * the ranges of the packages just published are raised, then `npm install`, `npm run check`,
+   * `leyyo commit` with the staged message (or the projects that made it publish; the build
+   * number is raised) and `leyyo publish` (push, test, build, publish what the registry lacks).
+   * A project that fails stops the projects that use it; the others go on.
    * @throws {DeveloperError} `leyyo.cli.publish.not-staged` when a changed project has no
    * staged message and `force` is not set.
    */
-  publish(options: PublishOptions = {}): PublishSummary {
+  async publish(options: PublishOptions = {}): Promise<PublishSummary> {
     const registry = options.registry ?? this.file.registry.default;
     this.registryUrl(registry);
     this.readState();
@@ -192,7 +193,7 @@ export class Cluster {
         continue;
       }
       try {
-        this._publishOne(project, registry, versions);
+        await this._publishOne(project, registry, versions);
         const version = project.version ?? '';
         for (const pkg of project.packages) {
           versions.set(pkg.name, pkg.version);
@@ -208,21 +209,25 @@ export class Cluster {
     return { published, failed, skipped };
   }
 
-  private _publishOne(project: Project, registry: string, versions: Map<string, string>): void {
-    const { shell, pwd } = { shell: this.shell, pwd: project.pwd };
+  private async _publishOne(
+    project: Project,
+    registry: string,
+    versions: Map<string, string>,
+  ): Promise<void> {
+    const { shell } = this;
+    const pwd = project.pwd;
     project.useVersions(versions);
     shell.run('npm', ['install'], pwd);
-    shell.run('npm', ['run', 'version:bump'], pwd);
-    project.reload();
     shell.run('npm', ['run', 'check'], pwd);
     const message =
       project.staged ??
       `use ${project.affectedBy.map((p) => `${p.name}@${p.version ?? ''}`).join(', ')}`;
-    shell.run('git', ['add', '-A'], pwd);
-    shell.run('git', ['commit', '-m', message], pwd);
-    shell.run('git', ['push'], pwd);
+    if (shell.capture('git', ['status', '--porcelain'], pwd) !== '') {
+      commitProject(shell, pwd, message);
+    }
     project.stage(undefined);
-    shell.run('npm', ['run', `publish:${registry}`], pwd);
+    await publishProject(shell, pwd, { registry, registries: this.file.registry.available });
+    project.reload();
   }
 
   private _affect(source: Project, chain: Project[]): void {

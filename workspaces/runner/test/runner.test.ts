@@ -8,22 +8,22 @@ afterEach(() => {
 });
 
 describe('[1.1] run', () => {
-  it('[1.1.1] help lists the commands of leyyo and leyyo-all', () => {
+  it('[1.1.1] help lists the commands of leyyo and leyyo-all', async () => {
     const lines = logger.$testCapture();
-    expect(run('one', ['help'], '/')).toBe(0);
-    expect(run('all', ['--help'], '/')).toBe(0);
+    expect(await run('one', ['help'], '/')).toBe(0);
+    expect(await run('all', ['--help'], '/')).toBe(0);
     expect(lines.map((l) => l.message)).toEqual(['leyyo <command>', 'leyyo-all <command>']);
     expect(lines[1]?.fields).toHaveProperty('publish');
   });
 
-  it('[1.1.2] a command runs in the project of the folder; a failure answers 1', () => {
+  it('[1.1.2] a command runs in the project of the folder; a failure answers 1', async () => {
     const { pwd } = makeCluster({ 'core-mono': [{ name: 'core', version: '4.1.0' }] });
     const lines = logger.$testCapture();
-    expect(run('one', ['stage', 'first', 'release'], pwd('core-mono'))).toBe(0);
+    expect(await run('one', ['stage', 'first', 'release'], pwd('core-mono'))).toBe(0);
     expect(lines.at(-1)).toMatchObject({ message: 'staged', fields: { message: 'first release' } });
-    expect(run('all', ['nope'], pwd('core-mono'))).toBe(1);
+    expect(await run('all', ['nope'], pwd('core-mono'))).toBe(1);
     expect(lines.at(-1)).toMatchObject({ level: 'error', message: 'command failed' });
-    expect(run('one', ['unstage'], '/')).toBe(1);
+    expect(await run('one', ['unstage'], '/')).toBe(1);
   });
 });
 

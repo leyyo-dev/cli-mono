@@ -1,4 +1,4 @@
 #!/usr/bin/env node
 import { run } from '../dist/index.js';
 
-process.exitCode = run('all');
+process.exitCode = await run('all');

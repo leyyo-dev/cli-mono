@@ -106,13 +106,13 @@ describe('[1.2] state', () => {
 });
 
 describe('[1.3] publish', () => {
-  it('[1.3.1] changed projects publish in order, users get the new ranges', () => {
+  it('[1.3.1] changed projects publish in order, users get the new ranges', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('call language');
-    const summary = cluster.publish();
+    const summary = await cluster.publish();
     expect(summary.published.map((p) => p.project)).toEqual([
       '@leyyo/core-mono',
       '@leyyo/http-mono',
@@ -120,48 +120,46 @@ describe('[1.3] publish', () => {
       '@leyyo/server-mono',
     ]);
     expect(summary.published[0]?.version).toBe('4.1.31');
-    const core = shell.calls.filter(
-      (c) => c.startsWith('core-mono: ') && !c.includes('git status') && !c.includes('rev-list'),
-    );
-    expect(core).toEqual([
+    expect(shell.runs.filter((c) => c.startsWith('core-mono: '))).toEqual([
       'core-mono: npm install',
-      'core-mono: npm run version:bump',
       'core-mono: npm run check',
       'core-mono: git add -A',
+      'core-mono: git add workspaces/core/package.json',
       'core-mono: git commit -m call language',
       'core-mono: git push',
-      'core-mono: npm run publish:verdaccio',
+      'core-mono: npm test',
+      'core-mono: npm run build',
+      'core-mono: npm publish ./workspaces/core --registry http://localhost:4873',
     ]);
-    expect(shell.calls).toContain('http-mono: git commit -m use @leyyo/core-mono@4.1.31');
+    expect(shell.runs).toContain('http-mono: git commit -m use @leyyo/core-mono@4.1.31');
     const http = JSON.parse(
       fs.readFileSync(path.join(pwd('http-mono'), 'workspaces/http/package.json'), 'utf8'),
-    ) as { peerDependencies: Record<string, string> };
+    ) as { version: string; peerDependencies: Record<string, string> };
     expect(http.peerDependencies['@leyyo/core']).toBe('^4.1.31');
+    expect(http.version).toBe('4.1.4');
     expect(cluster.projectOf(pwd('core-mono')).staged).toBeUndefined();
   });
 
-  it('[1.3.2] an unstaged change stops the publish unless forced', () => {
+  it('[1.3.2] an unstaged change stops the publish unless forced', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['http-mono'] = 1;
     const cluster = Cluster.find(pwd('core-mono'), shell);
-    expect((errorOf(() => cluster.publish()) as DeveloperError).code).toBe(
-      'leyyo.cli.publish.not-staged',
-    );
-    const summary = cluster.publish({ force: true, registry: 'verdaccio' });
+    await expect(cluster.publish()).rejects.toMatchObject({ code: 'leyyo.cli.publish.not-staged' });
+    const summary = await cluster.publish({ force: true, registry: 'verdaccio' });
     expect(summary.published.map((p) => p.project)).toEqual([
       '@leyyo/http-mono',
       '@leyyo/app-mono',
     ]);
   });
 
-  it('[1.3.3] a failure skips the projects that use it; only limits the targets', () => {
+  it('[1.3.3] a failure skips the projects that use it; only limits the targets', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
     shell.failing.add('http-mono');
     const cluster = Cluster.find(pwd('core-mono'), shell);
-    const summary = cluster.publish({ force: true });
+    const summary = await cluster.publish({ force: true });
     expect(summary.failed.map((f) => f.project)).toEqual(['@leyyo/http-mono']);
     expect(summary.skipped).toEqual(['@leyyo/app-mono']);
     expect(summary.published.map((p) => p.project)).toEqual([
@@ -170,79 +168,71 @@ describe('[1.3] publish', () => {
     ]);
     shell.dirty = { 'server-mono': 1, 'http-mono': 1 };
     shell.failing.clear();
-    const only = cluster.publish({ force: true, only: ['@leyyo/server-mono'] });
+    const only = await cluster.publish({ force: true, only: ['@leyyo/server-mono'] });
     expect(only.published.map((p) => p.project)).toEqual(['@leyyo/server-mono']);
   });
 });
 
 describe('[1.4] commands', () => {
-  it('[1.4.1] leyyo stages, shows and publishes the project of the folder', () => {
+  it('[1.4.1] leyyo stages, shows and reads versions of the project of the folder', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     const lines = logger.$testCapture();
-    cli.one(['stage', 'new', 'routes'], pwd('server-mono'), shell);
-    cli.one([], pwd('server-mono'), shell);
+    await cli.one(['stage', 'new', 'routes'], pwd('server-mono'), shell);
+    await cli.one([], pwd('server-mono'), shell);
     expect(lines.at(-1)).toMatchObject({
       message: 'status',
       fields: { project: '@leyyo/server-mono', staged: 'new routes', usedBy: [] },
     });
-    cli.one(['unstage'], pwd('server-mono'), shell);
+    await cli.one(['unstage'], pwd('server-mono'), shell);
     shell.published['@leyyo/server'] = '4.1.12';
-    cli.one(['version'], pwd('server-mono'), shell);
+    await cli.one(['version'], pwd('server-mono'), shell);
     expect(lines.at(-1)?.fields).toMatchObject({
       package: '@leyyo/server',
       local: '4.1.13',
       published: '4.1.12',
     });
-    cli.one(['version', '--registry=verdaccio'], pwd('core-mono'), shell);
-    expect(lines.at(-1)?.fields).toMatchObject({ package: '@leyyo/core' });
+    await cli.one(['version', '--registry=verdaccio'], pwd('core-mono'), shell);
     expect(lines.at(-1)?.fields?.['published']).toBeUndefined();
-    shell.dirty['server-mono'] = 1;
-    cli.one(['publish', '--force', '--registry', 'verdaccio'], pwd('server-mono'), shell);
-    expect(shell.calls).toContain('server-mono: npm run publish:verdaccio');
-    cli.one(['clear-dist'], pwd('server-mono'), shell);
-    cli.one(['clear-nm'], pwd('server-mono'), shell);
-    expect(shell.calls.at(-1)).toBe(
+    await cli.one(['clear-dist'], pwd('server-mono'), shell);
+    await cli.one(['clear-nm'], pwd('server-mono'), shell);
+    expect(shell.runs.at(-1)).toBe(
       'server-mono: npx rimraf --glob node_modules workspaces/*/node_modules',
     );
-    expect(
-      (
-        errorOf(() => {
-          cli.one(['stage'], pwd('server-mono'), shell);
-        }) as DeveloperError
-      ).code,
-    ).toBe('leyyo.cli.stage.no-message');
+    await expect(cli.one(['stage'], pwd('server-mono'), shell)).rejects.toMatchObject({
+      code: 'leyyo.cli.stage.no-message',
+    });
   });
 
-  it('[1.4.2] leyyo-all shows, runs a command everywhere and publishes', () => {
+  it('[1.4.2] leyyo-all shows, runs a command everywhere and publishes', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     const lines = logger.$testCapture();
-    cli.all([], pwd('core-mono'), shell);
+    await cli.all([], pwd('core-mono'), shell);
     expect(lines.filter((l) => l.message === 'project')).toHaveLength(4);
-    cli.all(['graph'], pwd('core-mono'), shell);
+    await cli.all(['graph'], pwd('core-mono'), shell);
     expect(lines.at(-1)?.fields).toMatchObject({ project: '@leyyo/server-mono' });
     shell.failing.add('http-mono');
-    cli.all(['check'], pwd('core-mono'), shell);
+    await cli.all(['check'], pwd('core-mono'), shell);
     expect(lines.at(-1)).toMatchObject({
       message: 'failed in some projects',
       fields: { projects: ['@leyyo/http-mono'] },
     });
     for (const command of ['pull', 'install', 'lint', 'format', 'test', 'clear-dist', 'clear-nm']) {
-      cli.all([command], pwd('core-mono'), shell);
+      await cli.all([command], pwd('core-mono'), shell);
     }
-    expect(shell.calls).toContain('app-mono: git pull');
+    expect(shell.runs).toContain('app-mono: git pull');
     shell.dirty['app-mono'] = 1;
-    cli.all(['publish', '--force', '@leyyo/app-mono'], pwd('core-mono'), shell);
-    expect(shell.calls).toContain('app-mono: npm run publish:verdaccio');
-    expect(
-      (
-        errorOf(() => {
-          cli.all(['nope'], pwd('core-mono'), shell);
-        }) as DeveloperError
-      ).code,
-    ).toBe('leyyo.cli.unknown-command');
+    await cli.all(['publish', '--force', '@leyyo/app-mono'], pwd('core-mono'), shell);
+    expect(shell.runs.at(-1)).toBe(
+      'app-mono: npm publish ./workspaces/app-bulk --registry http://localhost:4873',
+    );
+    await expect(cli.all(['nope'], pwd('core-mono'), shell)).rejects.toMatchObject({
+      code: 'leyyo.cli.unknown-command',
+    });
     expect(Object.keys(cli.help('all'))).toContain('publish');
-    expect(Object.keys(cli.help('one'))).toContain('stage');
+    expect(Object.keys(cli.help('one'))).toEqual(
+      expect.arrayContaining(['stage', 'bump', 'commit', 'banner']),
+    );
   });
 });

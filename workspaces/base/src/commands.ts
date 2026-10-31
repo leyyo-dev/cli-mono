@@ -1,5 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
-import { Cluster } from './cluster.ts';
+import { Cluster, CLUSTER_FILE } from './cluster.ts';
+import { copyAssets, writeBanners } from './local/files.ts';
+import { cleanCheck, gitRoot, guard } from './local/git.ts';
+import { installGuard } from './local/hook.ts';
+import { minify } from './local/minify.ts';
+import { commit, DEFAULT_REGISTRIES, publish } from './local/release.ts';
+import { bump } from './local/version.ts';
 import type { Project } from './project.ts';
 import { nodeShell, type Shell } from './shell.ts';
 
@@ -10,37 +18,94 @@ interface Parsed {
   readonly command: string;
   readonly words: readonly string[];
   readonly registry: string | undefined;
+  readonly message: string | undefined;
   readonly force: boolean;
+  readonly isStagedOnly: boolean;
+  readonly isDryRun: boolean;
+  readonly isMinified: boolean;
+}
+
+/** Where a command runs: the folder, the shell, and the cluster and project when it needs them. */
+class Context {
+  readonly pwd: string;
+  readonly shell: Shell;
+  private _cluster: Cluster | undefined;
+
+  constructor(pwd: string, shell: Shell) {
+    this.pwd = pwd;
+    this.shell = shell;
+  }
+
+  /** The cluster of the nearest `cluster.yaml`. */
+  get cluster(): Cluster {
+    this._cluster ??= Cluster.find(this.pwd, this.shell);
+    return this._cluster;
+  }
+
+  /** The root of the project: the git root, or the nearest folder with a package.json. */
+  get root(): string {
+    const top = gitRoot(this.shell, this.pwd);
+    if (top !== undefined && fs.existsSync(path.join(top, 'package.json'))) {
+      return top;
+    }
+    for (let dir = path.resolve(this.pwd); ; dir = path.dirname(dir)) {
+      if (fs.existsSync(path.join(dir, 'package.json'))) {
+        return dir;
+      }
+      if (path.dirname(dir) === dir) {
+        throw new DeveloperError(
+          'leyyo.cli.project.not-found',
+          `No package.json in ${this.pwd} or above`,
+          {
+            pwd: this.pwd,
+          },
+        );
+      }
+    }
+  }
+
+  /** The registries of the cluster when there is one, the defaults otherwise. */
+  get registries(): Readonly<Record<string, string>> {
+    for (let dir = path.resolve(this.pwd); ; dir = path.dirname(dir)) {
+      if (fs.existsSync(path.join(dir, CLUSTER_FILE))) {
+        return this.cluster.file.registry.available;
+      }
+      if (path.dirname(dir) === dir) {
+        return DEFAULT_REGISTRIES;
+      }
+    }
+  }
 }
 
 /** One command: what it does and how it runs. */
 interface Command {
   readonly description: string;
-  run(cluster: Cluster, parsed: Parsed, pwd: string): void;
+  run(ctx: Context, parsed: Parsed): void | Promise<void>;
 }
 
 /** The leyyo command line: `leyyo <command>` in a project, `leyyo-all <command>` for all. */
 export interface Cli {
   /**
-   * Runs a command of one project, the one `pwd` is in: `status` (default), `stage <message>`,
-   * `unstage`, `version`, `publish`, `clear-dist`, `clear-nm`.
+   * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
+   * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
+   * `guard`, `clean-check`, `clear-dist`, `clear-nm`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
-  one(args: readonly string[], pwd: string, shell?: Shell): void;
+  one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
   /**
    * Runs a command of every project of the cluster: `show` (default), `graph`, `pull`,
    * `install`, `check`, `lint`, `format`, `test`, `clear-dist`, `clear-nm`, `publish`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
-  all(args: readonly string[], pwd: string, shell?: Shell): void;
+  all(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
   /** The commands of `one` or `all` with their descriptions. */
   help(kind: 'one' | 'all'): Readonly<Record<string, string>>;
 }
 
 const each = (description: string, command: string, ...args: string[]): Command => ({
   description,
-  run: (cluster) => {
-    const failed = cluster.runEach(command, args);
+  run: (ctx) => {
+    const failed = ctx.cluster.runEach(command, args);
     if (failed.length > 0) {
       log.error('failed in some projects', undefined, { projects: failed });
     }
@@ -52,41 +117,41 @@ const remove = (paths: readonly string[]): readonly string[] => ['rimraf', '--gl
 const ONE: Readonly<Record<string, Command>> = {
   status: {
     description: 'Shows the version, git state, staged message and graph of this project',
-    run: (cluster, _parsed, pwd) => {
-      cluster.readState();
-      const project = cluster.projectOf(pwd);
+    run: (ctx) => {
+      ctx.cluster.readState();
+      const project = ctx.cluster.projectOf(ctx.pwd);
       log.info('status', rowOf(project, true));
     },
   },
   stage: {
     description: 'Stages the commit message of this project: leyyo stage "<message>"',
-    run: (cluster, parsed, pwd) => {
-      const message = parsed.words.join(' ').trim();
+    run: (ctx, parsed) => {
+      const message = (parsed.message ?? parsed.words.join(' ')).trim();
       if (message === '') {
         throw new DeveloperError('leyyo.cli.stage.no-message', 'leyyo stage needs a message');
       }
-      const project = cluster.projectOf(pwd);
+      const project = ctx.cluster.projectOf(ctx.pwd);
       project.stage(message);
       log.info('staged', { project: project.name, message });
     },
   },
   unstage: {
     description: 'Drops the staged commit message of this project',
-    run: (cluster, _parsed, pwd) => {
-      const project = cluster.projectOf(pwd);
+    run: (ctx) => {
+      const project = ctx.cluster.projectOf(ctx.pwd);
       project.stage(undefined);
       log.info('unstaged', { project: project.name });
     },
   },
   version: {
     description: 'Shows the local version of each package and the one in the registry',
-    run: (cluster, parsed, pwd) => {
-      const project = cluster.projectOf(pwd);
-      const url = cluster.registryUrl(parsed.registry);
+    run: (ctx, parsed) => {
+      const project = ctx.cluster.projectOf(ctx.pwd);
+      const url = ctx.cluster.registryUrl(parsed.registry);
       for (const pkg of project.packages) {
         let published: string | undefined;
         try {
-          published = cluster.shell.capture(
+          published = ctx.shell.capture(
             'npm',
             ['view', pkg.name, 'version', `--registry=${url}`],
             project.pwd,
@@ -98,32 +163,99 @@ const ONE: Readonly<Record<string, Command>> = {
       }
     },
   },
+  assets: {
+    description: 'Copies src/assets to dist/assets in every package folder',
+    run: (ctx) => {
+      for (const dir of copyAssets(ctx.root)) {
+        log.info('assets copied', { dir });
+      }
+    },
+  },
+  banner: {
+    description: 'Writes the ASCII banner at the top of every README.md of the project',
+    run: (ctx) => {
+      for (const file of writeBanners(ctx.root)) {
+        log.info('banner written', { file });
+      }
+    },
+  },
+  bump: {
+    description:
+      'Raises the version of every version file: the build number, or minor | major | patch | beta | rc | <x.y.z>',
+    run: (ctx, parsed) => {
+      const result = bump(ctx.root, parsed.words[0] ?? 'build');
+      log.info('version raised', { from: result.from, to: result.to, files: result.files });
+    },
+  },
+  commit: {
+    description:
+      'Commits everything (git add -A) with a message, raising the build number when needed: leyyo commit "<message>" [--staged]',
+    run: (ctx, parsed) => {
+      const root = ctx.root;
+      const message = (parsed.message ?? parsed.words.join(' ')).trim() || stagedMessage(root);
+      const result = commit(ctx.shell, root, message ?? '', { isStagedOnly: parsed.isStagedOnly });
+      clearStaged(root);
+      log.info('committed', { message, bumped: result.bumped });
+    },
+  },
   publish: {
-    description: 'Publishes this project and every project that uses it (see leyyo-all publish)',
-    run: (cluster, parsed, pwd) => {
-      report(
-        cluster.publish({
-          only: [cluster.projectOf(pwd).name],
-          force: parsed.force,
-          ...(parsed.registry === undefined ? {} : { registry: parsed.registry }),
-        }),
-      );
+    description:
+      'Commits (with -m) and pushes, then tests, builds and publishes what the registry lacks: [--registry k] [-m "<message>"] [--minify] [--dry-run]',
+    run: async (ctx, parsed) => {
+      const root = ctx.root;
+      const message = parsed.message ?? stagedMessage(root);
+      const published = await publish(ctx.shell, root, {
+        registries: ctx.registries,
+        isMinified: parsed.isMinified,
+        isDryRun: parsed.isDryRun,
+        ...(parsed.registry === undefined ? {} : { registry: parsed.registry }),
+        ...(message === undefined ? {} : { message }),
+      });
+      if (!parsed.isDryRun) {
+        clearStaged(root);
+      }
+      log.info(parsed.isDryRun ? 'would publish' : 'publish done', {
+        packages: published.map((p) => p.label),
+      });
+    },
+  },
+  minify: {
+    description:
+      'Minifies dist/**/*.js with terser and source maps (class and function names kept)',
+    run: async (ctx) => {
+      for (const file of await minify(ctx.root)) {
+        log.info('minified', { file: file.file, before: file.before, after: file.after });
+      }
+    },
+  },
+  guard: {
+    description: 'The pre-commit check of the versions; `leyyo guard install` sets up the hook',
+    run: (ctx, parsed) => {
+      if (parsed.words[0] === 'install') {
+        installGuard(ctx.shell, ctx.root);
+        log.info('commit guard installed', { root: ctx.root });
+      } else {
+        guard(ctx.shell, ctx.root);
+      }
+    },
+  },
+  'clean-check': {
+    description: 'Fails unless the working tree matches a pushed commit',
+    run: (ctx) => {
+      cleanCheck(ctx.shell, ctx.root);
+      log.info('clean', { root: ctx.root });
     },
   },
   'clear-dist': {
     description: 'Deletes dist/ of this project',
-    run: (cluster, _parsed, pwd) => {
-      cluster.shell.run('npx', remove(['dist', 'workspaces/*/dist']), cluster.projectOf(pwd).pwd);
+    run: (ctx) => {
+      ctx.shell.run('npx', remove(['dist', 'workspaces/*/dist']), ctx.root);
     },
   },
   'clear-nm': {
     description: 'Deletes node_modules/ of this project (the lock file stays)',
-    run: (cluster, _parsed, pwd) => {
-      cluster.shell.run(
-        'npx',
-        remove(['node_modules', 'workspaces/*/node_modules']),
-        cluster.projectOf(pwd).pwd,
-      );
+    run: (ctx) => {
+      ctx.shell.run('npx', remove(['node_modules', 'workspaces/*/node_modules']), ctx.root);
     },
   },
 };
@@ -131,17 +263,17 @@ const ONE: Readonly<Record<string, Command>> = {
 const ALL: Readonly<Record<string, Command>> = {
   show: {
     description: 'Shows the version, git state and staged message of every project',
-    run: (cluster) => {
-      cluster.readState();
-      for (const project of cluster.projects) {
+    run: (ctx) => {
+      ctx.cluster.readState();
+      for (const project of ctx.cluster.projects) {
         log.info('project', rowOf(project, false));
       }
     },
   },
   graph: {
     description: 'Shows which projects every project uses, in publish order',
-    run: (cluster) => {
-      for (const project of cluster.projects) {
+    run: (ctx) => {
+      for (const project of ctx.cluster.projects) {
         log.info('uses', { project: project.name, uses: project.ancestors.map((p) => p.name) });
       }
     },
@@ -165,9 +297,9 @@ const ALL: Readonly<Record<string, Command>> = {
   publish: {
     description:
       'Publishes every changed project and every project that uses one, in dependency order',
-    run: (cluster, parsed) => {
+    run: async (ctx, parsed) => {
       report(
-        cluster.publish({
+        await ctx.cluster.publish({
           force: parsed.force,
           ...(parsed.registry === undefined ? {} : { registry: parsed.registry }),
           ...(parsed.words.length === 0 ? {} : { only: parsed.words }),
@@ -178,12 +310,12 @@ const ALL: Readonly<Record<string, Command>> = {
 };
 
 class CliImpl implements Cli {
-  one(args: readonly string[], pwd: string, shell: Shell = nodeShell): void {
-    this._run(ONE, 'status', args, pwd, shell);
+  async one(args: readonly string[], pwd: string, shell: Shell = nodeShell): Promise<void> {
+    await this._run(ONE, 'status', args, pwd, shell);
   }
 
-  all(args: readonly string[], pwd: string, shell: Shell = nodeShell): void {
-    this._run(ALL, 'show', args, pwd, shell);
+  async all(args: readonly string[], pwd: string, shell: Shell = nodeShell): Promise<void> {
+    await this._run(ALL, 'show', args, pwd, shell);
   }
 
   help(kind: 'one' | 'all'): Readonly<Record<string, string>> {
@@ -191,13 +323,13 @@ class CliImpl implements Cli {
     return Object.fromEntries(Object.entries(commands).map(([k, c]) => [k, c.description]));
   }
 
-  private _run(
+  private async _run(
     commands: Readonly<Record<string, Command>>,
     fallback: string,
     args: readonly string[],
     pwd: string,
     shell: Shell,
-  ): void {
+  ): Promise<void> {
     const parsed = this._parse(args, fallback);
     const command = commands[parsed.command];
     if (command === undefined) {
@@ -207,28 +339,55 @@ class CliImpl implements Cli {
         { command: parsed.command, commands: Object.keys(commands) },
       );
     }
-    command.run(Cluster.find(pwd, shell), parsed, pwd);
+    await command.run(new Context(pwd, shell), parsed);
   }
 
   private _parse(args: readonly string[], fallback: string): Parsed {
     const words: string[] = [];
     let registry: string | undefined;
-    let force = false;
+    let message: string | undefined;
+    const flags = new Set<string>();
     for (let index = 0; index < args.length; index++) {
       const arg = args[index] ?? '';
-      if (arg === '--force') {
-        force = true;
-      } else if (arg === '--registry') {
-        registry = args[++index];
+      if (arg === '--registry' || arg === '-m' || arg === '--message') {
+        const value = args[++index];
+        if (arg === '--registry') {
+          registry = value;
+        } else {
+          message = value;
+        }
       } else if (arg.startsWith('--registry=')) {
         registry = arg.slice('--registry='.length);
+      } else if (arg.startsWith('--message=')) {
+        message = arg.slice('--message='.length);
+      } else if (arg.startsWith('--')) {
+        flags.add(arg);
       } else {
         words.push(arg);
       }
     }
     const [command = fallback, ...rest] = words;
-    return { command, words: rest, registry, force };
+    return {
+      command,
+      words: rest,
+      registry,
+      message,
+      force: flags.has('--force'),
+      isStagedOnly: flags.has('--staged'),
+      isDryRun: flags.has('--dry-run'),
+      isMinified: flags.has('--minify'),
+    };
   }
+}
+
+/** The message staged in `.git/leyyo-staged`, if any. */
+function stagedMessage(root: string): string | undefined {
+  const file = path.join(root, '.git', 'leyyo-staged');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() || undefined : undefined;
+}
+
+function clearStaged(root: string): void {
+  fs.rmSync(path.join(root, '.git', 'leyyo-staged'), { force: true });
 }
 
 function rowOf(project: Project, isFull: boolean): Record<string, unknown> {
@@ -249,7 +408,7 @@ function rowOf(project: Project, isFull: boolean): Record<string, unknown> {
   };
 }
 
-function report(summary: ReturnType<Cluster['publish']>): void {
+function report(summary: Awaited<ReturnType<Cluster['publish']>>): void {
   log.info('publish done', {
     published: summary.published.map((p) => `${p.project}@${p.version}`),
     failed: summary.failed.map((f) => f.project),

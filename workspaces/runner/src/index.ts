@@ -9,11 +9,11 @@ let isFormatSet = false;
  * Runs `leyyo` (`one`, the project of the current folder) or `leyyo-all` (`all`, every project
  * of the cluster) with the command line words; `help` lists the commands. Answers the exit code.
  */
-export function run(
+export async function run(
   kind: 'one' | 'all',
   args: readonly string[] = process.argv.slice(2),
   pwd: string = process.cwd(),
-): number {
+): Promise<number> {
   if (!isFormatSet) {
     // A command line is read by a person: text lines, set once per process.
     logger.setFormat('text');
@@ -25,11 +25,7 @@ export function run(
     return 0;
   }
   try {
-    if (kind === 'one') {
-      cli.one(args, pwd);
-    } else {
-      cli.all(args, pwd);
-    }
+    await (kind === 'one' ? cli.one(args, pwd) : cli.all(args, pwd));
     return 0;
   } catch (e) {
     log.error('command failed', e);

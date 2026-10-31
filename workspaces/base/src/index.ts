@@ -6,3 +6,26 @@ export { cli, type Cli } from './commands.ts';
 export { CliCommandError } from './errors.ts';
 export { compareVersions, Project, type GitState, type PackageInfo } from './project.ts';
 export { nodeShell, type Shell } from './shell.ts';
+export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './local/files.ts';
+export { cleanCheck, gitRoot, guard, guardProblems, type GuardProblem } from './local/git.ts';
+export { installGuard, PRE_COMMIT } from './local/hook.ts';
+export { minify, type MinifiedFile } from './local/minify.ts';
+export {
+  commit,
+  DEFAULT_REGISTRIES,
+  publish,
+  publishTargets,
+  type CommitOptions,
+  type CommitResult,
+  type PublishLocalOptions,
+  type PublishTarget,
+} from './local/release.ts';
+export {
+  bump,
+  compareSemver,
+  nextVersion,
+  parseSemver,
+  versionFiles,
+  type BumpResult,
+  type BumpStep,
+} from './local/version.ts';
