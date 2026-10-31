@@ -1,0 +1,294 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DeveloperError, logger } from '@leyyo/core';
+import { parseClusterFile, type ClusterFileDto } from './cluster-file.ts';
+import { Project } from './project.ts';
+import { nodeShell, type Shell } from './shell.ts';
+
+const log = logger.named('leyyo.cli.Cluster');
+
+/** The file a cluster is defined in, found in the current folder or a parent. */
+export const CLUSTER_FILE = 'cluster.yaml';
+
+/** Options of `publish`. */
+export interface PublishOptions {
+  /** The registry key; the cluster's default when left out. Runs `npm run publish:<key>`. */
+  readonly registry?: string;
+  /** Publishes changed projects without a staged message too. */
+  readonly force?: boolean;
+  /** Only these projects (and what they make publish), by name; all changed ones by default. */
+  readonly only?: readonly string[];
+}
+
+/** What `publish` did. */
+export interface PublishSummary {
+  /** Published, with their new version. */
+  readonly published: readonly { readonly project: string; readonly version: string }[];
+  /** Failed, with the error. */
+  readonly failed: readonly { readonly project: string; readonly error: unknown }[];
+  /** Not published because a project they use failed. */
+  readonly skipped: readonly string[];
+}
+
+/**
+ * The projects of `cluster.yaml`, in dependency order (a project after the ones it uses), with
+ * their graph. Commands for all projects run on it.
+ */
+export class Cluster {
+  readonly file: ClusterFileDto;
+  /** The folder of `cluster.yaml`. */
+  readonly dir: string;
+  readonly shell: Shell;
+  private _projects: Project[] = [];
+
+  private constructor(file: ClusterFileDto, dir: string, shell: Shell) {
+    this.file = file;
+    this.dir = dir;
+    this.shell = shell;
+    this._scan();
+    this._buildGraph();
+  }
+
+  /**
+   * Loads the cluster of a `cluster.yaml`.
+   * @throws {DeveloperError} `leyyo.cli.cluster.not-found` when there is no such file.
+   */
+  static load(file: string, shell: Shell = nodeShell): Cluster {
+    if (!fs.existsSync(file)) {
+      throw new DeveloperError('leyyo.cli.cluster.not-found', `No ${CLUSTER_FILE} at ${file}`, {
+        file,
+      });
+    }
+    return new Cluster(parseClusterFile(fs.readFileSync(file, 'utf8')), path.dirname(file), shell);
+  }
+
+  /**
+   * Loads the cluster whose `cluster.yaml` is in `start` or one of its parents.
+   * @throws {DeveloperError} `leyyo.cli.cluster.not-found` when no folder up has one.
+   */
+  static find(start: string, shell: Shell = nodeShell): Cluster {
+    for (let dir = path.resolve(start); ; dir = path.dirname(dir)) {
+      const file = path.join(dir, CLUSTER_FILE);
+      if (fs.existsSync(file)) {
+        return Cluster.load(file, shell);
+      }
+      if (path.dirname(dir) === dir) {
+        throw new DeveloperError(
+          'leyyo.cli.cluster.not-found',
+          `No ${CLUSTER_FILE} in ${start} or a parent folder`,
+          { start },
+        );
+      }
+    }
+  }
+
+  /** The projects, a project after the ones it uses. */
+  get projects(): readonly Project[] {
+    return this._projects;
+  }
+
+  /**
+   * The project of a folder, or of the folder a path is in.
+   * @throws {DeveloperError} `leyyo.cli.project.not-found` when the folder is no project of it.
+   */
+  projectOf(pwd: string): Project {
+    const target = path.resolve(pwd);
+    const found = this._projects.find(
+      (p) => target === p.pwd || target.startsWith(`${p.pwd}${path.sep}`),
+    );
+    if (found === undefined) {
+      throw new DeveloperError(
+        'leyyo.cli.project.not-found',
+        `${pwd} is not a project of the cluster ${this.file.name}`,
+        { pwd },
+      );
+    }
+    return found;
+  }
+
+  /**
+   * The URL of a registry; the default one without a key.
+   * @throws {DeveloperError} `leyyo.cli.cluster.unknown-registry`.
+   */
+  registryUrl(key?: string): string {
+    const name = key ?? this.file.registry.default;
+    const url = this.file.registry.available[name];
+    if (url === undefined) {
+      throw new DeveloperError(
+        'leyyo.cli.cluster.unknown-registry',
+        `No registry ${name} in ${CLUSTER_FILE}`,
+        { registry: name },
+      );
+    }
+    return url;
+  }
+
+  /** Reads what git says about every project, and which ones the changed ones affect. */
+  readState(): void {
+    for (const project of this._projects) {
+      project.readGit(this.shell);
+      project.isAffected = false;
+      project.affectedBy = [];
+    }
+    for (const project of this._projects.filter((p) => p.isChanged)) {
+      this._affect(project, [project]);
+    }
+  }
+
+  /** Runs a command in every project, one after another; a failure is logged and the rest go on. */
+  runEach(command: string, args: readonly string[]): readonly string[] {
+    const failed: string[] = [];
+    for (const project of this._projects) {
+      try {
+        log.info('running', { project: project.name, command: [command, ...args].join(' ') });
+        this.shell.run(command, args, project.pwd);
+      } catch (e) {
+        log.error('command failed', e, { project: project.name });
+        failed.push(project.name);
+      }
+    }
+    return failed;
+  }
+
+  /**
+   * Publishes the changed projects and every project that uses them, in dependency order:
+   * the ranges of the packages just published are raised, then `npm install`,
+   * `npm run version:bump`, `npm run check`, a commit with the staged message (or the projects
+   * that made it publish), `git push` and `npm run publish:<registry>`. A project that fails
+   * stops the projects that use it; the others go on.
+   * @throws {DeveloperError} `leyyo.cli.publish.not-staged` when a changed project has no
+   * staged message and `force` is not set.
+   */
+  publish(options: PublishOptions = {}): PublishSummary {
+    const registry = options.registry ?? this.file.registry.default;
+    this.registryUrl(registry);
+    this.readState();
+    const only = options.only;
+    let targets = this._projects.filter((p) => p.isChanged || p.isAffected);
+    if (only !== undefined) {
+      const wanted = new Set(only);
+      targets = targets.filter(
+        (p) => wanted.has(p.name) || p.affectedBy.some((a) => wanted.has(a.name)),
+      );
+    }
+    const unstaged = targets.filter((p) => p.isChanged && p.staged === undefined);
+    if (options.force !== true && unstaged.length > 0) {
+      throw new DeveloperError(
+        'leyyo.cli.publish.not-staged',
+        'Changed projects need a staged message (leyyo stage "<message>"), or --force',
+        { projects: unstaged.map((p) => p.name) },
+      );
+    }
+    const versions = new Map<string, string>();
+    const published: { project: string; version: string }[] = [];
+    const failed: { project: string; error: unknown }[] = [];
+    const skipped: string[] = [];
+    const broken = new Set<Project>();
+    for (const project of targets) {
+      if (project.ancestors.some((a) => broken.has(a))) {
+        broken.add(project);
+        skipped.push(project.name);
+        log.warn('skipped, a project it uses failed', { project: project.name });
+        continue;
+      }
+      try {
+        this._publishOne(project, registry, versions);
+        const version = project.version ?? '';
+        for (const pkg of project.packages) {
+          versions.set(pkg.name, pkg.version);
+        }
+        published.push({ project: project.name, version });
+        log.info('published', { project: project.name, version });
+      } catch (e) {
+        broken.add(project);
+        failed.push({ project: project.name, error: e });
+        log.error('publish failed', e, { project: project.name });
+      }
+    }
+    return { published, failed, skipped };
+  }
+
+  private _publishOne(project: Project, registry: string, versions: Map<string, string>): void {
+    const { shell, pwd } = { shell: this.shell, pwd: project.pwd };
+    project.useVersions(versions);
+    shell.run('npm', ['install'], pwd);
+    shell.run('npm', ['run', 'version:bump'], pwd);
+    project.reload();
+    shell.run('npm', ['run', 'check'], pwd);
+    const message =
+      project.staged ??
+      `use ${project.affectedBy.map((p) => `${p.name}@${p.version ?? ''}`).join(', ')}`;
+    shell.run('git', ['add', '-A'], pwd);
+    shell.run('git', ['commit', '-m', message], pwd);
+    shell.run('git', ['push'], pwd);
+    project.stage(undefined);
+    shell.run('npm', ['run', `publish:${registry}`], pwd);
+  }
+
+  private _affect(source: Project, chain: Project[]): void {
+    for (const user of source.descendants) {
+      if (!user.isAffected && !user.isChanged) {
+        user.isAffected = true;
+        user.affectedBy = chain;
+        this._affect(user, [...chain, user]);
+      }
+    }
+  }
+
+  private _scan(): void {
+    const root = path.resolve(this.dir, this.file.root);
+    const found: Project[] = [];
+    for (const folder of this.file.folders) {
+      const base = path.join(root, folder);
+      if (!fs.existsSync(base)) {
+        log.warn('folder not found', { folder: base });
+        continue;
+      }
+      for (const entry of fs.readdirSync(base).sort()) {
+        const pwd = path.join(base, entry);
+        if (
+          !fs.statSync(pwd).isDirectory() ||
+          entry.startsWith('.') ||
+          this.file.prefixes.some((p) => entry.startsWith(p)) ||
+          !Project.isProject(pwd)
+        ) {
+          continue;
+        }
+        found.push(new Project(pwd));
+      }
+    }
+    this._projects = found;
+  }
+
+  /** Links the projects by the packages they use and orders them (users after used). */
+  private _buildGraph(): void {
+    const byPackage = new Map<string, Project>();
+    for (const project of this._projects) {
+      for (const pkg of project.packages) {
+        byPackage.set(pkg.name, project);
+      }
+    }
+    for (const project of this._projects) {
+      project.ancestors = [...project.uses]
+        .map((name) => byPackage.get(name))
+        .filter((p): p is Project => p !== undefined && p !== project)
+        .filter((p, i, all) => all.indexOf(p) === i);
+    }
+    for (const project of this._projects) {
+      project.descendants = this._projects.filter((p) => p.ancestors.includes(project));
+    }
+    const sorted: Project[] = [];
+    const visiting = new Set<Project>();
+    const visit = (p: Project): void => {
+      if (sorted.includes(p) || visiting.has(p)) {
+        return;
+      }
+      visiting.add(p);
+      p.ancestors.forEach(visit);
+      visiting.delete(p);
+      sorted.push(p);
+    };
+    this._projects.forEach(visit);
+    this._projects = sorted;
+  }
+}

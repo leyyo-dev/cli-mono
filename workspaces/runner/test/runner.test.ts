@@ -1,0 +1,43 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { logger, packageGuard, type DeveloperError } from '@leyyo/core';
+import { run } from '@leyyo/cli-runner';
+import { makeCluster } from '../../base/test/fixture.ts';
+
+afterEach(() => {
+  logger.$testReset();
+});
+
+describe('[1.1] run', () => {
+  it('[1.1.1] help lists the commands of leyyo and leyyo-all', () => {
+    const lines = logger.$testCapture();
+    expect(run('one', ['help'], '/')).toBe(0);
+    expect(run('all', ['--help'], '/')).toBe(0);
+    expect(lines.map((l) => l.message)).toEqual(['leyyo <command>', 'leyyo-all <command>']);
+    expect(lines[1]?.fields).toHaveProperty('publish');
+  });
+
+  it('[1.1.2] a command runs in the project of the folder; a failure answers 1', () => {
+    const { pwd } = makeCluster({ 'core-mono': [{ name: 'core', version: '4.1.0' }] });
+    const lines = logger.$testCapture();
+    expect(run('one', ['stage', 'first', 'release'], pwd('core-mono'))).toBe(0);
+    expect(lines.at(-1)).toMatchObject({ message: 'staged', fields: { message: 'first release' } });
+    expect(run('all', ['nope'], pwd('core-mono'))).toBe(1);
+    expect(lines.at(-1)).toMatchObject({ level: 'error', message: 'command failed' });
+    expect(run('one', ['unstage'], '/')).toBe(1);
+  });
+});
+
+describe('[2.1] one copy per process', () => {
+  it('[2.1.1] importing the package again throws a duplicate-package error with its name', async () => {
+    expect(packageGuard.has('@leyyo/cli-runner')).toBe(true);
+    vi.resetModules();
+    packageGuard.$testReset('@leyyo/core');
+    packageGuard.$testReset('@leyyo/cli');
+    const error = await import('@leyyo/cli-runner').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect((error as DeveloperError).code).toBe('leyyo.core.package.duplicate');
+    expect((error as DeveloperError).params['packageName']).toBe('@leyyo/cli-runner');
+  });
+});

@@ -1,0 +1,44 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+          ░██░██
+          ░██
+ ░███████ ░██░██       ░█████████████  ░███████ ░████████  ░███████
+░██    ░██░██░██░██████░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██       ░██░██       ░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██    ░██░██░██       ░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+ ░███████ ░██░██       ░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/cli-mono
+
+The leyyo command line for Node.js: the leyyo monorepos as one cluster, their status, commands
+run in all of them, and the cascade publish that raises the users of a published package. It
+builds on `@leyyo/core` (logging, errors, DTOs) from the registry. All workspaces share one
+version.
+
+| Workspace | Folder              | Package             | What it is                                              |
+| --------- | ------------------- | ------------------- | ------------------------------------------------------- |
+| base      | `workspaces/base`   | `@leyyo/cli`        | the engine: cluster, projects, graph, publish, commands |
+| runner    | `workspaces/runner` | `@leyyo/cli-runner` | the `leyyo` and `leyyo-all` commands                    |
+
+## Commands
+
+| Command                     | What it does                                              |
+| --------------------------- | --------------------------------------------------------- |
+| `npm run check`             | typecheck, lint, format check, knip and the tests         |
+| `npm run build`             | builds every workspace into its `dist/`                   |
+| `npm test`                  | runs the tests of every workspace                         |
+| `npm run test:dist`         | runs the tests against the built `dist/` output           |
+| `npm run fix`               | formats and fixes lint problems                           |
+| `npm run version:bump`      | raises the version of every workspace (the last number)   |
+| `npm run publish:verdaccio` | publishes every workspace that is not in the registry yet |

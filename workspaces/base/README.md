@@ -1,0 +1,54 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+          ░██░██
+          ░██
+ ░███████ ░██░██
+░██    ░██░██░██
+░██       ░██░██
+░██    ░██░██░██
+ ░███████ ░██░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 cli
+🟩 monorepo
+🟩 publish
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/cli
+
+The engine of the leyyo command line. A cluster is the set of projects under the folders of a
+`cluster.yaml`; a project is a folder with a package.json, usually a monorepo, whose packages are
+its workspaces (and the libraries of an Angular workspace in it).
+
+```yaml
+# ~/projects/cluster.yaml
+name: leyyo
+root: .
+folders: [leyyo]
+prefixes: [xx-, yy-, zz-] # legacy folders are skipped
+registry:
+  default: verdaccio
+  available:
+    verdaccio: http://localhost:4873
+    npm: https://registry.npmjs.org
+```
+
+- The graph links a project to the projects whose packages it uses (dependencies, peer and dev);
+  `cluster.projects` lists users after the projects they use.
+- A project is changed when git has uncommitted files or a message is staged for it
+  (`project.stage(message)`, kept in `.git/leyyo-staged`, never committed); every project that
+  uses a changed one is affected.
+- `cluster.publish({ registry, force, only })` publishes the changed and affected projects in
+  order: the ranges of the packages just published are raised (`^<version>`, links `*` stay),
+  then `npm install`, `npm run version:bump`, `npm run check`, a commit with the staged message
+  (or `use <projects>`), `git push` and `npm run publish:<registry>`. A changed project without
+  a staged message stops it unless `force`; a project that fails skips the projects using it.
+- `cli.one(args, pwd)` and `cli.all(args, pwd)` are the commands of `@leyyo/cli-runner`.
