@@ -12,8 +12,11 @@ describe('[1.1] run', () => {
     const lines = logger.$testCapture();
     expect(await run('one', ['help'], '/')).toBe(0);
     expect(await run('all', ['--help'], '/')).toBe(0);
-    expect(lines.map((l) => l.message)).toEqual(['leyyo <command>', 'leyyo-all <command>']);
-    expect(lines[1]?.fields).toHaveProperty('publish');
+    const messages = lines.map((l) => l.message);
+    expect(messages[0]).toBe('leyyo <command>');
+    expect(messages).toContain('leyyo-all <command>');
+    expect(messages).toContain('bump');
+    expect(lines.find((l) => l.message === 'publish')?.fields).toHaveProperty('description');
   });
 
   it('[1.1.2] a command runs in the project of the folder; a failure answers 1', async () => {

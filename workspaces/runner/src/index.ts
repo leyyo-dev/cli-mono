@@ -21,7 +21,10 @@ export async function run(
   }
   const [first] = args;
   if (first === 'help' || first === '--help' || first === '-h') {
-    log.info(kind === 'one' ? 'leyyo <command>' : 'leyyo-all <command>', cli.help(kind));
+    log.info(kind === 'one' ? 'leyyo <command>' : 'leyyo-all <command>');
+    for (const [command, description] of Object.entries(cli.help(kind))) {
+      log.info(command, { description });
+    }
     return 0;
   }
   try {
