@@ -4,6 +4,13 @@ export { CLUSTER_FILE, Cluster, type PublishOptions, type PublishSummary } from 
 export { ClusterFileDto, ClusterRegistryDto, parseClusterFile } from './cluster-file.ts';
 export { cli, type Cli } from './commands.ts';
 export { CliCommandError } from './errors.ts';
+export {
+  generate,
+  generateKinds,
+  type GenerateOptions,
+  type GenerateResult,
+} from './generate/generate.ts';
+export type { GeneratedFile } from './generate/draft.ts';
 export { compareVersions, Project, type GitState, type PackageInfo } from './project.ts';
 export { nodeShell, type Shell } from './shell.ts';
 export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './local/files.ts';

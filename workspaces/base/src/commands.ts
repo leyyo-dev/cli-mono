@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
+import { generate, generateKinds } from './generate/generate.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { cleanCheck, gitRoot, guard } from './local/git.ts';
 import { installGuard } from './local/hook.ts';
@@ -23,7 +24,30 @@ interface Parsed {
   readonly isStagedOnly: boolean;
   readonly isDryRun: boolean;
   readonly isMinified: boolean;
+  /** The flags with a value (`--parent conflict`, `-w base`) and the other flags of `generate`. */
+  readonly flags: Readonly<Record<string, string | undefined>>;
 }
+
+/** The flags of `leyyo generate` that take a value. */
+const VALUE_FLAGS = new Set([
+  'workspace',
+  'dir',
+  'doc',
+  'parent',
+  'params',
+  'fields',
+  'prefix',
+  'secret',
+  'url',
+  'from',
+  'pick',
+  'omit',
+  'generic',
+  'routes',
+  'path',
+  'option',
+  'timeout',
+]);
 
 /** Where a command runs: the folder, the shell, and the cluster and project when it needs them. */
 class Context {
@@ -88,7 +112,7 @@ export interface Cli {
   /**
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
-   * `guard`, `clean-check`, `clear-dist`, `clear-nm`.
+   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`).
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -219,6 +243,36 @@ const ONE: Readonly<Record<string, Command>> = {
       });
     },
   },
+  generate: {
+    description:
+      'Writes a new file of a kind with its export, text and test: generate <kind> <Name> [--dry-run] [-w <workspace>]; leyyo generate help lists the kinds',
+    run: (ctx, parsed) => {
+      const [kind, name] = parsed.words;
+      if (kind === undefined || kind === 'help') {
+        for (const [k, description] of Object.entries(generateKinds())) {
+          log.info(k, { description });
+        }
+        return;
+      }
+      const flags = {
+        ...parsed.flags,
+        ...(parsed.message === undefined ? {} : { message: parsed.message }),
+      };
+      const result = generate(ctx.pwd, kind, name, {
+        flags,
+        isDryRun: parsed.isDryRun,
+        shell: ctx.shell,
+      });
+      for (const file of result.files) {
+        log.info(parsed.isDryRun ? 'would write' : file.isNew ? 'created' : 'changed', {
+          file: path.relative(ctx.pwd, file.file),
+        });
+      }
+      for (const note of result.notes) {
+        log.warn(note);
+      }
+    },
+  },
   minify: {
     description:
       'Minifies dist/**/*.js with terser and source maps (class and function names kept)',
@@ -259,6 +313,9 @@ const ONE: Readonly<Record<string, Command>> = {
     },
   },
 };
+
+/** Short names of commands: `leyyo g error X` is `leyyo generate error X`. */
+const ALIASES: Readonly<Record<string, string>> = { g: 'generate' };
 
 const ALL: Readonly<Record<string, Command>> = {
   show: {
@@ -331,7 +388,7 @@ class CliImpl implements Cli {
     shell: Shell,
   ): Promise<void> {
     const parsed = this._parse(args, fallback);
-    const command = commands[parsed.command];
+    const command = commands[ALIASES[parsed.command] ?? parsed.command];
     if (command === undefined) {
       throw new DeveloperError(
         'leyyo.cli.unknown-command',
@@ -347,9 +404,15 @@ class CliImpl implements Cli {
     let registry: string | undefined;
     let message: string | undefined;
     const flags = new Set<string>();
+    const values: Record<string, string | undefined> = {};
     for (let index = 0; index < args.length; index++) {
       const arg = args[index] ?? '';
-      if (arg === '--registry' || arg === '-m' || arg === '--message') {
+      const flag =
+        arg === '-w' ? 'workspace' : arg.startsWith('--') ? (arg.slice(2).split('=')[0] ?? '') : '';
+      if (VALUE_FLAGS.has(flag)) {
+        const at = arg.indexOf('=');
+        values[flag] = at === -1 ? args[++index] : arg.slice(at + 1);
+      } else if (arg === '--registry' || arg === '-m' || arg === '--message') {
         const value = args[++index];
         if (arg === '--registry') {
           registry = value;
@@ -362,6 +425,7 @@ class CliImpl implements Cli {
         message = arg.slice('--message='.length);
       } else if (arg.startsWith('--')) {
         flags.add(arg);
+        values[arg.slice(2)] = 'true';
       } else {
         words.push(arg);
       }
@@ -376,6 +440,7 @@ class CliImpl implements Cli {
       isStagedOnly: flags.has('--staged'),
       isDryRun: flags.has('--dry-run'),
       isMinified: flags.has('--minify'),
+      flags: values,
     };
   }
 }

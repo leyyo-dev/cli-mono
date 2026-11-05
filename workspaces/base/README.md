@@ -52,3 +52,8 @@ registry:
   (or `use <projects>`), `git push` and `npm run publish:<registry>`. A changed project without
   a staged message stops it unless `force`; a project that fails skips the projects using it.
 - `cli.one(args, pwd)` and `cli.all(args, pwd)` are the commands of `@leyyo/cli-runner`.
+- `generate(pwd, kind, name, { flags, isDryRun, shell })` writes a new file of a kind (`fqn`,
+  `error`, `dto`, `config`, `validator`, `contract`, `controller`, `remote`) with its export, its
+  text and its test, and answers the files and notes; `generateKinds()` lists the kinds. The
+  files of a run are drafted first, so a run that would overwrite a file writes nothing. The
+  kinds are described in the README of `@leyyo/cli-runner`.

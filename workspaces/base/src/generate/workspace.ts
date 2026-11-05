@@ -1,0 +1,222 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DeveloperError } from '@leyyo/core';
+import type { Draft } from './draft.ts';
+
+interface WorkspaceJson {
+  readonly name?: string;
+  readonly private?: boolean;
+  readonly keywords?: readonly string[];
+  readonly workspaces?: readonly string[];
+  readonly dependencies?: Record<string, string>;
+  readonly peerDependencies?: Record<string, string>;
+  readonly devDependencies?: Record<string, string>;
+}
+
+/** The types of packages that are published and export what they have from `src/index.ts`. */
+const COMPONENTS = ['x-be-component', 'x-nj-component', 'x-js-component'];
+
+const FQN_SCOPE = /defineFqnScope\(\s*['"]([^'"]+)['"]\s*\)/;
+const DESCRIBE = /describe\(\s*['"`]\[(\d+)\./g;
+
+function readJson(file: string): WorkspaceJson | undefined {
+  return fs.existsSync(file)
+    ? (JSON.parse(fs.readFileSync(file, 'utf8')) as WorkspaceJson)
+    : undefined;
+}
+
+/**
+ * The package that `leyyo generate` writes into: the folder of the nearest package.json, or
+ * the workspace `-w` names when that is the root of a monorepo.
+ */
+export class Workspace {
+  /** The folder of its package.json. */
+  readonly dir: string;
+  /** The package name. */
+  readonly name: string;
+  /** Whether it is a published component, so new code is exported from `src/index.ts`. */
+  readonly isPublished: boolean;
+  private readonly _json: WorkspaceJson;
+
+  constructor(dir: string, json: WorkspaceJson) {
+    this.dir = dir;
+    this._json = json;
+    this.name = json.name ?? path.basename(dir);
+    const keywords = json.keywords ?? [];
+    this.isPublished = json.private !== true && keywords.some((k) => COMPONENTS.includes(k));
+  }
+
+  /**
+   * Finds the package of `pwd`: the nearest folder with a package.json; at the root of a
+   * monorepo, its workspace `workspace` (a path from the root or the folder name).
+   * @throws {DeveloperError} `leyyo.cli.project.not-found`, `leyyo.cli.generate.no-workspace`
+   * (at the root of a monorepo without `-w`), `leyyo.cli.generate.unknown-workspace`.
+   */
+  static find(pwd: string, workspace: string | undefined): Workspace {
+    for (let dir = path.resolve(pwd); ; dir = path.dirname(dir)) {
+      const json = readJson(path.join(dir, 'package.json'));
+      if (json !== undefined) {
+        return json.workspaces === undefined
+          ? new Workspace(dir, json)
+          : Workspace._child(dir, json.workspaces, workspace);
+      }
+      if (path.dirname(dir) === dir) {
+        throw new DeveloperError(
+          'leyyo.cli.project.not-found',
+          `No package.json in ${pwd} or above`,
+          {
+            pwd,
+          },
+        );
+      }
+    }
+  }
+
+  private static _child(
+    root: string,
+    workspaces: readonly string[],
+    workspace: string | undefined,
+  ): Workspace {
+    if (workspace === undefined) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-workspace',
+        `Run it in a workspace or name one with -w: ${workspaces.join(', ')}`,
+        { workspaces },
+      );
+    }
+    const match = workspaces.find((w) => w === workspace || path.basename(w) === workspace);
+    const json = match === undefined ? undefined : readJson(path.join(root, match, 'package.json'));
+    if (match === undefined || json === undefined) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.unknown-workspace',
+        `No workspace ${workspace}`,
+        {
+          workspace,
+          workspaces,
+        },
+      );
+    }
+    return new Workspace(path.join(root, match), json);
+  }
+
+  /** A path inside `src`. */
+  src(...parts: string[]): string {
+    return path.join(this.dir, 'src', ...parts);
+  }
+
+  /** The TypeScript files of `src` (not `src/assets`), on disk and drafted. */
+  sources(draft: Draft): string[] {
+    const src = this.src();
+    const onDisk = fs.existsSync(src)
+      ? fs.readdirSync(src, { recursive: true, encoding: 'utf8' }).map((f) => path.join(src, f))
+      : [];
+    const drafted = draft.files.map((f) => f.file);
+    const assets = this.src('assets') + path.sep;
+    return [...new Set([...onDisk, ...drafted])].filter(
+      (f) => f.startsWith(src + path.sep) && f.endsWith('.ts') && !f.startsWith(assets),
+    );
+  }
+
+  /** Whether the package depends on `name` in any way (dependencies, peer, dev). */
+  uses(name: string): boolean {
+    const { dependencies, peerDependencies, devDependencies } = this._json;
+    return [dependencies, peerDependencies, devDependencies].some((r) => r?.[name] !== undefined);
+  }
+
+  /**
+   * The FQN prefix of `src/fqn.ts` (`defineFqnScope('com.acme.sales')` → `com.acme.sales`).
+   * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` without the file or its prefix.
+   */
+  fqnPrefix(draft: Draft): string {
+    const file = this.src('fqn.ts');
+    const prefix = FQN_SCOPE.exec(draft.read(file) ?? '')?.[1];
+    if (prefix === undefined) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-fqn',
+        'No FQN prefix in src/fqn.ts; create it with: leyyo generate fqn <prefix>',
+        { file },
+      );
+    }
+    return prefix;
+  }
+
+  /** The import specifier of `target` in a file at `from`: `../fqn.ts`, `./order.api.ts`. */
+  specifier(from: string, target: string): string {
+    const relative = path.relative(path.dirname(from), target).split(path.sep).join('/');
+    return relative.startsWith('.') ? relative : `./${relative}`;
+  }
+
+  /**
+   * The specifier a test imports `file` with: the package name for a published package (its
+   * code is exported from `src/index.ts`), the relative path otherwise.
+   */
+  testSpecifier(test: string, file: string): string {
+    return this.isPublished ? this.name : this.specifier(test, file);
+  }
+
+  /** Adds `export { names } from './file.ts';` to `src/index.ts`, in the order of the paths. */
+  addExport(draft: Draft, file: string, names: readonly string[]): void {
+    if (!this.isPublished) {
+      return;
+    }
+    const index = this.src('index.ts');
+    const line = `export { ${names.join(', ')} } from '${this.specifier(index, file)}';`;
+    draft.edit(index, (current) => {
+      const lines = (current ?? '').split('\n');
+      if (lines.at(-1) === '') {
+        lines.pop();
+      }
+      const at = lines.findIndex((l) => l.startsWith('export ') && fromOf(l) > fromOf(line));
+      const last = lines.findLastIndex((l) => l.startsWith('export '));
+      if (at !== -1 || last !== -1) {
+        lines.splice(at !== -1 ? at : last + 1, 0, line);
+      } else {
+        // The first export: one blank line after the imports.
+        while (lines.at(-1) === '') {
+          lines.pop();
+        }
+        lines.push(...(lines.length > 0 ? [''] : []), line);
+      }
+      return `${lines.join('\n')}\n`;
+    });
+  }
+
+  /** Adds an English text to `src/assets/i18n/en.json`: `key` of the root key `root` (`txt`). */
+  addText(draft: Draft, root: string, key: string, text: string): void {
+    draft.edit(this.src('assets', 'i18n', 'en.json'), (current) => {
+      const texts = (current === undefined ? {} : JSON.parse(current)) as Record<
+        string,
+        Record<string, string> | undefined
+      >;
+      const entity = { ...texts[root], [key]: text };
+      texts[root] = Object.fromEntries(
+        Object.entries(entity).sort(([a], [b]) => a.localeCompare(b)),
+      );
+      return `${JSON.stringify(texts, null, 2)}\n`;
+    });
+  }
+
+  /** The next free test file number (`tst`): one above the highest `describe('[n.` in `test`. */
+  nextTestNumber(draft: Draft): number {
+    const dir = path.join(this.dir, 'test');
+    const files = fs.existsSync(dir)
+      ? fs
+          .readdirSync(dir, { recursive: true, encoding: 'utf8' })
+          .filter((f) => f.endsWith('.test.ts'))
+          .map((f) => path.join(dir, f))
+      : [];
+    const drafted = draft.files.map((f) => f.file).filter((f) => f.endsWith('.test.ts'));
+    let highest = 0;
+    for (const file of new Set([...files, ...drafted])) {
+      for (const match of (draft.read(file) ?? '').matchAll(DESCRIBE)) {
+        highest = Math.max(highest, Number(match[1]));
+      }
+    }
+    return highest + 1;
+  }
+}
+
+/** The path of an `export ... from '...'` line, to keep the exports in order. */
+function fromOf(line: string): string {
+  return /from\s+['"]([^'"]+)['"]/.exec(line)?.[1] ?? '';
+}

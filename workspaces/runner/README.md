@@ -43,6 +43,7 @@ Install it once per machine: `npm i -g @leyyo/cli-runner`. Nothing a CI runs (`n
 | `stage <message>` / `unstage`                                    | stages or drops the message of the next commit or publish                                                 |
 | `version [--registry k]`                                         | local version of each package and the one in the registry                                                 |
 | `clear-dist` / `clear-nm`                                        | deletes `dist/` / `node_modules/` (the lock file stays)                                                   |
+| `generate <kind> <Name>` / `g` (`--dry-run`, `-w <workspace>`)   | writes a new file of a kind with its export, text and test; see "Generate" below                          |
 
 | `leyyo-all <command>` (every project)                | What it does                                    |
 | ---------------------------------------------------- | ----------------------------------------------- |
@@ -53,3 +54,34 @@ Install it once per machine: `npm i -g @leyyo/cli-runner`. Nothing a CI runs (`n
 | `publish [--force] [--registry k] [names...]`        | the cascade publish of `@leyyo/cli`             |
 
 `help` lists the commands. Publishing to npm (`--registry npm`) is the developer's own call.
+
+## Generate
+
+`leyyo generate <kind> <Name> [flags]` (`leyyo g`) writes a new file into the package of the
+current folder (at a monorepo root, `-w <workspace>` names one). The name may be written as
+`order-locked`, `OrderLocked` or `OrderLockedError`. Besides the file it adds, when they apply:
+
+- the export to `src/index.ts` (published components only), in the order of the paths;
+- the English text to `src/assets/i18n/en.json` under `<prefix>.error` (errors, validators);
+- a test, `test/<file>.test.ts`, numbered with the next free file number.
+
+It never overwrites: when a new file exists already, nothing is written. `--dry-run` only lists
+the files. The written files are formatted with the project's Prettier. A package the new code
+imports but the workspace does not depend on is reported with its `npm i` line. FQNs come from
+`src/fqn.ts` (`FQN.of('X')`), so every kind but `fqn` needs it first.
+
+| Kind         | Example                                                                          | Writes                                                                                 |
+| ------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `fqn`        | `g fqn com.acme.sales`                                                           | `src/fqn.ts` with `defineFqnScope`                                                     |
+| `error`      | `g error OrderLocked --parent conflict --params orderId:integer,lockedBy`        | `src/errors/order-locked.error.ts`; with params a typed constructor and getters        |
+| `dto`        | `g dto Order --fields id:integer,note:text?,size:integer=10 [--generic T]`       | `src/order.dto.ts`                                                                     |
+| `dto`        | `g dto UpdateOrder --from Order --partial` (or `--pick a,b`, `--omit a`)         | a DTO derived with `PartialType`, `PickType` or `OmitType`                             |
+| `config`     | `g config Orders --fields host:text,timeoutMs:integer=3000 --secret a --url b`   | `src/config/orders.config.ts`, prefix `ORDERS` (`--prefix` changes it)                 |
+| `validator`  | `g validator IsEven [--option integer] [-m "<message>"]`                         | `src/validators/is-even.ts` with `defineValidator`                                     |
+| `contract`   | `g contract Order [--routes list,one,create,update,remove] [--fields name:text]` | `src/order.api.ts` (`@HttpApi('/orders')`), its input DTOs and `OrderDto` when missing |
+| `controller` | `g controller Order` / `g controller Health --path /health`                      | `src/order.controller.ts`: serves `OrderApi`, or has its own path                      |
+| `remote`     | `g remote Order [--timeout 5000]`                                                | `src/order.remote.ts` of `OrderApi` and `OrderRemoteConfig` (`ORDER_REMOTE_BASE_URL`)  |
+
+Fields are `name:type`, `name:type?` (optional) or `name:type=default`; the type is a `@Field`
+expression (`text`, `integer`, `number`, `boolean`, `T[]`...). `--dir <folder in src>` puts the
+file elsewhere, `--doc "<text>"` sets its JSDoc. `leyyo generate help` lists the kinds.

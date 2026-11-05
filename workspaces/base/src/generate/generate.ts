@@ -1,0 +1,95 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DeveloperError } from '@leyyo/core';
+import type { Shell } from '../shell.ts';
+import { basicKinds } from './basic.kinds.ts';
+import { Draft, type GeneratedFile } from './draft.ts';
+import { httpKinds } from './http.kinds.ts';
+import type { Kind } from './kind.ts';
+import { Workspace } from './workspace.ts';
+
+const KINDS: Readonly<Record<string, Kind>> = { ...basicKinds, ...httpKinds };
+
+/** What `leyyo generate` did, or would do with `isDryRun`. */
+export interface GenerateResult {
+  /** The package it wrote into. */
+  readonly workspace: string;
+  readonly files: readonly GeneratedFile[];
+  /** Notes for the developer, e.g. a dependency the new code needs. */
+  readonly notes: readonly string[];
+}
+
+/** Options of `generate`. */
+export interface GenerateOptions {
+  /** The flags of the kind: `--parent conflict` → `parent: 'conflict'`. */
+  readonly flags?: Readonly<Record<string, string | undefined>>;
+  /** Only answers the files, writes nothing. */
+  readonly isDryRun?: boolean;
+  /** Formats the written files with the project's Prettier when it has one. */
+  readonly shell?: Shell;
+}
+
+/** The kinds of `leyyo generate` with their descriptions. */
+export function generateKinds(): Readonly<Record<string, string>> {
+  return Object.fromEntries(Object.entries(KINDS).map(([k, c]) => [k, c.description]));
+}
+
+/**
+ * Writes the files of a kind (`error`, `dto`, `config`, `validator`, `contract`, `controller`,
+ * `remote`, `fqn`) into the package of `pwd` (`-w` picks the workspace at a monorepo root): the
+ * file, its export in `src/index.ts` (published packages), its English text and a test. Nothing
+ * is overwritten: when a new file exists already, nothing is written at all.
+ * @throws {DeveloperError} `leyyo.cli.generate.unknown-kind`, `leyyo.cli.generate.no-name`,
+ * `leyyo.cli.generate.exists` and the errors of the kinds.
+ */
+export function generate(
+  pwd: string,
+  kind: string | undefined,
+  name: string | undefined,
+  options: GenerateOptions = {},
+): GenerateResult {
+  const generator = kind === undefined ? undefined : KINDS[kind];
+  if (generator === undefined) {
+    throw new DeveloperError(
+      'leyyo.cli.generate.unknown-kind',
+      `Unknown kind ${kind ?? '(none)'}; one of: ${Object.keys(KINDS).join(', ')}`,
+      { kind, kinds: Object.keys(KINDS) },
+    );
+  }
+  if (name === undefined || name.trim() === '') {
+    throw new DeveloperError(
+      'leyyo.cli.generate.no-name',
+      `leyyo generate ${kind ?? ''} needs a name`,
+    );
+  }
+  const flags = options.flags ?? {};
+  const workspace = Workspace.find(pwd, flags['workspace']);
+  const draft = new Draft();
+  const notes: string[] = [];
+  generator.run({ workspace, draft, name: name.trim(), options: flags, notes });
+  if (options.isDryRun !== true) {
+    draft.write();
+    try {
+      format(workspace.dir, draft.files, options.shell);
+    } catch {
+      notes.push('Prettier failed on the new files; run npm run fix');
+    }
+  }
+  return { workspace: workspace.name, files: draft.files, notes };
+}
+
+/** Formats the files with the Prettier of the project; skipped when it has none. */
+function format(dir: string, files: readonly GeneratedFile[], shell: Shell | undefined): void {
+  if (shell === undefined) {
+    return;
+  }
+  for (let at = dir; ; at = path.dirname(at)) {
+    if (fs.existsSync(path.join(at, 'node_modules', '.bin', 'prettier'))) {
+      shell.run('npx', ['prettier', '--write', ...files.map((f) => f.file)], at);
+      return;
+    }
+    if (path.dirname(at) === at) {
+      return;
+    }
+  }
+}
