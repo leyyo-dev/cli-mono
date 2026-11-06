@@ -24,6 +24,18 @@ const SUFFIXES: Readonly<Record<string, string>> = {
   contract: 'api',
 };
 
+/** The stereotypes given to classes; the others (`asl`) are definitions. */
+const CLASS_KINDS = new Set([
+  'service',
+  'dto',
+  'config',
+  'settings',
+  'error',
+  'controller',
+  'remote',
+  'contract',
+]);
+
 type Texts = Record<string, Record<string, string> | undefined>;
 
 function textsOf(dir: string): Texts | undefined {
@@ -75,9 +87,10 @@ function checkTexts(dir: string, manifest: Manifest): ManifestProblem[] {
 }
 
 /**
- * A file that holds one class of a stereotype with a suffix is named `<name>.<suffix>.ts`
- * (`g:fil.1.1`); a config section lives in `src/config` (`env.3.1`). A file holding several
- * classes of one kind (`errors.ts`) is left alone.
+ * A file whose one class has a stereotype with a suffix is named `<name>.<suffix>.ts`
+ * (`g:fil.1.1`); a class next to the main class of its file stays (`g:fil.1.4`), and a file of
+ * several classes of one kind (`errors.ts`) is left alone. A config section lives in `src/config`
+ * (`env.3.1`) in any case.
  */
 function checkFiles(manifest: Manifest): ManifestProblem[] {
   const byFile = new Map<string, ManifestEntry[]>();
@@ -86,6 +99,10 @@ function checkFiles(manifest: Manifest): ManifestProblem[] {
   }
   const problems: ManifestProblem[] = [];
   for (const [file, entries] of byFile) {
+    // Test helpers shipped with a package (`src/testing`) keep the names of their suites.
+    if (file.startsWith('src/testing/')) {
+      continue;
+    }
     const kinds = new Set(entries.map((e) => e.kind));
     for (const kind of kinds) {
       const suffix = SUFFIXES[kind];
@@ -94,7 +111,11 @@ function checkFiles(manifest: Manifest): ManifestProblem[] {
       if (suffix === undefined || main === undefined || ofKind.length > 1 || kinds.size > 1) {
         continue;
       }
-      if (!file.endsWith(`.${suffix}.ts`)) {
+      // A class of a role next to the main class of its file stays there (fil.1.4): only a file
+      // whose one class is this one (or, for a definition, a file without classes) is named by it.
+      const classes = manifest.classes[file] ?? 0;
+      const isAlone = CLASS_KINDS.has(kind) ? classes === 1 : classes === 0;
+      if (isAlone && !file.endsWith(`.${suffix}.ts`)) {
         problems.push({
           rule: 'g:fil.1.1',
           file,

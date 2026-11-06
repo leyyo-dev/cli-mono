@@ -106,6 +106,23 @@ class Extractor {
     }
   }
 
+  /** The number of classes of each source file. */
+  classes(): Record<string, number> {
+    return Object.fromEntries(
+      this._project
+        .getSourceFiles()
+        .map(
+          (f) =>
+            [
+              path.relative(this._dir, f.getFilePath()).split(path.sep).join('/'),
+              f.getClasses().length,
+            ] as const,
+        )
+        .filter(([, count]) => count > 0)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+  }
+
   run(): ManifestEntry[] {
     for (const file of this._project.getSourceFiles()) {
       for (const cls of file.getClasses()) {
@@ -544,10 +561,12 @@ export function readManifest(dir: string): Manifest {
     version?: string;
   };
   const fqnPrefix = prefixOf(dir);
+  const extractor = new Extractor(dir, fqnPrefix);
   return {
     version: 1,
     package: { name: json.name ?? path.basename(dir), version: json.version },
     fqnPrefix,
-    entries: new Extractor(dir, fqnPrefix).run(),
+    entries: extractor.run(),
+    classes: extractor.classes(),
   };
 }

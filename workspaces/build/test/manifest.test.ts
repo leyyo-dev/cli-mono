@@ -209,6 +209,7 @@ describe('[1.1] manifest', () => {
       package: { name: path.basename(dir), version: undefined },
       fqnPrefix: undefined,
       entries: [],
+      classes: {},
     });
   });
 });
@@ -255,6 +256,9 @@ describe('[1.3] checks', () => {
   it('[1.3.1] missing texts, file suffixes and the config folder', () => {
     const dir = makePackage({
       ...FILES,
+      // An error next to the main class of its file stays there (fil.1.4).
+      'container.ts':
+        "export class Container {}\n@ErrorDef({ fqn: FQN.of('ProviderError') })\nexport class ProviderError extends BaseError {}\n",
       'orders-config.ts':
         "@Config('com.acme.sales.MoreConfig', { prefix: 'MORE' })\nexport class MoreConfig {}\n",
       'assets/i18n/en.json': JSON.stringify({
@@ -269,6 +273,7 @@ describe('[1.3] checks', () => {
     ).toEqual(
       [
         'txt.1.5 src/assets/i18n/en.json no text for validator IsEven under "com.acme.sales.error"',
+        'txt.1.5 src/assets/i18n/en.json no text for error ProviderError under "com.acme.sales.error"',
         'txt.1.5 src/assets/i18n/en.json no text for OrderStatus values in-progress under "com.acme.sales.OrderStatus"',
         'txt.1.5 src/assets/i18n/en.json no text for PaymentMethod values card, bank under "com.acme.sales.PaymentMethod"',
         'g:fil.1.1 src/orders-config.ts the config MoreConfig lives in a file named *.config.ts',
