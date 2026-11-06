@@ -198,7 +198,7 @@ class Extractor {
         if (
           Node.isAwaitExpression(at) ||
           Node.isReturnStatement(at) ||
-          (Node.isCallExpression(at) && at.getExpression().getText().endsWith(".defer"))
+          (Node.isCallExpression(at) && at.getExpression().getText().endsWith('.defer'))
         ) {
           isWaited = true;
           break;
