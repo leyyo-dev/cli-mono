@@ -214,11 +214,19 @@ function checkPackage(
       }
     }
   }
-  if (type === 'x-js-component' && !(own['build'] ?? '').includes('tsconfig.esm.json')) {
+  // A package of `"type": "module"` builds ES modules already; the extra ESM build of
+  // g:npm.5.6.2.20 is for CommonJS packages.
+  const isCommonJs = json['type'] !== 'module';
+  if (
+    type === 'x-js-component' &&
+    isCommonJs &&
+    !(own['build'] ?? '').includes('tsconfig.esm.json')
+  ) {
     found.push({
       rule: 'cli.3.1',
       file,
-      message: 'an x-js-component adds its ESM build (tsc -p tsconfig.esm.json, g:npm.5.6.2.20)',
+      message:
+        'a CommonJS x-js-component adds its ESM build (tsc -p tsconfig.esm.json, g:npm.5.6.2.20)',
       isFixable: false,
     });
   }

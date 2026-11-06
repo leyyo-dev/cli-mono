@@ -120,7 +120,18 @@ describe('[7.1] doctor', () => {
       doctor(root)
         .problems.map((p) => p.rule)
         .sort(),
-    ).toEqual(['cli.3.1', 'g:key.2.5.1', 'one.1.2.1'].sort());
+    ).toEqual(['g:key.2.5.1', 'one.1.2.1'].sort());
+    // Only a CommonJS x-js-component needs the extra ESM build.
+    write(path.join(base, 'package.json'), {
+      ...json,
+      type: 'commonjs',
+      keywords: ['typescript', 'x-js-component', 'x-mr-child'],
+    });
+    expect(
+      doctor(root)
+        .problems.map((p) => p.rule)
+        .sort(),
+    ).toEqual(['cli.3.1', 'one.1.2.1']);
     write(path.join(base, 'package.json'), {
       ...json,
       name: '@leyyo/sales-types',
