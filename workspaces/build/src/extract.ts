@@ -16,6 +16,7 @@ import type {
   ManifestEntry,
   ManifestField,
   ManifestRoute,
+  ManifestHandler,
   ManifestHookImport,
   ManifestOperation,
   ManifestUsage,
@@ -27,6 +28,11 @@ const CLASS_KINDS: Readonly<Record<string, string>> = {
   Controller: 'controller',
   HttpApi: 'contract',
   GraphqlResolver: 'resolver',
+  Listener: 'listener',
+  Producer: 'producer',
+  Scheduler: 'scheduler',
+  WsController: 'ws-controller',
+  GrpcController: 'grpc-controller',
   Remote: 'remote',
   ErrorDef: 'error',
   Config: 'config',
@@ -42,6 +48,16 @@ const VERBS: Readonly<Record<string, string>> = {
   Delete: 'DELETE',
 };
 const HOOKS = ['OnBootstrap', 'OnReady', 'OnDrain', 'OnShutdown'];
+/** The method decorators of the transport hosts, by the kind of handler they make. */
+const HANDLER_KINDS: Readonly<Record<string, string>> = {
+  OnEvent: 'event',
+  Publish: 'publish',
+  OnMessage: 'message',
+  OnConnect: 'connect',
+  OnDisconnect: 'disconnect',
+  GrpcMethod: 'grpc',
+};
+
 /** The method decorators of a GraphQL resolver, by the kind of field they give. */
 const OPERATIONS: Readonly<Record<string, string>> = {
   GraphqlQuery: 'query',
@@ -382,6 +398,26 @@ class Extractor {
     });
   }
 
+  /** The handlers of a transport host, by the decorators of its methods. */
+  private _handlers(cls: ClassDeclaration): ManifestHandler[] {
+    return cls.getMethods().flatMap((m) => {
+      const input = m.getDecorator('Input')?.getArguments()[0]?.getText();
+      return m.getDecorators().flatMap((d) => {
+        const kind = HANDLER_KINDS[d.getName()];
+        if (kind === undefined) {
+          return [];
+        }
+        const args = d
+          .getArguments()
+          .map((a) => stringOf(a))
+          .filter((a) => a !== undefined);
+        // `@OnEvent('a.b', 'c.d')` listens to several topics; the others name one or none.
+        const names = kind === 'event' ? args : [args[0] ?? ''];
+        return names.map((name) => ({ member: m.getName(), kind, name, input }));
+      });
+    });
+  }
+
   private _operations(cls: ClassDeclaration): ManifestOperation[] {
     return cls.getMethods().flatMap((m) => {
       const decorator = m.getDecorators().find((d) => OPERATIONS[d.getName()] !== undefined);
@@ -429,6 +465,11 @@ class Extractor {
           'contract',
           'controller',
           'resolver',
+          'listener',
+          'producer',
+          'scheduler',
+          'ws-controller',
+          'grpc-controller',
           'remote',
           'overrider',
         ].find((k) => kinds.includes(k)) ??
@@ -500,6 +541,25 @@ class Extractor {
       case 'remote':
         entry = { ...entry, ...(parent === undefined ? {} : { contract: parent }) };
         break;
+      case 'listener':
+      case 'producer':
+      case 'ws-controller':
+        entry = { ...entry, handlers: this._handlers(cls) };
+        break;
+      case 'scheduler': {
+        const pattern = stringOf(propOf(decorator('Scheduler')?.getArguments()[0], 'pattern'));
+        entry = { ...entry, ...(pattern === undefined ? {} : { pattern }) };
+        break;
+      }
+      case 'grpc-controller': {
+        const service = decorator('GrpcController')?.getArguments()[0]?.getText();
+        entry = {
+          ...entry,
+          ...(service === undefined ? {} : { service }),
+          handlers: this._handlers(cls),
+        };
+        break;
+      }
       case 'resolver': {
         const type = decorator('GraphqlResolver')?.getArguments()[0]?.getText();
         entry = {

@@ -22,10 +22,22 @@ const SUFFIXES: Readonly<Record<string, string>> = {
   controller: 'controller',
   remote: 'remote',
   contract: 'api',
+  resolver: 'resolver',
+  listener: 'listener',
+  producer: 'producer',
+  scheduler: 'scheduler',
+  'ws-controller': 'socket',
+  'grpc-controller': 'grpc',
 };
 
 /** The stereotypes given to classes; the others (`asl`) are definitions. */
 const CLASS_KINDS = new Set([
+  'resolver',
+  'listener',
+  'producer',
+  'scheduler',
+  'ws-controller',
+  'grpc-controller',
   'service',
   'dto',
   'config',
@@ -143,10 +155,35 @@ function checkHookImports(manifest: Manifest): ManifestProblem[] {
   }));
 }
 
+/** A topic (`g:nam.9.1`): `<domain>.<event-name>`, kebab-case segments; `.dlq` only the library makes. */
+const TOPIC = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
+
+/** The topics listeners and producers name follow `nam.9`. */
+function checkTopics(manifest: Manifest): ManifestProblem[] {
+  return manifest.entries.flatMap((e) =>
+    (e.handlers ?? [])
+      .filter(
+        (h) =>
+          (h.kind === 'event' || h.kind === 'publish') &&
+          (!TOPIC.test(h.name) || h.name.endsWith('.dlq')),
+      )
+      .map((h) => ({
+        rule: 'g:nam.9.1',
+        file: e.file,
+        message: `the topic '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case (and never .dlq)`,
+      })),
+  );
+}
+
 /**
  * The problems a manifest shows: missing texts, file names that do not fit the stereotype and
  * imports of hooks nothing waits for.
  */
 export function manifestProblems(dir: string, manifest: Manifest): ManifestProblem[] {
-  return [...checkTexts(dir, manifest), ...checkFiles(manifest), ...checkHookImports(manifest)];
+  return [
+    ...checkTexts(dir, manifest),
+    ...checkFiles(manifest),
+    ...checkHookImports(manifest),
+    ...checkTopics(manifest),
+  ];
 }

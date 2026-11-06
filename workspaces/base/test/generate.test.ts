@@ -283,6 +283,11 @@ describe('[4.1] generate', () => {
       'controller',
       'remote',
       'resource',
+      'listener',
+      'producer',
+      'scheduler',
+      'socket',
+      'grpc',
       'resolver',
       'test',
       'workspace',
@@ -613,5 +618,87 @@ describe('[4.1] generate', () => {
     expect(keyOf(errorOf(() => generate(dir, 'resolver', 'x', { flags: { type: 'NoDto' } })))).toBe(
       'leyyo.cli.generate.not-found',
     );
+  });
+
+  it('[4.1.24] listener and producer of broker events', () => {
+    const dir = makePackage();
+    const result = generate(dir, 'listener', 'Order', {
+      flags: {
+        events: 'orders.order-created,orders.order-paid',
+        dto: 'OrderCreated',
+        purpose: 'billing',
+      },
+    });
+    expect(result.notes).toContain(
+      'add the dependency @leyyo/broker: npm i @leyyo/broker -w @acme/sales',
+    );
+    const listener = read(dir, 'src/order.listener.ts');
+    expect(listener).toContain("import { Listener, OnEvent } from '@leyyo/broker';");
+    expect(listener).toContain("import { OrderCreatedDto } from './order-created.dto.ts';");
+    expect(listener).toContain("@Listener({ purpose: 'billing' })");
+    expect(listener).toContain(
+      "  @OnEvent('orders.order-paid')\n  @Input(OrderCreatedDto)\n  orderPaid(): Promise<void> {",
+    );
+    expect(read(dir, 'test/order.listener.test.ts')).toContain(".toBe('listener');");
+    generate(dir, 'producer', 'Order', {
+      flags: { events: 'orders.order-created', dto: 'OrderCreated', broker: 'main' },
+    });
+    const producer = read(dir, 'src/order.producer.ts');
+    expect(producer).toContain("@Producer({ broker: 'main' })");
+    expect(producer).toContain(
+      '  orderCreated(data: OrderCreatedDto, options?: ProduceOptions): Promise<void> {\n    return published(data, options);',
+    );
+    generate(dir, 'producer', 'Audit', { flags: { events: 'audit.entry-written' } });
+    expect(read(dir, 'src/audit.producer.ts')).toContain(
+      'entryWritten(data: unknown, options?: ProduceOptions)',
+    );
+    expect(keyOf(errorOf(() => generate(dir, 'listener', 'X')))).toBe(
+      'leyyo.cli.generate.no-events',
+    );
+    expect(
+      keyOf(errorOf(() => generate(dir, 'listener', 'Y', { flags: { events: 'OrderCreated' } }))),
+    ).toBe('leyyo.cli.generate.invalid-value');
+    expect(
+      keyOf(errorOf(() => generate(dir, 'producer', 'Z', { flags: { events: 'orders.x.dlq' } }))),
+    ).toBe('leyyo.cli.generate.invalid-value');
+  });
+
+  it('[4.1.25] scheduler, socket and grpc', () => {
+    const dir = makePackage();
+    generate(dir, 'scheduler', 'Invoice', { flags: { pattern: '0 3 * * *', 'on-start': 'true' } });
+    const job = read(dir, 'src/invoice.scheduler.ts');
+    expect(job).toContain("@Scheduler({ pattern: '0 3 * * *', shouldRunOnStart: true })");
+    expect(job).toContain('export class InvoiceScheduler extends BaseScheduler {');
+    expect(job).toContain('  override run(): Promise<SchedulerResult> {');
+    generate(dir, 'socket', 'Order', { flags: { messages: 'orders.create', connect: 'true' } });
+    const socket = read(dir, 'src/order.socket.ts');
+    expect(socket).toContain(
+      "import { OnConnect, OnMessage, WsController } from '@leyyo/websocket';",
+    );
+    expect(socket).toContain("  @OnMessage('orders.create')\n  create(): Promise<unknown> {");
+    expect(socket).toContain('  @OnConnect()\n  connected(): Promise<void> {');
+    expect(read(dir, 'test/order.socket.test.ts')).toContain(".toBe('ws-controller');");
+    generate(dir, 'socket', 'Empty');
+    expect(read(dir, 'src/empty.socket.ts')).toContain('export class EmptySocket {}');
+    const result = generate(dir, 'grpc', 'Order', {
+      flags: { service: 'OrderService', from: 'gen/order_pb.ts', methods: 'getOrder' },
+    });
+    expect(result.notes).toContain(
+      'gen/order_pb.ts is not in src yet; generate it from the .proto (buf generate)',
+    );
+    const grpc = read(dir, 'src/order.grpc.ts');
+    expect(grpc).toContain("import { OrderService } from './gen/order_pb.ts';");
+    expect(grpc).toContain('@GrpcController(OrderService)\nexport class OrderGrpc {');
+    expect(grpc).toContain("  @GrpcMethod('getOrder')\n  getOrder(): Promise<unknown> {");
+    expect(keyOf(errorOf(() => generate(dir, 'grpc', 'X')))).toBe('leyyo.cli.generate.no-service');
+    expect(
+      keyOf(
+        errorOf(() =>
+          generate(dir, 'grpc', 'Y', {
+            flags: { service: 'S', from: 'a.ts', methods: 'get-order' },
+          }),
+        ),
+      ),
+    ).toBe('leyyo.cli.generate.invalid-value');
   });
 });

@@ -22,6 +22,10 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   routes: ['contract', 'controller'],
   controllers: ['controller'],
   resolvers: ['resolver'],
+  events: ['listener', 'producer'],
+  schedulers: ['scheduler'],
+  sockets: ['ws-controller'],
+  grpc: ['grpc-controller'],
   remotes: ['remote'],
   services: ['service'],
   providers: ['provider', 'area'],
@@ -70,6 +74,20 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         r.input ?? '',
         r.output ?? '',
       ]);
+    case 'events':
+      return (e.handlers ?? []).map((h) => [
+        pkg,
+        h.kind === 'publish' ? 'publish' : 'listen',
+        h.name,
+        `${e.name}.${h.member}`,
+        h.input ?? '',
+      ]);
+    case 'schedulers':
+      return [[pkg, e.name, e.pattern ?? '', where(e)]];
+    case 'sockets':
+      return (e.handlers ?? []).map((h) => [pkg, h.kind, h.name, `${e.name}.${h.member}`]);
+    case 'grpc':
+      return (e.handlers ?? []).map((h) => [pkg, e.service ?? '', h.name, `${e.name}.${h.member}`]);
     case 'resolvers':
       return (e.operations ?? []).map((o) => [
         pkg,
@@ -108,6 +126,10 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   routes: ['package', 'method', 'path', 'handler', 'input', 'output'],
   controllers: ['package', 'controller', 'contract / path', 'file'],
   resolvers: ['package', 'kind', 'field', 'resolver', 'input', 'output', 'batch'],
+  events: ['package', 'direction', 'topic', 'handler', 'input'],
+  schedulers: ['package', 'scheduler', 'pattern', 'file'],
+  sockets: ['package', 'kind', 'message', 'handler'],
+  grpc: ['package', 'service', 'method', 'handler'],
   remotes: ['package', 'remote', 'contract', 'file'],
   providers: ['package', 'kind', 'name', 'area', 'file'],
   decorators: ['package', 'decorator', 'targets', 'repeat', 'fqn'],

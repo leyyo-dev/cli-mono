@@ -1,0 +1,96 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { listOf, manifestProblems, readManifest } from '@leyyo/build';
+
+/** A package with the given files under `src`. */
+function makePackage(files: Readonly<Record<string, string>>): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-transport-'));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: '@acme/sales' }));
+  for (const [file, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, 'src', file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', file), content);
+  }
+  return dir;
+}
+
+const FILES: Readonly<Record<string, string>> = {
+  'order.listener.ts': `
+@Listener({ purpose: 'billing' })
+export class OrderListener {
+  @OnEvent('orders.order-created', 'orders.order-paid') @Input(OrderDto) changed(): Promise<void> { return x(); }
+}
+`,
+  'order.producer.ts': `
+@Producer()
+export class OrderProducer {
+  @Publish('orders.order-created') @Input(OrderDto) created(d: OrderDto): Promise<void> { return published(d); }
+  @Publish('Orders_Bad') bad(d: unknown): Promise<void> { return published(d); }
+}
+`,
+  'invoice.scheduler.ts':
+    "@Scheduler({ pattern: '0 3 * * *' })\nexport class InvoiceScheduler extends BaseScheduler {}\n",
+  'order.ts': `
+@WsController()
+export class OrderSocket {
+  @OnMessage('orders.create') create(): Promise<unknown> { return x(); }
+  @OnConnect() connected(): Promise<void> { return x(); }
+}
+`,
+  'order.grpc.ts':
+    "@GrpcController(OrderService)\nexport class OrderGrpc {\n  @GrpcMethod('getOrder') getOrder(): Promise<unknown> { return x(); }\n}\n",
+};
+
+describe('[7.1] transport hosts', () => {
+  it('[7.1.1] the manifest reads listeners, producers, schedulers, WebSocket and gRPC controllers', () => {
+    const manifest = readManifest(makePackage(FILES));
+    const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
+    expect(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort()).toEqual([
+      'grpc-controller OrderGrpc',
+      'listener OrderListener',
+      'producer OrderProducer',
+      'scheduler InvoiceScheduler',
+      'ws-controller OrderSocket',
+    ]);
+    expect(byName['OrderListener']?.handlers).toEqual([
+      { member: 'changed', kind: 'event', name: 'orders.order-created', input: 'OrderDto' },
+      { member: 'changed', kind: 'event', name: 'orders.order-paid', input: 'OrderDto' },
+    ]);
+    expect(byName['InvoiceScheduler']?.pattern).toBe('0 3 * * *');
+    expect(byName['OrderGrpc']).toMatchObject({
+      service: 'OrderService',
+      handlers: [{ member: 'getOrder', kind: 'grpc', name: 'getOrder', input: undefined }],
+    });
+    expect(byName['OrderSocket']?.handlers?.map((h) => `${h.kind}:${h.name}`)).toEqual([
+      'message:orders.create',
+      'connect:',
+    ]);
+  });
+
+  it('[7.1.2] listings of events, schedulers, sockets and gRPC methods', () => {
+    const manifest = readManifest(makePackage(FILES));
+    expect(listOf('events', [manifest])?.rows.map((r) => r.slice(1, 4).join(' '))).toEqual([
+      'listen orders.order-created OrderListener.changed',
+      'listen orders.order-paid OrderListener.changed',
+      'publish orders.order-created OrderProducer.created',
+      'publish Orders_Bad OrderProducer.bad',
+    ]);
+    expect(listOf('schedulers', [manifest])?.rows).toEqual([
+      ['@acme/sales', 'InvoiceScheduler', '0 3 * * *', 'src/invoice.scheduler.ts:1'],
+    ]);
+    expect(listOf('sockets', [manifest])?.rows.map((r) => r[1])).toEqual(['message', 'connect']);
+    expect(listOf('grpc', [manifest])?.rows).toEqual([
+      ['@acme/sales', 'OrderService', 'getOrder', 'OrderGrpc.getOrder'],
+    ]);
+  });
+
+  it('[7.1.3] topics follow nam.9 and the files their stereotype', () => {
+    const dir = makePackage(FILES);
+    expect(
+      manifestProblems(dir, readManifest(dir))
+        .map((p) => `${p.rule} ${p.file}`)
+        .sort(),
+    ).toEqual(['g:fil.1.1 src/order.ts', 'g:nam.9.1 src/order.producer.ts']);
+  });
+});

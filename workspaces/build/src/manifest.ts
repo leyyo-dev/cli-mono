@@ -44,6 +44,18 @@ export interface ManifestOperation {
   readonly output: string | undefined;
 }
 
+/** A handler of a transport host: an event it listens to or publishes, a message, a gRPC method. */
+export interface ManifestHandler {
+  /** The method of the class. */
+  readonly member: string;
+  /** `event` (listened), `publish`, `message`, `connect`, `disconnect` or `grpc`. */
+  readonly kind: string;
+  /** The topic, the message type or the gRPC method; empty for `connect` and `disconnect`. */
+  readonly name: string;
+  /** The DTO of `@Input`, when it has one. */
+  readonly input: string | undefined;
+}
+
 /** One thing the package defines: a class with a role, or a definition (`defineX`). */
 export interface ManifestEntry {
   /** The stereotype: `error`, `dto`, `config`, `literal`, `contract`, `provider`... */
@@ -72,6 +84,12 @@ export interface ManifestEntry {
   /** The path of a contract or of a controller without one. */
   readonly path?: string;
   readonly routes?: readonly ManifestRoute[];
+  /** The handlers of a listener, producer, WebSocket or gRPC controller. */
+  readonly handlers?: readonly ManifestHandler[];
+  /** The pattern of a scheduler (`0 3 * * *`), when it is written as a string. */
+  readonly pattern?: string;
+  /** The generated gRPC service a gRPC controller serves. */
+  readonly service?: string;
   /** The type a GraphQL resolver gives fields of (`@GraphqlResolver(OrderDto)`). */
   readonly graphqlType?: string;
   /** The fields of a GraphQL resolver. */

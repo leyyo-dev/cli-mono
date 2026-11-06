@@ -8,6 +8,7 @@ import { Draft, type GeneratedFile } from './draft.ts';
 import { graphqlKinds } from './graphql.kinds.ts';
 import { httpKinds } from './http.kinds.ts';
 import { projectKinds } from './project.kinds.ts';
+import { transportKinds } from './transport.kinds.ts';
 import type { Kind } from './kind.ts';
 import { valueKinds } from './value.kinds.ts';
 import { Workspace } from './workspace.ts';
@@ -17,6 +18,7 @@ const KINDS: Readonly<Record<string, Kind>> = {
   ...valueKinds,
   ...defineKinds,
   ...httpKinds,
+  ...transportKinds,
   ...graphqlKinds,
   ...projectKinds,
 };
