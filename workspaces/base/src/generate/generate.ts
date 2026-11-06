@@ -6,9 +6,10 @@ import { basicKinds } from './basic.kinds.ts';
 import { Draft, type GeneratedFile } from './draft.ts';
 import { httpKinds } from './http.kinds.ts';
 import type { Kind } from './kind.ts';
+import { valueKinds } from './value.kinds.ts';
 import { Workspace } from './workspace.ts';
 
-const KINDS: Readonly<Record<string, Kind>> = { ...basicKinds, ...httpKinds };
+const KINDS: Readonly<Record<string, Kind>> = { ...basicKinds, ...valueKinds, ...httpKinds };
 
 /** What `leyyo generate` did, or would do with `isDryRun`. */
 export interface GenerateResult {
@@ -35,8 +36,8 @@ export function generateKinds(): Readonly<Record<string, string>> {
 }
 
 /**
- * Writes the files of a kind (`error`, `dto`, `config`, `validator`, `contract`, `controller`,
- * `remote`, `fqn`) into the package of `pwd` (`-w` picks the workspace at a monorepo root): the
+ * Writes the files of a kind (`fqn`, `error`, `dto`, `config`, `validator`, `literal`, `asl`,
+ * `contract`, `controller`, `remote`) into the package of `pwd` (`-w` picks the workspace at a monorepo root): the
  * file, its export in `src/index.ts` (published packages), its English text and a test. Nothing
  * is overwritten: when a new file exists already, nothing is written at all.
  * @throws {DeveloperError} `leyyo.cli.generate.unknown-kind`, `leyyo.cli.generate.no-name`,
@@ -85,7 +86,11 @@ function format(dir: string, files: readonly GeneratedFile[], shell: Shell | und
   }
   for (let at = dir; ; at = path.dirname(at)) {
     if (fs.existsSync(path.join(at, 'node_modules', '.bin', 'prettier'))) {
-      shell.run('npx', ['prettier', '--write', ...files.map((f) => f.file)], at);
+      shell.run(
+        'npx',
+        ['prettier', '--write', '--log-level=warn', ...files.map((f) => f.file)],
+        at,
+      );
       return;
     }
     if (path.dirname(at) === at) {

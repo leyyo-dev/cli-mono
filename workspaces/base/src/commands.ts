@@ -47,6 +47,10 @@ const VALUE_FLAGS = new Set([
   'path',
   'option',
   'timeout',
+  'values',
+  'set-once',
+  'pii',
+  'propagate',
 ]);
 
 /** Where a command runs: the folder, the shell, and the cluster and project when it needs them. */

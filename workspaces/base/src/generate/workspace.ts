@@ -154,19 +154,33 @@ export class Workspace {
     return this.isPublished ? this.name : this.specifier(test, file);
   }
 
-  /** Adds `export { names } from './file.ts';` to `src/index.ts`, in the order of the paths. */
+  /**
+   * Adds `export { names } from './file.ts';` to `src/index.ts`, in the order of the paths; names
+   * of a file it exports already join that line. A type is written `type X`.
+   */
   addExport(draft: Draft, file: string, names: readonly string[]): void {
     if (!this.isPublished) {
       return;
     }
     const index = this.src('index.ts');
-    const line = `export { ${names.join(', ')} } from '${this.specifier(index, file)}';`;
+    const from = this.specifier(index, file);
     draft.edit(index, (current) => {
       const lines = (current ?? '').split('\n');
       if (lines.at(-1) === '') {
         lines.pop();
       }
-      const at = lines.findIndex((l) => l.startsWith('export ') && fromOf(l) > fromOf(line));
+      const same = lines.findIndex((l) => l.startsWith('export ') && fromOf(l) === from);
+      if (same !== -1) {
+        const old = /\{([^}]*)\}/.exec(lines[same] ?? '')?.[1] ?? '';
+        const all = new Set([...old.split(',').map((n) => n.trim()), ...names]);
+        lines[same] = exportLine(
+          [...all].filter((n) => n !== ''),
+          from,
+        );
+        return `${lines.join('\n')}\n`;
+      }
+      const line = exportLine(names, from);
+      const at = lines.findIndex((l) => l.startsWith('export ') && fromOf(l) > from);
       const last = lines.findLastIndex((l) => l.startsWith('export '));
       if (at !== -1 || last !== -1) {
         lines.splice(at !== -1 ? at : last + 1, 0, line);
@@ -181,16 +195,42 @@ export class Workspace {
     });
   }
 
-  /** Adds an English text to `src/assets/i18n/en.json`: `key` of the root key `root` (`txt`). */
-  addText(draft: Draft, root: string, key: string, text: string): void {
+  /**
+   * Adds a side-effect import (`import './literals.ts';`) to `src/index.ts` of a published
+   * package, after its other side-effect imports, unless it is there.
+   */
+  addSideImport(draft: Draft, file: string): void {
+    if (!this.isPublished) {
+      return;
+    }
+    const index = this.src('index.ts');
+    const line = `import '${this.specifier(index, file)}';`;
+    draft.edit(index, (current) => {
+      const lines = (current ?? '').split('\n');
+      if (lines.includes(line)) {
+        return current ?? '';
+      }
+      const last = lines.findLastIndex((l) => /^import '[^']+';$/.test(l));
+      lines.splice(last + 1, 0, line);
+      return lines.join('\n');
+    });
+  }
+
+  /**
+   * Adds an English text to `src/assets/i18n/en.json`: `key` of the root key `root` (`txt`); the
+   * keys of the root are sorted unless `isSorted` is `false` (the values of a literal keep their
+   * order).
+   */
+  addText(draft: Draft, root: string, key: string, text: string, isSorted = true): void {
     draft.edit(this.src('assets', 'i18n', 'en.json'), (current) => {
       const texts = (current === undefined ? {} : JSON.parse(current)) as Record<
         string,
         Record<string, string> | undefined
       >;
       const entity = { ...texts[root], [key]: text };
+      const entries = Object.entries(entity);
       texts[root] = Object.fromEntries(
-        Object.entries(entity).sort(([a], [b]) => a.localeCompare(b)),
+        isSorted ? entries.sort(([a], [b]) => a.localeCompare(b)) : entries,
       );
       return `${JSON.stringify(texts, null, 2)}\n`;
     });
@@ -214,6 +254,13 @@ export class Workspace {
     }
     return highest + 1;
   }
+}
+
+/** `export { a, type B } from './x.ts';`, the names in order (a type by its name). */
+function exportLine(names: readonly string[], from: string): string {
+  const key = (name: string): string => name.replace(/^type\s+/, '');
+  const sorted = [...names].sort((a, b) => key(a).localeCompare(key(b), 'en'));
+  return `export { ${sorted.join(', ')} } from '${from}';`;
 }
 
 /** The path of an `export ... from '...'` line, to keep the exports in order. */

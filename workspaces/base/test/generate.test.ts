@@ -262,9 +262,116 @@ describe('[4.1] generate', () => {
       'dto',
       'config',
       'validator',
+      'literal',
+      'asl',
       'contract',
       'controller',
       'remote',
     ]);
+  });
+
+  it('[4.1.12] literal: its own file, the registration, the texts in value order and a test', () => {
+    const dir = makePackage();
+    generate(dir, 'literal', 'order-status', { flags: { values: 'draft,in-progress,closed' } });
+    expect(read(dir, 'src/order-status.ts')).toBe(
+      [
+        '// samet-define:literal',
+        "const ITEMS = ['draft', 'in-progress', 'closed'] as const;",
+        '/** Order status. */',
+        'export type OrderStatus = (typeof ITEMS)[number];',
+        '/** Every value of `OrderStatus`. */',
+        'export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;',
+        '',
+      ].join('\n'),
+    );
+    expect(read(dir, 'src/literals.ts')).toContain(
+      "defineLiteral(OrderStatusItems, FQN.of('OrderStatus'));",
+    );
+    expect(read(dir, 'src/index.ts')).toBe(
+      [
+        "import './guard.ts';",
+        "import './literals.ts';",
+        '',
+        "export { type OrderStatus, OrderStatusItems } from './order-status.ts';",
+        '',
+      ].join('\n'),
+    );
+    const texts = JSON.parse(read(dir, 'src/assets/i18n/en.json')) as Record<string, object>;
+    expect(Object.keys(texts['com.acme.sales.OrderStatus'] ?? {})).toEqual([
+      'draft',
+      'in-progress',
+      'closed',
+    ]);
+    expect(read(dir, 'test/order-status.test.ts')).toContain(
+      "expect(getFqn(OrderStatusItems)).toBe('com.acme.sales.OrderStatus');",
+    );
+  });
+
+  it('[4.1.13] literal --no-type: lists in src/constants.ts, one import and one export line', () => {
+    const dir = makePackage();
+    generate(dir, 'literal', 'Priority', { flags: { values: 'low,high', 'no-type': 'true' } });
+    generate(dir, 'literal', 'Channel', { flags: { values: 'web,mobile', 'no-type': 'true' } });
+    const constants = read(dir, 'src/constants.ts');
+    expect(constants).toContain("export const PriorityItems = ['low', 'high'] as const;");
+    expect(constants.split('// samet-define:literal')).toHaveLength(3);
+    expect(read(dir, 'src/literals.ts')).toContain(
+      "import { ChannelItems, PriorityItems } from './constants.ts';",
+    );
+    expect(read(dir, 'src/index.ts')).toContain(
+      "export { ChannelItems, PriorityItems } from './constants.ts';",
+    );
+    expect(
+      keyOf(
+        errorOf(() =>
+          generate(dir, 'literal', 'Priority', { flags: { values: 'a', 'no-type': 'true' } }),
+        ),
+      ),
+    ).toBe('leyyo.cli.generate.exists');
+    expect(
+      keyOf(errorOf(() => generate(dir, 'literal', 'Size', { flags: { values: 'Big' } }))),
+    ).toBe('leyyo.cli.generate.invalid-value');
+    expect(keyOf(errorOf(() => generate(dir, 'literal', 'Size')))).toBe(
+      'leyyo.cli.generate.no-values',
+    );
+  });
+
+  it('[4.1.14] literal in an app: the test loads literals.ts and a note asks for its import', () => {
+    const dir = makePackage(['x-bare-app']);
+    const result = generate(dir, 'literal', 'Mode', { flags: { values: 'on,off' } });
+    expect(result.notes).toEqual([
+      "import './literals.ts' once from the entry point of @acme/sales",
+    ]);
+    const test = read(dir, 'test/mode.test.ts');
+    expect(test).toContain("import '../src/literals.ts';");
+    expect(test).toContain("import { ModeItems } from '../src/mode.ts';");
+    expect(generate(dir, 'literal', 'Kind', { flags: { values: 'a' } }).notes).toEqual([]);
+  });
+
+  it('[4.1.15] asl: the interface and the rules of each field', () => {
+    const dir = makePackage();
+    generate(dir, 'asl', 'SalesCtx', {
+      flags: {
+        fields: 'tenantId,userId,locale:text=tr,roles:text[]',
+        'set-once': 'tenantId,userId',
+        pii: 'userId',
+        propagate: 'locale',
+      },
+    });
+    const code = read(dir, 'src/sales.ctx.ts');
+    expect(code).toContain('export interface SalesCtx {');
+    expect(code).toContain('  roles: string[];');
+    expect(code).toContain(
+      "export const salesCtx = defineAslRules<SalesCtx>(FQN.of('SalesCtx'), {",
+    );
+    expect(code).toContain("  tenantId: { type: 'text', setOnce: true },");
+    expect(code).toContain("  userId: { type: 'text', setOnce: true, pii: true },");
+    expect(code).toContain("  locale: { type: 'text', default: 'tr', propagate: true },");
+    expect(code).toContain("  roles: 'text[]',");
+    expect(read(dir, 'src/index.ts')).toContain(
+      "export { salesCtx, type SalesCtx } from './sales.ctx.ts';",
+    );
+    expect(keyOf(errorOf(() => generate(dir, 'asl', 'Billing')))).toBe(
+      'leyyo.cli.generate.no-fields',
+    );
   });
 });

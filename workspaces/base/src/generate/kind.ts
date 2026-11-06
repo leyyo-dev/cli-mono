@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { Draft } from './draft.ts';
+import { sentenceOf } from './names.ts';
 import type { Workspace } from './workspace.ts';
 
 /** What a kind of `leyyo generate` gets: where to write, the name and the flags. */
@@ -36,7 +37,8 @@ export function needs(input: KindInput, name: string): void {
 
 /**
  * Drafts the test of a generated file, `test/<file>.test.ts`, as one suite with the next free
- * number: `cases` are `[title, body lines]`.
+ * number: `cases` are `[title, body lines]`. In `imports`, `<self>` is where the test imports
+ * the file from (the package name or its path) and `<rel:/abs/path>` the path of another file.
  */
 export function addTest(
   input: KindInput,
@@ -45,10 +47,11 @@ export function addTest(
   imports: readonly string[],
   cases: readonly (readonly [string, readonly string[]])[],
   preamble: readonly string[] = [],
+  testName = path.basename(file, '.ts'),
 ): void {
   const { workspace, draft } = input;
   const number = String(workspace.nextTestNumber(draft));
-  const test = path.join(workspace.dir, 'test', `${path.basename(file, '.ts')}.test.ts`);
+  const test = path.join(workspace.dir, 'test', `${testName}.test.ts`);
   const body = cases.map(([name, lines], index) =>
     [
       `  it('[${number}.1.${String(index + 1)}] ${name}', () => {`,
@@ -58,7 +61,11 @@ export function addTest(
   );
   const lines = [
     `import { describe, expect, it } from 'vitest';`,
-    ...imports.map((i) => i.replace('<self>', workspace.testSpecifier(test, file))),
+    ...imports.map((i) =>
+      i
+        .replace('<self>', workspace.testSpecifier(test, file))
+        .replace(/<rel:([^>]+)>/, (_, target: string) => workspace.specifier(test, target)),
+    ),
     '',
     ...(preamble.length > 0 ? [...preamble, ''] : []),
     `describe('[${number}.1] ${title}', () => {`,
@@ -67,4 +74,19 @@ export function addTest(
     '',
   ];
   draft.create(test, lines.join('\n'));
+}
+
+/** The import of `src/fqn.ts` in a file. */
+export function fqnImport(input: KindInput, file: string): string {
+  return `import { FQN } from '${input.workspace.specifier(file, input.workspace.src('fqn.ts'))}';`;
+}
+
+/** A JSDoc line: the given text, or a sentence made of the words. */
+export function docOf(input: KindInput, words: readonly string[]): string {
+  return input.options['doc'] ?? `${sentenceOf(words)}.`;
+}
+
+/** The root key of the error texts of the package (`txt.1.2`): `<prefix>.error`. */
+export function errorRoot(input: KindInput): string {
+  return `${input.workspace.fqnPrefix(input.draft)}.error`;
 }

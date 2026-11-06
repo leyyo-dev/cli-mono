@@ -1,7 +1,15 @@
 import path from 'node:path';
 import { defineFqnScope, DeveloperError } from '@leyyo/core';
 import { fieldLine, parseFields, sampleOf } from './fields.ts';
-import { addTest, folderOf, type Kind, type KindInput } from './kind.ts';
+import {
+  addTest,
+  docOf,
+  errorRoot,
+  folderOf,
+  fqnImport,
+  type Kind,
+  type KindInput,
+} from './kind.ts';
 import { baseWordsOf, kebabOf, pascalOf, sentenceOf, upperSnakeOf, wordsOf } from './names.ts';
 
 /** The error classes of `@leyyo/core` a generated error may extend (`--parent conflict`). */
@@ -30,21 +38,6 @@ const PARENTS = new Set([
   'ServiceUnavailableError',
   'GatewayTimeoutError',
 ]);
-
-/** The import of `src/fqn.ts` in a file. */
-function fqnImport(input: KindInput, file: string): string {
-  return `import { FQN } from '${input.workspace.specifier(file, input.workspace.src('fqn.ts'))}';`;
-}
-
-/** A JSDoc line: the given text, or a sentence made of the words. */
-function docOf(input: KindInput, words: readonly string[]): string {
-  return input.options['doc'] ?? `${sentenceOf(words)}.`;
-}
-
-/** The root key of the error texts of the package (`txt.1.2`): `<prefix>.error`. */
-function errorRoot(input: KindInput): string {
-  return `${input.workspace.fqnPrefix(input.draft)}.error`;
-}
 
 /** `src/fqn.ts`: `leyyo generate fqn com.acme.sales`. */
 const fqn: Kind = {
