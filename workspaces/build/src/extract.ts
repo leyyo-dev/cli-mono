@@ -17,6 +17,7 @@ import type {
   ManifestField,
   ManifestRoute,
   ManifestHookImport,
+  ManifestOperation,
   ManifestUsage,
 } from './manifest.ts';
 
@@ -25,6 +26,7 @@ const CLASS_KINDS: Readonly<Record<string, string>> = {
   Injectable: 'service',
   Controller: 'controller',
   HttpApi: 'contract',
+  GraphqlResolver: 'resolver',
   Remote: 'remote',
   ErrorDef: 'error',
   Config: 'config',
@@ -40,6 +42,12 @@ const VERBS: Readonly<Record<string, string>> = {
   Delete: 'DELETE',
 };
 const HOOKS = ['OnBootstrap', 'OnReady', 'OnDrain', 'OnShutdown'];
+/** The method decorators of a GraphQL resolver, by the kind of field they give. */
+const OPERATIONS: Readonly<Record<string, string>> = {
+  GraphqlQuery: 'query',
+  GraphqlMutation: 'mutation',
+  GraphqlField: 'field',
+};
 /** Definers whose first argument is an object with an `fqn`. */
 const SPEC_DEFINERS: Readonly<Record<string, string>> = {
   defineValidator: 'validator',
@@ -374,6 +382,30 @@ class Extractor {
     });
   }
 
+  private _operations(cls: ClassDeclaration): ManifestOperation[] {
+    return cls.getMethods().flatMap((m) => {
+      const decorator = m.getDecorators().find((d) => OPERATIONS[d.getName()] !== undefined);
+      if (decorator === undefined) {
+        return [];
+      }
+      // `@GraphqlQuery('order')`, or `@GraphqlField({ name: 'size', isBatch: true })`.
+      const [arg] = decorator.getArguments();
+      const name = stringOf(arg) ?? stringOf(propOf(arg, 'name')) ?? m.getName();
+      const argOf = (d: Decorator | undefined): string | undefined =>
+        d?.getArguments()[0]?.getText();
+      return [
+        {
+          member: m.getName(),
+          kind: OPERATIONS[decorator.getName()] ?? decorator.getName(),
+          name,
+          isBatch: propOf(arg, 'isBatch')?.getText() === 'true',
+          input: argOf(m.getDecorator('Input')),
+          output: argOf(m.getDecorator('Output')),
+        },
+      ];
+    });
+  }
+
   private _class(file: SourceFile, cls: ClassDeclaration): void {
     const name = cls.getName();
     if (name === undefined) {
@@ -390,9 +422,16 @@ class Extractor {
     const isHost = name.endsWith('Host') && kinds.includes('service');
     const kind = isHost
       ? 'host'
-      : (['error', 'config', 'settings', 'contract', 'controller', 'remote', 'overrider'].find(
-          (k) => kinds.includes(k),
-        ) ??
+      : ([
+          'error',
+          'config',
+          'settings',
+          'contract',
+          'controller',
+          'resolver',
+          'remote',
+          'overrider',
+        ].find((k) => kinds.includes(k)) ??
         kinds[0] ??
         (hasFields ? 'dto' : isProvider ? 'provider' : undefined));
     if (kind === undefined) {
@@ -461,6 +500,15 @@ class Extractor {
       case 'remote':
         entry = { ...entry, ...(parent === undefined ? {} : { contract: parent }) };
         break;
+      case 'resolver': {
+        const type = decorator('GraphqlResolver')?.getArguments()[0]?.getText();
+        entry = {
+          ...entry,
+          ...(type === undefined ? {} : { graphqlType: type }),
+          operations: this._operations(cls),
+        };
+        break;
+      }
       case 'service': {
         const hooks = cls.getMethods().flatMap((m) =>
           m

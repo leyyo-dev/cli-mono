@@ -22,6 +22,18 @@ const MANIFEST: Manifest = {
     entry('literal', 'Mode', { values: ['on', 'off'] }),
     entry('literal', 'Open'),
     entry('enum', 'Color', { values: ['red'] }),
+    entry('resolver', 'NoteResolver', {
+      operations: [
+        {
+          member: 'notes',
+          kind: 'query',
+          name: 'notes',
+          isBatch: false,
+          input: undefined,
+          output: undefined,
+        },
+      ],
+    }),
     entry('view', 'UserView', { values: ['public'] }),
     entry('config', 'DbConfig', {
       fields: [

@@ -30,6 +30,20 @@ export interface ManifestRoute {
   readonly throws: readonly string[];
 }
 
+/** A field a GraphQL resolver gives: a root query or mutation, or a field of its type. */
+export interface ManifestOperation {
+  /** The method of the resolver class. */
+  readonly member: string;
+  /** `query`, `mutation` or `field`. */
+  readonly kind: string;
+  /** The field name in the schema: given, or the method name. */
+  readonly name: string;
+  /** A batch field (`@GraphqlField({ isBatch: true })`). */
+  readonly isBatch: boolean;
+  readonly input: string | undefined;
+  readonly output: string | undefined;
+}
+
 /** One thing the package defines: a class with a role, or a definition (`defineX`). */
 export interface ManifestEntry {
   /** The stereotype: `error`, `dto`, `config`, `literal`, `contract`, `provider`... */
@@ -58,6 +72,10 @@ export interface ManifestEntry {
   /** The path of a contract or of a controller without one. */
   readonly path?: string;
   readonly routes?: readonly ManifestRoute[];
+  /** The type a GraphQL resolver gives fields of (`@GraphqlResolver(OrderDto)`). */
+  readonly graphqlType?: string;
+  /** The fields of a GraphQL resolver. */
+  readonly operations?: readonly ManifestOperation[];
   /** The contract a controller serves or a remote calls. */
   readonly contract?: string;
   /** The targets, `repeat` and `inherit` of a decorator definition. */

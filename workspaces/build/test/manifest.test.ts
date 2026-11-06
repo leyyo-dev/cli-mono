@@ -214,6 +214,70 @@ describe('[1.1] manifest', () => {
       hookImports: [],
     });
   });
+  it('[1.1.3] reads GraphQL resolvers with their fields', () => {
+    const dir = makePackage({
+      'order.resolver.ts': `
+import { Input, Output } from '@leyyo/core';
+import { GraphqlField, GraphqlMutation, GraphqlQuery, GraphqlResolver } from '@leyyo/graphql';
+@GraphqlResolver(OrderDto)
+export class OrderResolver {
+  @GraphqlQuery() @Input(OrderFilterDto) @Output('OrderDto[]')
+  orders(input: OrderFilterDto): Promise<OrderDto[]> { return this.repo.find(input); }
+  @GraphqlMutation('closeOrder') @Input(OrderIdDto) @Output(OrderDto)
+  close(input: OrderIdDto): Promise<OrderDto> { return this.repo.close(input); }
+  @GraphqlField({ isBatch: true }) @Output('CustomerDto[]')
+  customer(): Promise<CustomerDto[]> { return this.customers.all(); }
+  @GraphqlField({ name: 'size' }) @Output('integer')
+  count(): number { return 0; }
+  helper(): void {}
+}
+`,
+    });
+    const entry = readManifest(dir).entries.find((e) => e.name === 'OrderResolver');
+    expect(entry).toMatchObject({ kind: 'resolver', graphqlType: 'OrderDto' });
+    expect(entry?.operations).toEqual([
+      {
+        member: 'orders',
+        kind: 'query',
+        name: 'orders',
+        isBatch: false,
+        input: 'OrderFilterDto',
+        output: "'OrderDto[]'",
+      },
+      {
+        member: 'close',
+        kind: 'mutation',
+        name: 'closeOrder',
+        isBatch: false,
+        input: 'OrderIdDto',
+        output: 'OrderDto',
+      },
+      {
+        member: 'customer',
+        kind: 'field',
+        name: 'customer',
+        isBatch: true,
+        input: undefined,
+        output: "'CustomerDto[]'",
+      },
+      {
+        member: 'count',
+        kind: 'field',
+        name: 'size',
+        isBatch: false,
+        input: undefined,
+        output: "'integer'",
+      },
+    ]);
+    expect(
+      listOf('resolvers', [readManifest(dir)])?.rows.map((r) => r.slice(1, 4).concat(r[6] ?? '')),
+    ).toEqual([
+      ['query', 'orders', 'OrderResolver.orders', ''],
+      ['mutation', 'closeOrder', 'OrderResolver.close', ''],
+      ['field', 'OrderDto.customer', 'OrderResolver.customer', 'batch'],
+      ['field', 'OrderDto.size', 'OrderResolver.count', ''],
+    ]);
+  });
 });
 
 describe('[1.2] listings', () => {

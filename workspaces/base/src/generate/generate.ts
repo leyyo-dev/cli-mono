@@ -5,6 +5,7 @@ import type { Shell } from '../shell.ts';
 import { basicKinds } from './basic.kinds.ts';
 import { defineKinds } from './define.kinds.ts';
 import { Draft, type GeneratedFile } from './draft.ts';
+import { graphqlKinds } from './graphql.kinds.ts';
 import { httpKinds } from './http.kinds.ts';
 import { projectKinds } from './project.kinds.ts';
 import type { Kind } from './kind.ts';
@@ -16,6 +17,7 @@ const KINDS: Readonly<Record<string, Kind>> = {
   ...valueKinds,
   ...defineKinds,
   ...httpKinds,
+  ...graphqlKinds,
   ...projectKinds,
 };
 

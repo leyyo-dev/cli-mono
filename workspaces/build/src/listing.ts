@@ -21,6 +21,7 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   contracts: ['contract'],
   routes: ['contract', 'controller'],
   controllers: ['controller'],
+  resolvers: ['resolver'],
   remotes: ['remote'],
   services: ['service'],
   providers: ['provider', 'area'],
@@ -69,6 +70,16 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         r.input ?? '',
         r.output ?? '',
       ]);
+    case 'resolvers':
+      return (e.operations ?? []).map((o) => [
+        pkg,
+        o.kind,
+        o.kind === 'field' ? `${e.graphqlType ?? '?'}.${o.name}` : o.name,
+        `${e.name}.${o.member}`,
+        o.input ?? '',
+        o.output ?? '',
+        o.isBatch ? 'batch' : '',
+      ]);
     case 'controllers':
     case 'remotes':
       return [[pkg, e.name, e.contract ?? e.path ?? '', where(e)]];
@@ -96,6 +107,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   settings: ['package', 'settings', 'field', 'type', 'default'],
   routes: ['package', 'method', 'path', 'handler', 'input', 'output'],
   controllers: ['package', 'controller', 'contract / path', 'file'],
+  resolvers: ['package', 'kind', 'field', 'resolver', 'input', 'output', 'batch'],
   remotes: ['package', 'remote', 'contract', 'file'],
   providers: ['package', 'kind', 'name', 'area', 'file'],
   decorators: ['package', 'decorator', 'targets', 'repeat', 'fqn'],

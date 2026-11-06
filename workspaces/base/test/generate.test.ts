@@ -283,6 +283,7 @@ describe('[4.1] generate', () => {
       'controller',
       'remote',
       'resource',
+      'resolver',
       'test',
       'workspace',
     ]);
@@ -584,6 +585,33 @@ describe('[4.1] generate', () => {
     );
     expect(keyOf(errorOf(() => generate(os.tmpdir(), 'workspace', 'x')))).toBe(
       'leyyo.cli.generate.no-monorepo',
+    );
+  });
+  it('[4.1.23] resolver: one query, with the type of its fields when given', () => {
+    const dir = makePackage();
+    const plain = generate(dir, 'resolver', 'OrderResolver');
+    expect(plain.notes).toEqual([
+      'add the dependency @leyyo/graphql: npm i @leyyo/graphql -w @acme/sales',
+    ]);
+    const resolver = read(dir, 'src/order.resolver.ts');
+    expect(resolver).toContain('@GraphqlResolver()');
+    expect(resolver).toContain('export class OrderResolver {');
+    expect(resolver).toContain('order(): Promise<string> {');
+    expect(resolver).toContain("'com.acme.sales.order.not-implemented'");
+    expect(read(dir, 'src/index.ts')).toContain(
+      "export { OrderResolver } from './order.resolver.ts';",
+    );
+    expect(read(dir, 'test/order.resolver.test.ts')).toContain(
+      "expect(stereotypes.of(OrderResolver)?.kind).toBe('resolver');",
+    );
+
+    generate(dir, 'dto', 'Invoice');
+    generate(dir, 'resolver', 'invoice', { flags: { type: 'InvoiceDto' } });
+    const typed = read(dir, 'src/invoice.resolver.ts');
+    expect(typed).toContain("import { InvoiceDto } from './invoice.dto.ts';");
+    expect(typed).toContain('@GraphqlResolver(InvoiceDto)');
+    expect(keyOf(errorOf(() => generate(dir, 'resolver', 'x', { flags: { type: 'NoDto' } })))).toBe(
+      'leyyo.cli.generate.not-found',
     );
   });
 });
