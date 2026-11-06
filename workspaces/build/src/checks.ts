@@ -25,6 +25,8 @@ const SUFFIXES: Readonly<Record<string, string>> = {
   resolver: 'resolver',
   listener: 'listener',
   producer: 'producer',
+  subscriber: 'subscriber',
+  publisher: 'publisher',
   scheduler: 'scheduler',
   'ws-controller': 'socket',
   'grpc-controller': 'grpc',
@@ -35,6 +37,8 @@ const CLASS_KINDS = new Set([
   'resolver',
   'listener',
   'producer',
+  'subscriber',
+  'publisher',
   'scheduler',
   'ws-controller',
   'grpc-controller',
@@ -158,19 +162,37 @@ function checkHookImports(manifest: Manifest): ManifestProblem[] {
 /** A topic (`g:nam.9.1`): `<domain>.<event-name>`, kebab-case segments; `.dlq` only the library makes. */
 const TOPIC = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
 
-/** The topics listeners and producers name follow `nam.9`. */
+/** A pub/sub channel a subscriber listens to: a topic whose segments may be `*` (one segment). */
+const CHANNEL_PATTERN =
+  /^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*)(?:\.(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*))+$/;
+
+/** Whether a handler's topic or channel breaks `nam.9`; other handlers name no topic. */
+function isBadTopic(kind: string, name: string): boolean {
+  switch (kind) {
+    case 'event':
+    case 'publish':
+      return !TOPIC.test(name) || name.endsWith('.dlq');
+    case 'emit':
+      return !TOPIC.test(name);
+    case 'channel':
+      return !CHANNEL_PATTERN.test(name);
+    default:
+      return false;
+  }
+}
+
+/** The topics of listeners and producers and the channels of pub/sub follow `nam.9`. */
 function checkTopics(manifest: Manifest): ManifestProblem[] {
   return manifest.entries.flatMap((e) =>
     (e.handlers ?? [])
-      .filter(
-        (h) =>
-          (h.kind === 'event' || h.kind === 'publish') &&
-          (!TOPIC.test(h.name) || h.name.endsWith('.dlq')),
-      )
+      .filter((h) => isBadTopic(h.kind, h.name))
       .map((h) => ({
         rule: 'g:nam.9.1',
         file: e.file,
-        message: `the topic '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case (and never .dlq)`,
+        message:
+          h.kind === 'channel' || h.kind === 'emit'
+            ? `the channel '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case`
+            : `the topic '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case (and never .dlq)`,
       })),
   );
 }

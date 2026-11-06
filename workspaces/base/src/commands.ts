@@ -84,6 +84,8 @@ const VALUE_FLAGS = new Set([
   'like',
   'out',
   'events',
+  'channels',
+  'pubsub',
   'dto',
   'purpose',
   'broker',

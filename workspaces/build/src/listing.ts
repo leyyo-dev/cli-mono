@@ -1,5 +1,12 @@
 import type { Manifest, ManifestEntry } from './manifest.ts';
 
+/** The direction of an event handler in `leyyo list events`: brokers listen and publish, pub/sub subscribes and emits. */
+const DIRECTIONS: Readonly<Record<string, string>> = {
+  event: 'listen',
+  publish: 'publish',
+  channel: 'subscribe',
+  emit: 'emit',
+};
 /** A table: its column names and its rows of text. */
 export interface Listing {
   readonly columns: readonly string[];
@@ -22,7 +29,7 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   routes: ['contract', 'controller'],
   controllers: ['controller'],
   resolvers: ['resolver'],
-  events: ['listener', 'producer'],
+  events: ['listener', 'producer', 'subscriber', 'publisher'],
   schedulers: ['scheduler'],
   sockets: ['ws-controller'],
   grpc: ['grpc-controller'],
@@ -77,7 +84,7 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
     case 'events':
       return (e.handlers ?? []).map((h) => [
         pkg,
-        h.kind === 'publish' ? 'publish' : 'listen',
+        DIRECTIONS[h.kind] ?? h.kind,
         h.name,
         `${e.name}.${h.member}`,
         h.input ?? '',

@@ -285,6 +285,8 @@ describe('[4.1] generate', () => {
       'resource',
       'listener',
       'producer',
+      'subscriber',
+      'publisher',
       'scheduler',
       'socket',
       'grpc',
@@ -699,6 +701,33 @@ describe('[4.1] generate', () => {
           }),
         ),
       ),
+    ).toBe('leyyo.cli.generate.invalid-value');
+  });
+
+  it('[4.1.26] subscriber and publisher of pub/sub channels', () => {
+    const dir = makePackage();
+    const result = generate(dir, 'subscriber', 'LocalCache', {
+      flags: { channels: 'caches.entry-changed,settings.*', dto: 'EntryChanged', pubsub: 'events' },
+    });
+    expect(result.notes).toContain(
+      'add the dependency @leyyo/pubsub: npm i @leyyo/pubsub -w @acme/sales',
+    );
+    const subscriber = read(dir, 'src/local-cache.subscriber.ts');
+    expect(subscriber).toContain("import { OnChannel, Subscriber } from '@leyyo/pubsub';");
+    expect(subscriber).toContain("@Subscriber({ pubsub: 'events' })");
+    expect(subscriber).toContain(
+      "  @OnChannel('settings.*')\n  @Input(EntryChangedDto)\n  settings(): Promise<void> {",
+    );
+    expect(read(dir, 'test/local-cache.subscriber.test.ts')).toContain(".toBe('subscriber');");
+    generate(dir, 'publisher', 'LocalCache', { flags: { channels: 'caches.entry-changed' } });
+    expect(read(dir, 'src/local-cache.publisher.ts')).toContain(
+      '  entryChanged(data: unknown, options?: EmitOptions): Promise<void> {\n    return emitted(data, options);',
+    );
+    expect(keyOf(errorOf(() => generate(dir, 'subscriber', 'X')))).toBe(
+      'leyyo.cli.generate.no-channels',
+    );
+    expect(
+      keyOf(errorOf(() => generate(dir, 'publisher', 'Y', { flags: { channels: 'caches.*' } }))),
     ).toBe('leyyo.cli.generate.invalid-value');
   });
 });

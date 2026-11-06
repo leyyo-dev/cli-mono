@@ -93,4 +93,40 @@ describe('[7.1] transport hosts', () => {
         .sort(),
     ).toEqual(['g:fil.1.1 src/order.ts', 'g:nam.9.1 src/order.producer.ts']);
   });
+
+  it('[7.1.4] pub/sub subscribers and publishers are events too; their channels follow nam.9', () => {
+    const dir = makePackage({
+      'local-cache.subscriber.ts': `
+@Subscriber()
+export class LocalCacheSubscriber {
+  @OnChannel('caches.entry-changed', 'settings.*') @Input(EntryDto) changed(): Promise<void> { return x(); }
+  @OnChannel('Caches.Bad') bad(): Promise<void> { return x(); }
+}
+`,
+      'local-cache.publisher.ts': `
+@Publisher()
+export class LocalCachePublisher {
+  @Emit('caches.entry-changed') @Input(EntryDto) changed(d: EntryDto): Promise<void> { return emitted(d); }
+}
+`,
+    });
+    const manifest = readManifest(dir);
+    expect(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort()).toEqual([
+      'publisher LocalCachePublisher',
+      'subscriber LocalCacheSubscriber',
+    ]);
+    expect(
+      listOf('events', [manifest])
+        ?.rows.map((r) => r.slice(1, 4).join(' '))
+        .sort(),
+    ).toEqual([
+      'emit caches.entry-changed LocalCachePublisher.changed',
+      'subscribe Caches.Bad LocalCacheSubscriber.bad',
+      'subscribe caches.entry-changed LocalCacheSubscriber.changed',
+      'subscribe settings.* LocalCacheSubscriber.changed',
+    ]);
+    expect(manifestProblems(dir, manifest).map((p) => `${p.rule} ${p.file}`)).toEqual([
+      'g:nam.9.1 src/local-cache.subscriber.ts',
+    ]);
+  });
 });

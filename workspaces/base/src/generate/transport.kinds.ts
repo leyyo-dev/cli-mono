@@ -6,6 +6,8 @@ import { baseWordsOf, camelOf, kebabOf, pascalOf, wordsOf } from './names.ts';
 
 /** A topic (`nam.9.1`): `<domain>.<event-name>`, kebab-case segments, never a `.dlq` of its own. */
 const TOPIC = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
+/** A pub/sub channel a subscriber takes: a topic whose segments may be `*` (one segment). */
+const CHANNEL = /^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*)(?:\.(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*))+$/;
 /** A WebSocket message type: dotted kebab-case segments (`orders.create`). */
 const MESSAGE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)*$/;
 /** A GraphQL or gRPC method name. */
@@ -187,6 +189,112 @@ const producer: Kind = {
   },
 };
 
+/** The method of a channel: its last segment that is not `*` (`settings.*` → `settings`). */
+function channelMethodOf(channel: string): string {
+  return methodOf(
+    channel
+      .split('.')
+      .filter((s) => s !== '*')
+      .join('.'),
+  );
+}
+
+/** A subscriber of pub/sub channels: `leyyo generate subscriber LocalCache --channels caches.entry-changed`. */
+const subscriber: Kind = {
+  description:
+    'A subscriber of pub/sub channels (@Subscriber, @OnChannel): --channels a.b,c.* [--dto X] [--pubsub events]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'subscriber');
+    const cls = `${pascalOf(words)}Subscriber`;
+    const channels = listOf(input, 'channels');
+    if (channels.length === 0) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-channels',
+        'A subscriber needs its channels: --channels caches.entry-changed',
+      );
+    }
+    check(channels, CHANNEL, 'channels (nam.9, * for one segment)', 'caches.entry-changed');
+    const file = path.join(folderOf(input), `${kebabOf(words)}.subscriber.ts`);
+    const dto = dtoOf(input, file);
+    const pubsub = input.options['pubsub'];
+    const methods = channels.flatMap((channel) => [
+      `  /** Handles \`${channel}\`. */`,
+      `  @OnChannel('${channel}')`,
+      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...stub(
+        input,
+        cls,
+        channelMethodOf(channel),
+        `${channelMethodOf(channel)}(): Promise<void>`,
+        '',
+      ).slice(1),
+      '',
+    ]);
+    methods.pop();
+    emitHost(input, file, cls, 'subscriber', [
+      `import { DeveloperError${dto === undefined ? '' : ', Input'} } from '@leyyo/core';`,
+      `import { OnChannel, Subscriber } from '@leyyo/pubsub';`,
+      ...(dto === undefined ? [] : [dto.line]),
+      '',
+      `/** ${docOf(input, [...words, 'messages']).replace(/\.$/, '')}: ${channels.map((c) => `\`${c}\``).join(', ')}. */`,
+      `@Subscriber(${pubsub === undefined ? '' : `{ pubsub: '${pubsub}' }`})`,
+      `export class ${cls} {`,
+      ...methods,
+      '}',
+    ]);
+    needs(input, '@leyyo/pubsub');
+  },
+};
+
+/** A publisher to pub/sub channels: `leyyo generate publisher LocalCache --channels caches.entry-changed`. */
+const publisher: Kind = {
+  description:
+    'A publisher to pub/sub channels (@Publisher, @Emit): --channels a.b,c.d [--dto X] [--pubsub events]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'publisher');
+    const cls = `${pascalOf(words)}Publisher`;
+    const channels = listOf(input, 'channels');
+    if (channels.length === 0) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-channels',
+        'A publisher needs its channels: --channels caches.entry-changed',
+      );
+    }
+    check(channels, TOPIC, 'channels (nam.9)', 'caches.entry-changed');
+    const file = path.join(folderOf(input), `${kebabOf(words)}.publisher.ts`);
+    const dto = dtoOf(input, file);
+    const pubsub = input.options['pubsub'];
+    const methods = channels.flatMap((channel) => [
+      `  /** Publishes to \`${channel}\`. */`,
+      `  @Emit('${channel}')`,
+      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      `  ${methodOf(channel)}(data: ${dto?.name ?? 'unknown'}, options?: EmitOptions): Promise<void> {`,
+      '    return emitted(data, options);',
+      '  }',
+      '',
+    ]);
+    methods.pop();
+    emitHost(input, file, cls, 'publisher', [
+      ...(dto === undefined ? [] : [`import { Input } from '@leyyo/core';`]),
+      `import { Emit, emitted, Publisher, type EmitOptions } from '@leyyo/pubsub';`,
+      ...(dto === undefined ? [] : [dto.line]),
+      '',
+      `/** ${docOf(input, [...words, 'messages']).replace(/\.$/, '')}: ${channels.map((c) => `\`${c}\``).join(', ')}. */`,
+      `@Publisher(${pubsub === undefined ? '' : `{ pubsub: '${pubsub}' }`})`,
+      `export class ${cls} {`,
+      ...methods,
+      '}',
+    ]);
+    needs(input, '@leyyo/pubsub');
+  },
+};
+
 /** A scheduled job: `leyyo generate scheduler Invoice --pattern "0 3 * * *"`. */
 const scheduler: Kind = {
   description:
@@ -331,6 +439,8 @@ const grpc: Kind = {
 export const transportKinds: Readonly<Record<string, Kind>> = {
   listener,
   producer,
+  subscriber,
+  publisher,
   scheduler,
   socket,
   grpc,

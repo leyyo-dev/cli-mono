@@ -30,6 +30,8 @@ const CLASS_KINDS: Readonly<Record<string, string>> = {
   GraphqlResolver: 'resolver',
   Listener: 'listener',
   Producer: 'producer',
+  Subscriber: 'subscriber',
+  Publisher: 'publisher',
   Scheduler: 'scheduler',
   WsController: 'ws-controller',
   GrpcController: 'grpc-controller',
@@ -52,6 +54,8 @@ const HOOKS = ['OnBootstrap', 'OnReady', 'OnDrain', 'OnShutdown'];
 const HANDLER_KINDS: Readonly<Record<string, string>> = {
   OnEvent: 'event',
   Publish: 'publish',
+  OnChannel: 'channel',
+  Emit: 'emit',
   OnMessage: 'message',
   OnConnect: 'connect',
   OnDisconnect: 'disconnect',
@@ -411,8 +415,8 @@ class Extractor {
           .getArguments()
           .map((a) => stringOf(a))
           .filter((a) => a !== undefined);
-        // `@OnEvent('a.b', 'c.d')` listens to several topics; the others name one or none.
-        const names = kind === 'event' ? args : [args[0] ?? ''];
+        // `@OnEvent('a.b', 'c.d')` and `@OnChannel('a.b', 'c.*')` take several; the others one or none.
+        const names = kind === 'event' || kind === 'channel' ? args : [args[0] ?? ''];
         return names.map((name) => ({ member: m.getName(), kind, name, input }));
       });
     });
@@ -467,6 +471,8 @@ class Extractor {
           'resolver',
           'listener',
           'producer',
+          'subscriber',
+          'publisher',
           'scheduler',
           'ws-controller',
           'grpc-controller',
@@ -543,6 +549,8 @@ class Extractor {
         break;
       case 'listener':
       case 'producer':
+      case 'subscriber':
+      case 'publisher':
       case 'ws-controller':
         entry = { ...entry, handlers: this._handlers(cls) };
         break;
