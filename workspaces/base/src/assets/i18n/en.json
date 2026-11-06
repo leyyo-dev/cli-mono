@@ -1,0 +1,5 @@
+{
+  "leyyo.cli.error": {
+    "CliCommandError": "{{command}} failed in {{project}}"
+  }
+}

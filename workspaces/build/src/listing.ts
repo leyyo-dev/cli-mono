@@ -1,0 +1,158 @@
+import type { Manifest, ManifestEntry } from './manifest.ts';
+
+/** A table: its column names and its rows of text. */
+export interface Listing {
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
+/** How a listing is written: an aligned text table, JSON or a Markdown table. */
+export type ListingFormat = 'table' | 'json' | 'md';
+
+/** The kinds `listOf` knows, by the word of `leyyo list <word>`. */
+const WORDS: Readonly<Record<string, readonly string[]>> = {
+  errors: ['error'],
+  literals: ['literal'],
+  enums: ['enum'],
+  types: ['type'],
+  dtos: ['dto'],
+  config: ['config'],
+  settings: ['settings'],
+  contracts: ['contract'],
+  routes: ['contract', 'controller'],
+  controllers: ['controller'],
+  remotes: ['remote'],
+  services: ['service'],
+  providers: ['provider', 'area'],
+  decorators: ['decorator'],
+  validators: ['validator'],
+  pipes: ['pipe'],
+  middleware: ['enricher', 'check', 'interceptor'],
+  rules: ['rule'],
+  units: ['unit'],
+  asl: ['asl'],
+  views: ['view', 'group'],
+  all: [],
+};
+
+/** The words of `leyyo list`. */
+export const LIST_WORDS: readonly string[] = Object.keys(WORDS);
+
+const where = (e: ManifestEntry): string => `${e.file}:${String(e.line)}`;
+
+/** The rows of one entry in the listing of `word`. */
+function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
+  switch (word) {
+    case 'errors':
+      return [[pkg, e.name, e.parent ?? '', e.message ?? '', e.fqn ?? '']];
+    case 'literals':
+    case 'enums':
+    case 'views':
+      return [[pkg, e.name, (e.values ?? []).join(', '), e.fqn ?? '']];
+    case 'config':
+      return (e.fields ?? []).map((f) => [
+        pkg,
+        f.env ?? f.name,
+        f.type ?? '',
+        f.initial ?? (f.isOptional ? '(optional)' : '(required)'),
+        f.isSecret ? 'secret' : '',
+        e.name,
+      ]);
+    case 'settings':
+      return (e.fields ?? []).map((f) => [pkg, e.name, f.name, f.type ?? '', f.initial ?? '']);
+    case 'routes':
+      return (e.routes ?? []).map((r) => [
+        pkg,
+        r.verb,
+        r.path,
+        `${e.name}.${r.member}`,
+        r.input ?? '',
+        r.output ?? '',
+      ]);
+    case 'controllers':
+    case 'remotes':
+      return [[pkg, e.name, e.contract ?? e.path ?? '', where(e)]];
+    case 'providers':
+      return [[pkg, e.kind, e.name, e.area ?? '', where(e)]];
+    case 'decorators':
+      return [[pkg, e.name, (e.targets ?? []).join(', '), e.repeat ?? '', e.fqn ?? '']];
+    case 'middleware':
+      return [[pkg, e.kind, e.name, (e.contexts ?? []).join(', '), e.fqn ?? '']];
+    case 'validators':
+      return [[pkg, e.name, e.message ?? '', e.fqn ?? '']];
+    case 'services':
+      return [[pkg, e.name, (e.hooks ?? []).join(', '), where(e)]];
+    default:
+      return [[pkg, e.kind, e.name, e.fqn ?? '', where(e)]];
+  }
+}
+
+const COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  errors: ['package', 'error', 'extends', 'message', 'fqn'],
+  literals: ['package', 'literal', 'values', 'fqn'],
+  enums: ['package', 'enum', 'values', 'fqn'],
+  views: ['package', 'set', 'keys', 'fqn'],
+  config: ['package', 'key', 'type', 'default', 'secret', 'section'],
+  settings: ['package', 'settings', 'field', 'type', 'default'],
+  routes: ['package', 'method', 'path', 'handler', 'input', 'output'],
+  controllers: ['package', 'controller', 'contract / path', 'file'],
+  remotes: ['package', 'remote', 'contract', 'file'],
+  providers: ['package', 'kind', 'name', 'area', 'file'],
+  decorators: ['package', 'decorator', 'targets', 'repeat', 'fqn'],
+  middleware: ['package', 'kind', 'name', 'contexts', 'fqn'],
+  validators: ['package', 'validator', 'message', 'fqn'],
+  services: ['package', 'service', 'hooks', 'file'],
+};
+
+/**
+ * The listing of `word` (`errors`, `config`, `routes`... see `LIST_WORDS`) over the manifests
+ * of one or more packages. Routes come from the contracts and the controllers with their own path.
+ */
+export function listOf(word: string, manifests: readonly Manifest[]): Listing | undefined {
+  const kinds = WORDS[word];
+  if (kinds === undefined) {
+    return undefined;
+  }
+  const rows = manifests.flatMap((m) =>
+    m.entries
+      .filter((e) => kinds.length === 0 || kinds.includes(e.kind))
+      .filter((e) => word !== 'routes' || e.kind === 'contract' || e.path !== undefined)
+      .flatMap((e) => rowsOf(word, e, m.package.name)),
+  );
+  return { columns: COLUMNS[word] ?? ['package', 'kind', 'name', 'fqn', 'file'], rows };
+}
+
+/** Writes a listing as text. */
+export function renderListing(listing: Listing, format: ListingFormat = 'table'): string {
+  if (format === 'json') {
+    return `${JSON.stringify(
+      listing.rows.map((r) => Object.fromEntries(listing.columns.map((c, i) => [c, r[i] ?? '']))),
+      null,
+      2,
+    )}\n`;
+  }
+  if (format === 'md') {
+    const line = (cells: readonly string[]): string =>
+      `| ${cells.map((c) => c.replaceAll('|', '\\|')).join(' | ')} |`;
+    return (
+      [
+        line(listing.columns),
+        line(listing.columns.map(() => '---')),
+        ...listing.rows.map(line),
+      ].join('\n') + '\n'
+    );
+  }
+  const widths = listing.columns.map((c, i) =>
+    Math.max(c.length, ...listing.rows.map((r) => (r[i] ?? '').length)),
+  );
+  const line = (cells: readonly string[]): string =>
+    cells
+      .map((c, i) => c.padEnd(widths[i] ?? 0))
+      .join('  ')
+      .trimEnd();
+  return (
+    [line(listing.columns), line(widths.map((w) => '-'.repeat(w))), ...listing.rows.map(line)].join(
+      '\n',
+    ) + '\n'
+  );
+}

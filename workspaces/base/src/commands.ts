@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
+import { LIST_WORDS, listOf, readManifest, renderListing, type ListingFormat } from '@leyyo/build';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
+import { Workspace } from './generate/workspace.ts';
 import { addPackage } from './local/add.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { doctor } from './local/doctor.ts';
@@ -142,7 +144,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `start`, `add`.
+   * `doctor`, `start`, `add`, `list`, `routes`, `config`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -271,6 +273,26 @@ const ONE: Readonly<Record<string, Command>> = {
       log.info(parsed.isDryRun ? 'would publish' : 'publish done', {
         packages: published.map((p) => p.label),
       });
+    },
+  },
+  list: {
+    description: `Lists what the packages define, read from their sources: list <${LIST_WORDS.join('|')}> [--json|--md] [-w <workspace>]`,
+    run: (ctx, parsed) => {
+      printListing(ctx, parsed, parsed.words[0]);
+    },
+  },
+  routes: {
+    description:
+      'The HTTP routes of the contracts and controllers (leyyo list routes) [--json|--md] [-w <workspace>]',
+    run: (ctx, parsed) => {
+      printListing(ctx, parsed, 'routes');
+    },
+  },
+  config: {
+    description:
+      'The config keys: environment name, type, default, secret (leyyo list config) [--json|--md] [-w <workspace>]',
+    run: (ctx, parsed) => {
+      printListing(ctx, parsed, 'config');
     },
   },
   start: {
@@ -611,6 +633,36 @@ class CliImpl implements Cli {
       flags: values,
     };
   }
+}
+
+/**
+ * Prints a listing of the packages of `pwd`: the one it is in, `-w`, or every workspace at the
+ * root of a monorepo.
+ */
+function printListing(ctx: Context, parsed: Parsed, word: string | undefined): void {
+  const { flags } = parsed;
+  const format: ListingFormat =
+    flags['json'] === 'true' ? 'json' : flags['md'] === 'true' ? 'md' : 'table';
+  let dirs: string[];
+  try {
+    dirs = [Workspace.find(ctx.pwd, flags['workspace']).dir];
+  } catch (e) {
+    const root = Workspace.root(ctx.pwd);
+    if (flags['workspace'] !== undefined) {
+      throw e;
+    }
+    dirs = root.workspaces.map((w) => path.join(root.dir, w));
+  }
+  const manifests = dirs
+    .filter((d) => fs.existsSync(path.join(d, 'src')))
+    .map((d) => readManifest(d));
+  const listing = word === undefined ? undefined : listOf(word, manifests);
+  if (listing === undefined) {
+    throw new DeveloperError('leyyo.cli.list.unknown', `List one of: ${LIST_WORDS.join(', ')}`, {
+      word,
+    });
+  }
+  process.stdout.write(renderListing(listing, format));
 }
 
 /** The scope and the registry URL of `info` and `update`. */

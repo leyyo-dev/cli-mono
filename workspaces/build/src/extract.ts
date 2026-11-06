@@ -1,0 +1,553 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  type CallExpression,
+  type ClassDeclaration,
+  type Decorator,
+  Node,
+  Project,
+  type PropertyDeclaration,
+  type SourceFile,
+} from 'ts-morph';
+import type { Manifest, ManifestEntry, ManifestField, ManifestRoute } from './manifest.ts';
+
+/** The class decorators that give a class its stereotype. */
+const CLASS_KINDS: Readonly<Record<string, string>> = {
+  Injectable: 'service',
+  Controller: 'controller',
+  HttpApi: 'contract',
+  Remote: 'remote',
+  ErrorDef: 'error',
+  Config: 'config',
+  Settings: 'settings',
+  Overrider: 'overrider',
+  Dto: 'dto',
+};
+const VERBS: Readonly<Record<string, string>> = {
+  Get: 'GET',
+  Post: 'POST',
+  Put: 'PUT',
+  Patch: 'PATCH',
+  Delete: 'DELETE',
+};
+const HOOKS = ['OnBootstrap', 'OnReady', 'OnDrain', 'OnShutdown'];
+/** Definers whose first argument is an object with an `fqn`. */
+const SPEC_DEFINERS: Readonly<Record<string, string>> = {
+  defineValidator: 'validator',
+  definePipe: 'pipe',
+  defineEnricher: 'enricher',
+  defineCheck: 'check',
+  defineInterceptor: 'interceptor',
+  'registry.define': 'decorator',
+};
+const FQN_SCOPE = /defineFqnScope\(\s*['"]([^'"]+)['"]\s*\)/;
+
+/** Text without its quotes when it is a string literal; `undefined` otherwise. */
+function stringOf(node: Node | undefined): string | undefined {
+  return node !== undefined &&
+    (Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node))
+    ? node.getLiteralText()
+    : undefined;
+}
+
+/** A property of an object literal, by name. */
+function propOf(object: Node | undefined, name: string): Node | undefined {
+  if (object === undefined || !Node.isObjectLiteralExpression(object)) {
+    return undefined;
+  }
+  const property = object.getProperty(name);
+  return property !== undefined && Node.isPropertyAssignment(property)
+    ? property.getInitializer()
+    : undefined;
+}
+
+/** The strings of an array literal (`['a', 'b']`, `['a', 'b'] as const`). */
+function stringsOf(node: Node | undefined): string[] | undefined {
+  let at = node;
+  while (at !== undefined && (Node.isAsExpression(at) || Node.isSatisfiesExpression(at))) {
+    at = at.getExpression();
+  }
+  if (at === undefined || !Node.isArrayLiteralExpression(at)) {
+    return undefined;
+  }
+  return at.getElements().flatMap((e) => {
+    const text = stringOf(e);
+    return text === undefined ? [] : [text];
+  });
+}
+
+/** `orderId` → `ORDER_ID`. */
+function upperSnake(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
+}
+
+/** Reads a package without running it. */
+class Extractor {
+  private readonly _project: Project;
+  private readonly _dir: string;
+  private readonly _prefix: string | undefined;
+  private readonly _entries: ManifestEntry[] = [];
+
+  constructor(dir: string, prefix: string | undefined) {
+    this._dir = dir;
+    this._prefix = prefix;
+    this._project = new Project({
+      skipAddingFilesFromTsConfig: true,
+      skipFileDependencyResolution: true,
+    });
+    const src = path.join(dir, 'src');
+    if (fs.existsSync(src)) {
+      this._project.addSourceFilesAtPaths([
+        `${src}/**/*.ts`,
+        `!${src}/**/*.test.ts`,
+        `!${src}/**/*.d.ts`,
+        `!${src}/assets/**`,
+      ]);
+    }
+  }
+
+  run(): ManifestEntry[] {
+    for (const file of this._project.getSourceFiles()) {
+      for (const cls of file.getClasses()) {
+        this._class(file, cls);
+      }
+      this._calls(file);
+    }
+    return this._entries.sort(
+      (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
+    );
+  }
+
+  /** The FQN an argument names: a string, `FQN.of('X')`, or `FQN` (with the class name). */
+  private _fqn(node: Node | undefined, name: string): string | undefined {
+    const text = stringOf(node);
+    if (text !== undefined) {
+      return text;
+    }
+    const raw = node?.getText();
+    if (raw === undefined || this._prefix === undefined) {
+      return undefined;
+    }
+    const of = /^FQN\.of\(\s*['"]([^'"]+)['"]\s*\)$/.exec(raw)?.[1];
+    if (of !== undefined) {
+      return `${this._prefix}.${of}`;
+    }
+    return raw === 'FQN' ? `${this._prefix}.${name}` : undefined;
+  }
+
+  private _base(
+    file: SourceFile,
+    node: Node,
+    name: string,
+    kind: string,
+    isExported: boolean,
+  ): ManifestEntry {
+    return {
+      kind,
+      name,
+      fqn: undefined,
+      file: path.relative(this._dir, file.getFilePath()).split(path.sep).join('/'),
+      line: node.getStartLineNumber(),
+      isExported,
+    };
+  }
+
+  private _fields(cls: ClassDeclaration, prefix?: string): ManifestField[] {
+    return cls.getProperties().flatMap((p: PropertyDeclaration) => {
+      const field = p.getDecorator('Field');
+      if (field === undefined) {
+        return [];
+      }
+      const [first] = field.getArguments();
+      const name = p.getName();
+      return [
+        {
+          name,
+          type: stringOf(first) ?? first?.getText(),
+          initial: p.getInitializer()?.getText(),
+          isOptional: p.hasQuestionToken() || /\|\s*undefined\b/.test(stringOf(first) ?? ''),
+          isSecret: p.getDecorator('Secret') !== undefined,
+          ...(prefix === undefined ? {} : { env: `${prefix}_${upperSnake(name)}` }),
+        },
+      ];
+    });
+  }
+
+  private _routes(cls: ClassDeclaration, base: string): ManifestRoute[] {
+    return cls.getMethods().flatMap((m) => {
+      const verb = m.getDecorators().find((d) => VERBS[d.getName()] !== undefined);
+      if (verb === undefined) {
+        return [];
+      }
+      const sub = stringOf(verb.getArguments()[0]) ?? '';
+      const argOf = (d: Decorator | undefined): string | undefined =>
+        d?.getArguments()[0]?.getText();
+      return [
+        {
+          member: m.getName(),
+          verb: VERBS[verb.getName()] ?? verb.getName(),
+          path: `${base}${sub}` || '/',
+          input: argOf(m.getDecorator('Input')),
+          output: argOf(m.getDecorator('Output')),
+          throws: (m.getDecorator('Throws')?.getArguments() ?? []).map((a) => a.getText()),
+        },
+      ];
+    });
+  }
+
+  private _class(file: SourceFile, cls: ClassDeclaration): void {
+    const name = cls.getName();
+    if (name === undefined) {
+      return;
+    }
+    const decorators = cls.getDecorators();
+    const kinds = decorators.map((d) => CLASS_KINDS[d.getName()]).filter((k) => k !== undefined);
+    const hasFields = cls.getProperties().some((p) => p.getDecorator('Field') !== undefined);
+    const parent = cls.getExtends()?.getText();
+    const isProvider =
+      !cls.isAbstract() && name.endsWith('Provider') && cls.getStaticMethod('create') !== undefined;
+    // `config` and `settings` win over `dto`, a host (controller, remote) over `service`.
+    // A host (`defineHost`) is injectable, but its stereotype is `host`, not `service`.
+    const isHost = name.endsWith('Host') && kinds.includes('service');
+    const kind = isHost
+      ? 'host'
+      : (['error', 'config', 'settings', 'contract', 'controller', 'remote', 'overrider'].find(
+          (k) => kinds.includes(k),
+        ) ??
+        kinds[0] ??
+        (hasFields ? 'dto' : isProvider ? 'provider' : undefined));
+    if (kind === undefined) {
+      return;
+    }
+    const decorator = (n: string): Decorator | undefined => cls.getDecorator(n);
+    const fqnDecorator = decorator('Fqn')?.getArguments()[0];
+    let entry: ManifestEntry = {
+      ...this._base(file, cls, name, kind, cls.isExported()),
+      ...(parent === undefined ? {} : { parent }),
+      fqn: this._fqn(fqnDecorator, name),
+    };
+    switch (kind) {
+      case 'error': {
+        const options = decorator('ErrorDef')?.getArguments()[0];
+        const message = stringOf(propOf(options, 'message'));
+        entry = {
+          ...entry,
+          fqn: this._fqn(propOf(options, 'fqn'), name) ?? entry.fqn,
+          ...(message === undefined
+            ? {}
+            : { message, params: [...message.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1] ?? '') }),
+        };
+        break;
+      }
+      case 'config': {
+        const [fqnArg, options] = decorator('Config')?.getArguments() ?? [];
+        const prefix = stringOf(propOf(options, 'prefix'));
+        entry = {
+          ...entry,
+          fqn: this._fqn(fqnArg, name),
+          ...(prefix === undefined ? {} : { prefix }),
+          fields: this._fields(cls, prefix),
+        };
+        break;
+      }
+      case 'settings':
+        entry = {
+          ...entry,
+          fqn: this._fqn(decorator('Settings')?.getArguments()[0], name),
+          fields: this._fields(cls),
+        };
+        break;
+      case 'dto':
+        entry = { ...entry, fields: this._fields(cls) };
+        break;
+      case 'contract': {
+        const base = stringOf(decorator('HttpApi')?.getArguments()[0]) ?? '';
+        entry = { ...entry, path: base, routes: this._routes(cls, base) };
+        break;
+      }
+      case 'controller': {
+        const own = stringOf(propOf(decorator('Controller')?.getArguments()[0], 'path'));
+        entry = {
+          ...entry,
+          ...(parent === undefined ? {} : { contract: parent }),
+          ...(own === undefined ? {} : { path: own }),
+          routes: this._routes(cls, own ?? ''),
+        };
+        break;
+      }
+      case 'remote':
+        entry = { ...entry, ...(parent === undefined ? {} : { contract: parent }) };
+        break;
+      case 'service': {
+        const hooks = cls.getMethods().flatMap((m) =>
+          m
+            .getDecorators()
+            .map((d) => d.getName())
+            .filter((d) => HOOKS.includes(d)),
+        );
+        entry = { ...entry, hooks };
+        break;
+      }
+      case 'provider': {
+        const area = this._areaOf(cls);
+        entry = { ...entry, ...(area === undefined ? {} : { area }) };
+        break;
+      }
+      default:
+        break;
+    }
+    this._entries.push(entry);
+  }
+
+  /** The area of a provider: `readonly area = 'x'` on it or on a class it extends in the package. */
+  private _areaOf(cls: ClassDeclaration | undefined, depth = 0): string | undefined {
+    if (cls === undefined || depth > 5) {
+      return undefined;
+    }
+    const own = stringOf(cls.getProperty('area')?.getInitializer());
+    if (own !== undefined) {
+      return own;
+    }
+    const parent = cls.getExtends()?.getExpression().getText();
+    return parent === undefined ? undefined : this._areaOf(this._findClass(parent), depth + 1);
+  }
+
+  private _findClass(name: string): ClassDeclaration | undefined {
+    for (const file of this._project.getSourceFiles()) {
+      const found = file.getClass(name);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  }
+
+  /** The strings an identifier holds: an array literal, or another identifier or a spread of one. */
+  private _valuesOf(node: Node | undefined, depth = 0): string[] | undefined {
+    if (node === undefined || depth > 5) {
+      return undefined;
+    }
+    const direct = stringsOf(node);
+    if (direct !== undefined) {
+      if (Node.isArrayLiteralExpression(node)) {
+        const spread = node.getElements().find((e) => Node.isSpreadElement(e));
+        if (spread !== undefined && Node.isSpreadElement(spread)) {
+          return this._valuesOf(spread.getExpression(), depth + 1);
+        }
+      }
+      return direct;
+    }
+    if (!Node.isIdentifier(node)) {
+      return undefined;
+    }
+    const name = node.getText();
+    const local = node.getSourceFile().getVariableDeclaration(name);
+    const declaration =
+      local ??
+      this._project
+        .getSourceFiles()
+        .map((f) => f.getVariableDeclaration(name))
+        .find((d) => d?.isExported() === true);
+    return this._valuesOf(declaration?.getInitializer(), depth + 1);
+  }
+
+  private _enumValues(name: string): string[] | undefined {
+    for (const file of this._project.getSourceFiles()) {
+      const found = file.getEnum(name);
+      if (found !== undefined) {
+        return found.getMembers().flatMap((m) => {
+          const value = m.getValue();
+          return typeof value === 'string' ? [value] : [];
+        });
+      }
+    }
+    return undefined;
+  }
+
+  /** The top-level definitions of a file: `export const X = defineY(...)` and `defineY(...);`. */
+  private _calls(file: SourceFile): void {
+    const factories = new Map<string, { name: string; isExported: boolean }>();
+    for (const statement of file.getVariableStatements()) {
+      for (const declaration of statement.getDeclarations()) {
+        const init = declaration.getInitializer();
+        const owner = /^(\w+)\.factory\(/.exec(init?.getText() ?? '')?.[1];
+        if (owner !== undefined) {
+          factories.set(owner, { name: declaration.getName(), isExported: statement.isExported() });
+        }
+      }
+    }
+    for (const statement of file.getStatements()) {
+      if (Node.isVariableStatement(statement)) {
+        for (const declaration of statement.getDeclarations()) {
+          const init = declaration.getInitializer();
+          if (init !== undefined && Node.isCallExpression(init)) {
+            const factory = factories.get(declaration.getName());
+            this._call(
+              file,
+              init,
+              factory?.name ?? declaration.getName(),
+              factory?.isExported ?? statement.isExported(),
+            );
+          }
+        }
+      } else if (Node.isExpressionStatement(statement)) {
+        const expression = statement.getExpression();
+        if (Node.isCallExpression(expression)) {
+          this._call(file, expression, undefined, false);
+        }
+      }
+    }
+  }
+
+  private _call(
+    file: SourceFile,
+    call: CallExpression,
+    name: string | undefined,
+    isExported: boolean,
+  ): void {
+    const callee = call.getExpression().getText();
+    const args = call.getArguments();
+    const [first, second] = args;
+    const add = (kind: string, entryName: string, rest: Partial<ManifestEntry>): void => {
+      this._entries.push({ ...this._base(file, call, entryName, kind, isExported), ...rest });
+    };
+    const specKind = SPEC_DEFINERS[callee];
+    if (specKind !== undefined && name !== undefined) {
+      const message = stringOf(propOf(first, 'message'));
+      const mode = stringOf(propOf(first, 'mode'));
+      const targets = stringsOf(propOf(first, 'targets'));
+      const contexts = stringsOf(propOf(first, 'contexts'));
+      const repeat = stringOf(propOf(first, 'repeat'));
+      add(specKind, name, {
+        fqn: this._fqn(propOf(first, 'fqn'), name),
+        ...(message === undefined
+          ? {}
+          : { message, params: [...message.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1] ?? '') }),
+        ...(mode === undefined ? {} : { mode }),
+        ...(targets === undefined ? {} : { targets }),
+        ...(contexts === undefined ? {} : { contexts }),
+        ...(repeat === undefined ? {} : { repeat }),
+      });
+      return;
+    }
+    switch (callee) {
+      case 'defineLiteral': {
+        const list = first?.getText() ?? '';
+        const typeName = list
+          .replace(/Items$/, '')
+          .replace(/^\[\.\.\.(\w+)\]$/, '$1')
+          .replace(/Items$/, '');
+        const values = this._valuesOf(first);
+        add('literal', typeName, {
+          fqn: this._fqn(second, typeName),
+          isExported: true,
+          ...(values === undefined ? {} : { values }),
+        });
+        break;
+      }
+      case 'defineEnum': {
+        const target = first?.getText() ?? '';
+        const values = this._enumValues(target);
+        add('enum', target, {
+          fqn: this._fqn(second, target),
+          isExported: true,
+          ...(values === undefined ? {} : { values }),
+        });
+        break;
+      }
+      case 'defineType': {
+        const spec =
+          first !== undefined && Node.isIdentifier(first)
+            ? file.getVariableDeclaration(first.getText())?.getInitializer()
+            : first;
+        const fqn = this._fqn(propOf(spec, 'name'), '');
+        const typeName =
+          first !== undefined && Node.isIdentifier(first)
+            ? first.getText()
+            : (fqn?.split('.').at(-1) ?? 'type');
+        add('type', typeName, { fqn, isExported: true });
+        break;
+      }
+      case 'defineRule':
+      case 'defineUnit':
+      case 'defineAslRules':
+        if (name !== undefined) {
+          const kind = callee === 'defineRule' ? 'rule' : callee === 'defineUnit' ? 'unit' : 'asl';
+          const fields =
+            callee === 'defineAslRules' &&
+            second !== undefined &&
+            Node.isObjectLiteralExpression(second)
+              ? second.getProperties().flatMap((p) =>
+                  Node.isPropertyAssignment(p)
+                    ? [
+                        {
+                          name: p.getName(),
+                          type:
+                            stringOf(p.getInitializer()) ??
+                            stringOf(propOf(p.getInitializer(), 'type')),
+                          initial: propOf(p.getInitializer(), 'default')?.getText(),
+                          isOptional: false,
+                          isSecret: false,
+                        },
+                      ]
+                    : [],
+                )
+              : undefined;
+          add(kind, name, {
+            fqn: this._fqn(first, name),
+            ...(fields === undefined ? {} : { fields }),
+          });
+        }
+        break;
+      case 'defineView':
+      case 'defineGroup':
+        if (name !== undefined) {
+          const rest = first?.getText() === 'true' ? args.slice(1) : args;
+          const [fqnArg, ...keys] = rest;
+          add(callee === 'defineView' ? 'view' : 'group', name, {
+            fqn: this._fqn(fqnArg, name),
+            values: keys.flatMap((k) => (stringOf(k) === undefined ? [] : [stringOf(k) ?? ''])),
+          });
+        }
+        break;
+      case 'provider.defineArea': {
+        const base = propOf(first, 'base')?.getText() ?? '';
+        const area = stringOf(propOf(first, 'area'));
+        add('area', base, {
+          fqn: undefined,
+          isExported: true,
+          ...(area === undefined ? {} : { area }),
+        });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+
+/** The FQN prefix of a package (`src/fqn.ts`); `undefined` without it. */
+function prefixOf(dir: string): string | undefined {
+  const file = path.join(dir, 'src', 'fqn.ts');
+  return fs.existsSync(file) ? FQN_SCOPE.exec(fs.readFileSync(file, 'utf8'))?.[1] : undefined;
+}
+
+/**
+ * The manifest of the package in `dir`, read from its `src` without running it: its classes with
+ * a role (errors, DTOs, config, contracts, controllers, remotes, services, providers...) and its
+ * definitions (literals, enums, types, validators, pipes, decorators, middleware, rules, units,
+ * context fields, views, groups, provider areas).
+ */
+export function readManifest(dir: string): Manifest {
+  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+    name?: string;
+    version?: string;
+  };
+  const fqnPrefix = prefixOf(dir);
+  return {
+    version: 1,
+    package: { name: json.name ?? path.basename(dir), version: json.version },
+    fqnPrefix,
+    entries: new Extractor(dir, fqnPrefix).run(),
+  };
+}

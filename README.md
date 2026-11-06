@@ -28,6 +28,7 @@ version.
 
 | Workspace | Folder              | Package             | What it is                                                         |
 | --------- | ------------------- | ------------------- | ------------------------------------------------------------------ |
+| build     | `workspaces/build`  | `@leyyo/build`      | the static manifest of a package (ts-morph): listings and checks   |
 | base      | `workspaces/base`   | `@leyyo/cli`        | the engine: cluster, projects, graph, publish, commands            |
 | runner    | `workspaces/runner` | `@leyyo/cli-runner` | the `leyyo` and `leyyo-all` commands                               |
 | create    | `workspaces/create` | `@leyyo/create`     | `npm create @leyyo <name>`: `leyyo new` without installing the CLI |

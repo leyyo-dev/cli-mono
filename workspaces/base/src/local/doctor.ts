@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { manifestProblems, readManifest } from '@leyyo/build';
 import { writeBanner } from './files.ts';
 
 /** A rule a project breaks, found by `doctor`. */
@@ -261,7 +262,13 @@ function checkSources(
   if (!fs.existsSync(src)) {
     return [];
   }
-  const found: Finding[] = [];
+  const dir = path.join(root, folder);
+  const found: Finding[] = manifestProblems(dir, readManifest(dir)).map((p) => ({
+    rule: p.rule,
+    file: path.join(folder, p.file),
+    message: p.message,
+    isFixable: false,
+  }));
   const assets = path.join(src, 'assets');
   if (!fs.existsSync(assets)) {
     found.push({

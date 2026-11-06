@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { CliCommandError } from './errors.ts';
+import { CliCommandError } from './cli-command.error.ts';
 
 /** Runs the commands of the CLI (`git`, `npm`); tests give a fake one. */
 export interface Shell {
