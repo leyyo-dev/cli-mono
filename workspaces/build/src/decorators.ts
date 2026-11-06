@@ -40,8 +40,8 @@ interface Found {
  * The decorator checks the runtime makes only when a class is loaded, made from the manifests:
  * a decorator on a target it does not allow (`leyyo.core.decorator.invalid-target`), one used
  * twice where it is allowed once (`repeated`), a member decorator on a class without the class
- * decorator it needs (`requires-class`; skipped for classes that extend another one, whose
- * decorators are inherited), and two decorators that conflict on one target (`conflict`).
+ * decorator it needs, its own or inherited (`requires-class`; skipped when a class of the chain
+ * is unknown), and two decorators that conflict on one target (`conflict`).
  * Usages of decorators no manifest defines are left alone.
  */
 export function decoratorProblems(
@@ -117,25 +117,58 @@ export function decoratorProblems(
       }
     }
   }
-  const classDecorators = new Map<string, Set<string>>();
-  for (const usage of manifest.usages ?? []) {
-    if (usage.target === 'class') {
-      const fqn = find(usage)?.entry.fqn;
-      const key = `${usage.file}#${usage.class}`;
-      classDecorators.set(
-        key,
-        new Set([...(classDecorators.get(key) ?? []), ...(fqn === undefined ? [] : [fqn])]),
-      );
+  // Classes by name, over the package and its dependencies: their class decorators and parent.
+  const classes = new Map<
+    string,
+    { readonly fqns: Set<string>; parent: string | undefined; known: boolean }
+  >();
+  for (const owner of manifests.values()) {
+    for (const usage of owner.usages ?? []) {
+      const info = classes.get(usage.class) ?? {
+        fqns: new Set<string>(),
+        parent: undefined,
+        known: true,
+      };
+      info.parent = usage.parent;
+      if (usage.target === 'class') {
+        const usageOwner = usage.from === undefined ? owner : manifests.get(packageOf(usage.from));
+        const fqn = usageOwner?.entries.find(
+          (e) => e.name === usage.decorator && DECORATOR_KINDS.has(e.kind),
+        )?.fqn;
+        if (fqn !== undefined) {
+          info.fqns.add(fqn);
+        }
+      }
+      classes.set(usage.class, info);
     }
   }
+  /**
+   * The class decorators of a class and the classes it extends; `undefined` when a class of the
+   * chain is unknown (a call such as `EntityApi(Product)`, a class of another library).
+   */
+  const inherited = (name: string, depth = 0): Set<string> | undefined => {
+    const info = classes.get(name);
+    if (info === undefined || depth > 10) {
+      return undefined;
+    }
+    if (info.parent === undefined) {
+      return info.fqns;
+    }
+    const above = inherited(info.parent, depth + 1);
+    return above === undefined ? undefined : new Set([...info.fqns, ...above]);
+  };
   for (const usage of manifest.usages ?? []) {
     const found = find(usage);
     const required = found?.entry.requiresClass ?? [];
-    if (found === undefined || required.length === 0 || usage.parent !== undefined) {
+    if (found === undefined || required.length === 0) {
       continue;
     }
     const wanted = required.map((r) => fqnOf(r, found.manifest)).filter((f) => f !== undefined);
-    const has = classDecorators.get(`${usage.file}#${usage.class}`) ?? new Set<string>();
+    const has = inherited(usage.class);
+    if (has === undefined) {
+      continue;
+    }
+
     if (wanted.length > 0 && !wanted.some((w) => has.has(w))) {
       problems.push({
         rule: 'leyyo.core.decorator.requires-class',

@@ -211,6 +211,7 @@ describe('[1.1] manifest', () => {
       entries: [],
       classes: {},
       usages: [],
+      hookImports: [],
     });
   });
 });

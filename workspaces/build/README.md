@@ -41,8 +41,10 @@ dependency; `leyyo doctor` reports them, `leyyo list --deps` lists the dependenc
 
 `decoratorProblems(manifest, deps)` checks every decorator used on a class or a member against
 its definition in the manifest of the package it is imported from: its targets
-(`leyyo.core.decorator.invalid-target`), `repeat` (`repeated`), `requiresClass` (`requires-class`;
-not for classes that extend another one) and conflicts (`conflict`). Definitions are read also
+(`leyyo.core.decorator.invalid-target`), `repeat` (`repeated`), `requiresClass` (`requires-class`,
+also through the classes a class extends; skipped when one of them is unknown) and conflicts
+(`conflict`). `manifestProblems` also finds an `import()` in a lifecycle hook that is neither
+awaited, returned nor in `lifecycle.defer(...)` (`lifecycle.defer`). Definitions are read also
 inside `builtin(...)` and `registry.$leyyo.defineSystem(...)`; decorators made by a helper at run
 time (`methodDef('GET', 'Get')`) are not seen and not checked.
 

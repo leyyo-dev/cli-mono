@@ -2,7 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { decoratorProblems, openApiOf, readManifest, type Manifest } from '@leyyo/build';
+import {
+  decoratorProblems,
+  manifestProblems,
+  openApiOf,
+  readManifest,
+  type Manifest,
+} from '@leyyo/build';
 
 /** A package with the given files under `src`. */
 function makePackage(name: string, files: Readonly<Record<string, string>>): string {
@@ -105,6 +111,63 @@ export class Child extends Service {
     const { usages: _usages, ...older } = manifest;
     expect(_usages).toHaveLength(1);
     expect(decoratorProblems(older, [])).toEqual([]);
+  });
+});
+
+describe('[4.2] inheritance and hooks', () => {
+  it('[4.2.1] requiresClass looks at the classes a class extends, unless one is unknown', () => {
+    const app = makePackage('@acme/app', {
+      'a.ts': `
+import { Injectable, OnReady } from '@acme/lib';
+@Injectable()
+export class Base {}
+export class Child extends Base {
+  @OnReady() ready(): void {}
+}
+export class Plain {
+  @Tag('x') x = 1;
+}
+export class Bad extends Plain {
+  @OnReady() ready(): void {}
+}
+export class Other extends EntityApi(Product) {
+  @OnReady() ready(): void {}
+}
+`,
+    });
+    const problems = decoratorProblems(readManifest(app), [readManifest(LIBRARY)]);
+    expect(problems.map((p) => p.message)).toEqual([
+      '@OnReady on Bad.ready needs the class to carry acme.lib.Injectable',
+    ]);
+  });
+
+  it('[4.2.2] an import() of a hook that nothing waits for is a problem', () => {
+    const app = makePackage('@acme/app', {
+      'service.ts': `
+@Injectable()
+export class Loader {
+  @OnBootstrap() async a(): Promise<void> { await import('./x.ts'); }
+  @OnReady() b(): Promise<unknown> { return import('./x.ts'); }
+  @OnReady() c(): void { void lifecycle.defer(() => import('./x.ts')); }
+  @OnReady() d(): void { void import('./x.ts').then(() => undefined); }
+  @OnShutdown() e(): void { import('./y.ts'); }
+  later(): void { void import('./z.ts'); }
+}
+`,
+    });
+    const manifest = readManifest(app);
+    expect(manifest.hookImports?.map((h) => `${h.member}:${String(h.line)}`)).toEqual([
+      'd:7',
+      'e:8',
+    ]);
+    expect(
+      manifestProblems(app, manifest)
+        .filter((p) => p.rule === 'lifecycle.defer')
+        .map((p) => p.message),
+    ).toEqual([
+      'import() in the hook Loader.d (line 7) is neither awaited nor in lifecycle.defer(...); the start does not see it fail',
+      'import() in the hook Loader.e (line 8) is neither awaited nor in lifecycle.defer(...); the start does not see it fail',
+    ]);
   });
 });
 

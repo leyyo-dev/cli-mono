@@ -134,7 +134,19 @@ function checkFiles(manifest: Manifest): ManifestProblem[] {
   return problems;
 }
 
-/** The problems a manifest shows: missing texts and file names that do not fit the stereotype. */
+/** An `import()` a lifecycle hook starts without waiting for it (STATUS "Build-time checks"). */
+function checkHookImports(manifest: Manifest): ManifestProblem[] {
+  return (manifest.hookImports ?? []).map((h) => ({
+    rule: 'lifecycle.defer',
+    file: h.file,
+    message: `import() in the hook ${h.class}.${h.member} (line ${String(h.line)}) is neither awaited nor in lifecycle.defer(...); the start does not see it fail`,
+  }));
+}
+
+/**
+ * The problems a manifest shows: missing texts, file names that do not fit the stereotype and
+ * imports of hooks nothing waits for.
+ */
 export function manifestProblems(dir: string, manifest: Manifest): ManifestProblem[] {
-  return [...checkTexts(dir, manifest), ...checkFiles(manifest)];
+  return [...checkTexts(dir, manifest), ...checkFiles(manifest), ...checkHookImports(manifest)];
 }

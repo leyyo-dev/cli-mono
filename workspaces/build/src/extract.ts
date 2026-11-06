@@ -4,16 +4,19 @@ import {
   type CallExpression,
   type ClassDeclaration,
   type Decorator,
+  type MethodDeclaration,
   Node,
   Project,
   type PropertyDeclaration,
   type SourceFile,
+  SyntaxKind,
 } from 'ts-morph';
 import type {
   Manifest,
   ManifestEntry,
   ManifestField,
   ManifestRoute,
+  ManifestHookImport,
   ManifestUsage,
 } from './manifest.ts';
 
@@ -110,6 +113,7 @@ class Extractor {
   private readonly _prefix: string | undefined;
   private readonly _entries: ManifestEntry[] = [];
   private readonly _usages: ManifestUsage[] = [];
+  private readonly _hookImports: ManifestHookImport[] = [];
   /** `def.conflicts(...)` calls, by the definition (its variable or its factory name). */
   private readonly _conflicts = new Map<string, string[]>();
 
@@ -171,6 +175,51 @@ class Extractor {
     return this._usages;
   }
 
+  /** The `import()` calls of lifecycle hooks that nothing waits for. */
+  hookImports(): ManifestHookImport[] {
+    return this._hookImports;
+  }
+
+  /**
+   * Records an `import()` of a hook method that is not awaited, not returned and not inside
+   * `lifecycle.defer(...)`: the start does not wait for it and never sees it fail.
+   */
+  private _hookImport(file: string, cls: string, method: MethodDeclaration): void {
+    for (const call of method.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+      if (call.getExpression().getKind() !== SyntaxKind.ImportKeyword) {
+        continue;
+      }
+      let isWaited = false;
+      for (
+        let at: Node | undefined = call.getParent();
+        at !== undefined && at !== method;
+        at = at.getParent()
+      ) {
+        if (
+          Node.isAwaitExpression(at) ||
+          Node.isReturnStatement(at) ||
+          (Node.isCallExpression(at) && at.getExpression().getText().endsWith(".defer"))
+        ) {
+          isWaited = true;
+          break;
+        }
+        // An arrow function's expression body is its return value.
+        if (Node.isArrowFunction(at) && at.getBody() === call) {
+          isWaited = true;
+          break;
+        }
+      }
+      if (!isWaited) {
+        this._hookImports.push({
+          class: cls,
+          member: method.getName(),
+          file,
+          line: call.getStartLineNumber(),
+        });
+      }
+    }
+  }
+
   /** Records the decorators of a class and of its members, with the package they come from. */
   private _uses(file: SourceFile, cls: ClassDeclaration): void {
     const name = cls.getName();
@@ -210,6 +259,9 @@ class Extractor {
     record(cls.getDecorators(), 'class', undefined);
     for (const m of cls.getMethods()) {
       record(m.getDecorators(), 'method', m.getName());
+      if (m.getDecorators().some((d) => HOOKS.includes(d.getName()))) {
+        this._hookImport(relative, name, m);
+      }
     }
     for (const g of cls.getGetAccessors()) {
       record(g.getDecorators(), 'getter', g.getName());
@@ -695,5 +747,6 @@ export function readManifest(dir: string): Manifest {
     entries: extractor.run(),
     classes: extractor.classes(),
     usages: extractor.usages(),
+    hookImports: extractor.hookImports(),
   };
 }
