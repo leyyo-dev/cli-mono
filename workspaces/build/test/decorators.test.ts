@@ -171,6 +171,47 @@ export class Loader {
   });
 });
 
+describe('[4.3] hosts, endpoints and aliases', () => {
+  it('[4.3.1] aliases take the targets and repeat of their original; hosts are for classes', () => {
+    const lib = makePackage('@acme/http', {
+      'route.ts': `
+const routeDef = builtin('acme.http.Route', () => defineEndpoint({ fqn: 'acme.http.Route', context: 'http', repeat: 'multiple' }));
+const getDef = builtin('acme.http.Get', () => routeDef.alias({ fqn: 'acme.http.Get', defaults: { method: 'GET' } }));
+export const Get = getDef.factory((path = '') => getDef.decorate({ method: 'GET', path }));
+const controllerDef = builtin('acme.http.Controller', () => defineHost({ fqn: 'acme.http.Controller', context: 'http' }));
+export const Controller = controllerDef.factory(() => controllerDef.decorate());
+`,
+    });
+    const manifest = readManifest(lib);
+    const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
+    expect(byName['Get']).toMatchObject({
+      fqn: 'acme.http.Get',
+      targets: ['method'],
+      repeat: 'multiple',
+    });
+    expect(byName['Controller']).toMatchObject({ fqn: 'acme.http.Controller', targets: ['class'] });
+    const app = makePackage('@acme/app', {
+      'api.ts': `
+import { Controller, Get } from '@acme/http';
+@Controller()
+export class Api {
+  @Get('/a') @Get('/b') two(): void {}
+  @Get() field = 1;
+  @Controller() wrong(): void {}
+}
+`,
+    });
+    expect(
+      decoratorProblems(readManifest(app), [manifest])
+        .map((p) => p.message)
+        .sort(),
+    ).toEqual([
+      '@Controller on the method Api.wrong (line 7); it is for class',
+      '@Get on the field Api.field (line 6); it is for method',
+    ]);
+  });
+});
+
 describe('[5.1] openapi', () => {
   it('[5.1.1] paths, parameters, bodies, answers and errors of the contracts', () => {
     const app = makePackage('@acme/orders', {

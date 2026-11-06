@@ -49,6 +49,13 @@ const SPEC_DEFINERS: Readonly<Record<string, string>> = {
   defineInterceptor: 'interceptor',
   'registry.define': 'decorator',
   'registry.$leyyo.defineSystem': 'decorator',
+  defineHost: 'decorator',
+  defineEndpoint: 'decorator',
+};
+/** The targets a definer gives when its spec names none. */
+const DEFAULT_TARGETS: Readonly<Record<string, readonly string[]>> = {
+  defineHost: ['class'],
+  defineEndpoint: ['method'],
 };
 const FQN_SCOPE = /defineFqnScope\(\s*['"]([^'"]+)['"]\s*\)/;
 
@@ -116,6 +123,8 @@ class Extractor {
   private readonly _hookImports: ManifestHookImport[] = [];
   /** `def.conflicts(...)` calls, by the definition (its variable or its factory name). */
   private readonly _conflicts = new Map<string, string[]>();
+  /** Aliases by their name, with the variable of their original. */
+  private readonly _aliases = new Map<string, string>();
 
   constructor(dir: string, prefix: string | undefined) {
     this._dir = dir;
@@ -161,6 +170,18 @@ class Extractor {
       this._calls(file);
     }
     const entries = this._entries.map((e) => {
+      const original = this._aliases.get(e.name);
+      const base =
+        original === undefined ? undefined : this._entries.find((o) => o.defVar === original);
+      if (base !== undefined) {
+        e = {
+          ...e,
+          ...(e.targets === undefined && base.targets !== undefined
+            ? { targets: base.targets }
+            : {}),
+          ...(e.repeat === undefined && base.repeat !== undefined ? { repeat: base.repeat } : {}),
+        };
+      }
       const conflicts = [
         ...(e.defVar === undefined ? [] : (this._conflicts.get(e.defVar) ?? [])),
         ...(this._conflicts.get(e.name) ?? []),
@@ -580,6 +601,22 @@ class Extractor {
       }
       return;
     }
+    // `routeDef.alias({ fqn, ... })`: a decorator with the targets and repeat of its original.
+    const aliasOf = /^(\w+)\.alias$/.exec(callee)?.[1];
+    if (aliasOf !== undefined && name !== undefined) {
+      const spec = call.getArguments()[0];
+      const targets = stringsOf(propOf(spec, 'targets'));
+      const repeat = stringOf(propOf(spec, 'repeat'));
+      this._aliases.set(name, aliasOf);
+      this._entries.push({
+        ...this._base(file, call, name, 'decorator', isExported),
+        fqn: this._fqn(propOf(spec, 'fqn'), name),
+        ...(defVar === undefined ? {} : { defVar }),
+        ...(targets === undefined ? {} : { targets }),
+        ...(repeat === undefined ? {} : { repeat }),
+      });
+      return;
+    }
     const conflictOwner =
       /^(\w+)\.conflicts$/.exec(callee)?.[1] ??
       /^registry\.get\((\w+)\)\.conflicts$/.exec(callee)?.[1];
@@ -603,7 +640,7 @@ class Extractor {
     if (specKind !== undefined && name !== undefined) {
       const message = stringOf(propOf(first, 'message'));
       const mode = stringOf(propOf(first, 'mode'));
-      const targets = stringsOf(propOf(first, 'targets'));
+      const targets = stringsOf(propOf(first, 'targets')) ?? DEFAULT_TARGETS[callee];
       const contexts = stringsOf(propOf(first, 'contexts'));
       const repeat = stringOf(propOf(first, 'repeat'));
       const required = propOf(first, 'requiresClass');
