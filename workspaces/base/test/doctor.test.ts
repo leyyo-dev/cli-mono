@@ -148,4 +148,47 @@ describe('[7.1] doctor', () => {
     await cli.one(['doctor', '--fix'], root, quiet);
     expect(fs.readFileSync(path.join(root, '.nvmrc'), 'utf8')).toBe('26\n');
   });
+
+  it('[7.1.6] the root keywords, an Angular workspace, the build tool and a single package', () => {
+    const root = healthy();
+    const json = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    const devDependencies = { ...(json['devDependencies'] as Record<string, string>) };
+    delete devDependencies['@leyyo/build'];
+    write(path.join(root, 'package.json'), {
+      ...json,
+      license: 'ISC',
+      keywords: ['x-monorepo', 'x-mr-child'],
+      devDependencies,
+    });
+    const ng = path.join(root, 'workspaces/base/package.json');
+    const base = JSON.parse(fs.readFileSync(ng, 'utf8')) as Record<string, unknown>;
+    write(ng, { ...base, keywords: ['angular', 'x-ng-component', 'x-mr-child'], scripts: {} });
+    const { problems } = doctor(root);
+    expect(problems.map((p) => `${p.rule} ${p.file}`).sort()).toEqual(
+      ['cli.3.5 package.json', 'g:key.2.4.2 package.json', 'g:key.3.2.1 package.json'].sort(),
+    );
+    doctor(root, { isFix: true });
+    const fixed = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as Record<
+      string,
+      Record<string, string>
+    >;
+    expect(fixed['devDependencies']?.['@leyyo/build']).toMatch(/^\^\d+\.\d+\.\d+/);
+    expect(fixed['keywords']).toEqual(['x-monorepo']);
+
+    const single = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-doctor-'));
+    write(path.join(single, 'package.json'), {
+      name: '@acme/one',
+      version: '1.0.0',
+      keywords: ['typescript', 'x-be-component'],
+      license: 'ISC',
+      author: { name: 'x' },
+    });
+    const rules = doctor(single).problems.map((p) => p.rule);
+    expect(rules).toContain('cli.3.4');
+    expect(rules).toContain('cli.3.5');
+    expect(rules).toContain('cli.3');
+  });
 });
