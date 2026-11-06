@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { manifestProblems, readManifest } from '@leyyo/build';
+import { crossProblems, dependencyManifests, manifestProblems, readManifest } from '@leyyo/build';
 import { writeBanner } from './files.ts';
 
 /** A rule a project breaks, found by `doctor`. */
@@ -263,7 +263,12 @@ function checkSources(
     return [];
   }
   const dir = path.join(root, folder);
-  const found: Finding[] = manifestProblems(dir, readManifest(dir)).map((p) => ({
+  const manifest = readManifest(dir);
+  const problems = [
+    ...manifestProblems(dir, manifest),
+    ...crossProblems(manifest, dependencyManifests(dir)),
+  ];
+  const found: Finding[] = problems.map((p) => ({
     rule: p.rule,
     file: path.join(folder, p.file),
     message: p.message,
@@ -407,6 +412,46 @@ function checkRoot(root: string, json: Json | undefined): Finding[] {
   return found;
 }
 
+/** The version of this CLI: `@leyyo/build` is published with it, under the same version. */
+function cliVersion(): string {
+  const json = readJson(fileURLToPath(new URL('../../package.json', import.meta.url)));
+  return textOf(json?.['version']) ?? '4.1.14';
+}
+
+/**
+ * `@leyyo/build` is a dev dependency at the root, so the build writes the manifest without the
+ * global CLI (`cli.3.5`); not in the monorepo that holds it.
+ */
+function checkBuildTool(root: string, json: Json, workspaces: readonly string[]): Finding[] {
+  const own = workspaces.some(
+    (w) => readJson(path.join(root, w, 'package.json'))?.['name'] === '@leyyo/build',
+  );
+  const dev = (json['devDependencies'] ?? {}) as Record<string, string>;
+  if (own || dev['@leyyo/build'] !== undefined) {
+    return [];
+  }
+  const file = path.join(root, 'package.json');
+  return [
+    {
+      rule: 'cli.3.5',
+      file: 'package.json',
+      message: '@leyyo/build is a dev dependency at the root (leyyo-build manifest in the build)',
+      isFixable: true,
+      fix: () => {
+        const current = readJson(file) ?? {};
+        const devDependencies = {
+          ...(current['devDependencies'] as Json | undefined),
+          '@leyyo/build': `^${cliVersion()}`,
+        };
+        current['devDependencies'] = Object.fromEntries(
+          Object.entries(devDependencies).sort(([a], [b]) => a.localeCompare(b)),
+        );
+        writeJson(file, current);
+      },
+    },
+  ];
+}
+
 /**
  * Checks a leyyo project against the mechanical rules (keywords, package.json fields, scripts,
  * `.gitignore`, the commit hook, `.nvmrc`, banners, `src/assets`, the package guard); with
@@ -429,6 +474,9 @@ export function doctor(root: string, options: { readonly isFix?: boolean } = {})
     ),
     ...workspaces.flatMap((w) => checkPackage(root, w, true, github, canonical.workspace)),
   ];
+  if (json !== undefined) {
+    findings.push(...checkBuildTool(root, json, workspaces));
+  }
   const fixed: DoctorProblem[] = [];
   const problems: DoctorProblem[] = [];
   for (const { fix, ...problem } of findings) {

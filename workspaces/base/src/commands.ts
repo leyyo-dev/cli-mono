@@ -1,7 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
-import { LIST_WORDS, listOf, readManifest, renderListing, type ListingFormat } from '@leyyo/build';
+import {
+  dependencyManifests,
+  LIST_WORDS,
+  listOf,
+  readManifest,
+  renderListing,
+  type ListingFormat,
+  type Manifest,
+} from '@leyyo/build';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
 import { Workspace } from './generate/workspace.ts';
@@ -276,7 +284,7 @@ const ONE: Readonly<Record<string, Command>> = {
     },
   },
   list: {
-    description: `Lists what the packages define, read from their sources: list <${LIST_WORDS.join('|')}> [--json|--md] [-w <workspace>]`,
+    description: `Lists what the packages define, read from their sources: list <${LIST_WORDS.join('|')}> [--deps] [--json|--md] [-w <workspace>]`,
     run: (ctx, parsed) => {
       printListing(ctx, parsed, parsed.words[0]);
     },
@@ -653,9 +661,19 @@ function printListing(ctx: Context, parsed: Parsed, word: string | undefined): v
     }
     dirs = root.workspaces.map((w) => path.join(root.dir, w));
   }
-  const manifests = dirs
-    .filter((d) => fs.existsSync(path.join(d, 'src')))
-    .map((d) => readManifest(d));
+  const own = dirs.filter((d) => fs.existsSync(path.join(d, 'src')));
+  const byName = new Map<string, Manifest>();
+  for (const manifest of own.map((d) => readManifest(d))) {
+    byName.set(manifest.package.name, manifest);
+  }
+  if (flags['deps'] === 'true') {
+    for (const dep of own.flatMap((d) => dependencyManifests(d))) {
+      if (!byName.has(dep.package.name)) {
+        byName.set(dep.package.name, dep);
+      }
+    }
+  }
+  const manifests = [...byName.values()];
   const listing = word === undefined ? undefined : listOf(word, manifests);
   if (listing === undefined) {
     throw new DeveloperError('leyyo.cli.list.unknown', `List one of: ${LIST_WORDS.join(', ')}`, {

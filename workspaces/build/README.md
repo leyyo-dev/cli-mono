@@ -33,5 +33,11 @@ of `leyyo list <word>` (`errors`, `literals`, `enums`, `config`, `routes`, `serv
 the stereotype of their class (`g:fil.1.1`) and config sections outside `src/config` (`env.3.1`);
 `leyyo doctor` reports them.
 
-Not yet: manifests shipped with the packages (`dist/leyyo.manifest.json`, written by the build)
-and the checks across packages that need them (decorator targets and conflicts, duplicate FQNs).
+`leyyo-build manifest [dir]` (the bin of this package) writes `dist/leyyo.manifest.json` at the
+end of every package's `build` (`cli.3.5`), so the manifest ships with the package.
+`dependencyManifests(dir)` reads the manifests of the dependencies (a package of the same monorepo
+from its sources), and `crossProblems(manifest, deps)` finds an FQN defined twice, here or by a
+dependency; `leyyo doctor` reports them, `leyyo list --deps` lists the dependencies too.
+
+Not yet: the checks of decorator targets, repeats and conflicts (the core defines its decorators
+through `builtin(...)`, which the extractor does not read yet) and `leyyo openapi`.
