@@ -70,3 +70,6 @@ registry:
 - `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
   problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
   it can. The scripts it expects are the ones of the `leyyo new` templates.
+- `start(shell, root, { workspace, isProd })` runs the application's `dev` script (or `build`
+  and `start`); `addPackage(shell, pwd, spec, options)` adds a package with its `@leyyo` peers.
+  They are `leyyo start` and `leyyo add`.

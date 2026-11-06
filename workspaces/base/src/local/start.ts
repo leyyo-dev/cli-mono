@@ -1,0 +1,84 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DeveloperError } from '@leyyo/core';
+import type { Shell } from '../shell.ts';
+import { packageDirs } from './files.ts';
+
+/** The package types that are applications started by `leyyo start`. */
+const APPS = ['x-bare-app', 'x-nest-app'];
+
+interface AppJson {
+  readonly name?: string;
+  readonly keywords?: readonly string[];
+  readonly scripts?: Readonly<Record<string, string>>;
+}
+
+/** An application of a project: its folder and package.json. */
+interface App {
+  readonly dir: string;
+  readonly json: AppJson;
+}
+
+function readJson(file: string): AppJson | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as AppJson;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The applications of a project: its workspaces (or itself) of an application type. */
+function appsOf(root: string): App[] {
+  return packageDirs(root).flatMap((dir) => {
+    const json = readJson(path.join(dir, 'package.json'));
+    return json?.keywords?.some((k) => APPS.includes(k)) === true ? [{ dir, json }] : [];
+  });
+}
+
+/**
+ * Starts the application of a project: its `dev` script (watching the sources), or with
+ * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
+ * several (a folder or package name).
+ * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`,
+ * `leyyo.cli.start.no-script`.
+ */
+export function start(
+  shell: Shell,
+  root: string,
+  options: { readonly workspace?: string; readonly isProd?: boolean } = {},
+): string {
+  const apps = appsOf(root);
+  const { workspace } = options;
+  const picked =
+    workspace === undefined
+      ? apps
+      : apps.filter((a) => a.json.name === workspace || path.basename(a.dir) === workspace);
+  if (picked.length === 0) {
+    throw new DeveloperError(
+      'leyyo.cli.start.no-app',
+      `No application (${APPS.join(', ')}) ${workspace === undefined ? 'in' : `named ${workspace} in`} ${root}`,
+      { root, workspace },
+    );
+  }
+  const [app] = picked;
+  if (app === undefined || picked.length > 1) {
+    throw new DeveloperError(
+      'leyyo.cli.start.which-app',
+      `Several applications; pick one with -w: ${picked.map((a) => path.basename(a.dir)).join(', ')}`,
+      { apps: picked.map((a) => a.json.name) },
+    );
+  }
+  const scripts = options.isProd === true ? ['build', 'start'] : ['dev'];
+  const missing = scripts.filter((s) => app.json.scripts?.[s] === undefined);
+  if (missing.length > 0) {
+    throw new DeveloperError(
+      'leyyo.cli.start.no-script',
+      `${app.json.name ?? app.dir} has no ${missing.join(', ')} script`,
+      { app: app.json.name, scripts: missing },
+    );
+  }
+  for (const script of scripts) {
+    shell.run('npm', ['run', script], app.dir);
+  }
+  return app.json.name ?? app.dir;
+}

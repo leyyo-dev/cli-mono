@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
+import { addPackage } from './local/add.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { doctor } from './local/doctor.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
@@ -10,6 +11,7 @@ import { newProject } from './new/new-project.ts';
 import { cleanCheck, gitRoot, guard } from './local/git.ts';
 import { installGuard } from './local/hook.ts';
 import { minify } from './local/minify.ts';
+import { start } from './local/start.ts';
 import { commit, DEFAULT_REGISTRIES, publish } from './local/release.ts';
 import { bump } from './local/version.ts';
 import type { Project } from './project.ts';
@@ -140,7 +142,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`.
+   * `doctor`, `start`, `add`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -269,6 +271,40 @@ const ONE: Readonly<Record<string, Command>> = {
       log.info(parsed.isDryRun ? 'would publish' : 'publish done', {
         packages: published.map((p) => p.label),
       });
+    },
+  },
+  start: {
+    description:
+      'Starts the application of the project: its dev script (watching the sources); --prod builds and runs start [-w <workspace>]',
+    run: (ctx, parsed) => {
+      const workspace = parsed.flags['workspace'];
+      const app = start(ctx.shell, ctx.root, {
+        isProd: parsed.flags['prod'] === 'true',
+        ...(workspace === undefined ? {} : { workspace }),
+      });
+      log.info('stopped', { app });
+    },
+  },
+  add: {
+    description:
+      'Adds a package: a peer and dev dependency of a component, a dependency of an app, with its missing @leyyo peers: add <name[@range]> [-w <workspace>] [--no-install]',
+    run: (ctx, parsed) => {
+      const workspace = parsed.flags['workspace'];
+      const result = addPackage(ctx.shell, ctx.pwd, parsed.words[0], {
+        isInstall: parsed.flags['no-install'] !== 'true',
+        ...(workspace === undefined ? {} : { workspace }),
+      });
+      for (const dep of result.added) {
+        log.info('added', {
+          name: dep.name,
+          range: dep.range,
+          to: dep.kinds,
+          package: result.workspace,
+        });
+      }
+      for (const note of result.notes) {
+        log.info('next', { step: note });
+      }
     },
   },
   doctor: {

@@ -14,6 +14,7 @@ export type { GeneratedFile } from './generate/draft.ts';
 export { newProject, type NewProjectOptions, type NewProjectResult } from './new/new-project.ts';
 export { compareVersions, Project, type GitState, type PackageInfo } from './project.ts';
 export { nodeShell, type Shell } from './shell.ts';
+export { addPackage, type AddedDependency, type AddOptions, type AddResult } from './local/add.ts';
 export {
   dependencyInfo,
   updateDependencies,
@@ -29,6 +30,7 @@ export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './
 export { cleanCheck, gitRoot, guard, guardProblems, type GuardProblem } from './local/git.ts';
 export { installGuard, PRE_COMMIT } from './local/hook.ts';
 export { minify, type MinifiedFile } from './local/minify.ts';
+export { start } from './local/start.ts';
 export {
   commit,
   DEFAULT_REGISTRIES,
