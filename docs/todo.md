@@ -1,8 +1,8 @@
 # Todo
 
-- `@leyyo/build`, step 3: the decorator checks of leyyo/common-mono's `docs/STATUS.md` ("Build-time
-  checks": targets, repeats, `requiresClass`, conflicts; the extractor reads `builtin(...)` and
-  the decorators used on every class and member) and `leyyo openapi`.
+- `@leyyo/build`, later: decorators made by helpers at run time (`methodDef`), `requiresClass`
+  through inherited class decorators, the `import()` in a hook without `await` of STATUS's
+  "Build-time checks", and catalogs (units) generated from the manifest.
 - Not ported from the legacy `@leyyo/leyyo-cli`: the package.json rule engine (`apply`; the rules
   and their sessions do it now), `init`, `assets` (`copy-assets.cjs`), `minify` (terser,
   javascript-obfuscator) and the changelog writer.
