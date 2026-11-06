@@ -3,13 +3,21 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 import { basicKinds } from './basic.kinds.ts';
+import { defineKinds } from './define.kinds.ts';
 import { Draft, type GeneratedFile } from './draft.ts';
 import { httpKinds } from './http.kinds.ts';
+import { projectKinds } from './project.kinds.ts';
 import type { Kind } from './kind.ts';
 import { valueKinds } from './value.kinds.ts';
 import { Workspace } from './workspace.ts';
 
-const KINDS: Readonly<Record<string, Kind>> = { ...basicKinds, ...valueKinds, ...httpKinds };
+const KINDS: Readonly<Record<string, Kind>> = {
+  ...basicKinds,
+  ...valueKinds,
+  ...defineKinds,
+  ...httpKinds,
+  ...projectKinds,
+};
 
 /** What `leyyo generate` did, or would do with `isDryRun`. */
 export interface GenerateResult {
@@ -64,7 +72,8 @@ export function generate(
     );
   }
   const flags = options.flags ?? {};
-  const workspace = Workspace.find(pwd, flags['workspace']);
+  const workspace =
+    generator.isRoot === true ? Workspace.root(pwd) : Workspace.find(pwd, flags['workspace']);
   const draft = new Draft();
   const notes: string[] = [];
   generator.run({ workspace, draft, name: name.trim(), options: flags, notes });

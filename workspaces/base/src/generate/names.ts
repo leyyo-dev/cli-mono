@@ -1,9 +1,10 @@
 /**
  * The words of a name, lowercase: `order-locked`, `OrderLocked`, `order_locked` and
- * `ORDER_LOCKED` → `['order', 'locked']`; acronyms stay one word (`HTTPClient` → `http`, `client`).
+ * `ORDER_LOCKED` → `['order', 'locked']`; acronyms stay one word (`HTTPClient` → `http`, `client`),
+ * digits stay with their word (`S3` → `s3`, `Http2Server` → `http2`, `server`).
  */
 export function wordsOf(name: string): string[] {
-  return (name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+/g) ?? []).map((w) => w.toLowerCase());
+  return (name.match(/[A-Z]+[0-9]*(?![a-z])|[A-Z]?[a-z0-9]+/g) ?? []).map((w) => w.toLowerCase());
 }
 
 /** `['order', 'locked']` → `OrderLocked`. */

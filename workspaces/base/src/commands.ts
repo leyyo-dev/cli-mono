@@ -51,6 +51,21 @@ const VALUE_FLAGS = new Set([
   'set-once',
   'pii',
   'propagate',
+  'cases',
+  'keys',
+  'targets',
+  'repeat',
+  'mode',
+  'parts',
+  'kind',
+  'contexts',
+  'failure',
+  'hooks',
+  'target',
+  'package',
+  'area',
+  'type',
+  'like',
 ]);
 
 /** Where a command runs: the folder, the shell, and the cluster and project when it needs them. */

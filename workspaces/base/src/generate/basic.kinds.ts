@@ -317,7 +317,7 @@ const validator: Kind = {
  * @throws {DeveloperError} `leyyo.cli.generate.not-found`.
  */
 export function findClass(input: KindInput, name: string): string {
-  const pattern = new RegExp(`export class ${name}\\b`);
+  const pattern = new RegExp(`export (?:abstract )?class ${name}\\b`);
   for (const file of input.workspace.sources(input.draft)) {
     if (pattern.test(input.draft.read(file) ?? '')) {
       return file;

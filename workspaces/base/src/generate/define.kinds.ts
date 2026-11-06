@@ -1,0 +1,732 @@
+import path from 'node:path';
+import { DeveloperError } from '@leyyo/core';
+import { findClass } from './basic.kinds.ts';
+import { fieldLine, parseFields, sampleOf } from './fields.ts';
+import { addTest, docOf, folderOf, fqnImport, type Kind, type KindInput } from './kind.ts';
+import { baseWordsOf, camelOf, kebabOf, pascalOf, sentenceOf, wordsOf } from './names.ts';
+
+const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** A comma list of a flag: `--keys a,b` → `['a', 'b']`. */
+function listOf(input: KindInput, key: string): string[] {
+  return (input.options[key] ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter((v) => v !== '');
+}
+
+/**
+ * Writes one generated file with its export and a test that checks its stereotype: `marked`
+ * is the expression the stereotype is on (`OrderService`, `registry.get(Audited)`).
+ */
+function emit(
+  input: KindInput,
+  file: string,
+  lines: readonly string[],
+  exported: readonly string[],
+  stereotype: { readonly name: string; readonly marked: string; readonly kind: string },
+  testImports: readonly string[] = [],
+): void {
+  input.draft.create(file, `${lines.join('\n')}\n`);
+  input.workspace.addExport(input.draft, file, exported);
+  addTest(
+    input,
+    file,
+    stereotype.name,
+    [
+      `import { ${['stereotypes', ...testImports].sort().join(', ')} } from '@leyyo/core';`,
+      `import { ${stereotype.name} } from '<self>';`,
+    ],
+    [
+      [
+        `is ${/^[aeiou]/.test(stereotype.kind) ? 'an' : 'a'} ${stereotype.kind}`,
+        [`expect(stereotypes.of(${stereotype.marked})?.kind).toBe('${stereotype.kind}');`],
+      ],
+    ],
+  );
+}
+
+/** An option type of a definer: `--option integer` → `number`; `undefined` without the flag. */
+function optionOf(input: KindInput): { tsType: string; sample: string } | undefined {
+  const option = input.options['option'];
+  const [spec] = option === undefined ? [] : parseFields(`option:${option}`);
+  return spec === undefined ? undefined : { tsType: spec.tsType, sample: sampleOf(spec) };
+}
+
+/** An enum: `leyyo generate enum PaymentMethod --values credit-card,bank-transfer`. */
+const enumKind: Kind = {
+  description:
+    'A TypeScript enum with string values and its FQN (a literal is preferred, lit.2.7): --values a,b',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = wordsOf(input.name);
+    const name = pascalOf(words);
+    const values = listOf(input, 'values');
+    if (values.length === 0 || values.some((v) => !KEBAB.test(v))) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.invalid-value',
+        'An enum needs kebab-case values: --values credit-card,bank-transfer',
+        { values },
+      );
+    }
+    const file = path.join(folderOf(input), `${kebabOf(words)}.ts`);
+    const fqn = `${input.workspace.fqnPrefix(input.draft)}.${name}`;
+    input.draft.create(
+      file,
+      [
+        `import { defineEnum } from '@leyyo/core';`,
+        fqnImport(input, file),
+        '',
+        `/** ${docOf(input, words)} */`,
+        `export enum ${name} {`,
+        ...values.map((v) => `  ${pascalOf(wordsOf(v))} = '${v}',`),
+        '}',
+        `defineEnum(${name}, FQN.of('${name}'));`,
+        '',
+      ].join('\n'),
+    );
+    input.workspace.addExport(input.draft, file, [name]);
+    for (const value of values) {
+      input.workspace.addText(input.draft, fqn, value, sentenceOf(wordsOf(value)), false);
+    }
+    input.notes.push(
+      'a literal is preferred over an enum where it fits (lit.2.7): leyyo g literal',
+    );
+    addTest(
+      input,
+      file,
+      name,
+      [
+        `import { getFqn } from '@leyyo/core';`,
+        `import { ${name} } from '<self>';`,
+        `import en from '<rel:${input.workspace.src('assets', 'i18n', 'en.json')}>' with { type: 'json' };`,
+      ],
+      [
+        [
+          'has its FQN and a text per value',
+          [
+            `expect(getFqn(${name})).toBe('${fqn}');`,
+            `expect(Object.keys(texts['${fqn}'] ?? {}).sort()).toEqual(Object.values(${name}).sort());`,
+          ],
+        ],
+      ],
+      ['const texts = en as Record<string, Record<string, string> | undefined>;'],
+    );
+  },
+};
+
+/** A type of `@Field` expressions: `leyyo generate type Iban`. */
+const type: Kind = {
+  description: 'A type usable in @Field expressions by its FQN (defineType) in src/types',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = wordsOf(input.name);
+    const name = pascalOf(words);
+    const def = `${camelOf(words)}Type`;
+    const file = path.join(folderOf(input, 'types'), `${kebabOf(words)}.ts`);
+    emit(
+      input,
+      file,
+      [
+        `import { defineType, type TypeDef } from '@leyyo/core';`,
+        fqnImport(input, file),
+        '',
+        `/** ${docOf(input, words).replace(/\.$/, '')}: the type \`${name}\` of \`@Field\` expressions, by its FQN. */`,
+        `export const ${def}: TypeDef = {`,
+        `  name: FQN.of('${name}'),`,
+        '  // Answers the value, converted when needed, or ctx.fail(...) when it does not fit.',
+        `  apply: (value, _args, ctx) => (typeof value === 'string' ? value : ctx.fail(FQN.of('${name}'), value)),`,
+        '};',
+        `defineType(${def});`,
+      ],
+      [def],
+      { name: def, marked: def, kind: 'type' },
+    );
+  },
+};
+
+/** A view or a group of DTO fields: `defineView` / `defineGroup`. */
+function ruleSetKind(kind: 'view' | 'group'): Kind {
+  const definer = kind === 'view' ? 'defineView' : 'defineGroup';
+  const usage = kind === 'view' ? '@Expose' : '@Groups';
+  return {
+    description: `A ${kind} of DTO fields (${definer}), used with ${usage}: --keys a,b [--default]`,
+    run: (input) => {
+      const words = baseWordsOf(input.name, kind);
+      const name = `${pascalOf(words)}${pascalOf([kind])}`;
+      const keys = listOf(input, 'keys');
+      if (keys.length === 0 || keys.some((k) => !KEBAB.test(k))) {
+        throw new DeveloperError(
+          'leyyo.cli.generate.invalid-value',
+          `A ${kind} needs kebab-case keys: --keys public,admin`,
+          { keys },
+        );
+      }
+      const file = path.join(folderOf(input), `${kebabOf(words)}.${kind}.ts`);
+      const head = input.options['default'] === 'true' ? 'true, ' : '';
+      input.draft.create(
+        file,
+        [
+          `import { ${definer} } from '@leyyo/core';`,
+          fqnImport(input, file),
+          '',
+          `/** ${docOf(input, [...words, kind]).replace(/\.$/, '')}: \`${usage}(${name}, ...)\`. */`,
+          `export const ${name} = ${definer}(${head}FQN.of('${name}'), ${keys.map((k) => `'${k}'`).join(', ')});`,
+          '',
+        ].join('\n'),
+      );
+      input.workspace.addExport(input.draft, file, [name]);
+      addTest(
+        input,
+        file,
+        name,
+        [`import { ${name} } from '<self>';`],
+        [
+          [
+            `is a ${kind} with its keys`,
+            [
+              `expect(${name}.kind).toBe('${kind}');`,
+              `expect(${name}.keys).toEqual([${keys.map((k) => `'${k}'`).join(', ')}]);`,
+            ],
+          ],
+        ],
+      );
+    },
+  };
+}
+
+/** A decorator: `leyyo generate decorator Audited --targets class [--option text]`. */
+const decorator: Kind = {
+  description:
+    'A decorator (registry.define) in src/decorators: [--targets class,method,field] [--option text] [--repeat multiple]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = wordsOf(input.name);
+    const name = pascalOf(words);
+    const def = `${camelOf(words)}Def`;
+    const targets = listOf(input, 'targets');
+    const option = optionOf(input);
+    const repeat = input.options['repeat'];
+    const file = path.join(folderOf(input, 'decorators'), `${kebabOf(words)}.ts`);
+    const spec = [
+      `fqn: FQN.of('${name}')`,
+      `targets: [${(targets.length === 0 ? ['class'] : targets).map((t) => `'${t}'`).join(', ')}]`,
+      ...(repeat === undefined ? [] : [`repeat: '${repeat}'`]),
+    ];
+    emit(
+      input,
+      file,
+      [
+        `import { registry } from '@leyyo/core';`,
+        fqnImport(input, file),
+        '',
+        `const ${def} = registry.define${option === undefined ? '' : `<${option.tsType}>`}({ ${spec.join(', ')} });`,
+        '',
+        `/** ${docOf(input, words)} */`,
+        option === undefined
+          ? `export const ${name} = ${def}.factory(() => ${def}.decorate());`
+          : `export const ${name} = ${def}.factory((option: ${option.tsType}) => ${def}.decorate(option));`,
+      ],
+      [name],
+      { name, marked: `registry.get(${name})`, kind: 'decorator' },
+      ['registry'],
+    );
+  },
+};
+
+const PIPE_MODES = ['beforeCast', 'beforeValidate', 'afterValidate', 'response', 'log'];
+
+/** A pipe of DTO fields: `leyyo generate pipe Trim --mode beforeValidate`. */
+const pipe: Kind = {
+  description: `A pipe of DTO fields (definePipe) in src/pipes: [--mode ${PIPE_MODES.join('|')}] [--option integer]`,
+  /**
+   *
+   */
+  run: (input) => {
+    const words = wordsOf(input.name);
+    const name = pascalOf(words);
+    const mode = input.options['mode'] ?? 'beforeValidate';
+    if (!PIPE_MODES.includes(mode)) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.invalid-value',
+        `A pipe mode is one of ${PIPE_MODES.join(', ')}`,
+        { mode },
+      );
+    }
+    const option = optionOf(input);
+    const file = path.join(folderOf(input, 'pipes'), `${kebabOf(words)}.ts`);
+    emit(
+      input,
+      file,
+      [
+        `import { definePipe } from '@leyyo/core';`,
+        fqnImport(input, file),
+        '',
+        `/** ${docOf(input, words)} */`,
+        `export const ${name} = definePipe${option === undefined ? '' : `<${option.tsType}>`}({`,
+        `  fqn: FQN.of('${name}'),`,
+        `  mode: '${mode}',`,
+        '  // Answers the new value; idempotent and never throws.',
+        '  transform: (value) => value,',
+        '});',
+      ],
+      [name],
+      { name, marked: `registry.get(${name})`, kind: 'pipe' },
+      ['registry'],
+    );
+  },
+};
+
+/** A class rule that builds a base class: `leyyo generate rule Audited`. */
+const rule: Kind = {
+  description: 'A class rule (defineRule) in src/rules: class X extends Audited() {}',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = wordsOf(input.name);
+    const name = pascalOf(words);
+    const file = path.join(folderOf(input, 'rules'), `${kebabOf(words)}.ts`);
+    emit(
+      input,
+      file,
+      [
+        `import { defineRule } from '@leyyo/core';`,
+        fqnImport(input, file),
+        '',
+        `/** ${docOf(input, words).replace(/\.$/, '')}: \`class X extends ${name}() {}\`. */`,
+        `export const ${name} = defineRule(FQN.of('${name}'), (_params: undefined, Base) => {`,
+        `  class ${name}Base extends Base {}`,
+        `  return ${name}Base;`,
+        '});',
+      ],
+      [name],
+      { name, marked: name, kind: 'rule' },
+    );
+  },
+};
+
+/** A preset of field decorators: `leyyo generate preset Title --parts "Field('text'),Trim()"`. */
+const preset: Kind = {
+  description:
+    'A preset of decorators (preset) in src/presets: [--parts "Field(\'text\'),Pii()"]; the parts are imported from @leyyo/core, others are added by hand',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = wordsOf(input.name);
+    const name = pascalOf(words);
+    const parts = (input.options['parts'] ?? "Field('text')")
+      .split(/,(?![^(]*\))/)
+      .map((p) => p.trim())
+      .filter((p) => p !== '');
+    const names = [...new Set(parts.map((p) => /^(\w+)/.exec(p)?.[1] ?? ''))].filter(
+      (n) => n !== '',
+    );
+    const file = path.join(folderOf(input, 'presets'), `${kebabOf(words)}.ts`);
+    input.draft.create(
+      file,
+      [
+        `import { ${['preset', ...names].sort().join(', ')} } from '@leyyo/core';`,
+        '',
+        `/** ${docOf(input, words).replace(/\.$/, '')}: \`@${name}\` puts ${parts.join(', ')}. */`,
+        `export const ${name} = preset(${parts.join(', ')});`,
+        '',
+      ].join('\n'),
+    );
+    input.workspace.addExport(input.draft, file, [name]);
+    addTest(
+      input,
+      file,
+      name,
+      [`import { fieldsOf } from '@leyyo/core';`, `import { ${name} } from '<self>';`],
+      [['puts its decorators on a field', ['expect(fieldsOf(Probe)).toHaveLength(1);']]],
+      ['class Probe {', `  @${name} value!: string;`, '}'],
+    );
+  },
+};
+
+const MIDDLEWARE = {
+  enricher: {
+    definer: 'defineEnricher',
+    callback: '() => undefined',
+    note: 'Writes into the call context.',
+  },
+  check: {
+    definer: 'defineCheck',
+    callback: '() => true',
+    note: 'Answers whether the call may go on.',
+  },
+  interceptor: {
+    definer: 'defineInterceptor',
+    callback: '(_ctx: HandlerContext, _options: OPTION, call: () => Promise<unknown>) => call()',
+    note: 'Wraps the handler; answers its result.',
+  },
+} as const;
+
+/** Middleware: `leyyo generate middleware Identify --kind enricher --contexts http`. */
+const middleware: Kind = {
+  description:
+    'Middleware in src/middleware: --kind enricher|check|interceptor [--contexts http,event] [--option text] [--failure forbidden]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = wordsOf(input.name);
+    const name = pascalOf(words);
+    const def = `${camelOf(words)}Def`;
+    const kind = input.options['kind'] ?? 'enricher';
+    if (!(kind === 'enricher' || kind === 'check' || kind === 'interceptor')) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.invalid-value',
+        'A middleware kind is enricher, check or interceptor',
+        { kind },
+      );
+    }
+    const { definer, callback, note } = MIDDLEWARE[kind];
+    const contexts = listOf(input, 'contexts');
+    const option = optionOf(input);
+    const failure = `${pascalOf(baseWordsOf(input.options['failure'] ?? 'forbidden', 'error'))}Error`;
+    const file = path.join(folderOf(input, 'middleware'), `${kebabOf(words)}.ts`);
+    emit(
+      input,
+      file,
+      [
+        `import { ${[
+          definer,
+          ...(kind === 'check' ? [failure] : []),
+          ...(kind === 'interceptor' ? ['type HandlerContext'] : []),
+        ]
+          .sort((a, b) => a.replace('type ', '').localeCompare(b.replace('type ', '')))
+          .join(', ')} } from '@leyyo/core';`,
+        fqnImport(input, file),
+        '',
+        `const ${def} = ${definer}${option === undefined ? '' : `<${option.tsType}>`}({`,
+        `  fqn: FQN.of('${name}'),`,
+        `  contexts: [${(contexts.length === 0 ? ['http'] : contexts).map((c) => `'${c}'`).join(', ')}],`,
+        ...(kind === 'check' ? [`  failure: ${failure},`] : []),
+        `  // ${note}`,
+        `  callback: ${callback.replace('OPTION', option?.tsType ?? 'undefined')},`,
+        '});',
+        '',
+        `/** ${docOf(input, words)} */`,
+        option === undefined
+          ? `export const ${name} = ${def}.factory(() => ${def}.decorate());`
+          : `export const ${name} = ${def}.factory((option: ${option.tsType}) => ${def}.decorate(option));`,
+      ],
+      [name],
+      { name, marked: `registry.get(${name})`, kind },
+      ['registry'],
+    );
+  },
+};
+
+const HOOKS: Readonly<Record<string, readonly [string, string]>> = {
+  bootstrap: ['OnBootstrap', 'start'],
+  ready: ['OnReady', 'ready'],
+  drain: ['OnDrain', 'drain'],
+  shutdown: ['OnShutdown', 'stop'],
+};
+
+/** A service: `leyyo generate service Order --hooks ready,shutdown`. */
+const service: Kind = {
+  description: 'A service (@Injectable): [--hooks bootstrap,ready,drain,shutdown]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'service');
+    const name = `${pascalOf(words)}Service`;
+    const hooks = listOf(input, 'hooks');
+    const unknown = hooks.filter((h) => HOOKS[h] === undefined);
+    if (unknown.length > 0) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.invalid-value',
+        `Hooks are ${Object.keys(HOOKS).join(', ')}`,
+        { hooks: unknown },
+      );
+    }
+    const file = path.join(folderOf(input), `${kebabOf(words)}.service.ts`);
+    const methods = hooks.map((h) => {
+      const [decorator = '', method = ''] = HOOKS[h] ?? [];
+      return [
+        `  /** Runs at ${h}. */`,
+        `  @${decorator}()`,
+        `  ${method}(): void {`,
+        `    // The work of ${h}.`,
+        '  }',
+      ].join('\n');
+    });
+    const imported = ['Injectable', ...hooks.map((h) => HOOKS[h]?.[0] ?? '')].sort();
+    emit(
+      input,
+      file,
+      [
+        `import { ${imported.join(', ')} } from '@leyyo/core';`,
+        '',
+        `/** ${docOf(input, [...words, 'service'])} */`,
+        '@Injectable()',
+        methods.length === 0
+          ? `export class ${name} {}`
+          : [`export class ${name} {`, methods.join('\n\n'), '}'].join('\n'),
+      ],
+      [name],
+      { name, marked: name, kind: 'service' },
+    );
+  },
+};
+
+/** Settings: `leyyo generate settings Worker --fields batchSize:integer=500`. */
+const settings: Kind = {
+  description:
+    'Tuning values with defaults in code (@Settings): --fields a:integer=5 (every field has a default)',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'settings');
+    const name = `${pascalOf(words)}Settings`;
+    const fields = parseFields(input.options['fields']);
+    const missing = fields.filter((f) => f.initializer === undefined).map((f) => f.name);
+    if (missing.length > 0) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-default',
+        `Every settings field needs a default: ${missing.join(', ')}`,
+        { fields: missing },
+      );
+    }
+    const file = path.join(folderOf(input), `${kebabOf(words)}.settings.ts`);
+    emit(
+      input,
+      file,
+      [
+        `import { ${fields.length === 0 ? 'Settings' : 'Field, Settings'} } from '@leyyo/core';`,
+        fqnImport(input, file),
+        '',
+        `/** ${docOf(input, [...words, 'settings']).replace(/\.$/, '')}; read with \`settings.get(${name})\`. */`,
+        `@Settings(FQN.of('${name}'))`,
+        fields.length === 0
+          ? `export class ${name} {}`
+          : [`export class ${name} {`, ...fields.map((f) => fieldLine(f)), '}'].join('\n'),
+      ],
+      [name],
+      { name, marked: name, kind: 'settings' },
+    );
+  },
+};
+
+/** An overrider of a class: `leyyo generate overrider MyPriceService --target PriceService`. */
+const overrider: Kind = {
+  description:
+    'A class that replaces another one (@Overrider): --target <Class in src> or --target <Class> --package <name>',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = wordsOf(input.name);
+    const name = pascalOf(words);
+    const target = input.options['target'];
+    if (target === undefined) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-target',
+        'An overrider needs the class it replaces: --target PriceService',
+      );
+    }
+    const base = baseWordsOf(input.name, 'service');
+    const fileName =
+      base.length < words.length ? `${kebabOf(base)}.service.ts` : `${kebabOf(words)}.ts`;
+    const file = path.join(folderOf(input), fileName);
+    const from =
+      input.options['package'] ?? input.workspace.specifier(file, findClass(input, target));
+    emit(
+      input,
+      file,
+      [
+        `import { Overrider } from '@leyyo/core';`,
+        `import { ${target} } from '${from}';`,
+        '',
+        `/** Replaces \`${target}\`; only its \`@Overridable()\` members are written again. */`,
+        `@Overrider(${target})`,
+        `export class ${name} extends ${target} {}`,
+      ],
+      [name],
+      { name, marked: name, kind: 'overrider' },
+    );
+  },
+};
+
+/** A unit of the catalog: `leyyo generate unit Reports`. */
+const unit: Kind = {
+  description: 'A unit of the catalog, loaded on demand (defineUnit) in src/units',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'unit');
+    const type = `${pascalOf(words)}Unit`;
+    const name = `${camelOf(words)}Unit`;
+    const file = path.join(folderOf(input, 'units'), `${kebabOf(words)}.unit.ts`);
+    emit(
+      input,
+      file,
+      [
+        `import { defineUnit } from '@leyyo/core';`,
+        fqnImport(input, file),
+        '',
+        `/** ${docOf(input, [...words, 'unit']).replace(/\.$/, '')}: \`await ${name}.load(...)\`. */`,
+        `export const ${name} = defineUnit(FQN.of('${type}'), {`,
+        "  // By the FQN of each target: 'com.acme.sales.ReportService': () => import('./report.service.ts').",
+        '  entries: {},',
+        '});',
+      ],
+      [name],
+      { name, marked: name, kind: 'unit' },
+    );
+  },
+};
+
+/** The area of providers: `leyyo generate area Storage` (prv). */
+const area: Kind = {
+  description: 'A provider area: <Area>Provider, <Area>Setup and provider.defineArea (prv)',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'provider');
+    const pascal = pascalOf(words);
+    const areaName = kebabOf(words);
+    const base = `${pascal}Provider`;
+    const setup = `${pascal}Setup`;
+    const file = path.join(folderOf(input), `${areaName}.provider.ts`);
+    input.draft.create(
+      file,
+      [
+        `import { provider, Provider, ProviderSetup } from '@leyyo/core';`,
+        '',
+        `/** The setup of a ${words.join(' ')} provider; each technology adds its own method. */`,
+        `export class ${setup}<P extends ${base}, O extends object = object> extends ProviderSetup<P, O> {}`,
+        '',
+        `/** A provider of the \`${areaName}\` area; one technology each (prv). */`,
+        `export abstract class ${base}<N = unknown> extends Provider<N> {`,
+        `  readonly area = '${areaName}';`,
+        '}',
+        '',
+        `provider.defineArea<${base}>({ area: '${areaName}', base: ${base} });`,
+        '',
+      ].join('\n'),
+    );
+    input.workspace.addExport(input.draft, file, [base, setup]);
+    addTest(
+      input,
+      file,
+      base,
+      [
+        `import { afterEach } from 'vitest';`,
+        `import { provider, stereotypes } from '@leyyo/core';`,
+        `import { ${base}, ${setup} } from '<self>';`,
+      ],
+      [
+        [
+          'takes a provider of its area',
+          [
+            'const attached = FakeProvider.create().attach();',
+            `expect(stereotypes.of(attached)).toMatchObject({ kind: 'provider', sub: '${areaName}' });`,
+          ],
+        ],
+      ],
+      [
+        `class FakeProvider extends ${base}<undefined> {`,
+        '  readonly native = undefined;',
+        '',
+        `  static create(): ${setup}<FakeProvider> {`,
+        `    return new ${setup}(undefined, (_options, name) => new FakeProvider(name));`,
+        '  }',
+        '',
+        '  protected constructor(name: string | undefined) {',
+        "    super('fake', name);",
+        '  }',
+        '}',
+        '',
+        `afterEach(() => {`,
+        `  provider.$testClear('${areaName}');`,
+        '});',
+      ],
+    );
+  },
+};
+
+/** A provider of an area: `leyyo generate provider S3 --area storage` (prv). */
+const providerKind: Kind = {
+  description:
+    'A provider of an area: --area storage (its <Area>Provider in src, or with --package <name>); prv',
+  /**
+   *
+   */
+  run: (input) => {
+    const areaName = input.options['area'];
+    if (areaName === undefined) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-area',
+        'A provider needs its area: --area storage',
+      );
+    }
+    const areaWords = wordsOf(areaName);
+    const base = `${pascalOf(areaWords)}Provider`;
+    const setup = `${pascalOf(areaWords)}Setup`;
+    const tech = baseWordsOf(input.name, `${kebabOf(areaWords)}-provider`);
+    const techName = kebabOf(tech);
+    const name = `${pascalOf(tech)}${base}`;
+    const file = path.join(folderOf(input), `${techName}-${kebabOf(areaWords)}.provider.ts`);
+    const from =
+      input.options['package'] ?? input.workspace.specifier(file, findClass(input, base));
+    emit(
+      input,
+      file,
+      [
+        `import { ${base}, ${setup} } from '${from}';`,
+        '',
+        `/** The \`${techName}\` provider of the \`${kebabOf(areaWords)}\` area: \`${name}.create().attach()\`. */`,
+        `export class ${name} extends ${base}<undefined> {`,
+        '  /** The client of the library it wraps. */',
+        '  readonly native = undefined;',
+        '',
+        `  /** The setup; \`attach()\` adds the provider to the pool. */`,
+        `  static create(name?: string): ${setup}<${name}> {`,
+        `    return new ${setup}(name, (_options, given) => new ${name}(given));`,
+        '  }',
+        '',
+        '  protected constructor(name: string | undefined) {',
+        `    super('${techName}', name);`,
+        '  }',
+        '}',
+      ],
+      [name],
+      { name, marked: `${name}.create().attach()`, kind: 'provider' },
+    );
+  },
+};
+
+/** The kinds of definitions: enums, types, decorators, rules, middleware, DI, units, providers. */
+export const defineKinds: Readonly<Record<string, Kind>> = {
+  enum: enumKind,
+  type,
+  view: ruleSetKind('view'),
+  group: ruleSetKind('group'),
+  decorator,
+  pipe,
+  rule,
+  preset,
+  middleware,
+  service,
+  settings,
+  overrider,
+  unit,
+  area,
+  provider: providerKind,
+};

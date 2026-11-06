@@ -367,5 +367,25 @@ const remote: Kind = {
   },
 };
 
-/** The kinds of HTTP: contracts, controllers and remotes. */
-export const httpKinds: Readonly<Record<string, Kind>> = { contract, controller, remote };
+/** A resource: the contract with its DTOs, its controller and its remote at once. */
+const resource: Kind = {
+  description:
+    'A resource: the contract <Name>Api with its DTOs, <Name>Controller and <Name>Remote at once (the flags of contract; --no-remote, --no-controller)',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'api');
+    const named = { ...input, name: pascalOf(words) };
+    contract.run(named);
+    if (input.options['no-controller'] !== 'true') {
+      controller.run({ ...named, options: { ...input.options, path: undefined } });
+    }
+    if (input.options['no-remote'] !== 'true') {
+      remote.run(named);
+    }
+  },
+};
+
+/** The kinds of HTTP: contracts, controllers, remotes and resources. */
+export const httpKinds: Readonly<Record<string, Kind>> = { contract, controller, remote, resource };

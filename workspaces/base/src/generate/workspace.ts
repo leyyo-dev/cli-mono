@@ -72,6 +72,33 @@ export class Workspace {
     }
   }
 
+  /**
+   * The root of the monorepo `pwd` is in: the nearest folder whose package.json has workspaces.
+   * @throws {DeveloperError} `leyyo.cli.generate.no-monorepo`.
+   */
+  static root(pwd: string): Workspace {
+    for (let dir = path.resolve(pwd); ; dir = path.dirname(dir)) {
+      const json = readJson(path.join(dir, 'package.json'));
+      if (json?.workspaces !== undefined) {
+        return new Workspace(dir, json);
+      }
+      if (path.dirname(dir) === dir) {
+        throw new DeveloperError(
+          'leyyo.cli.generate.no-monorepo',
+          `No monorepo root at or above ${pwd}`,
+          {
+            pwd,
+          },
+        );
+      }
+    }
+  }
+
+  /** The folders of its workspaces, relative to it (`workspaces/base`); empty for a package. */
+  get workspaces(): readonly string[] {
+    return this._json.workspaces ?? [];
+  }
+
   private static _child(
     root: string,
     workspaces: readonly string[],

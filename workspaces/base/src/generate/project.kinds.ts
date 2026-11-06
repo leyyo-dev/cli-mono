@@ -1,0 +1,197 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DeveloperError } from '@leyyo/core';
+import type { Kind, KindInput } from './kind.ts';
+import { kebabOf, sentenceOf, wordsOf } from './names.ts';
+
+/** The package types a workspace can have (`key`). */
+const TYPES = ['x-be-component', 'x-nj-component', 'x-js-component', 'x-bare-app', 'x-nest-app'];
+
+/** The config files a new workspace copies from its sibling as they are. */
+const COPIED = ['tsconfig.json', 'tsconfig.build.json', 'vitest.config.ts'];
+
+type Json = Record<string, unknown>;
+
+function readJson(file: string): Json {
+  return JSON.parse(fs.readFileSync(file, 'utf8')) as Json;
+}
+
+/** The workspace a new one copies its setup from: `--like`, one of the same type, or the first. */
+function siblingOf(input: KindInput, type: string): string {
+  const { workspace } = input;
+  const like = input.options['like'];
+  const folders = workspace.workspaces.filter((w) =>
+    fs.existsSync(path.join(workspace.dir, w, 'package.json')),
+  );
+  const found =
+    like !== undefined
+      ? folders.find((w) => w === like || path.basename(w) === like)
+      : (folders.find((w) =>
+          (
+            (readJson(path.join(workspace.dir, w, 'package.json'))['keywords'] ?? []) as string[]
+          ).includes(type),
+        ) ?? folders[0]);
+  if (found === undefined) {
+    throw new DeveloperError(
+      'leyyo.cli.generate.no-sibling',
+      'A new workspace copies its setup from another one; none found',
+      { like, workspaces: workspace.workspaces },
+    );
+  }
+  return found;
+}
+
+/** The package.json of a new workspace, made from its sibling's. */
+function packageOf(sibling: Json, name: string, folder: string, type: string, doc: string): Json {
+  const isTypes = name.endsWith('-types');
+  const isApp = type.endsWith('-app');
+  const language = ((sibling['keywords'] ?? []) as string[]).filter((k) =>
+    ['typescript', 'javascript'].includes(k),
+  );
+  const core = (deps: unknown): Json | undefined => {
+    const range = (deps as Json | undefined)?.['@leyyo/core'];
+    return isTypes || range === undefined ? undefined : { '@leyyo/core': range };
+  };
+  const exports = sibling['exports'] as Json | undefined;
+  const json: Json = {};
+  for (const [key, value] of Object.entries(sibling)) {
+    switch (key) {
+      case 'name':
+        json[key] = name;
+        break;
+      case 'description':
+        json[key] = doc;
+        break;
+      case 'keywords':
+        json[key] = [...language, type, 'x-mr-child'];
+        break;
+      case 'repository':
+        json[key] = { ...(value as Json), directory: folder };
+        break;
+      case 'exports':
+        if (!isApp && exports?.['.'] !== undefined) {
+          json[key] = { '.': exports['.'] };
+        }
+        break;
+      case 'files':
+        if (!isApp) {
+          json[key] = value;
+        }
+        break;
+      case 'peerDependencies':
+      case 'devDependencies': {
+        const kept = core(value);
+        if (kept !== undefined) {
+          json[key] = kept;
+        }
+        break;
+      }
+      case 'dependencies':
+      case 'bin':
+      case 'private':
+        break;
+      default:
+        json[key] = value;
+    }
+  }
+  return isApp ? { ...json, private: true } : json;
+}
+
+/** A new workspace of a monorepo: `leyyo generate workspace sales-types --type x-js-component`. */
+const workspaceKind: Kind = {
+  description: `A new workspace of the monorepo, set up like a sibling: [--type ${TYPES.join('|')}] [--like <workspace>] [--package @scope/name] [--doc "<text>"]`,
+  isRoot: true,
+  /**
+   *
+   */
+  run: (input) => {
+    const { workspace: root, draft } = input;
+    const words = wordsOf(input.name);
+    const folderName = kebabOf(words);
+    const type = input.options['type'] ?? 'x-be-component';
+    if (!TYPES.includes(type)) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.invalid-value',
+        `A workspace type is one of ${TYPES.join(', ')}`,
+        { type },
+      );
+    }
+    const siblingFolder = siblingOf(input, type);
+    const siblingDir = path.join(root.dir, siblingFolder);
+    const sibling = readJson(path.join(siblingDir, 'package.json'));
+    const folder = path.posix.join(path.posix.dirname(siblingFolder), folderName);
+    const dir = path.join(root.dir, folder);
+    const scope = /^(@[^/]+)\//.exec(String(sibling['name']))?.[1];
+    const name =
+      input.options['package'] ?? (scope === undefined ? folderName : `${scope}/${folderName}`);
+    const doc = input.options['doc'] ?? sentenceOf(words);
+    const isTypes = name.endsWith('-types');
+    draft.create(
+      path.join(dir, 'package.json'),
+      `${JSON.stringify(packageOf(sibling, name, folder, type, doc), null, 2)}\n`,
+    );
+    for (const file of COPIED) {
+      const source = path.join(siblingDir, file);
+      if (fs.existsSync(source)) {
+        draft.create(path.join(dir, file), fs.readFileSync(source, 'utf8'));
+      }
+    }
+    if (isTypes) {
+      draft.create(path.join(dir, 'src', 'index.ts'), 'export {};\n');
+    } else {
+      draft.create(path.join(dir, 'src', 'index.ts'), "import './guard.ts';\n");
+      draft.create(
+        path.join(dir, 'src', 'guard.ts'),
+        `import { packageGuard } from '@leyyo/core';\n\npackageGuard.register('${name}', import.meta.url);\n`,
+      );
+    }
+    draft.create(path.join(dir, 'src', 'assets', '.gitkeep'), '');
+    draft.create(path.join(dir, 'README.md'), `# ${name}\n\n${doc}\n`);
+    draft.edit(path.join(root.dir, 'package.json'), (current) => {
+      const json = JSON.parse(current ?? '{}') as Json;
+      const list = (json['workspaces'] ?? []) as string[];
+      if (list.includes(folder)) {
+        throw new DeveloperError('leyyo.cli.generate.exists', `${folder} is a workspace already`, {
+          file: folder,
+        });
+      }
+      json['workspaces'] = [...list, folder];
+      return `${JSON.stringify(json, null, 2)}\n`;
+    });
+    input.notes.push(
+      `set up like ${siblingFolder}; then: npm install, leyyo banner${type === 'x-js-component' ? ', and check the ESM build of an x-js-component' : ''}`,
+    );
+  },
+};
+
+/** A test file of its own: `leyyo generate test order-flow --cases "lists the orders,adds one"`. */
+const test: Kind = {
+  description:
+    'A test file test/<name>.test.ts with the next free number and its cases as todos: [--cases "a,b"]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = wordsOf(input.name);
+    const { workspace, draft } = input;
+    const number = String(workspace.nextTestNumber(draft));
+    const cases = (input.options['cases'] ?? sentenceOf(words).toLowerCase())
+      .split(',')
+      .map((c) => c.trim().replaceAll("'", "\\'"))
+      .filter((c) => c !== '');
+    draft.create(
+      path.join(workspace.dir, 'test', `${kebabOf(words)}.test.ts`),
+      [
+        `import { describe, it } from 'vitest';`,
+        '',
+        `describe('[${number}.1] ${words.join(' ')}', () => {`,
+        ...cases.map((c, index) => `  it.todo('[${number}.1.${String(index + 1)}] ${c}');`),
+        '});',
+        '',
+      ].join('\n'),
+    );
+  },
+};
+
+/** The kinds of the project itself: tests and workspaces. */
+export const projectKinds: Readonly<Record<string, Kind>> = { test, workspace: workspaceKind };

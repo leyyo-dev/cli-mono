@@ -18,6 +18,8 @@ export interface KindInput {
 /** A kind of `leyyo generate`: `error`, `dto`, `config`... */
 export interface Kind {
   readonly description: string;
+  /** Writes into the root of a monorepo (a new workspace), not into a package. */
+  readonly isRoot?: boolean;
   /** Drafts its files; nothing is written until every kind of the run is done. */
   run(input: KindInput): void;
 }

@@ -264,9 +264,27 @@ describe('[4.1] generate', () => {
       'validator',
       'literal',
       'asl',
+      'enum',
+      'type',
+      'view',
+      'group',
+      'decorator',
+      'pipe',
+      'rule',
+      'preset',
+      'middleware',
+      'service',
+      'settings',
+      'overrider',
+      'unit',
+      'area',
+      'provider',
       'contract',
       'controller',
       'remote',
+      'resource',
+      'test',
+      'workspace',
     ]);
   });
 
@@ -372,6 +390,200 @@ describe('[4.1] generate', () => {
     );
     expect(keyOf(errorOf(() => generate(dir, 'asl', 'Billing')))).toBe(
       'leyyo.cli.generate.no-fields',
+    );
+  });
+
+  it('[4.1.16] enum, type, view and group', () => {
+    const dir = makePackage();
+    const result = generate(dir, 'enum', 'PaymentMethod', {
+      flags: { values: 'credit-card,bank-transfer' },
+    });
+    expect(result.notes[0]).toContain('lit.2.7');
+    const code = read(dir, 'src/payment-method.ts');
+    expect(code).toContain("  CreditCard = 'credit-card',");
+    expect(code).toContain("defineEnum(PaymentMethod, FQN.of('PaymentMethod'));");
+    expect(read(dir, 'src/assets/i18n/en.json')).toContain('"credit-card": "Credit card"');
+    generate(dir, 'type', 'Iban');
+    expect(read(dir, 'src/types/iban.ts')).toContain('export const ibanType: TypeDef = {');
+    generate(dir, 'view', 'UserView', { flags: { keys: 'public,admin', default: 'true' } });
+    expect(read(dir, 'src/user.view.ts')).toContain(
+      "export const UserView = defineView(true, FQN.of('UserView'), 'public', 'admin');",
+    );
+    generate(dir, 'group', 'Step', { flags: { keys: 'create,update' } });
+    expect(read(dir, 'test/step.group.test.ts')).toContain("expect(StepGroup.kind).toBe('group');");
+    expect(keyOf(errorOf(() => generate(dir, 'view', 'X', { flags: { keys: 'A' } })))).toBe(
+      'leyyo.cli.generate.invalid-value',
+    );
+    expect(keyOf(errorOf(() => generate(dir, 'enum', 'Y')))).toBe(
+      'leyyo.cli.generate.invalid-value',
+    );
+  });
+
+  it('[4.1.17] decorator, pipe, rule and preset', () => {
+    const dir = makePackage();
+    generate(dir, 'decorator', 'Tag', {
+      flags: { targets: 'method,field', option: 'text', repeat: 'multiple' },
+    });
+    const tag = read(dir, 'src/decorators/tag.ts');
+    expect(tag).toContain(
+      "const tagDef = registry.define<string>({ fqn: FQN.of('Tag'), targets: ['method', 'field'], repeat: 'multiple' });",
+    );
+    expect(tag).toContain(
+      'export const Tag = tagDef.factory((option: string) => tagDef.decorate(option));',
+    );
+    expect(read(dir, 'test/tag.test.ts')).toContain(
+      "expect(stereotypes.of(registry.get(Tag))?.kind).toBe('decorator');",
+    );
+    generate(dir, 'pipe', 'Half', { flags: { mode: 'afterValidate', option: 'integer' } });
+    expect(read(dir, 'src/pipes/half.ts')).toContain('export const Half = definePipe<number>({');
+    expect(keyOf(errorOf(() => generate(dir, 'pipe', 'P', { flags: { mode: 'later' } })))).toBe(
+      'leyyo.cli.generate.invalid-value',
+    );
+    generate(dir, 'rule', 'Timestamped');
+    expect(read(dir, 'src/rules/timestamped.ts')).toContain(
+      'class TimestampedBase extends Base {}',
+    );
+    generate(dir, 'preset', 'Title', { flags: { parts: "Field('text'),Pii()" } });
+    const title = read(dir, 'src/presets/title.ts');
+    expect(title).toContain("import { Field, Pii, preset } from '@leyyo/core';");
+    expect(title).toContain("export const Title = preset(Field('text'), Pii());");
+  });
+
+  it('[4.1.18] middleware of each kind', () => {
+    const dir = makePackage();
+    generate(dir, 'middleware', 'Identify');
+    expect(read(dir, 'src/middleware/identify.ts')).toContain('callback: () => undefined,');
+    generate(dir, 'middleware', 'MustBeAdmin', {
+      flags: { kind: 'check', contexts: 'http,event', failure: 'forbidden' },
+    });
+    const check = read(dir, 'src/middleware/must-be-admin.ts');
+    expect(check).toContain("import { defineCheck, ForbiddenError } from '@leyyo/core';");
+    expect(check).toContain("contexts: ['http', 'event'],");
+    expect(check).toContain('failure: ForbiddenError,');
+    generate(dir, 'middleware', 'Trace', { flags: { kind: 'interceptor', option: 'text' } });
+    expect(read(dir, 'src/middleware/trace.ts')).toContain(
+      'callback: (_ctx: HandlerContext, _options: string, call: () => Promise<unknown>) => call(),',
+    );
+    expect(read(dir, 'test/trace.test.ts')).toContain(".toBe('interceptor');");
+    expect(
+      keyOf(errorOf(() => generate(dir, 'middleware', 'X', { flags: { kind: 'guard' } }))),
+    ).toBe('leyyo.cli.generate.invalid-value');
+  });
+
+  it('[4.1.19] service, settings, overrider and unit', () => {
+    const dir = makePackage();
+    generate(dir, 'service', 'Price', { flags: { hooks: 'ready,shutdown' } });
+    const service = read(dir, 'src/price.service.ts');
+    expect(service).toContain("import { Injectable, OnReady, OnShutdown } from '@leyyo/core';");
+    expect(service).toContain('  @OnShutdown()\n  stop(): void {');
+    expect(keyOf(errorOf(() => generate(dir, 'service', 'X', { flags: { hooks: 'never' } })))).toBe(
+      'leyyo.cli.generate.invalid-value',
+    );
+    generate(dir, 'overrider', 'MyPriceService', { flags: { target: 'PriceService' } });
+    const overrider = read(dir, 'src/my-price.service.ts');
+    expect(overrider).toContain("import { PriceService } from './price.service.ts';");
+    expect(overrider).toContain('export class MyPriceService extends PriceService {}');
+    expect(keyOf(errorOf(() => generate(dir, 'overrider', 'Z')))).toBe(
+      'leyyo.cli.generate.no-target',
+    );
+    generate(dir, 'settings', 'Worker', { flags: { fields: 'batchSize:integer=500' } });
+    expect(read(dir, 'src/worker.settings.ts')).toContain("@Settings(FQN.of('WorkerSettings'))");
+    expect(
+      keyOf(errorOf(() => generate(dir, 'settings', 'S', { flags: { fields: 'size:integer' } }))),
+    ).toBe('leyyo.cli.generate.no-default');
+    generate(dir, 'unit', 'Reports');
+    expect(read(dir, 'src/units/reports.unit.ts')).toContain(
+      "export const reportsUnit = defineUnit(FQN.of('ReportsUnit'), {",
+    );
+  });
+
+  it('[4.1.20] an area and a provider of it', () => {
+    const dir = makePackage();
+    generate(dir, 'area', 'Storage');
+    const area = read(dir, 'src/storage.provider.ts');
+    expect(area).toContain(
+      'export abstract class StorageProvider<N = unknown> extends Provider<N> {',
+    );
+    expect(area).toContain(
+      "provider.defineArea<StorageProvider>({ area: 'storage', base: StorageProvider });",
+    );
+    expect(read(dir, 'test/storage.provider.test.ts')).toContain("provider.$testClear('storage');");
+    generate(dir, 'provider', 'S3', { flags: { area: 'storage' } });
+    const s3 = read(dir, 'src/s3-storage.provider.ts');
+    expect(s3).toContain("import { StorageProvider, StorageSetup } from './storage.provider.ts';");
+    expect(s3).toContain('export class S3StorageProvider extends StorageProvider<undefined> {');
+    expect(s3).toContain("super('s3', name);");
+    expect(keyOf(errorOf(() => generate(dir, 'provider', 'Gcs')))).toBe(
+      'leyyo.cli.generate.no-area',
+    );
+  });
+
+  it('[4.1.21] resource and test', () => {
+    const dir = makePackage();
+    generate(dir, 'resource', 'Invoice', { flags: { routes: 'one', 'no-remote': 'true' } });
+    expect(fs.existsSync(path.join(dir, 'src/invoice.api.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/invoice.controller.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/invoice.remote.ts'))).toBe(false);
+    generate(dir, 'test', 'order-flow', { flags: { cases: "lists the orders,can't add" } });
+    expect(read(dir, 'test/order-flow.test.ts')).toContain("  it.todo('[4.1.2] can\\'t add');");
+  });
+
+  it('[4.1.22] workspace: set up like a sibling and listed in the root', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-gen-'));
+    const write = (file: string, data: unknown): void => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, file),
+        typeof data === 'string' ? data : `${JSON.stringify(data, null, 2)}\n`,
+      );
+    };
+    write('package.json', { name: 'sales-mono', private: true, workspaces: ['workspaces/core'] });
+    write('workspaces/core/package.json', {
+      name: '@acme/sales',
+      version: '1.2.3',
+      keywords: ['typescript', 'x-be-component', 'x-mr-child'],
+      repository: { type: 'git', url: 'x', directory: 'workspaces/core' },
+      exports: { '.': { types: './dist/index.d.ts' }, './extra': {} },
+      scripts: { test: 'vitest run' },
+      dependencies: { axios: '1' },
+      peerDependencies: { '@leyyo/core': '^4.1.44', other: '1' },
+    });
+    write('workspaces/core/tsconfig.json', '{ "extends": "../../tsconfig.base.json" }\n');
+    generate(path.join(root, 'workspaces/core/src'), 'workspace', 'sales-types', {
+      flags: { type: 'x-js-component' },
+    });
+    const json = JSON.parse(
+      fs.readFileSync(path.join(root, 'workspaces/sales-types/package.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(json).toEqual({
+      name: '@acme/sales-types',
+      version: '1.2.3',
+      keywords: ['typescript', 'x-js-component', 'x-mr-child'],
+      repository: { type: 'git', url: 'x', directory: 'workspaces/sales-types' },
+      exports: { '.': { types: './dist/index.d.ts' } },
+      scripts: { test: 'vitest run' },
+    });
+    expect(read(root, 'workspaces/sales-types/src/index.ts')).toBe('export {};\n');
+    expect(read(root, 'workspaces/sales-types/tsconfig.json')).toContain('tsconfig.base.json');
+    expect((JSON.parse(read(root, 'package.json')) as { workspaces: string[] }).workspaces).toEqual(
+      ['workspaces/core', 'workspaces/sales-types'],
+    );
+    generate(root, 'workspace', 'sales-api', { flags: { type: 'x-bare-app' } });
+    const app = JSON.parse(read(root, 'workspaces/sales-api/package.json')) as Record<
+      string,
+      unknown
+    >;
+    expect(app['private']).toBe(true);
+    expect(app['exports']).toBeUndefined();
+    expect(app['peerDependencies']).toEqual({ '@leyyo/core': '^4.1.44' });
+    expect(read(root, 'workspaces/sales-api/src/guard.ts')).toContain(
+      "packageGuard.register('@acme/sales-api', import.meta.url);",
+    );
+    expect(keyOf(errorOf(() => generate(root, 'workspace', 'sales-api')))).toBe(
+      'leyyo.cli.generate.exists',
+    );
+    expect(keyOf(errorOf(() => generate(os.tmpdir(), 'workspace', 'x')))).toBe(
+      'leyyo.cli.generate.no-monorepo',
     );
   });
 });
