@@ -62,3 +62,8 @@ registry:
   `__GITHUB__`, `__DESCRIPTION__`, `__AUTHOR__`, `__FQN__`, `__CORE__`); `leyyo new` and
   `@leyyo/create` run it. The templates follow leyyo/http-mono's root; change them when the root
   files of the leyyo monorepos change.
+- `dependencyInfo(shell, root, { scope, registry })` lists the dependencies of a scope (`@leyyo`
+  by default): where they are named and with which ranges, their copies in every `node_modules`
+  (links counted once) and the registry's version; `updateDependencies(shell, root, options)`
+  raises the old ranges to `^<version>` and runs `npm install`. They are `leyyo info` and
+  `leyyo update`.

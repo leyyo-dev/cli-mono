@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
+import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { newProject } from './new/new-project.ts';
 import { cleanCheck, gitRoot, guard } from './local/git.ts';
@@ -137,7 +138,7 @@ export interface Cli {
   /**
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
-   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`.
+   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`, `info`, `update`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -266,6 +267,57 @@ const ONE: Readonly<Record<string, Command>> = {
       log.info(parsed.isDryRun ? 'would publish' : 'publish done', {
         packages: published.map((p) => p.label),
       });
+    },
+  },
+  info: {
+    description:
+      'Shows every @leyyo dependency: its ranges, installed copies and the registry version; warns on old ranges and second copies [--scope @x] [--registry k]',
+    run: (ctx, parsed) => {
+      const infos = dependencyInfo(ctx.shell, ctx.root, depOptions(ctx, parsed));
+      for (const info of infos) {
+        log.info(info.name, {
+          ranges: [...new Set(info.uses.map((u) => u.range))],
+          installed: info.copies.map((c) => c.version),
+          latest: info.latest,
+          ...(info.isOwn ? { own: true } : {}),
+        });
+      }
+      for (const info of infos.filter((i) => i.isOutdated)) {
+        log.warn('a range is below the registry version; leyyo update raises it', {
+          name: info.name,
+          latest: info.latest,
+          ranges: info.uses.map((u) => `${u.file} ${u.kind}: ${u.range}`),
+        });
+      }
+      for (const info of infos.filter((i) => i.isDuplicate)) {
+        log.warn('more than one copy is installed (one); align the versions or use overrides', {
+          name: info.name,
+          copies: info.copies.map((c) => `${c.version} ${c.dir}`),
+        });
+      }
+    },
+  },
+  update: {
+    description:
+      'Raises every @leyyo range below the registry version to ^<version>, then npm install [--dry-run] [--no-install] [--scope @x] [--registry k]',
+    run: (ctx, parsed) => {
+      const changes = updateDependencies(ctx.shell, ctx.root, {
+        ...depOptions(ctx, parsed),
+        isDryRun: parsed.isDryRun,
+        isInstall: parsed.flags['no-install'] !== 'true',
+      });
+      for (const change of changes) {
+        log.info(parsed.isDryRun ? 'would raise' : 'raised', {
+          name: change.name,
+          file: change.file,
+          kind: change.kind,
+          from: change.range,
+          to: change.next,
+        });
+      }
+      if (changes.length === 0) {
+        log.info('every range is current');
+      }
     },
   },
   new: {
@@ -494,6 +546,21 @@ class CliImpl implements Cli {
       flags: values,
     };
   }
+}
+
+/** The scope and the registry URL of `info` and `update`. */
+function depOptions(ctx: Context, parsed: Parsed): { scope?: string; registry?: string } {
+  const scope = parsed.flags['scope'];
+  const registry = parsed.registry === undefined ? undefined : ctx.registries[parsed.registry];
+  if (parsed.registry !== undefined && registry === undefined) {
+    throw new DeveloperError('leyyo.cli.unknown-registry', `No registry ${parsed.registry}`, {
+      registry: parsed.registry,
+    });
+  }
+  return {
+    ...(scope === undefined ? {} : { scope }),
+    ...(registry === undefined ? {} : { registry }),
+  };
 }
 
 /** The message staged in `.git/leyyo-staged`, if any. */

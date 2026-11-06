@@ -14,6 +14,16 @@ export type { GeneratedFile } from './generate/draft.ts';
 export { newProject, type NewProjectOptions, type NewProjectResult } from './new/new-project.ts';
 export { compareVersions, Project, type GitState, type PackageInfo } from './project.ts';
 export { nodeShell, type Shell } from './shell.ts';
+export {
+  dependencyInfo,
+  updateDependencies,
+  type DependencyChange,
+  type DependencyCopy,
+  type DependencyInfo,
+  type DependencyOptions,
+  type DependencyUse,
+  type UpdateOptions,
+} from './local/deps.ts';
 export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './local/files.ts';
 export { cleanCheck, gitRoot, guard, guardProblems, type GuardProblem } from './local/git.ts';
 export { installGuard, PRE_COMMIT } from './local/hook.ts';
