@@ -4,6 +4,7 @@ import { DeveloperError, logger } from '@leyyo/core';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
+import { doctor } from './local/doctor.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { newProject } from './new/new-project.ts';
 import { cleanCheck, gitRoot, guard } from './local/git.ts';
@@ -138,13 +139,14 @@ export interface Cli {
   /**
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
-   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`, `info`, `update`.
+   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`, `info`, `update`,
+   * `doctor`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
   /**
    * Runs a command of every project of the cluster: `show` (default), `graph`, `pull`,
-   * `install`, `check`, `lint`, `format`, `test`, `clear-dist`, `clear-nm`, `publish`.
+   * `install`, `check`, `lint`, `format`, `test`, `doctor`, `clear-dist`, `clear-nm`, `publish`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   all(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -267,6 +269,32 @@ const ONE: Readonly<Record<string, Command>> = {
       log.info(parsed.isDryRun ? 'would publish' : 'publish done', {
         packages: published.map((p) => p.label),
       });
+    },
+  },
+  doctor: {
+    description:
+      'Checks the project against the mechanical rules (keywords, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard); --fix fixes what it can',
+    run: (ctx, parsed) => {
+      const isFix = parsed.flags['fix'] === 'true';
+      const result = doctor(ctx.root, { isFix });
+      for (const problem of result.fixed) {
+        log.info('fixed', { rule: problem.rule, file: problem.file, problem: problem.message });
+      }
+      for (const problem of result.problems) {
+        log.warn(problem.message, {
+          rule: problem.rule,
+          file: problem.file,
+          ...(problem.isFixable ? { fix: 'leyyo doctor --fix' } : {}),
+        });
+      }
+      if (result.problems.length > 0) {
+        throw new DeveloperError(
+          'leyyo.cli.doctor.problems',
+          `${String(result.problems.length)} problems in ${ctx.root}`,
+          { count: result.problems.length },
+        );
+      }
+      log.info('healthy', { root: ctx.root });
     },
   },
   info: {
@@ -444,6 +472,7 @@ const ALL: Readonly<Record<string, Command>> = {
   lint: each('npm run lint in every project', 'npm', 'run', 'lint'),
   format: each('npm run format in every project', 'npm', 'run', 'format'),
   test: each('npm test in every project', 'npm', 'test'),
+  doctor: each('leyyo doctor in every project', 'leyyo', 'doctor'),
   'clear-dist': each(
     'Deletes dist/ in every project',
     'npx',

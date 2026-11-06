@@ -24,6 +24,7 @@ export {
   type DependencyUse,
   type UpdateOptions,
 } from './local/deps.ts';
+export { doctor, type DoctorProblem, type DoctorResult } from './local/doctor.ts';
 export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './local/files.ts';
 export { cleanCheck, gitRoot, guard, guardProblems, type GuardProblem } from './local/git.ts';
 export { installGuard, PRE_COMMIT } from './local/hook.ts';

@@ -67,3 +67,6 @@ registry:
   (links counted once) and the registry's version; `updateDependencies(shell, root, options)`
   raises the old ranges to `^<version>` and runs `npm install`. They are `leyyo info` and
   `leyyo update`.
+- `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
+  problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
+  it can. The scripts it expects are the ones of the `leyyo new` templates.

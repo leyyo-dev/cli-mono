@@ -1,0 +1,428 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { writeBanner } from './files.ts';
+
+/** A rule a project breaks, found by `doctor`. */
+export interface DoctorProblem {
+  /** The rule it breaks: `cli.3.2`, `g:npm.5.5`... */
+  readonly rule: string;
+  /** The file or folder, relative to the root. */
+  readonly file: string;
+  readonly message: string;
+  /** Whether `doctor` can fix it (`--fix`). */
+  readonly isFixable: boolean;
+}
+
+/** What `doctor` found and, with `isFix`, fixed. */
+export interface DoctorResult {
+  /** The problems that remain. */
+  readonly problems: readonly DoctorProblem[];
+  /** The problems it fixed. */
+  readonly fixed: readonly DoctorProblem[];
+}
+
+interface Finding extends DoctorProblem {
+  readonly fix?: () => void;
+}
+
+type Json = Record<string, unknown>;
+
+/** A field that should be text: the text, or `undefined` for anything else. */
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+const TEMPLATES = fileURLToPath(new URL('../assets/templates/mono', import.meta.url));
+const TYPES = [
+  'x-be-component',
+  'x-nj-component',
+  'x-ng-component',
+  'x-js-component',
+  'x-bare-app',
+  'x-nest-app',
+  'x-ng-app',
+  'x-monorepo',
+];
+const LANGUAGES = ['typescript', 'javascript', 'angular', '.net', 'devops', 'other'];
+const COMPONENTS = ['x-be-component', 'x-nj-component', 'x-js-component'];
+/** Scripts the CLI replaced (`cli.3.2`). */
+const FORBIDDEN = [
+  'x:build',
+  'x:assets',
+  'x:banner',
+  'x:prepublish',
+  'publish:npm',
+  'publish:verdaccio',
+  'version:bump',
+];
+const GITIGNORE = ['.claude/', '.TODO.md', '/_backup/', 'coverage/'];
+const PRE_COMMIT = '#!/bin/sh\nexec leyyo guard\n';
+
+function readJson(file: string): Json | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as Json;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeJson(file: string, json: Json): void {
+  fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+}
+
+/** The scripts of the templates of `leyyo new`: the root's and a workspace's. */
+function canonicalScripts(): { root: Record<string, string>; workspace: Record<string, string> } {
+  const read = (file: string): Record<string, string> =>
+    (readJson(path.join(TEMPLATES, file))?.['scripts'] ?? {}) as Record<string, string>;
+  return { root: read('package.json.tpl'), workspace: read('workspaces/base/package.json.tpl') };
+}
+
+/** The GitHub URL of the repository of a package.json (`https://github.com/org/repo`). */
+function githubOf(json: Json | undefined): string | undefined {
+  const url = (json?.['repository'] as Json | undefined)?.['url'];
+  return typeof url === 'string'
+    ? /github\.com[/:]([^/]+\/[^/.]+)/.exec(url)?.[1]?.replace(/^/, 'https://github.com/')
+    : undefined;
+}
+
+/** The checks of one package.json: the root (`folder` empty) or a workspace. */
+function checkPackage(
+  root: string,
+  folder: string,
+  isMonorepo: boolean,
+  github: string | undefined,
+  scripts: Record<string, string>,
+): Finding[] {
+  const dir = path.join(root, folder);
+  const file = path.join(folder, 'package.json');
+  const full = path.join(root, file);
+  const json = readJson(full);
+  if (json === undefined) {
+    return [{ rule: 'mon', file, message: 'no package.json', isFixable: false }];
+  }
+  const found: Finding[] = [];
+  const change = (rule: string, message: string, apply: (j: Json) => void): void => {
+    found.push({
+      rule,
+      file,
+      message,
+      isFixable: true,
+      fix: () => {
+        const current = readJson(full) ?? {};
+        apply(current);
+        writeJson(full, current);
+      },
+    });
+  };
+  const isRoot = folder === '';
+  const keywords = (json['keywords'] ?? []) as string[];
+  const types = keywords.filter((k) => TYPES.includes(k));
+  const type = types[0];
+  const isChild = isMonorepo && !isRoot;
+  if (types.length !== 1) {
+    found.push({
+      rule: 'g:key.2.2.1',
+      file,
+      message: `exactly one type keyword is needed, found: ${types.join(', ') || 'none'}`,
+      isFixable: false,
+    });
+  }
+  const unknown = keywords.filter(
+    (k) => k.startsWith('x-') && k !== 'x-mr-child' && !TYPES.includes(k),
+  );
+  if (unknown.length > 0) {
+    found.push({
+      rule: 'g:key.2.5.1',
+      file,
+      message: `unknown types: ${unknown.join(', ')}`,
+      isFixable: false,
+    });
+  }
+  if (isChild && !keywords.includes('x-mr-child')) {
+    change('g:key.2.2.2', 'a workspace has the keyword x-mr-child', (j) => {
+      j['keywords'] = [...((j['keywords'] ?? []) as string[]), 'x-mr-child'];
+    });
+  }
+  if (!isChild && keywords.includes('x-mr-child')) {
+    change('g:key.2.4.2', 'only a workspace has the keyword x-mr-child', (j) => {
+      j['keywords'] = ((j['keywords'] ?? []) as string[]).filter((k) => k !== 'x-mr-child');
+    });
+  }
+  if (keywords.filter((k) => LANGUAGES.includes(k)).length !== 1) {
+    found.push({
+      rule: 'g:key.3.2.1',
+      file,
+      message: 'exactly one language keyword is needed',
+      isFixable: false,
+    });
+  }
+  if (json['license'] !== 'ISC') {
+    change('g:npm.5.5', `the license is ISC, not ${textOf(json['license']) ?? 'missing'}`, (j) => {
+      j['license'] = 'ISC';
+    });
+  }
+  if (json['author'] === undefined) {
+    found.push({ rule: 'g:npm.5.4', file, message: 'no author', isFixable: false });
+  }
+  if (github !== undefined) {
+    const repository = json['repository'] as Json | undefined;
+    const wanted = {
+      type: 'git',
+      url: `git+${github}.git`,
+      ...(isRoot ? {} : { directory: folder }),
+    };
+    if (repository === undefined || (!isRoot && repository['directory'] !== folder)) {
+      change('g:npm.5.1', 'repository is missing or names another folder', (j) => {
+        j['repository'] = wanted;
+      });
+    }
+    if (json['bugs'] === undefined) {
+      change('g:npm.5.2', 'no bugs', (j) => {
+        j['bugs'] = { url: `${github}/issues` };
+      });
+    }
+    if (json['homepage'] === undefined) {
+      change('g:npm.5.3', 'no homepage', (j) => {
+        j['homepage'] = `${github}#readme`;
+      });
+    }
+  }
+  const own = (json['scripts'] ?? {}) as Record<string, string>;
+  for (const key of FORBIDDEN.filter((k) => own[k] !== undefined)) {
+    change('cli.3.2', `the script ${key} does not exist in leyyo projects`, (j) => {
+      j['scripts'] = Object.fromEntries(
+        Object.entries(j['scripts'] as Record<string, string>).filter(([k]) => k !== key),
+      );
+    });
+  }
+  const isNodeType = type !== undefined && !type.startsWith('x-ng-');
+  if (isNodeType || isRoot) {
+    for (const [key, value] of Object.entries(scripts)) {
+      const isEsmBuild = key === 'build' && type === 'x-js-component';
+      if (own[key] !== value && !(isEsmBuild && own[key]?.startsWith(value) === true)) {
+        change(
+          'cli.3',
+          `script ${key} is ${own[key] === undefined ? 'missing' : `"${own[key]}"`}`,
+          (j) => {
+            j['scripts'] = {
+              ...(j['scripts'] as Record<string, string> | undefined),
+              [key]: value,
+            };
+          },
+        );
+      }
+    }
+  }
+  if (type === 'x-js-component' && !(own['build'] ?? '').includes('tsconfig.esm.json')) {
+    found.push({
+      rule: 'cli.3.1',
+      file,
+      message: 'an x-js-component adds its ESM build (tsc -p tsconfig.esm.json, g:npm.5.6.2.20)',
+      isFixable: false,
+    });
+  }
+  if (!isRoot || !isMonorepo) {
+    found.push(...checkSources(root, folder, json, type));
+  }
+  if (
+    !fs.existsSync(path.join(dir, 'README.md')) ||
+    !fs.readFileSync(path.join(dir, 'README.md'), 'utf8').includes('<!-- banner:start -->')
+  ) {
+    found.push({
+      rule: 'g:ban.1.1',
+      file: path.join(folder, 'README.md'),
+      message: 'no banner (leyyo banner)',
+      isFixable: true,
+      fix: () => {
+        writeBanner(dir);
+      },
+    });
+  }
+  return found;
+}
+
+/** The checks of the sources of a package: `src/assets` and its guard. */
+function checkSources(
+  root: string,
+  folder: string,
+  json: Json,
+  type: string | undefined,
+): Finding[] {
+  const src = path.join(root, folder, 'src');
+  if (!fs.existsSync(src)) {
+    return [];
+  }
+  const found: Finding[] = [];
+  const assets = path.join(src, 'assets');
+  if (!fs.existsSync(assets)) {
+    found.push({
+      rule: 'g:ast.1.1',
+      file: path.join(folder, 'src', 'assets'),
+      message: 'src/assets is missing',
+      isFixable: true,
+      fix: () => {
+        fs.mkdirSync(assets, { recursive: true });
+        fs.writeFileSync(path.join(assets, '.gitkeep'), '');
+      },
+    });
+  }
+  const name = textOf(json['name']) ?? '';
+  const isGuarded = type !== undefined && COMPONENTS.includes(type) && !name.endsWith('-types');
+  if (!isGuarded) {
+    return found;
+  }
+  const files = ['guard.ts', 'index.ts']
+    .map((f) => path.join(src, f))
+    .filter((f) => fs.existsSync(f));
+  const call = new RegExp(
+    `packageGuard\\.register\\(\\s*['"]${name.replace(/[/.@-]/g, '\\$&')}['"]\\s*(,[^)]*)?\\)`,
+  );
+  const guard = files.find((f) => call.test(fs.readFileSync(f, 'utf8')));
+  if (guard === undefined) {
+    found.push({
+      rule: 'one.1.2.1',
+      file: path.join(folder, 'src'),
+      message: `no packageGuard.register('${name}') in src/guard.ts or src/index.ts`,
+      isFixable: false,
+    });
+    return found;
+  }
+  const hasTexts = fs.existsSync(path.join(assets, 'i18n'));
+  const text = fs.readFileSync(guard, 'utf8');
+  if (hasTexts && call.exec(text)?.[1] === undefined) {
+    found.push({
+      rule: 'txt.1.7',
+      file: path.relative(root, guard),
+      message: 'a package with texts registers with import.meta.url',
+      isFixable: true,
+      fix: () => {
+        fs.writeFileSync(
+          guard,
+          text.replace(call, `packageGuard.register('${name}', import.meta.url)`),
+        );
+      },
+    });
+  }
+  return found;
+}
+
+/** The checks of the root folder: `.gitignore`, the commit hook, `.nvmrc`, no `commands/`. */
+function checkRoot(root: string, json: Json | undefined): Finding[] {
+  const found: Finding[] = [];
+  const gitignore = path.join(root, '.gitignore');
+  const lines = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8').split('\n') : [];
+  const missing = GITIGNORE.filter((entry) => !lines.some((l) => l.trim() === entry));
+  if (missing.length > 0) {
+    found.push({
+      rule: 'g:git.3.1',
+      file: '.gitignore',
+      message: `missing entries: ${missing.join(', ')}`,
+      isFixable: true,
+      fix: () => {
+        const text = fs.existsSync(gitignore)
+          ? fs.readFileSync(gitignore, 'utf8').replace(/\n*$/, '\n')
+          : '';
+        fs.writeFileSync(gitignore, `${text}${missing.join('\n')}\n`);
+      },
+    });
+  }
+  if (lines.some((l) => l.trim() === 'package-lock.json')) {
+    found.push({
+      rule: 'g:git.3.4',
+      file: '.gitignore',
+      message: 'package-lock.json is committed, never ignored',
+      isFixable: true,
+      fix: () => {
+        const text = fs.readFileSync(gitignore, 'utf8');
+        fs.writeFileSync(
+          gitignore,
+          text
+            .split('\n')
+            .filter((l) => l.trim() !== 'package-lock.json')
+            .join('\n'),
+        );
+      },
+    });
+  }
+  const hook = path.join(root, '.githooks', 'pre-commit');
+  if (
+    !fs.existsSync(hook) ||
+    fs.readFileSync(hook, 'utf8') !== PRE_COMMIT ||
+    (fs.statSync(hook).mode & 0o111) === 0
+  ) {
+    found.push({
+      rule: 'cli.3.4',
+      file: '.githooks/pre-commit',
+      message: 'the commit hook is missing, different or not executable (leyyo guard install)',
+      isFixable: true,
+      fix: () => {
+        fs.mkdirSync(path.dirname(hook), { recursive: true });
+        fs.writeFileSync(hook, PRE_COMMIT);
+        fs.chmodSync(hook, 0o755);
+      },
+    });
+  }
+  if (!fs.existsSync(path.join(root, '.nvmrc'))) {
+    const major = /(\d+)/.exec(
+      textOf((json?.['engines'] as Json | undefined)?.['node']) ?? '',
+    )?.[1];
+    found.push({
+      rule: 'g:tol.2.2',
+      file: '.nvmrc',
+      message: 'no .nvmrc',
+      isFixable: true,
+      fix: () => {
+        fs.writeFileSync(
+          path.join(root, '.nvmrc'),
+          `${major ?? process.versions.node.split('.')[0] ?? ''}\n`,
+        );
+      },
+    });
+  }
+  if (fs.existsSync(path.join(root, 'commands'))) {
+    found.push({
+      rule: 'cli.1.1',
+      file: 'commands',
+      message:
+        'a leyyo project has no commands/ folder; the global CLI replaces the copied scripts',
+      isFixable: false,
+    });
+  }
+  return found;
+}
+
+/**
+ * Checks a leyyo project against the mechanical rules (keywords, package.json fields, scripts,
+ * `.gitignore`, the commit hook, `.nvmrc`, banners, `src/assets`, the package guard); with
+ * `isFix`, fixes what it can and answers the rest.
+ */
+export function doctor(root: string, options: { readonly isFix?: boolean } = {}): DoctorResult {
+  const json = readJson(path.join(root, 'package.json'));
+  const workspaces = (json?.['workspaces'] ?? []) as string[];
+  const isMonorepo = workspaces.length > 0;
+  const github = githubOf(json);
+  const canonical = canonicalScripts();
+  const findings = [
+    ...checkRoot(root, json),
+    ...checkPackage(
+      root,
+      '',
+      isMonorepo,
+      github,
+      isMonorepo ? canonical.root : canonical.workspace,
+    ),
+    ...workspaces.flatMap((w) => checkPackage(root, w, true, github, canonical.workspace)),
+  ];
+  const fixed: DoctorProblem[] = [];
+  const problems: DoctorProblem[] = [];
+  for (const { fix, ...problem } of findings) {
+    if (options.isFix === true && fix !== undefined) {
+      fix();
+      fixed.push(problem);
+    } else {
+      problems.push(problem);
+    }
+  }
+  return { problems, fixed };
+}

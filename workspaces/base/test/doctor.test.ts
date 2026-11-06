@@ -1,0 +1,140 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { logger } from '@leyyo/core';
+import { cli, doctor, newProject, type Shell } from '@leyyo/cli';
+
+afterEach(() => {
+  logger.$testReset();
+});
+
+/** Runs nothing; every question fails, as outside a git repository. */
+const quiet: Shell = {
+  capture: () => {
+    throw new RangeError('not a git repository');
+  },
+  run: () => undefined,
+};
+
+const write = (file: string, data: unknown): void => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof data === 'string' ? data : `${JSON.stringify(data, null, 2)}\n`);
+};
+
+/** A fresh project of `leyyo new`. */
+function healthy(): string {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-doctor-'));
+  return newProject(parent, 'sales', { shell: quiet, isGitInit: false, core: '^4.1.44' }).dir;
+}
+
+describe('[7.1] doctor', () => {
+  it('[7.1.1] a project of leyyo new is healthy', () => {
+    expect(doctor(healthy())).toEqual({ problems: [], fixed: [] });
+  });
+
+  it('[7.1.2] finds broken package.json files, root files and sources', () => {
+    const root = healthy();
+    const base = path.join(root, 'workspaces/base');
+    const json = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    const scripts = json['scripts'] as Record<string, string>;
+    delete scripts['lint'];
+    write(path.join(base, 'package.json'), {
+      ...json,
+      license: 'MIT',
+      keywords: ['typescript', 'x-be-component'],
+      repository: { type: 'git', url: 'x' },
+      scripts: { ...scripts, 'publish:npm': 'npm publish' },
+    });
+    write(
+      path.join(base, 'src/guard.ts'),
+      "import { packageGuard } from '@leyyo/core';\npackageGuard.register('@leyyo/sales');\n",
+    );
+    write(path.join(base, 'src/assets/i18n/en.json'), {});
+    fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\npackage-lock.json\n');
+    fs.rmSync(path.join(root, '.nvmrc'));
+    fs.chmodSync(path.join(root, '.githooks/pre-commit'), 0o644);
+    fs.mkdirSync(path.join(root, 'commands'));
+    fs.rmSync(path.join(root, 'README.md'));
+    const { problems } = doctor(root);
+    expect(problems.map((p) => `${p.rule} ${p.file}`).sort()).toEqual(
+      [
+        'g:git.3.1 .gitignore',
+        'g:git.3.4 .gitignore',
+        'cli.3.4 .githooks/pre-commit',
+        'g:tol.2.2 .nvmrc',
+        'cli.1.1 commands',
+        'g:ban.1.1 README.md',
+        'g:key.2.2.2 workspaces/base/package.json',
+        'g:npm.5.5 workspaces/base/package.json',
+        'g:npm.5.1 workspaces/base/package.json',
+        'cli.3.2 workspaces/base/package.json',
+        'cli.3 workspaces/base/package.json',
+        'txt.1.7 workspaces/base/src/guard.ts',
+      ].sort(),
+    );
+    expect(problems.find((p) => p.rule === 'cli.1.1')?.isFixable).toBe(false);
+  });
+
+  it('[7.1.3] --fix fixes what it can and leaves the rest', () => {
+    const root = healthy();
+    const base = path.join(root, 'workspaces/base');
+    write(
+      path.join(base, 'src/guard.ts'),
+      "import { packageGuard } from '@leyyo/core';\npackageGuard.register('@leyyo/sales');\n",
+    );
+    write(path.join(base, 'src/assets/i18n/en.json'), {});
+    fs.rmSync(path.join(base, 'src/assets/.gitkeep'));
+    fs.rmSync(path.join(root, '.githooks'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
+    fs.mkdirSync(path.join(root, 'commands'));
+    const result = doctor(root, { isFix: true });
+    expect(result.fixed.map((p) => p.rule).sort()).toEqual(['cli.3.4', 'g:git.3.1', 'txt.1.7']);
+    expect(result.problems.map((p) => p.rule)).toEqual(['cli.1.1']);
+    expect(fs.readFileSync(path.join(base, 'src/guard.ts'), 'utf8')).toContain(
+      "packageGuard.register('@leyyo/sales', import.meta.url)",
+    );
+    expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')).toBe(
+      'node_modules/\n.claude/\n.TODO.md\n/_backup/\ncoverage/\n',
+    );
+    fs.rmdirSync(path.join(root, 'commands'));
+    expect(doctor(root).problems).toEqual([]);
+  });
+
+  it('[7.1.4] guards, types and the ESM build of an x-js-component', () => {
+    const root = healthy();
+    const base = path.join(root, 'workspaces/base');
+    fs.writeFileSync(path.join(base, 'src/guard.ts'), '');
+    const json = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    write(path.join(base, 'package.json'), {
+      ...json,
+      keywords: ['typescript', 'x-js-component', 'x-foo', 'x-mr-child'],
+    });
+    expect(
+      doctor(root)
+        .problems.map((p) => p.rule)
+        .sort(),
+    ).toEqual(['cli.3.1', 'g:key.2.5.1', 'one.1.2.1'].sort());
+    write(path.join(base, 'package.json'), {
+      ...json,
+      name: '@leyyo/sales-types',
+      keywords: ['x-be-component', 'x-mr-child'],
+    });
+    expect(doctor(root).problems.map((p) => p.rule)).toEqual(['g:key.3.2.1']);
+  });
+
+  it('[7.1.5] leyyo doctor fails while problems remain', async () => {
+    const root = healthy();
+    await cli.one(['doctor'], root, quiet);
+    fs.rmSync(path.join(root, '.nvmrc'));
+    await expect(cli.one(['doctor'], root, quiet)).rejects.toThrow('1 problems');
+    await cli.one(['doctor', '--fix'], root, quiet);
+    expect(fs.readFileSync(path.join(root, '.nvmrc'), 'utf8')).toBe('26\n');
+  });
+});
