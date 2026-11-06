@@ -129,4 +129,45 @@ export class LocalCachePublisher {
       'g:nam.9.1 src/local-cache.subscriber.ts',
     ]);
   });
+  it('[7.1.5] MQTT subscribers and publishers are events too; their topics follow nam.2.1', () => {
+    const dir = makePackage({
+      'telemetry.subscriber.ts': `
+@MqttSubscriber({ mqtt: 'devices' })
+export class TelemetrySubscriber {
+  @OnTopic('devices/+/telemetry', { group: 'writer' }) @Input(TelemetryDto) received(): Promise<void> { return x(); }
+  @OnTopic(['alerts/#', 'meters/+/reading']) alert(): Promise<void> { return x(); }
+  @OnTopic('devices.bad') bad(): Promise<void> { return x(); }
+}
+`,
+      'command.publisher.ts': `
+@MqttPublisher()
+export class CommandPublisher {
+  @PublishTopic('devices/{deviceId}/commands', { qos: 1 }) @Input(CommandDto) send(d: CommandDto): Promise<void> { return publishedTopic(d); }
+  @PublishTopic('devices/+/x') bad(d: unknown): Promise<void> { return publishedTopic(d); }
+}
+`,
+    });
+    const manifest = readManifest(dir);
+    expect(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort()).toEqual([
+      'mqtt-publisher CommandPublisher',
+      'mqtt-subscriber TelemetrySubscriber',
+    ]);
+    expect(
+      listOf('events', [manifest])
+        ?.rows.map((r) => r.slice(1, 4).join(' '))
+        .sort(),
+    ).toEqual([
+      'publish devices/+/x CommandPublisher.bad',
+      'publish devices/{deviceId}/commands CommandPublisher.send',
+      'subscribe alerts/# TelemetrySubscriber.alert',
+      'subscribe devices.bad TelemetrySubscriber.bad',
+      'subscribe devices/+/telemetry TelemetrySubscriber.received',
+      'subscribe meters/+/reading TelemetrySubscriber.alert',
+    ]);
+    expect(
+      manifestProblems(dir, manifest)
+        .map((p) => `${p.rule} ${p.file}`)
+        .sort(),
+    ).toEqual(['nam.2.1 src/command.publisher.ts', 'nam.2.1 src/telemetry.subscriber.ts']);
+  });
 });

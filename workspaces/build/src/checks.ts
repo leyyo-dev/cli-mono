@@ -27,6 +27,8 @@ const SUFFIXES: Readonly<Record<string, string>> = {
   producer: 'producer',
   subscriber: 'subscriber',
   publisher: 'publisher',
+  'mqtt-subscriber': 'subscriber',
+  'mqtt-publisher': 'publisher',
   scheduler: 'scheduler',
   'ws-controller': 'socket',
   'grpc-controller': 'grpc',
@@ -39,6 +41,8 @@ const CLASS_KINDS = new Set([
   'producer',
   'subscriber',
   'publisher',
+  'mqtt-subscriber',
+  'mqtt-publisher',
   'scheduler',
   'ws-controller',
   'grpc-controller',
@@ -181,6 +185,49 @@ function isBadTopic(kind: string, name: string): boolean {
   }
 }
 
+/** The first segment of an MQTT topic or filter, its domain (`nam.2.1`): kebab-case. */
+const MQTT_DOMAIN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+/** A segment after it: it may hold ids, so only what MQTT forbids is refused. */
+// eslint-disable-next-line no-control-regex -- MQTT forbids NUL in topics
+const MQTT_SEGMENT = /^[^\s/+#\u0000]+$/;
+
+/**
+ * Whether an MQTT filter (`isFilter`: `+` for a segment, `#` last) or a topic to publish to breaks
+ * `nam.2.1`: at least two segments separated by `/`, the first one a kebab-case domain.
+ */
+function isBadMqttTopic(name: string, isFilter: boolean): boolean {
+  const [domain, ...rest] = name.split('/');
+  if (domain === undefined || !MQTT_DOMAIN.test(domain) || rest.length === 0) {
+    return true;
+  }
+  return !rest.every(
+    (segment, index) =>
+      (isFilter && segment === '+') ||
+      (isFilter && segment === '#' && index === rest.length - 1) ||
+      MQTT_SEGMENT.test(segment),
+  );
+}
+
+/** MQTT topics follow `nam.2.1` of the leyyo rules, an exception to `nam.9.1`. */
+function checkMqttTopics(manifest: Manifest): ManifestProblem[] {
+  return manifest.entries.flatMap((e) =>
+    (e.handlers ?? [])
+      .filter(
+        (h) =>
+          (h.kind === 'topic' && isBadMqttTopic(h.name, true)) ||
+          (h.kind === 'publish-topic' && isBadMqttTopic(h.name, false)),
+      )
+      .map((h) => ({
+        rule: 'nam.2.1',
+        file: e.file,
+        message:
+          h.kind === 'topic'
+            ? `the filter '${h.name}' of ${e.name}.${h.member} is not <domain>/<segment>/... with a kebab-case domain (+ for a segment, # last)`
+            : `the topic '${h.name}' of ${e.name}.${h.member} is not <domain>/<segment>/... with a kebab-case domain, without + or #`,
+      })),
+  );
+}
+
 /** The topics of listeners and producers and the channels of pub/sub follow `nam.9`. */
 function checkTopics(manifest: Manifest): ManifestProblem[] {
   return manifest.entries.flatMap((e) =>
@@ -207,5 +254,6 @@ export function manifestProblems(dir: string, manifest: Manifest): ManifestProbl
     ...checkFiles(manifest),
     ...checkHookImports(manifest),
     ...checkTopics(manifest),
+    ...checkMqttTopics(manifest),
   ];
 }

@@ -32,6 +32,8 @@ const CLASS_KINDS: Readonly<Record<string, string>> = {
   Producer: 'producer',
   Subscriber: 'subscriber',
   Publisher: 'publisher',
+  MqttSubscriber: 'mqtt-subscriber',
+  MqttPublisher: 'mqtt-publisher',
   Scheduler: 'scheduler',
   WsController: 'ws-controller',
   GrpcController: 'grpc-controller',
@@ -56,6 +58,8 @@ const HANDLER_KINDS: Readonly<Record<string, string>> = {
   Publish: 'publish',
   OnChannel: 'channel',
   Emit: 'emit',
+  OnTopic: 'topic',
+  PublishTopic: 'publish-topic',
   OnMessage: 'message',
   OnConnect: 'connect',
   OnDisconnect: 'disconnect',
@@ -415,8 +419,18 @@ class Extractor {
           .getArguments()
           .map((a) => stringOf(a))
           .filter((a) => a !== undefined);
-        // `@OnEvent('a.b', 'c.d')` and `@OnChannel('a.b', 'c.*')` take several; the others one or none.
-        const names = kind === 'event' || kind === 'channel' ? args : [args[0] ?? ''];
+        // `@OnEvent('a.b', 'c.d')` and `@OnChannel('a.b', 'c.*')` take several, `@OnTopic` one
+        // filter or a list of them (`@OnTopic(['a/+', 'b/#'], { qos })`); the others one or none.
+        const [first] = d.getArguments();
+        const names =
+          kind === 'event' || kind === 'channel'
+            ? args
+            : kind === 'topic' && Node.isArrayLiteralExpression(first)
+              ? first
+                  .getElements()
+                  .map((a) => stringOf(a))
+                  .filter((a) => a !== undefined)
+              : [args[0] ?? ''];
         return names.map((name) => ({ member: m.getName(), kind, name, input }));
       });
     });
@@ -473,6 +487,8 @@ class Extractor {
           'producer',
           'subscriber',
           'publisher',
+          'mqtt-subscriber',
+          'mqtt-publisher',
           'scheduler',
           'ws-controller',
           'grpc-controller',
@@ -551,6 +567,8 @@ class Extractor {
       case 'producer':
       case 'subscriber':
       case 'publisher':
+      case 'mqtt-subscriber':
+      case 'mqtt-publisher':
       case 'ws-controller':
         entry = { ...entry, handlers: this._handlers(cls) };
         break;

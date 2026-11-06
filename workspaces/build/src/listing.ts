@@ -1,11 +1,16 @@
 import type { Manifest, ManifestEntry } from './manifest.ts';
 
-/** The direction of an event handler in `leyyo list events`: brokers listen and publish, pub/sub subscribes and emits. */
+/**
+ * The direction of an event handler in `leyyo list events`: brokers listen and publish, pub/sub
+ * subscribes and emits, MQTT subscribes and publishes.
+ */
 const DIRECTIONS: Readonly<Record<string, string>> = {
   event: 'listen',
   publish: 'publish',
   channel: 'subscribe',
   emit: 'emit',
+  topic: 'subscribe',
+  'publish-topic': 'publish',
 };
 /** A table: its column names and its rows of text. */
 export interface Listing {
@@ -29,7 +34,7 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   routes: ['contract', 'controller'],
   controllers: ['controller'],
   resolvers: ['resolver'],
-  events: ['listener', 'producer', 'subscriber', 'publisher'],
+  events: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
   schedulers: ['scheduler'],
   sockets: ['ws-controller'],
   grpc: ['grpc-controller'],
