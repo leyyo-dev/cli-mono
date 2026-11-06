@@ -4,6 +4,7 @@ import { DeveloperError, logger } from '@leyyo/core';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
+import { newProject } from './new/new-project.ts';
 import { cleanCheck, gitRoot, guard } from './local/git.ts';
 import { installGuard } from './local/hook.ts';
 import { minify } from './local/minify.ts';
@@ -66,6 +67,11 @@ const VALUE_FLAGS = new Set([
   'area',
   'type',
   'like',
+  'scope',
+  'github',
+  'fqn',
+  'author',
+  'core',
 ]);
 
 /** Where a command runs: the folder, the shell, and the cluster and project when it needs them. */
@@ -131,7 +137,7 @@ export interface Cli {
   /**
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
-   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`).
+   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -260,6 +266,32 @@ const ONE: Readonly<Record<string, Command>> = {
       log.info(parsed.isDryRun ? 'would publish' : 'publish done', {
         packages: published.map((p) => p.label),
       });
+    },
+  },
+  new: {
+    description:
+      'Creates a Leyyo monorepo <name>-mono here with its base workspace: new <name> [--scope @leyyo] [--github leyyonet] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
+    run: (ctx, parsed) => {
+      const { flags } = parsed;
+      const pick = (key: string): Record<string, string> => {
+        const value = flags[key];
+        return value === undefined ? {} : { [key]: value };
+      };
+      const result = newProject(ctx.pwd, parsed.words[0], {
+        ...pick('scope'),
+        ...pick('github'),
+        ...pick('fqn'),
+        ...pick('author'),
+        ...pick('core'),
+        ...(flags['doc'] === undefined ? {} : { description: flags['doc'] }),
+        isGitInit: flags['no-git'] !== 'true',
+        isBanner: flags['no-banner'] !== 'true',
+        shell: ctx.shell,
+      });
+      log.info('created', { dir: result.dir, files: result.files.length });
+      for (const step of result.next) {
+        log.info('next', { step });
+      }
     },
   },
   generate: {

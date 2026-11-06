@@ -46,7 +46,7 @@ function packageOf(sibling: Json, name: string, folder: string, type: string, do
   const isTypes = name.endsWith('-types');
   const isApp = type.endsWith('-app');
   const language = ((sibling['keywords'] ?? []) as string[]).filter((k) =>
-    ['typescript', 'javascript'].includes(k),
+    ['leyyo', 'typescript', 'javascript'].includes(k),
   );
   const core = (deps: unknown): Json | undefined => {
     const range = (deps as Json | undefined)?.['@leyyo/core'];

@@ -23,7 +23,8 @@
   "type": "module",
   "workspaces": [
     "workspaces/base",
-    "workspaces/runner"
+    "workspaces/runner",
+    "workspaces/create"
   ],
   "engines": {
     "node": ">=26"

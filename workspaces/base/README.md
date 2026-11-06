@@ -57,3 +57,8 @@ registry:
   text and its test, and answers the files and notes; `generateKinds()` lists the kinds. The
   files of a run are drafted first, so a run that would overwrite a file writes nothing. The
   kinds are described in the README of `@leyyo/cli-runner`.
+- `newProject(parent, name, options)` creates the monorepo `<name>-mono` from the templates in
+  `src/assets/templates/mono` (`*.tpl`, `dot-x` for `.x`, placeholders `__SCOPE__`, `__NAME__`,
+  `__GITHUB__`, `__DESCRIPTION__`, `__AUTHOR__`, `__FQN__`, `__CORE__`); `leyyo new` and
+  `@leyyo/create` run it. The templates follow leyyo/http-mono's root; change them when the root
+  files of the leyyo monorepos change.

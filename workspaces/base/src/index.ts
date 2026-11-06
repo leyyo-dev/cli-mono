@@ -11,6 +11,7 @@ export {
   type GenerateResult,
 } from './generate/generate.ts';
 export type { GeneratedFile } from './generate/draft.ts';
+export { newProject, type NewProjectOptions, type NewProjectResult } from './new/new-project.ts';
 export { compareVersions, Project, type GitState, type PackageInfo } from './project.ts';
 export { nodeShell, type Shell } from './shell.ts';
 export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './local/files.ts';

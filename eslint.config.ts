@@ -14,8 +14,8 @@ export default defineConfig(
       'commands/',
       '**/src/assets/',
       '**/node_modules/',
-      // The bin files of the runner: two-line wrappers of its built entry point.
-      'workspaces/runner/bin/',
+      // The bin files of the runner and of create: two-line wrappers of their built entry points.
+      'workspaces/*/bin/',
     ],
   },
   js.configs.recommended,
