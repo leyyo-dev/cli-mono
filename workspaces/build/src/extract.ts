@@ -9,7 +9,13 @@ import {
   type PropertyDeclaration,
   type SourceFile,
 } from 'ts-morph';
-import type { Manifest, ManifestEntry, ManifestField, ManifestRoute } from './manifest.ts';
+import type {
+  Manifest,
+  ManifestEntry,
+  ManifestField,
+  ManifestRoute,
+  ManifestUsage,
+} from './manifest.ts';
 
 /** The class decorators that give a class its stereotype. */
 const CLASS_KINDS: Readonly<Record<string, string>> = {
@@ -39,6 +45,7 @@ const SPEC_DEFINERS: Readonly<Record<string, string>> = {
   defineCheck: 'check',
   defineInterceptor: 'interceptor',
   'registry.define': 'decorator',
+  'registry.$leyyo.defineSystem': 'decorator',
 };
 const FQN_SCOPE = /defineFqnScope\(\s*['"]([^'"]+)['"]\s*\)/;
 
@@ -76,6 +83,21 @@ function stringsOf(node: Node | undefined): string[] | undefined {
   });
 }
 
+const SOURCES = ['Path', 'Query', 'Header', 'Cookie', 'Body', 'Upload'];
+
+/** Where an HTTP input field comes from, by its source decorator (`@Path()` → `path`). */
+function sourceOf(p: PropertyDeclaration): { source?: string; sourceName?: string } {
+  const source = p.getDecorators().find((d) => SOURCES.includes(d.getName()));
+  if (source === undefined) {
+    return {};
+  }
+  const sourceName = stringOf(source.getArguments()[0]);
+  return {
+    source: source.getName().toLowerCase(),
+    ...(sourceName === undefined ? {} : { sourceName }),
+  };
+}
+
 /** `orderId` → `ORDER_ID`. */
 function upperSnake(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
@@ -87,6 +109,9 @@ class Extractor {
   private readonly _dir: string;
   private readonly _prefix: string | undefined;
   private readonly _entries: ManifestEntry[] = [];
+  private readonly _usages: ManifestUsage[] = [];
+  /** `def.conflicts(...)` calls, by the definition (its variable or its factory name). */
+  private readonly _conflicts = new Map<string, string[]>();
 
   constructor(dir: string, prefix: string | undefined) {
     this._dir = dir;
@@ -127,12 +152,75 @@ class Extractor {
     for (const file of this._project.getSourceFiles()) {
       for (const cls of file.getClasses()) {
         this._class(file, cls);
+        this._uses(file, cls);
       }
       this._calls(file);
     }
-    return this._entries.sort(
-      (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
-    );
+    const entries = this._entries.map((e) => {
+      const conflicts = [
+        ...(e.defVar === undefined ? [] : (this._conflicts.get(e.defVar) ?? [])),
+        ...(this._conflicts.get(e.name) ?? []),
+      ];
+      return conflicts.length === 0 ? e : { ...e, conflicts };
+    });
+    return entries.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  }
+
+  /** The decorators used on the classes and members of the package. */
+  usages(): ManifestUsage[] {
+    return this._usages;
+  }
+
+  /** Records the decorators of a class and of its members, with the package they come from. */
+  private _uses(file: SourceFile, cls: ClassDeclaration): void {
+    const name = cls.getName();
+    if (name === undefined) {
+      return;
+    }
+    const imports = new Map<string, string>();
+    for (const declaration of file.getImportDeclarations()) {
+      const from = declaration.getModuleSpecifierValue();
+      for (const named of declaration.getNamedImports()) {
+        imports.set(named.getAliasNode()?.getText() ?? named.getName(), from);
+      }
+    }
+    const relative = path.relative(this._dir, file.getFilePath()).split(path.sep).join('/');
+    const parent = cls.getExtends()?.getExpression().getText();
+    const record = (
+      decorators: readonly Decorator[],
+      target: string,
+      member: string | undefined,
+    ): void => {
+      for (const d of decorators) {
+        const expression = d.getCallExpression()?.getExpression() ?? d.getExpression();
+        const decorator = expression.getText().split('.')[0] ?? '';
+        const from = imports.get(decorator);
+        this._usages.push({
+          decorator,
+          from: from === undefined || from.startsWith('.') ? undefined : from,
+          class: name,
+          ...(parent === undefined ? {} : { parent }),
+          member,
+          target,
+          file: relative,
+          line: d.getStartLineNumber(),
+        });
+      }
+    };
+    record(cls.getDecorators(), 'class', undefined);
+    for (const m of cls.getMethods()) {
+      record(m.getDecorators(), 'method', m.getName());
+    }
+    for (const g of cls.getGetAccessors()) {
+      record(g.getDecorators(), 'getter', g.getName());
+    }
+    for (const t of cls.getSetAccessors()) {
+      record(t.getDecorators(), 'setter', t.getName());
+    }
+    for (const p of cls.getProperties()) {
+      const isAccessor = p.getModifiers().some((m) => m.getText() === 'accessor');
+      record(p.getDecorators(), isAccessor ? 'accessor' : 'field', p.getName());
+    }
   }
 
   /** The FQN an argument names: a string, `FQN.of('X')`, or `FQN` (with the class name). */
@@ -184,6 +272,7 @@ class Extractor {
           initial: p.getInitializer()?.getText(),
           isOptional: p.hasQuestionToken() || /\|\s*undefined\b/.test(stringOf(first) ?? ''),
           isSecret: p.getDecorator('Secret') !== undefined,
+          ...sourceOf(p),
           ...(prefix === undefined ? {} : { env: `${prefix}_${upperSnake(name)}` }),
         },
       ];
@@ -247,8 +336,12 @@ class Extractor {
       case 'error': {
         const options = decorator('ErrorDef')?.getArguments()[0];
         const message = stringOf(propOf(options, 'message'));
+        const statusText = propOf(options, 'status')?.getText();
+        const status =
+          statusText !== undefined && /^\d{3}$/.test(statusText) ? Number(statusText) : undefined;
         entry = {
           ...entry,
+          ...(status === undefined ? {} : { status }),
           fqn: this._fqn(propOf(options, 'fqn'), name) ?? entry.fqn,
           ...(message === undefined
             ? {}
@@ -404,13 +497,14 @@ class Extractor {
               init,
               factory?.name ?? declaration.getName(),
               factory?.isExported ?? statement.isExported(),
+              declaration.getName(),
             );
           }
         }
       } else if (Node.isExpressionStatement(statement)) {
         const expression = statement.getExpression();
         if (Node.isCallExpression(expression)) {
-          this._call(file, expression, undefined, false);
+          this._call(file, expression, undefined, false, undefined);
         }
       }
     }
@@ -421,8 +515,33 @@ class Extractor {
     call: CallExpression,
     name: string | undefined,
     isExported: boolean,
+    defVar: string | undefined,
   ): void {
     const callee = call.getExpression().getText();
+    // `builtin('fqn', () => registry.define(...))` defines once per process: read the inner call.
+    if (callee === 'builtin') {
+      const create = call.getArguments()[1];
+      const body =
+        create !== undefined && Node.isArrowFunction(create) ? create.getBody() : undefined;
+      if (body !== undefined && Node.isCallExpression(body)) {
+        this._call(file, body, name, isExported, defVar);
+      }
+      return;
+    }
+    const conflictOwner =
+      /^(\w+)\.conflicts$/.exec(callee)?.[1] ??
+      /^registry\.get\((\w+)\)\.conflicts$/.exec(callee)?.[1];
+    if (conflictOwner !== undefined) {
+      const others = call
+        .getArguments()
+        .filter((a) => !Node.isSpreadElement(a))
+        .map((a) => stringOf(a) ?? a.getText());
+      this._conflicts.set(conflictOwner, [
+        ...(this._conflicts.get(conflictOwner) ?? []),
+        ...others,
+      ]);
+      return;
+    }
     const args = call.getArguments();
     const [first, second] = args;
     const add = (kind: string, entryName: string, rest: Partial<ManifestEntry>): void => {
@@ -435,7 +554,14 @@ class Extractor {
       const targets = stringsOf(propOf(first, 'targets'));
       const contexts = stringsOf(propOf(first, 'contexts'));
       const repeat = stringOf(propOf(first, 'repeat'));
+      const required = propOf(first, 'requiresClass');
+      const requiresClass =
+        required !== undefined && Node.isArrayLiteralExpression(required)
+          ? required.getElements().map((e) => e.getText())
+          : undefined;
       add(specKind, name, {
+        ...(defVar === undefined ? {} : { defVar }),
+        ...(requiresClass === undefined ? {} : { requiresClass }),
         fqn: this._fqn(propOf(first, 'fqn'), name),
         ...(message === undefined
           ? {}
@@ -568,5 +694,6 @@ export function readManifest(dir: string): Manifest {
     fqnPrefix,
     entries: extractor.run(),
     classes: extractor.classes(),
+    usages: extractor.usages(),
   };
 }

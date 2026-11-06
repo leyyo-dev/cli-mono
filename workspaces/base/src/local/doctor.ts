@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crossProblems, dependencyManifests, manifestProblems, readManifest } from '@leyyo/build';
+import {
+  crossProblems,
+  decoratorProblems,
+  dependencyManifests,
+  manifestProblems,
+  readManifest,
+} from '@leyyo/build';
 import { writeBanner } from './files.ts';
 
 /** A rule a project breaks, found by `doctor`. */
@@ -264,9 +270,11 @@ function checkSources(
   }
   const dir = path.join(root, folder);
   const manifest = readManifest(dir);
+  const deps = dependencyManifests(dir);
   const problems = [
     ...manifestProblems(dir, manifest),
-    ...crossProblems(manifest, dependencyManifests(dir)),
+    ...crossProblems(manifest, deps),
+    ...decoratorProblems(manifest, deps),
   ];
   const found: Finding[] = problems.map((p) => ({
     rule: p.rule,

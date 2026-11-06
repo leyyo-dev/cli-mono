@@ -5,6 +5,7 @@ import {
   dependencyManifests,
   LIST_WORDS,
   listOf,
+  openApiOf,
   readManifest,
   renderListing,
   type ListingFormat,
@@ -81,6 +82,7 @@ const VALUE_FLAGS = new Set([
   'area',
   'type',
   'like',
+  'out',
   'scope',
   'github',
   'fqn',
@@ -152,7 +154,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `start`, `add`, `list`, `routes`, `config`.
+   * `doctor`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -301,6 +303,30 @@ const ONE: Readonly<Record<string, Command>> = {
       'The config keys: environment name, type, default, secret (leyyo list config) [--json|--md] [-w <workspace>]',
     run: (ctx, parsed) => {
       printListing(ctx, parsed, 'config');
+    },
+  },
+  openapi: {
+    description:
+      'An OpenAPI 3.1 document of the HTTP contracts, read from the sources: [--out <file>] [-w <workspace>]',
+    run: (ctx, parsed) => {
+      const own = packageDirsOf(ctx, parsed);
+      const manifests = manifestsOf(own, true);
+      const first = own[0] === undefined ? undefined : readManifest(own[0]);
+      const document = openApiOf(manifests, {
+        title: first?.package.name ?? 'api',
+        version: first?.package.version ?? '0.0.0',
+      });
+      const text = `${JSON.stringify(document, null, 2)}\n`;
+      const out = parsed.flags['out'];
+      if (out === undefined) {
+        process.stdout.write(text);
+      } else {
+        fs.writeFileSync(path.resolve(ctx.pwd, out), text);
+        log.info('openapi written', {
+          file: out,
+          paths: Object.keys(document['paths'] as object).length,
+        });
+      }
     },
   },
   start: {
@@ -644,6 +670,41 @@ class CliImpl implements Cli {
 }
 
 /**
+ * The package folders of `pwd`: the one it is in, `-w`, or every workspace with sources at the
+ * root of a monorepo.
+ */
+function packageDirsOf(ctx: Context, parsed: Parsed): string[] {
+  const workspace = parsed.flags['workspace'];
+  let dirs: string[];
+  try {
+    dirs = [Workspace.find(ctx.pwd, workspace).dir];
+  } catch (e) {
+    if (workspace !== undefined) {
+      throw e;
+    }
+    const root = Workspace.root(ctx.pwd);
+    dirs = root.workspaces.map((w) => path.join(root.dir, w));
+  }
+  return dirs.filter((d) => fs.existsSync(path.join(d, 'src')));
+}
+
+/** The manifests of package folders, one per package, with their dependencies' when asked. */
+function manifestsOf(dirs: readonly string[], withDeps: boolean): Manifest[] {
+  const byName = new Map<string, Manifest>();
+  for (const manifest of dirs.map((d) => readManifest(d))) {
+    byName.set(manifest.package.name, manifest);
+  }
+  if (withDeps) {
+    for (const dep of dirs.flatMap((d) => dependencyManifests(d))) {
+      if (!byName.has(dep.package.name)) {
+        byName.set(dep.package.name, dep);
+      }
+    }
+  }
+  return [...byName.values()];
+}
+
+/**
  * Prints a listing of the packages of `pwd`: the one it is in, `-w`, or every workspace at the
  * root of a monorepo.
  */
@@ -651,29 +712,7 @@ function printListing(ctx: Context, parsed: Parsed, word: string | undefined): v
   const { flags } = parsed;
   const format: ListingFormat =
     flags['json'] === 'true' ? 'json' : flags['md'] === 'true' ? 'md' : 'table';
-  let dirs: string[];
-  try {
-    dirs = [Workspace.find(ctx.pwd, flags['workspace']).dir];
-  } catch (e) {
-    const root = Workspace.root(ctx.pwd);
-    if (flags['workspace'] !== undefined) {
-      throw e;
-    }
-    dirs = root.workspaces.map((w) => path.join(root.dir, w));
-  }
-  const own = dirs.filter((d) => fs.existsSync(path.join(d, 'src')));
-  const byName = new Map<string, Manifest>();
-  for (const manifest of own.map((d) => readManifest(d))) {
-    byName.set(manifest.package.name, manifest);
-  }
-  if (flags['deps'] === 'true') {
-    for (const dep of own.flatMap((d) => dependencyManifests(d))) {
-      if (!byName.has(dep.package.name)) {
-        byName.set(dep.package.name, dep);
-      }
-    }
-  }
-  const manifests = [...byName.values()];
+  const manifests = manifestsOf(packageDirsOf(ctx, parsed), flags['deps'] === 'true');
   const listing = word === undefined ? undefined : listOf(word, manifests);
   if (listing === undefined) {
     throw new DeveloperError('leyyo.cli.list.unknown', `List one of: ${LIST_WORDS.join(', ')}`, {

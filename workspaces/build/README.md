@@ -39,5 +39,14 @@ end of every package's `build` (`cli.3.5`), so the manifest ships with the packa
 from its sources), and `crossProblems(manifest, deps)` finds an FQN defined twice, here or by a
 dependency; `leyyo doctor` reports them, `leyyo list --deps` lists the dependencies too.
 
-Not yet: the checks of decorator targets, repeats and conflicts (the core defines its decorators
-through `builtin(...)`, which the extractor does not read yet) and `leyyo openapi`.
+`decoratorProblems(manifest, deps)` checks every decorator used on a class or a member against
+its definition in the manifest of the package it is imported from: its targets
+(`leyyo.core.decorator.invalid-target`), `repeat` (`repeated`), `requiresClass` (`requires-class`;
+not for classes that extend another one) and conflicts (`conflict`). Definitions are read also
+inside `builtin(...)` and `registry.$leyyo.defineSystem(...)`; decorators made by a helper at run
+time (`methodDef('GET', 'Get')`) are not seen and not checked.
+
+`openApiOf(manifests, { title, version })` makes an OpenAPI 3.1 document of the contracts: paths,
+parameters (`@Path`, `@Query`, `@Header`, `@Cookie` fields of the input DTO), bodies, answers
+(the output DTO or a page of it) and errors by status (`@Throws`, the status of the HTTP error
+class they extend); `leyyo openapi [--out <file>]`.

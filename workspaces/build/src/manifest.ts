@@ -8,6 +8,10 @@ export interface ManifestField {
   readonly isOptional: boolean;
   /** Marked `@Secret()`. */
   readonly isSecret: boolean;
+  /** Where an HTTP input field comes from: `path`, `query`, `header`, `cookie`, `body`, `upload`. */
+  readonly source?: string;
+  /** The name of the source when it is not the field's (`@Header('Accept-Language')`). */
+  readonly sourceName?: string;
   /** The environment key of a config field: `<PREFIX>_<FIELD>` (`env.3.3`). */
   readonly env?: string;
 }
@@ -40,6 +44,8 @@ export interface ManifestEntry {
   readonly isExported: boolean;
   /** The class it extends, as written (`ConflictError`, `PartialType(OrderDto)`). */
   readonly parent?: string;
+  /** The HTTP status an error class sets itself (`@ErrorDef({ status })`, core's HTTP classes). */
+  readonly status?: number;
   /** An error's or a validator's default message. */
   readonly message?: string;
   /** The params of the message (`{{orderId}}` → `orderId`). */
@@ -65,6 +71,29 @@ export interface ManifestEntry {
   readonly area?: string;
   /** The lifecycle hooks of a service. */
   readonly hooks?: readonly string[];
+  /** The variable that holds a decorator definition (`injectableDef`), for references to it. */
+  readonly defVar?: string;
+  /** Decorators one of which the class must carry (`requiresClass`), as written. */
+  readonly requiresClass?: readonly string[];
+  /** Decorators it conflicts with (`def.conflicts(...)`), as written: names or FQNs. */
+  readonly conflicts?: readonly string[];
+}
+
+/** One use of a decorator on a class or a member. */
+export interface ManifestUsage {
+  /** The decorator as used: `Field`, `Injectable` (`MinLength.items` → `MinLength`). */
+  readonly decorator: string;
+  /** The package it is imported from; `undefined` when it is the package's own. */
+  readonly from: string | undefined;
+  readonly class: string;
+  /** The class it extends, when it extends one. */
+  readonly parent?: string;
+  /** The member; `undefined` on the class itself. */
+  readonly member: string | undefined;
+  /** `class`, `method`, `getter`, `setter`, `field` or `accessor`. */
+  readonly target: string;
+  readonly file: string;
+  readonly line: number;
 }
 
 /** The static manifest of a package: what its sources define, read without running them. */
@@ -77,4 +106,6 @@ export interface Manifest {
   readonly entries: readonly ManifestEntry[];
   /** The number of classes of each source file, relative to the package (`fil.1.4`). */
   readonly classes: Readonly<Record<string, number>>;
+  /** The decorators used on the classes and members of the package; missing in older manifests. */
+  readonly usages?: readonly ManifestUsage[];
 }

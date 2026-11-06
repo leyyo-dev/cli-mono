@@ -210,6 +210,7 @@ describe('[1.1] manifest', () => {
       fqnPrefix: undefined,
       entries: [],
       classes: {},
+      usages: [],
     });
   });
 });
