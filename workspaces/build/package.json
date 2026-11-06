@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/build",
-  "version": "4.1.20",
+  "version": "4.1.21",
   "description": "The static manifest of a Leyyo package (ts-morph): its classes, definitions, errors, literals, config and routes, for listings and build-time checks",
   "keywords": [
     "leyyo",
@@ -53,10 +53,10 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.44"
+    "@leyyo/core": "^4.1.51"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.44"
+    "@leyyo/core": "^4.1.51"
   },
   "dependencies": {
     "ts-morph": "^28.0.0"

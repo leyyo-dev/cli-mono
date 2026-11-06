@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-runner",
-  "version": "4.1.20",
+  "version": "4.1.21",
   "description": "The leyyo and leyyo-all commands of the leyyo command line",
   "keywords": [
     "leyyo",
@@ -55,11 +55,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.44",
+    "@leyyo/core": "^4.1.51",
     "@leyyo/cli": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.44",
+    "@leyyo/core": "^4.1.51",
     "@leyyo/cli": "*"
   },
   "bin": {
