@@ -630,6 +630,15 @@ class CliImpl implements Cli {
   ): Promise<void> {
     const parsed = this._parse(args, fallback);
     const command = commands[ALIASES[parsed.command] ?? parsed.command];
+    // `--help` and `-h` only print; they never run the command (a publish once ran on `--help`).
+    if (args.includes('--help') || args.includes('-h')) {
+      const shown =
+        command === undefined
+          ? Object.entries(commands).map(([k, c]) => `${k}  ${c.description}`)
+          : [`${parsed.command}  ${command.description}`];
+      process.stdout.write(`${shown.join('\n')}\n`);
+      return;
+    }
     if (command === undefined) {
       throw new DeveloperError(
         'leyyo.cli.unknown-command',

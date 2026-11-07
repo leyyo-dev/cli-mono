@@ -95,4 +95,11 @@ describe('[10.1] listings', () => {
     await expect(cli.one(['list'], root)).rejects.toThrow('List one of');
     await expect(cli.one(['list', 'errors', '-w', 'nope'], root)).rejects.toThrow('nope');
   });
+
+  it('[10.1.4] --help and -h print the description and never run the command', async () => {
+    const root = makeRepo();
+    expect(await printed(['publish', '--help'], root)).toContain('publish  ');
+    expect(await printed(['-h'], root)).toContain('generate  ');
+    expect(fs.existsSync(path.join(root, '.git'))).toBe(false);
+  });
 });
