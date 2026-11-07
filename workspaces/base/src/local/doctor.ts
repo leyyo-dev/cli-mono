@@ -289,11 +289,8 @@ function registrationProblems(root: string, folder: string, name: string): Findi
   const found: Finding[] = [];
   for (const { file, text } of files) {
     for (const marker of text.matchAll(/\/\/ samet-define:literal\n/g)) {
-      const block = text
-        .slice(marker.index + marker[0].length)
-        .split('\n')
-        .slice(0, 8)
-        .join('\n');
+      // The declarations of the literal: up to the next marker, so a long list counts too.
+      const block = text.slice(marker.index + marker[0].length).split('// samet-define:literal')[0];
       const items = /export const (\w+Items)\b/.exec(block)?.[1];
       if (items !== undefined && !isNamed('defineLiteral', items)) {
         found.push({

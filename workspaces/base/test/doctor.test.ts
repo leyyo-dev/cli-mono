@@ -199,7 +199,9 @@ describe('[7.1] doctor', () => {
       path.join(src, 'order-status.ts'),
       [
         '// samet-define:literal',
-        "const ITEMS = ['draft', 'active'] as const;",
+        'const ITEMS = [',
+        ...Array.from({ length: 12 }, (_, i) => `  'status-${String(i)}',`),
+        '] as const;',
         'export type OrderStatus = (typeof ITEMS)[number];',
         'export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;',
         '',
