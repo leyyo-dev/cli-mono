@@ -329,7 +329,74 @@ describe('[3.4] publish', () => {
     await expect(cli.one(['clean-check'], root)).rejects.toMatchObject({
       code: 'leyyo.cli.clean.no-upstream',
     });
+    // A dry run builds and loads every package too: a build that writes the main of each one.
+    const rootPackage = JSON.parse(
+      fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
+    ) as object;
+    write(
+      path.join(root, 'package.json'),
+      JSON.stringify({
+        ...rootPackage,
+        scripts: {
+          build:
+            "node -e \"for (const w of ['a', 'b']) require('fs').writeFileSync('workspaces/' + w + '/index.js', 'module.exports = {};')\"",
+        },
+      }),
+    );
     await cli.one(['publish', '--dry-run'], root);
     expect(lines.at(-1)).toMatchObject({ message: 'would publish' });
+    expect(lines.filter((l) => l.message === 'loads')).toHaveLength(2);
+  });
+
+  it('[3.4.3] a build that does not load in Node.js stops the publish before anything goes out', async () => {
+    const { pwd } = makeCluster({
+      'store-mono': [
+        { name: 'good', version: '1.0.0' },
+        { name: 'store', version: '1.0.0' },
+      ],
+    });
+    const root = pwd('store-mono');
+    const module = (name: string, dist: string): void => {
+      const dir = path.join(root, 'workspaces', name);
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as object;
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ ...pkg, type: 'module', exports: { '.': './dist/index.js' } }),
+      );
+      fs.mkdirSync(path.join(dir, 'dist'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'dist/index.js'), dist);
+    };
+    module('good', "import path from 'node:path';\nexport const sep = path.sep;\n");
+    // Like @google-cloud/firestore: a CommonJS module whose export Node.js cannot see statically.
+    const lib = path.join(root, 'node_modules/cjs-lib');
+    fs.mkdirSync(lib, { recursive: true });
+    fs.writeFileSync(
+      path.join(lib, 'package.json'),
+      JSON.stringify({ name: 'cjs-lib', main: 'index.js' }),
+    );
+    fs.writeFileSync(path.join(lib, 'index.js'), "module.exports = { ['Grpc' + 'Status']: {} };\n");
+    module('store', "import { GrpcStatus } from 'cjs-lib';\nexport const status = GrpcStatus;\n");
+    // The fake shell answers git and npm; `node` runs for real.
+    class LoadingShell extends FakeShell {
+      override capture(command: string, args: readonly string[], cwd: string): string {
+        return command === 'node'
+          ? execFileSync(command, args, { cwd, stdio: 'pipe' }).toString().trim()
+          : super.capture(command, args, cwd);
+      }
+    }
+    const shell = new LoadingShell();
+    const failure = {
+      code: 'leyyo.cli.publish.load-failed',
+      params: { package: '@leyyo/store@1.0.0' },
+    };
+    await expect(publish(shell, root, { isDryRun: true })).rejects.toMatchObject(failure);
+    await expect(publish(shell, root, { message: 'release' })).rejects.toMatchObject({
+      code: 'leyyo.cli.publish.load-failed',
+      params: { package: '@leyyo/store@1.0.1' },
+    });
+    const error = await publish(shell, root, { message: 'release' }).catch((e: unknown) => e);
+    expect((error as DeveloperError).message).toContain("Named export 'GrpcStatus' not found");
+    expect(shell.runs.filter((r) => r.includes('npm publish'))).toEqual([]);
+    expect(shell.runs).toContain('store-mono: npm run build');
   });
 });

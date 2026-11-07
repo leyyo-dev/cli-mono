@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DeveloperError, logger } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 import { cleanCheck, guardProblems, tryGit } from './git.ts';
@@ -84,7 +85,7 @@ export interface PublishLocalOptions {
   readonly message?: string;
   /** Minifies `dist` before publishing (`leyyo minify`). */
   readonly isMinified?: boolean;
-  /** Only lists what would be published. */
+  /** Builds and runs the load check, then only lists what would be published. */
   readonly isDryRun?: boolean;
 }
 
@@ -147,10 +148,12 @@ export function publishTargets(root: string): {
 /**
  * Publishes a project: commits its changes first (with `message`, else stops), pushes, checks
  * that the tree matches the pushed commit, then runs `npm test` and `npm run build`, minifies
- * when asked and publishes every component whose version is not in the registry yet, in the
- * order of the workspaces. Private packages are skipped. Answers what it published.
+ * when asked, checks that every package loads from its build (`loadCheck`) and publishes every
+ * component whose version is not in the registry yet, in the order of the workspaces. Private
+ * packages are skipped. Answers what it published.
  * @throws {DeveloperError} `leyyo.cli.publish.changes` for changes without a message,
- * `leyyo.cli.publish.unknown-registry`, and the errors of `cleanCheck`.
+ * `leyyo.cli.publish.unknown-registry`, `leyyo.cli.publish.load-failed`, and the errors of
+ * `cleanCheck`.
  */
 export async function publish(
   shell: Shell,
@@ -180,6 +183,10 @@ export async function publish(
   };
   if (options.isDryRun === true) {
     const pending = pendingOf();
+    if (pending.length > 0) {
+      shell.run('npm', ['run', 'build'], root);
+      loadCheck(shell, pending);
+    }
     for (const p of pending) {
       log.info('would publish', { package: p.label, from: path.relative(root, p.dir) || '.' });
     }
@@ -213,6 +220,7 @@ export async function publish(
   if (options.isMinified === true) {
     await minify(root);
   }
+  loadCheck(shell, pending);
   for (const p of pending) {
     const rel = path.relative(root, p.dir);
     // The leading ./ keeps npm from reading the path as a GitHub repository.
@@ -220,6 +228,52 @@ export async function publish(
     log.info('published', { package: p.label, registry: key });
   }
   return pending;
+}
+
+/** What the load check prints before the error of a package that does not load. */
+const LOAD_FAILED = 'LEYYO_LOAD_FAILED:';
+
+/**
+ * Imports the package (`process.argv[1]`) and exits at once, so timers it starts never hold the
+ * process; a failure is printed after `LOAD_FAILED`.
+ */
+const LOAD_SCRIPT = `try { await import(process.argv[1]); process.exit(0); } catch (e) { process.stdout.write('${LOAD_FAILED}' + (e instanceof Error ? e.message : String(e))); process.exit(0); }`;
+
+/**
+ * Imports every package from its build in a plain Node.js process, the way an application loads
+ * it. Vitest hides the CommonJS interop of Node.js, so a named import of a CommonJS module that
+ * Node.js refuses (`Named export 'X' not found`) passes the tests and fails only here. A package
+ * with an `exports` map is imported by its own name, else its `main` (`index.js`) by path. Angular
+ * libraries (a peer of `@angular/core`) are skipped: they need the Angular compiler to load.
+ * @throws {DeveloperError} `leyyo.cli.publish.load-failed` naming the package and its error.
+ */
+function loadCheck(shell: Shell, targets: readonly PublishTarget[]): void {
+  for (const target of targets) {
+    const pkg = readPackage(path.join(target.dir, 'package.json'));
+    if (pkg?.peerDependencies?.['@angular/core'] !== undefined) {
+      log.info('skip load check, Angular library', { package: target.label });
+      continue;
+    }
+    const specifier =
+      pkg?.exports !== undefined && pkg.name !== undefined
+        ? pkg.name
+        : pathToFileURL(path.join(target.dir, pkg?.main ?? 'index.js')).href;
+    const output = shell.capture(
+      'node',
+      ['--input-type=module', '-e', LOAD_SCRIPT, specifier],
+      target.dir,
+    );
+    const at = output.indexOf(LOAD_FAILED);
+    if (at !== -1) {
+      const error = output.slice(at + LOAD_FAILED.length);
+      throw new DeveloperError(
+        'leyyo.cli.publish.load-failed',
+        `${target.label} does not load from its build: ${error}`,
+        { package: target.label, error },
+      );
+    }
+    log.info('loads', { package: target.label });
+  }
 }
 
 function isPublished(shell: Shell, root: string, label: string, url: string): boolean {

@@ -129,6 +129,9 @@ export interface PackageFile {
   readonly keywords?: readonly string[];
   readonly workspaces?: readonly string[];
   readonly readmeBanner?: { readonly text?: string };
+  readonly main?: string;
+  readonly exports?: unknown;
+  readonly peerDependencies?: Readonly<Record<string, string>>;
 }
 
 /** A package.json, `undefined` when it is missing or broken. */
