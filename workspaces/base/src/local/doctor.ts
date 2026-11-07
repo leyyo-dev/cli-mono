@@ -257,6 +257,68 @@ function checkPackage(
   return found;
 }
 
+/** The `.ts` files of a folder, deep, without tests and without generated code (`lit.1.6`). */
+function sourceFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) {
+    return [];
+  }
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return entry.name === 'assets' || entry.name === 'gen' ? [] : sourceFiles(file);
+    }
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? [file] : [];
+  });
+}
+
+/**
+ * The literals and enums of a package without a registration (`lit.1.1`, `lit.1.5`): a list
+ * after `// samet-define:literal` that no `defineLiteral(...)` of the package names, an enum that
+ * no `defineEnum(...)` names. A `{name}-types` package registers nothing (`lit.1.4`).
+ */
+function registrationProblems(root: string, folder: string, name: string): Finding[] {
+  if (name.endsWith('-types')) {
+    return [];
+  }
+  const files = sourceFiles(path.join(root, folder, 'src'))
+    .map((file) => ({ file, text: fs.readFileSync(file, 'utf8') }))
+    .filter(({ text }) => !text.includes('claude-ignore-file') && !text.includes('@generated'));
+  const all = files.map(({ text }) => text).join('\n');
+  const isNamed = (call: string, value: string): boolean =>
+    new RegExp(`${call}\\(\\s*(\\[\\s*\\.\\.\\.\\s*)?${value}\\b`).test(all);
+  const found: Finding[] = [];
+  for (const { file, text } of files) {
+    for (const marker of text.matchAll(/\/\/ samet-define:literal\n/g)) {
+      const block = text
+        .slice(marker.index + marker[0].length)
+        .split('\n')
+        .slice(0, 8)
+        .join('\n');
+      const items = /export const (\w+Items)\b/.exec(block)?.[1];
+      if (items !== undefined && !isNamed('defineLiteral', items)) {
+        found.push({
+          rule: 'lit.1.1',
+          file: path.relative(root, file),
+          message: `the literal ${items} has no defineLiteral(${items}, fqn) in the package`,
+          isFixable: false,
+        });
+      }
+    }
+    for (const match of text.matchAll(/^export enum (\w+)/gm)) {
+      const enumName = match[1] ?? '';
+      if (!isNamed('defineEnum', enumName)) {
+        found.push({
+          rule: 'lit.1.5',
+          file: path.relative(root, file),
+          message: `the enum ${enumName} has no defineEnum(${enumName}, fqn) in the package`,
+          isFixable: false,
+        });
+      }
+    }
+  }
+  return found;
+}
+
 /** The checks of the sources of a package: `src/assets` and its guard. */
 function checkSources(
   root: string,
@@ -282,6 +344,7 @@ function checkSources(
     message: p.message,
     isFixable: false,
   }));
+  found.push(...registrationProblems(root, folder, textOf(json['name']) ?? ''));
   const assets = path.join(src, 'assets');
   if (!fs.existsSync(assets)) {
     found.push({

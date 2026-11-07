@@ -191,4 +191,39 @@ describe('[7.1] doctor', () => {
     expect(rules).toContain('cli.3.5');
     expect(rules).toContain('cli.3');
   });
+
+  it('[7.1.7] a literal or an enum without a registration (lit.1.1, lit.1.5)', () => {
+    const root = healthy();
+    const src = path.join(root, 'workspaces/base/src');
+    write(
+      path.join(src, 'order-status.ts'),
+      [
+        '// samet-define:literal',
+        "const ITEMS = ['draft', 'active'] as const;",
+        'export type OrderStatus = (typeof ITEMS)[number];',
+        'export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;',
+        '',
+      ].join('\n'),
+    );
+    write(
+      path.join(src, 'payment-method.ts'),
+      "export enum PaymentMethod {\n  CreditCard = 'credit-card',\n}\n",
+    );
+    write(path.join(src, 'gen', 'wire.ts'), 'export enum Wire {\n  A = 1,\n}\n');
+    const rules = doctor(root).problems.map((p) => `${p.rule} ${p.file}`);
+    expect(rules).toContain('lit.1.1 workspaces/base/src/order-status.ts');
+    expect(rules).toContain('lit.1.5 workspaces/base/src/payment-method.ts');
+    expect(rules.some((r) => r.includes('gen/wire.ts'))).toBe(false);
+    write(
+      path.join(src, 'literals.ts'),
+      "import { defineLiteral } from '@leyyo/core';\nimport { OrderStatusItems } from './order-status.ts';\n\ndefineLiteral(OrderStatusItems, 'leyyo.sales.OrderStatus');\n",
+    );
+    write(
+      path.join(src, 'payment-method.ts'),
+      "import { defineEnum } from '@leyyo/core';\n\nexport enum PaymentMethod {\n  CreditCard = 'credit-card',\n}\ndefineEnum(PaymentMethod, 'leyyo.sales.PaymentMethod');\n",
+    );
+    const after = doctor(root).problems.map((p) => p.rule);
+    expect(after).not.toContain('lit.1.1');
+    expect(after).not.toContain('lit.1.5');
+  });
 });
