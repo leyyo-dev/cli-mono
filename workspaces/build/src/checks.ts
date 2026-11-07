@@ -29,6 +29,8 @@ const SUFFIXES: Readonly<Record<string, string>> = {
   publisher: 'publisher',
   'mqtt-subscriber': 'subscriber',
   'mqtt-publisher': 'publisher',
+  worker: 'worker',
+  dispatcher: 'dispatcher',
   scheduler: 'scheduler',
   'ws-controller': 'socket',
   'grpc-controller': 'grpc',
@@ -43,6 +45,8 @@ const CLASS_KINDS = new Set([
   'publisher',
   'mqtt-subscriber',
   'mqtt-publisher',
+  'worker',
+  'dispatcher',
   'scheduler',
   'ws-controller',
   'grpc-controller',
@@ -177,6 +181,8 @@ function isBadTopic(kind: string, name: string): boolean {
     case 'publish':
       return !TOPIC.test(name) || name.endsWith('.dlq');
     case 'emit':
+    case 'job':
+    case 'enqueue':
       return !TOPIC.test(name);
     case 'channel':
       return !CHANNEL_PATTERN.test(name);
@@ -228,7 +234,7 @@ function checkMqttTopics(manifest: Manifest): ManifestProblem[] {
   );
 }
 
-/** The topics of listeners and producers and the channels of pub/sub follow `nam.9`. */
+/** The topics of listeners and producers, the channels of pub/sub and the queues follow `nam.9`. */
 function checkTopics(manifest: Manifest): ManifestProblem[] {
   return manifest.entries.flatMap((e) =>
     (e.handlers ?? [])
@@ -237,9 +243,11 @@ function checkTopics(manifest: Manifest): ManifestProblem[] {
         rule: 'g:nam.9.1',
         file: e.file,
         message:
-          h.kind === 'channel' || h.kind === 'emit'
-            ? `the channel '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case`
-            : `the topic '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case (and never .dlq)`,
+          h.kind === 'job' || h.kind === 'enqueue'
+            ? `the queue '${h.name}' of ${e.name}.${h.member} is not <domain>.<command> in kebab-case`
+            : h.kind === 'channel' || h.kind === 'emit'
+              ? `the channel '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case`
+              : `the topic '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case (and never .dlq)`,
       })),
   );
 }

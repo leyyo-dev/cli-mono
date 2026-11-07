@@ -287,6 +287,10 @@ describe('[4.1] generate', () => {
       'producer',
       'subscriber',
       'publisher',
+      'mqtt-subscriber',
+      'mqtt-publisher',
+      'worker',
+      'dispatcher',
       'scheduler',
       'socket',
       'grpc',
@@ -728,6 +732,68 @@ describe('[4.1] generate', () => {
     );
     expect(
       keyOf(errorOf(() => generate(dir, 'publisher', 'Y', { flags: { channels: 'caches.*' } }))),
+    ).toBe('leyyo.cli.generate.invalid-value');
+  });
+
+  it('[4.1.27] subscriber and publisher of MQTT topics', () => {
+    const dir = makePackage();
+    const result = generate(dir, 'mqtt-subscriber', 'Telemetry', {
+      flags: { topics: 'devices/+/telemetry,alerts/#', dto: 'Reading', qos: '1', mqtt: 'devices' },
+    });
+    expect(result.notes).toContain(
+      'add the dependency @leyyo/mqtt: npm i @leyyo/mqtt -w @acme/sales',
+    );
+    const subscriber = read(dir, 'src/telemetry.subscriber.ts');
+    expect(subscriber).toContain("@MqttSubscriber({ mqtt: 'devices' })");
+    expect(subscriber).toContain(
+      "  @OnTopic('devices/+/telemetry', { qos: 1 })\n  @Input(ReadingDto)\n  telemetry(): Promise<void> {",
+    );
+    expect(subscriber).toContain('  alerts(): Promise<void> {');
+    expect(read(dir, 'test/telemetry.subscriber.test.ts')).toContain(".toBe('mqtt-subscriber');");
+    generate(dir, 'mqtt-publisher', 'Command', {
+      flags: { topics: 'devices/{deviceId}/commands', retain: 'true' },
+    });
+    const publisher = read(dir, 'src/command.publisher.ts');
+    expect(publisher).toContain("@PublishTopic('devices/{deviceId}/commands', { retain: true })");
+    expect(publisher).toContain(
+      '  commands(data: unknown, options?: PublishTopicOptions): Promise<void> {\n    return publishedTopic(data, options);',
+    );
+    expect(keyOf(errorOf(() => generate(dir, 'mqtt-subscriber', 'X')))).toBe(
+      'leyyo.cli.generate.no-topics',
+    );
+    expect(
+      keyOf(
+        errorOf(() => generate(dir, 'mqtt-publisher', 'Y', { flags: { topics: 'devices/+/x' } })),
+      ),
+    ).toBe('leyyo.cli.generate.invalid-value');
+  });
+
+  it('[4.1.28] worker and dispatcher of queue jobs', () => {
+    const dir = makePackage();
+    const result = generate(dir, 'worker', 'WelcomeMail', {
+      flags: {
+        queues: 'emails.send-welcome',
+        dto: 'SendWelcome',
+        concurrency: '5',
+        connection: 'jobs',
+      },
+    });
+    expect(result.notes).toContain(
+      'add the dependency @leyyo/queue: npm i @leyyo/queue -w @acme/sales',
+    );
+    const worker = read(dir, 'src/welcome-mail.worker.ts');
+    expect(worker).toContain("@Worker({ connection: 'jobs' })");
+    expect(worker).toContain(
+      "  @OnJob('emails.send-welcome', { concurrency: 5 })\n  @Input(SendWelcomeDto)\n  sendWelcome(): Promise<void> {",
+    );
+    expect(read(dir, 'test/welcome-mail.worker.test.ts')).toContain(".toBe('worker');");
+    generate(dir, 'dispatcher', 'Mail', { flags: { queues: 'emails.send-welcome' } });
+    expect(read(dir, 'src/mail.dispatcher.ts')).toContain(
+      '  sendWelcome(data: unknown, options?: DispatchOptions): Promise<string> {\n    return enqueued(data, options);',
+    );
+    expect(keyOf(errorOf(() => generate(dir, 'worker', 'X')))).toBe('leyyo.cli.generate.no-queues');
+    expect(
+      keyOf(errorOf(() => generate(dir, 'dispatcher', 'Y', { flags: { queues: 'emails' } }))),
     ).toBe('leyyo.cli.generate.invalid-value');
   });
 });

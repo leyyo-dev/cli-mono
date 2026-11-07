@@ -34,6 +34,8 @@ const CLASS_KINDS: Readonly<Record<string, string>> = {
   Publisher: 'publisher',
   MqttSubscriber: 'mqtt-subscriber',
   MqttPublisher: 'mqtt-publisher',
+  Worker: 'worker',
+  Dispatcher: 'dispatcher',
   Scheduler: 'scheduler',
   WsController: 'ws-controller',
   GrpcController: 'grpc-controller',
@@ -60,6 +62,8 @@ const HANDLER_KINDS: Readonly<Record<string, string>> = {
   Emit: 'emit',
   OnTopic: 'topic',
   PublishTopic: 'publish-topic',
+  OnJob: 'job',
+  Enqueue: 'enqueue',
   OnMessage: 'message',
   OnConnect: 'connect',
   OnDisconnect: 'disconnect',
@@ -489,6 +493,8 @@ class Extractor {
           'publisher',
           'mqtt-subscriber',
           'mqtt-publisher',
+          'worker',
+          'dispatcher',
           'scheduler',
           'ws-controller',
           'grpc-controller',
@@ -569,6 +575,8 @@ class Extractor {
       case 'publisher':
       case 'mqtt-subscriber':
       case 'mqtt-publisher':
+      case 'worker':
+      case 'dispatcher':
       case 'ws-controller':
         entry = { ...entry, handlers: this._handlers(cls) };
         break;

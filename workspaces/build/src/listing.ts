@@ -35,6 +35,7 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   controllers: ['controller'],
   resolvers: ['resolver'],
   events: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
+  jobs: ['worker', 'dispatcher'],
   schedulers: ['scheduler'],
   sockets: ['ws-controller'],
   grpc: ['grpc-controller'],
@@ -94,6 +95,14 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         `${e.name}.${h.member}`,
         h.input ?? '',
       ]);
+    case 'jobs':
+      return (e.handlers ?? []).map((h) => [
+        pkg,
+        h.kind === 'job' ? 'run' : 'enqueue',
+        h.name,
+        `${e.name}.${h.member}`,
+        h.input ?? '',
+      ]);
     case 'schedulers':
       return [[pkg, e.name, e.pattern ?? '', where(e)]];
     case 'sockets':
@@ -139,6 +148,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   controllers: ['package', 'controller', 'contract / path', 'file'],
   resolvers: ['package', 'kind', 'field', 'resolver', 'input', 'output', 'batch'],
   events: ['package', 'direction', 'topic', 'handler', 'input'],
+  jobs: ['package', 'direction', 'queue', 'handler', 'input'],
   schedulers: ['package', 'scheduler', 'pattern', 'file'],
   sockets: ['package', 'kind', 'message', 'handler'],
   grpc: ['package', 'service', 'method', 'handler'],

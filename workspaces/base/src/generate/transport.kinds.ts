@@ -295,6 +295,234 @@ const publisher: Kind = {
   },
 };
 
+/** An MQTT filter (leyyo `nam.2.1`): a kebab-case domain, then segments; `+` one segment, `#` last. */
+const MQTT_FILTER =
+  /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\/(?:[^\s/+#]+|\+))*(?:\/(?:[^\s/+#]+|\+|#))$/;
+/** An MQTT topic to publish to: a filter without `+` or `#`; `{name}` segments are filled by the call. */
+const MQTT_TOPIC = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\/[^\s/+#]+)+$/;
+
+/** The method of an MQTT topic: its last segment that is not `+`, `#` or `{name}` (`devices/+/telemetry` → `telemetry`). */
+function topicMethodOf(topic: string): string {
+  const segment =
+    topic
+      .split('/')
+      .filter((s) => s !== '+' && s !== '#' && !s.startsWith('{'))
+      .at(-1) ?? topic;
+  return camelOf(wordsOf(segment.replaceAll(/[^A-Za-z0-9-]/g, '-')));
+}
+
+/** The options of a class decorator, from flags: `{ mqtt: 'main' }`, or nothing. */
+function optionsOf(input: KindInput, keys: readonly string[]): string {
+  const given = keys.filter((k) => input.options[k] !== undefined);
+  return given.length === 0
+    ? ''
+    : `{ ${given.map((k) => `${k}: '${input.options[k] ?? ''}'`).join(', ')} }`;
+}
+
+/** An MQTT subscriber: `leyyo generate mqtt-subscriber Telemetry --topics devices/+/telemetry`. */
+const mqttSubscriber: Kind = {
+  description:
+    'A subscriber of MQTT topics (@MqttSubscriber, @OnTopic): --topics a/+/b,c/# [--dto X] [--qos 1] [--group writers] [--mqtt devices]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'subscriber');
+    const cls = `${pascalOf(words)}Subscriber`;
+    const topics = listOf(input, 'topics');
+    if (topics.length === 0) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-topics',
+        'An MQTT subscriber needs its filters: --topics devices/+/telemetry',
+      );
+    }
+    check(
+      topics,
+      MQTT_FILTER,
+      'MQTT filters (nam.2.1, + for a segment, # last)',
+      'devices/+/telemetry',
+    );
+    const file = path.join(folderOf(input), `${kebabOf(words)}.subscriber.ts`);
+    const dto = dtoOf(input, file);
+    const qos = input.options['qos'];
+    const group = input.options['group'];
+    const spec = [
+      ...(qos === undefined ? [] : [`qos: ${qos}`]),
+      ...(group === undefined ? [] : [`group: '${group}'`]),
+    ];
+    const methods = topics.flatMap((topic) => [
+      `  /** Handles \`${topic}\`. */`,
+      `  @OnTopic('${topic}'${spec.length === 0 ? '' : `, { ${spec.join(', ')} }`})`,
+      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...stub(
+        input,
+        cls,
+        topicMethodOf(topic),
+        `${topicMethodOf(topic)}(): Promise<void>`,
+        '',
+      ).slice(1),
+      '',
+    ]);
+    methods.pop();
+    emitHost(input, file, cls, 'mqtt-subscriber', [
+      `import { DeveloperError${dto === undefined ? '' : ', Input'} } from '@leyyo/core';`,
+      `import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';`,
+      ...(dto === undefined ? [] : [dto.line]),
+      '',
+      `/** ${docOf(input, [...words, 'messages']).replace(/\.$/, '')}: ${topics.map((t) => `\`${t}\``).join(', ')}. */`,
+      `@MqttSubscriber(${optionsOf(input, ['mqtt'])})`,
+      `export class ${cls} {`,
+      ...methods,
+      '}',
+    ]);
+    needs(input, '@leyyo/mqtt');
+  },
+};
+
+/** An MQTT publisher: `leyyo generate mqtt-publisher Command --topics devices/{deviceId}/commands`. */
+const mqttPublisher: Kind = {
+  description:
+    'A publisher to MQTT topics (@MqttPublisher, @PublishTopic): --topics a/{id}/b [--dto X] [--qos 1] [--retain] [--mqtt devices]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'publisher');
+    const cls = `${pascalOf(words)}Publisher`;
+    const topics = listOf(input, 'topics');
+    if (topics.length === 0) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-topics',
+        'An MQTT publisher needs its topics: --topics devices/{deviceId}/commands',
+      );
+    }
+    check(
+      topics,
+      MQTT_TOPIC,
+      'MQTT topics (nam.2.1, without + or #)',
+      'devices/{deviceId}/commands',
+    );
+    const file = path.join(folderOf(input), `${kebabOf(words)}.publisher.ts`);
+    const dto = dtoOf(input, file);
+    const qos = input.options['qos'];
+    const spec = [
+      ...(qos === undefined ? [] : [`qos: ${qos}`]),
+      ...(input.options['retain'] === 'true' ? ['retain: true'] : []),
+    ];
+    const methods = topics.flatMap((topic) => [
+      `  /** Publishes to \`${topic}\`. */`,
+      `  @PublishTopic('${topic}'${spec.length === 0 ? '' : `, { ${spec.join(', ')} }`})`,
+      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      `  ${topicMethodOf(topic)}(data: ${dto?.name ?? 'unknown'}, options?: PublishTopicOptions): Promise<void> {`,
+      '    return publishedTopic(data, options);',
+      '  }',
+      '',
+    ]);
+    methods.pop();
+    emitHost(input, file, cls, 'mqtt-publisher', [
+      ...(dto === undefined ? [] : [`import { Input } from '@leyyo/core';`]),
+      `import { MqttPublisher, PublishTopic, publishedTopic, type PublishTopicOptions } from '@leyyo/mqtt';`,
+      ...(dto === undefined ? [] : [dto.line]),
+      '',
+      `/** ${docOf(input, [...words, 'messages']).replace(/\.$/, '')}: ${topics.map((t) => `\`${t}\``).join(', ')}. */`,
+      `@MqttPublisher(${optionsOf(input, ['mqtt'])})`,
+      `export class ${cls} {`,
+      ...methods,
+      '}',
+    ]);
+    needs(input, '@leyyo/mqtt');
+  },
+};
+
+/** A queue worker: `leyyo generate worker WelcomeMail --queues emails.send-welcome --dto SendWelcome`. */
+const worker: Kind = {
+  description:
+    'A worker of queue jobs (@Worker, @OnJob): --queues a.b,c.d [--dto X] [--concurrency 5] [--connection jobs]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'worker');
+    const cls = `${pascalOf(words)}Worker`;
+    const queues = listOf(input, 'queues');
+    if (queues.length === 0) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-queues',
+        'A worker needs its queues: --queues emails.send-welcome',
+      );
+    }
+    check(queues, TOPIC, 'queues (<domain>.<command>, nam.9)', 'emails.send-welcome');
+    const file = path.join(folderOf(input), `${kebabOf(words)}.worker.ts`);
+    const dto = dtoOf(input, file);
+    const concurrency = input.options['concurrency'];
+    const methods = queues.flatMap((queue) => [
+      `  /** Runs the jobs of \`${queue}\`. */`,
+      `  @OnJob('${queue}'${concurrency === undefined ? '' : `, { concurrency: ${concurrency} }`})`,
+      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...stub(input, cls, methodOf(queue), `${methodOf(queue)}(): Promise<void>`, '').slice(1),
+      '',
+    ]);
+    methods.pop();
+    emitHost(input, file, cls, 'worker', [
+      `import { DeveloperError${dto === undefined ? '' : ', Input'} } from '@leyyo/core';`,
+      `import { OnJob, Worker } from '@leyyo/queue';`,
+      ...(dto === undefined ? [] : [dto.line]),
+      '',
+      `/** ${docOf(input, [...words, 'jobs']).replace(/\.$/, '')}: ${queues.map((q) => `\`${q}\``).join(', ')}. */`,
+      `@Worker(${optionsOf(input, ['connection'])})`,
+      `export class ${cls} {`,
+      ...methods,
+      '}',
+    ]);
+    needs(input, '@leyyo/queue');
+  },
+};
+
+/** A queue dispatcher: `leyyo generate dispatcher Mail --queues emails.send-welcome --dto SendWelcome`. */
+const dispatcher: Kind = {
+  description:
+    'A dispatcher of queue jobs (@Dispatcher, @Enqueue): --queues a.b,c.d [--dto X] [--connection jobs]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'dispatcher');
+    const cls = `${pascalOf(words)}Dispatcher`;
+    const queues = listOf(input, 'queues');
+    if (queues.length === 0) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-queues',
+        'A dispatcher needs its queues: --queues emails.send-welcome',
+      );
+    }
+    check(queues, TOPIC, 'queues (<domain>.<command>, nam.9)', 'emails.send-welcome');
+    const file = path.join(folderOf(input), `${kebabOf(words)}.dispatcher.ts`);
+    const dto = dtoOf(input, file);
+    const methods = queues.flatMap((queue) => [
+      `  /** Adds a job to \`${queue}\`; answers its id. */`,
+      `  @Enqueue('${queue}')`,
+      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      `  ${methodOf(queue)}(data: ${dto?.name ?? 'unknown'}, options?: DispatchOptions): Promise<string> {`,
+      '    return enqueued(data, options);',
+      '  }',
+      '',
+    ]);
+    methods.pop();
+    emitHost(input, file, cls, 'dispatcher', [
+      ...(dto === undefined ? [] : [`import { Input } from '@leyyo/core';`]),
+      `import { Dispatcher, Enqueue, enqueued, type DispatchOptions } from '@leyyo/queue';`,
+      ...(dto === undefined ? [] : [dto.line]),
+      '',
+      `/** ${docOf(input, [...words, 'jobs']).replace(/\.$/, '')}: ${queues.map((q) => `\`${q}\``).join(', ')}. */`,
+      `@Dispatcher(${optionsOf(input, ['connection'])})`,
+      `export class ${cls} {`,
+      ...methods,
+      '}',
+    ]);
+    needs(input, '@leyyo/queue');
+  },
+};
+
 /** A scheduled job: `leyyo generate scheduler Invoice --pattern "0 3 * * *"`. */
 const scheduler: Kind = {
   description:
@@ -435,12 +663,16 @@ const grpc: Kind = {
   },
 };
 
-/** The kinds of the transports: broker events, jobs, WebSocket and gRPC (GraphQL: `graphqlKinds`). */
+/** The kinds of the transports: broker events, pub/sub, MQTT, queue jobs, schedules, WebSocket and gRPC (GraphQL: `graphqlKinds`). */
 export const transportKinds: Readonly<Record<string, Kind>> = {
   listener,
   producer,
   subscriber,
   publisher,
+  'mqtt-subscriber': mqttSubscriber,
+  'mqtt-publisher': mqttPublisher,
+  worker,
+  dispatcher,
   scheduler,
   socket,
   grpc,

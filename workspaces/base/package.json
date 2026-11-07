@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli",
-  "version": "4.1.25",
+  "version": "4.1.26",
   "description": "The engine of the leyyo command line: the cluster of monorepos, their graph, status and cascade publish",
   "keywords": [
     "leyyo",

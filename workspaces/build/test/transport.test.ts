@@ -170,4 +170,41 @@ export class CommandPublisher {
         .sort(),
     ).toEqual(['nam.2.1 src/command.publisher.ts', 'nam.2.1 src/telemetry.subscriber.ts']);
   });
+
+  it('[7.1.6] queue workers and dispatchers are listed as jobs; their queues follow nam.9', () => {
+    const dir = makePackage({
+      'welcome-mail.worker.ts': `
+@Worker({ connection: 'jobs' })
+export class WelcomeMailWorker {
+  @OnJob('emails.send-welcome', { concurrency: 5 }) @Input(WelcomeDto) send(): Promise<void> { return x(); }
+  @OnJob('Emails_Bad') bad(): Promise<void> { return x(); }
+}
+`,
+      'mail.ts': `
+@Dispatcher()
+export class MailDispatcher {
+  @Enqueue('emails.send-welcome') @Input(WelcomeDto) sendWelcome(d: WelcomeDto): Promise<string> { return enqueued(d); }
+}
+`,
+    });
+    const manifest = readManifest(dir);
+    expect(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort()).toEqual([
+      'dispatcher MailDispatcher',
+      'worker WelcomeMailWorker',
+    ]);
+    expect(
+      listOf('jobs', [manifest])
+        ?.rows.map((r) => r.slice(1).join(' '))
+        .sort(),
+    ).toEqual([
+      'enqueue emails.send-welcome MailDispatcher.sendWelcome WelcomeDto',
+      'run Emails_Bad WelcomeMailWorker.bad ',
+      'run emails.send-welcome WelcomeMailWorker.send WelcomeDto',
+    ]);
+    expect(
+      manifestProblems(dir, manifest)
+        .map((p) => `${p.rule} ${p.file}`)
+        .sort(),
+    ).toEqual(['g:fil.1.1 src/mail.ts', 'g:nam.9.1 src/welcome-mail.worker.ts']);
+  });
 });
