@@ -127,7 +127,7 @@ describe('[8.2] add', () => {
     const install = `${path.basename(root)}: npm install`;
     expect(shell.runs).toEqual([install, install]);
     expect(result.notes).toEqual([
-      "attach the provider at start: import { PinoWriterProvider } from '@leyyo/log-pino'; PinoWriterProvider.create().attach();",
+      "set up the provider at start: import { PinoWriterProvider } from '@leyyo/log-pino'; PinoWriterProvider.create(); (attached when the application starts)",
     ]);
   });
 

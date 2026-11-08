@@ -171,7 +171,7 @@ export function addPackage(
   const notes = added.flatMap((a) =>
     providersOf(installedDir(workspace.dir, root, a.name)).map(
       (p) =>
-        `attach the provider at start: import { ${p} } from '${a.name}'; ${p}.create().attach();`,
+        `set up the provider at start: import { ${p} } from '${a.name}'; ${p}.create(); (attached when the application starts)`,
     ),
   );
   return { workspace: workspace.name, added, notes };

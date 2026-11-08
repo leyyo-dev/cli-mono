@@ -691,7 +691,7 @@ const providerKind: Kind = {
       [
         `import { ${base}, ${setup} } from '${from}';`,
         '',
-        `/** The \`${techName}\` provider of the \`${kebabOf(areaWords)}\` area: \`${name}.create().attach()\`. */`,
+        `/** The \`${techName}\` provider of the \`${kebabOf(areaWords)}\` area: \`${name}.create()\`, attached at the start. */`,
         `export class ${name} extends ${base}<undefined> {`,
         '  /** The client of the library it wraps. */',
         '  readonly native = undefined;',
