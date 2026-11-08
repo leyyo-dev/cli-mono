@@ -52,6 +52,7 @@ const CLASS_KINDS = new Set([
   'grpc-controller',
   'service',
   'dto',
+  'entity',
   'config',
   'settings',
   'error',

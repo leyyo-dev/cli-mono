@@ -56,9 +56,65 @@ export interface ManifestHandler {
   readonly input: string | undefined;
 }
 
+/** A relation of an entity to another (`@Relation(() => Brand, { inPortion, isMany })`). */
+export interface ManifestRelation {
+  /** The field of the entity. */
+  readonly field: string;
+  /** The target class, as written. */
+  readonly target: string;
+  /** The FQN of the target when it is an entity of the same package. */
+  readonly fqn?: string;
+  readonly isMany: boolean;
+}
+
+/** An enum field of an entity (`@Enum(OrderStatusItems, { inPortion, isMany })`). */
+export interface ManifestEnumField {
+  /** The field of the entity. */
+  readonly field: string;
+  /** The literal of the keys: `OrderStatusItems` → `OrderStatus`; the keys as written otherwise. */
+  readonly literal: string;
+  readonly isMany: boolean;
+}
+
+/** The standard routes of an entity (`@HttpApi('/products') class ProductApi extends EntityApi(Product)`). */
+export interface ManifestCrud {
+  /** The contract class. */
+  readonly contract: string;
+  /** The path of the contract. */
+  readonly path: string;
+  /** The controller that serves it (`extends EntityController(ProductApi, Product)`), when there is one. */
+  readonly controller?: string;
+}
+
+/**
+ * A model of leyyo/entity-mono (`@Entity`), as its decorators define it; the shape of the
+ * `EntityModelInfo` that `@leyyo/entity` announces at run time.
+ */
+export interface ManifestModel {
+  /** The isolation dimensions (`@Entity(fqn, { isolation: ['tenant'] })`). */
+  readonly isolation: readonly string[];
+  /**
+   * The pair keys and the field each comes from (`@InPair('name')`, the `name` field when nothing
+   * else gives the name); `null` for a key computed by `@Entity(fqn, { pair })`.
+   */
+  readonly pair: Readonly<Record<string, string | null>>;
+  /** The fields of the portion other entities embed: relations and enums with `inPortion`. */
+  readonly portion: readonly string[];
+  readonly relations: readonly ManifestRelation[];
+  readonly enums: readonly ManifestEnumField[];
+  /** The search paths by level (`@Search('high' | 'middle')`); a relation is searched by `<field>.name`. */
+  readonly search: { readonly high: readonly string[]; readonly middle: readonly string[] };
+  /** The fields marked `@Filterable()`. */
+  readonly filterable: readonly string[];
+  /** The fields marked `@Sortable()`. */
+  readonly sortable: readonly string[];
+  /** The standard routes, when the package defines its contract. */
+  readonly crud?: ManifestCrud;
+}
+
 /** One thing the package defines: a class with a role, or a definition (`defineX`). */
 export interface ManifestEntry {
-  /** The stereotype: `error`, `dto`, `config`, `literal`, `contract`, `provider`... */
+  /** The stereotype: `error`, `dto`, `entity`, `config`, `literal`, `contract`, `provider`... */
   readonly kind: string;
   /** The name in the code: the class or the exported constant. */
   readonly name: string;
@@ -113,6 +169,8 @@ export interface ManifestEntry {
   readonly requiresClass?: readonly string[];
   /** Decorators it conflicts with (`def.conflicts(...)`), as written: names or FQNs. */
   readonly conflicts?: readonly string[];
+  /** The model of an entity (kind `entity`). */
+  readonly model?: ManifestModel;
 }
 
 /** One use of a decorator on a class or a member. */

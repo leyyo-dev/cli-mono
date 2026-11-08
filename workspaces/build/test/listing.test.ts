@@ -172,4 +172,18 @@ describe('[6.1] every listing', () => {
       'package  enum  values  fqn\n-------  ----  ------  ---\n',
     );
   });
+
+  it('[6.1.3] an entity without a model, and the models with literals and enums', () => {
+    const manifest: Manifest = {
+      ...MANIFEST,
+      entries: [entry('entity', 'Bare'), entry('literal', 'Mode', { values: ['on'] })],
+    };
+    expect(listOf('entities', [manifest])?.rows).toEqual([
+      ['@acme/x', 'Bare', '', '', '', '', 'acme.Bare'],
+    ]);
+    expect(listOf('models', [manifest])?.rows).toEqual([
+      ['@acme/x', 'entity', 'Bare', 'acme.Bare', 'src/a.ts:3'],
+      ['@acme/x', 'literal', 'Mode', 'acme.Mode', 'src/a.ts:3'],
+    ]);
+  });
 });

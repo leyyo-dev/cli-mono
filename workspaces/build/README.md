@@ -22,13 +22,19 @@ and answers what it defines:
 - classes with a role: errors (their parent, message and params), DTOs, config sections (their
   keys `<PREFIX>_<FIELD>`, types, defaults and secrets), settings, contracts (their routes),
   controllers, remotes, services (their hooks), hosts, overriders, providers (their area);
+- entities of leyyo/entity-mono (`@Entity`), with their model: isolation, pair keys and their
+  fields (`@InPair`, the `name` field, `null` for a computed key), portion (`inPortion` relations
+  and enums), relations and enum fields, search paths by level (`@Search('high' | 'middle')`),
+  `@Filterable` and `@Sortable` fields, and the standard routes when the package defines them
+  (`@HttpApi(path) class X extends EntityApi(Entity)`, served by `EntityController(X, Entity)`);
 - definitions: literals and enums (their values, followed into other files), types, validators,
   pipes, decorators (targets, repeat), middleware (enricher, check, interceptor; contexts), class
   rules, units, context fields, views, groups and provider areas;
 - the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/fqn.ts`.
 
 `listOf(word, manifests)` and `renderListing(listing, 'table' | 'json' | 'md')` make the listings
-of `leyyo list <word>` (`errors`, `literals`, `enums`, `config`, `routes`, `services`, ... `all`);
+of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals
+and enums), `config`, `routes`, `services`, ... `all`);
 `manifestProblems(dir, manifest)` finds missing English texts (`txt.1.5`), files not named after
 the stereotype of their class (`g:fil.1.1`) and config sections outside `src/config` (`env.3.1`);
 `leyyo doctor` reports them.

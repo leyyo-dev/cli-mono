@@ -14,7 +14,10 @@ import {
 import type {
   Manifest,
   ManifestEntry,
+  ManifestEnumField,
   ManifestField,
+  ManifestModel,
+  ManifestRelation,
   ManifestRoute,
   ManifestHandler,
   ManifestHookImport,
@@ -45,6 +48,7 @@ const CLASS_KINDS: Readonly<Record<string, string>> = {
   Settings: 'settings',
   Overrider: 'overrider',
   Dto: 'dto',
+  Entity: 'entity',
 };
 const VERBS: Readonly<Record<string, string>> = {
   Get: 'GET',
@@ -224,7 +228,9 @@ class Extractor {
       ];
       return conflicts.length === 0 ? e : { ...e, conflicts };
     });
-    return entries.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+    return this._linkModels(entries).sort(
+      (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
+    );
   }
 
   /** The decorators used on the classes and members of the package. */
@@ -482,6 +488,7 @@ class Extractor {
       ? 'host'
       : ([
           'error',
+          'entity',
           'config',
           'settings',
           'contract',
@@ -551,6 +558,16 @@ class Extractor {
       case 'dto':
         entry = { ...entry, fields: this._fields(cls) };
         break;
+      case 'entity': {
+        const [fqnArg, options] = decorator('Entity')?.getArguments() ?? [];
+        entry = {
+          ...entry,
+          fqn: this._fqn(fqnArg, name) ?? entry.fqn,
+          fields: this._fields(cls),
+          model: this._model(cls, options),
+        };
+        break;
+      }
       case 'contract': {
         const base = stringOf(decorator('HttpApi')?.getArguments()[0]) ?? '';
         entry = { ...entry, path: base, routes: this._routes(cls, base) };
@@ -635,6 +652,169 @@ class Extractor {
     }
     const parent = cls.getExtends()?.getExpression().getText();
     return parent === undefined ? undefined : this._areaOf(this._findClass(parent), depth + 1);
+  }
+
+  /**
+   * The model of an entity from the decorators of its fields, also those of the classes it
+   * extends in the package (`@Search`, `@Filterable`, `@Sortable`, `@InPair`, `@Relation`,
+   * `@Enum`) and the options of `@Entity` (`isolation`, `pair`). The routes and the FQNs of the
+   * targets are added once every class is read (`_linkModels`).
+   */
+  private _model(cls: ClassDeclaration, options: Node | undefined): ManifestModel {
+    const chain: ClassDeclaration[] = [];
+    for (
+      let at: ClassDeclaration | undefined = cls;
+      at !== undefined && chain.length <= 5;
+      at = this._parentOf(at)
+    ) {
+      chain.unshift(at);
+    }
+    const properties = new Map<string, PropertyDeclaration>();
+    for (const c of chain) {
+      for (const p of c.getProperties()) {
+        properties.set(p.getName(), p);
+      }
+    }
+    const search = { high: [] as string[], middle: [] as string[] };
+    const filterable: string[] = [];
+    const sortable: string[] = [];
+    const portion: string[] = [];
+    const relations: ManifestRelation[] = [];
+    const enums: ManifestEnumField[] = [];
+    const pairFields: Record<string, string> = {};
+    for (const [name, p] of properties) {
+      const relation = p.getDecorator('Relation');
+      const enumField = p.getDecorator('Enum');
+      const flag = (d: Decorator | undefined, key: string): boolean =>
+        propOf(d?.getArguments()[1], key)?.getText() === 'true';
+      if (relation !== undefined) {
+        const [target] = relation.getArguments();
+        const body =
+          target !== undefined && Node.isArrowFunction(target) ? target.getBody() : target;
+        relations.push({
+          field: name,
+          target: body?.getText() ?? '',
+          isMany: flag(relation, 'isMany'),
+        });
+      }
+      if (enumField !== undefined) {
+        const keys = enumField.getArguments()[0]?.getText() ?? '';
+        enums.push({
+          field: name,
+          literal: /^\w+Items$/.test(keys) ? keys.replace(/Items$/, '') : keys,
+          isMany: flag(enumField, 'isMany'),
+        });
+      }
+      if (flag(relation, 'inPortion') || flag(enumField, 'inPortion')) {
+        portion.push(name);
+      }
+      const level = stringOf(p.getDecorator('Search')?.getArguments()[0]);
+      if (level === 'high' || level === 'middle') {
+        search[level].push(relation === undefined ? name : `${name}.name`);
+      }
+      if (p.getDecorator('Filterable') !== undefined) {
+        filterable.push(name);
+      }
+      if (p.getDecorator('Sortable') !== undefined) {
+        sortable.push(name);
+      }
+      const pairKey = stringOf(p.getDecorator('InPair')?.getArguments()[0]);
+      if (pairKey !== undefined) {
+        pairFields[pairKey] = name;
+      }
+    }
+    const computed = propOf(options, 'pair');
+    const computedKeys =
+      computed !== undefined && Node.isObjectLiteralExpression(computed)
+        ? computed
+            .getProperties()
+            .flatMap((c) =>
+              Node.isPropertyAssignment(c) ||
+              Node.isMethodDeclaration(c) ||
+              Node.isShorthandPropertyAssignment(c)
+                ? [c.getName()]
+                : [],
+            )
+        : [];
+    // Without a name of its own the pair takes the `name` field (`EntityMeta._pair`).
+    if (
+      pairFields['name'] === undefined &&
+      !computedKeys.includes('name') &&
+      (properties.get('name')?.getDecorators().length ?? 0) > 0
+    ) {
+      pairFields['name'] = 'name';
+    }
+    const pair: Record<string, string | null> = { ...pairFields };
+    for (const key of computedKeys) {
+      pair[key] = null;
+    }
+    return {
+      isolation: stringsOf(propOf(options, 'isolation')) ?? [],
+      pair,
+      portion,
+      relations,
+      enums,
+      search,
+      filterable,
+      sortable,
+    };
+  }
+
+  /** The class a class extends, when the package defines it. */
+  private _parentOf(cls: ClassDeclaration): ClassDeclaration | undefined {
+    const parent = cls.getExtends()?.getExpression();
+    return parent !== undefined && Node.isIdentifier(parent)
+      ? this._findClass(parent.getText())
+      : undefined;
+  }
+
+  /**
+   * Adds to every entity model its standard routes (`@HttpApi(path) class X extends
+   * EntityApi(Entity)`, served by `extends EntityController(X, Entity)`) and the FQNs of the
+   * targets of its relations, from the other entries of the package.
+   */
+  private _linkModels(entries: readonly ManifestEntry[]): ManifestEntry[] {
+    const entities = new Map(
+      entries.filter((e) => e.kind === 'entity').map((e) => [e.name, e] as const),
+    );
+    return entries.map((e) => {
+      if (e.model === undefined) {
+        return e;
+      }
+      const contract = entries.find(
+        (c) =>
+          c.kind === 'contract' &&
+          new RegExp(`^EntityApi\\(\\s*${e.name}\\s*\\)$`).test(c.parent ?? ''),
+      );
+      const controller =
+        contract === undefined
+          ? undefined
+          : entries.find(
+              (c) =>
+                c.kind === 'controller' &&
+                new RegExp(
+                  `^EntityController\\(\\s*${contract.name}\\s*,\\s*${e.name}\\s*\\)$`,
+                ).test(c.parent ?? ''),
+            );
+      const relations = e.model.relations.map((r) => {
+        const fqn = entities.get(r.target)?.fqn;
+        return fqn === undefined ? r : { ...r, fqn };
+      });
+      const model: ManifestModel = {
+        ...e.model,
+        relations,
+        ...(contract === undefined
+          ? {}
+          : {
+              crud: {
+                contract: contract.name,
+                path: contract.path ?? '',
+                ...(controller === undefined ? {} : { controller: controller.name }),
+              },
+            }),
+      };
+      return { ...e, model };
+    });
   }
 
   private _findClass(name: string): ClassDeclaration | undefined {

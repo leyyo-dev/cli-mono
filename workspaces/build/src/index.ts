@@ -6,5 +6,14 @@ export { crossProblems, dependencyManifests } from './deps.ts';
 export { readManifest } from './extract.ts';
 export { openApiOf, type OpenApiOptions } from './openapi.ts';
 export { LIST_WORDS, listOf, renderListing, type Listing, type ListingFormat } from './listing.ts';
-export type { Manifest, ManifestEntry, ManifestField, ManifestRoute } from './manifest.ts';
+export type {
+  Manifest,
+  ManifestCrud,
+  ManifestEntry,
+  ManifestEnumField,
+  ManifestField,
+  ManifestModel,
+  ManifestRelation,
+  ManifestRoute,
+} from './manifest.ts';
 export { MANIFEST_FILE, runBuild, writeManifest } from './write.ts';

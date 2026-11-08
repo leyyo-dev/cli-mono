@@ -28,6 +28,8 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   enums: ['enum'],
   types: ['type'],
   dtos: ['dto'],
+  entities: ['entity'],
+  models: ['entity', 'literal', 'enum'],
   config: ['config'],
   settings: ['settings'],
   contracts: ['contract'],
@@ -132,6 +134,29 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
       return [[pkg, e.name, e.message ?? '', e.fqn ?? '']];
     case 'services':
       return [[pkg, e.name, (e.hooks ?? []).join(', '), where(e)]];
+    case 'entities': {
+      const model = e.model;
+      const pair = Object.entries(model?.pair ?? {})
+        .map(([key, field]) =>
+          field === null ? `${key} (computed)` : field === key ? key : `${key}=${field}`,
+        )
+        .join(', ');
+      const search = [
+        ...(model?.search.high ?? []).map((p) => `${p} (high)`),
+        ...(model?.search.middle ?? []).map((p) => `${p} (middle)`),
+      ].join(', ');
+      return [
+        [
+          pkg,
+          e.name,
+          model?.crud?.path ?? '',
+          pair,
+          (model?.portion ?? []).join(', '),
+          search,
+          e.fqn ?? '',
+        ],
+      ];
+    }
     default:
       return [[pkg, e.kind, e.name, e.fqn ?? '', where(e)]];
   }
@@ -158,6 +183,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   middleware: ['package', 'kind', 'name', 'contexts', 'fqn'],
   validators: ['package', 'validator', 'message', 'fqn'],
   services: ['package', 'service', 'hooks', 'file'],
+  entities: ['package', 'entity', 'path', 'pair', 'portion', 'search', 'fqn'],
 };
 
 /**

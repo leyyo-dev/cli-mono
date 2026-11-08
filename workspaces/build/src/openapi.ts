@@ -120,7 +120,11 @@ export function openApiOf(manifests: readonly Manifest[], options: OpenApiOption
   const entries = manifests.flatMap((m) => m.entries);
   const dtoEntries = new Map<string, ManifestEntry>(
     entries
-      .filter((e) => e.fields !== undefined && (e.kind === 'dto' || e.kind === 'contract'))
+      .filter(
+        (e) =>
+          e.fields !== undefined &&
+          (e.kind === 'dto' || e.kind === 'entity' || e.kind === 'contract'),
+      )
       .map((e) => [e.name, e]),
   );
   const dtos = new Set(dtoEntries.keys());
