@@ -95,7 +95,11 @@ export function guard(shell: Shell, root: string): void {
     throw new DeveloperError(
       'leyyo.cli.guard.version',
       `Commit stopped: ${problems.map((p) => `${p.file}: ${p.message}`).join('; ')}; raise the version (leyyo bump) and stage it`,
-      { problems: problems.map((p) => `${p.file}: ${p.message}`) },
+      {
+        problems: problems.map((p) => `${p.file}: ${p.message}`),
+        hint: 'Every commit raises the version above the one in HEAD, the same in every workspace; the pre-commit hook checks it.',
+        fix: 'Run leyyo bump (or leyyo bump minor|major|patch|beta|rc), git add the version files and commit again; leyyo commit "<message>" does both.',
+      },
     );
   }
 }
@@ -111,6 +115,8 @@ export function cleanCheck(shell: Shell, root: string): void {
   if (changes !== '') {
     throw new DeveloperError('leyyo.cli.clean.changes', 'Commit these files first', {
       files: changes.split('\n'),
+      hint: 'A package is published only from a pushed commit, so its gitHead points to code others can see.',
+      fix: 'Commit or discard the listed files (leyyo commit "<message>"), push, and run the command again.',
     });
   }
   const upstream = tryGit(
@@ -125,6 +131,10 @@ export function cleanCheck(shell: Shell, root: string): void {
     throw new DeveloperError(
       'leyyo.cli.clean.no-upstream',
       'The branch has no upstream; push it first',
+      {
+        hint: 'A package is published only from a pushed commit; a branch without an upstream was never pushed.',
+        fix: 'Push the branch with an upstream: git push -u origin <branch>, then run the command again.',
+      },
     );
   }
   const ahead = Number(shell.capture('git', ['rev-list', '--count', `${upstream}..HEAD`], root));
@@ -135,6 +145,8 @@ export function cleanCheck(shell: Shell, root: string): void {
       {
         upstream,
         ahead,
+        hint: 'A package is published only from a pushed commit; local commits are not on the remote yet.',
+        fix: 'Push them (git push), then run the command again.',
       },
     );
   }

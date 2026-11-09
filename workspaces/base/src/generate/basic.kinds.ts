@@ -78,7 +78,11 @@ const error: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.unknown-parent',
         `${resolved} is not an error class of @leyyo/core; one of: ${[...PARENTS].join(', ')}`,
-        { parent: resolved },
+        {
+          parent: resolved,
+          hint: 'A generated error extends one of the error classes of @leyyo/core; --parent names it with or without Error.',
+          fix: 'Use one of the listed classes, e.g. leyyo generate error OrderLocked --parent conflict; leave --parent out for BaseError.',
+        },
       );
     }
     const params = parseFields(input.options['params']);
@@ -323,7 +327,11 @@ export function findClass(input: KindInput, name: string): string {
       return file;
     }
   }
-  throw new DeveloperError('leyyo.cli.generate.not-found', `No class ${name} in src`, { name });
+  throw new DeveloperError('leyyo.cli.generate.not-found', `No class ${name} in src`, {
+    name,
+    hint: `The generator imports ${name} from the file of this package's src that has export class ${name}; none has it.`,
+    fix: `Check the spelling and the workspace (-w), or create the class first; leyyo generate help lists the kinds that write one.`,
+  });
 }
 
 /** The kinds that need nothing but `@leyyo/core`. */

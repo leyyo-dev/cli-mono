@@ -66,6 +66,8 @@ export class Workspace {
           `No package.json in ${pwd} or above`,
           {
             pwd,
+            hint: 'The command works on the package of the current folder: the nearest folder with a package.json.',
+            fix: 'Run the command inside a package or monorepo folder, or create a project first: leyyo new <name>.',
           },
         );
       }
@@ -88,6 +90,8 @@ export class Workspace {
           `No monorepo root at or above ${pwd}`,
           {
             pwd,
+            hint: 'Without -w the command covers every workspace, so it needs the monorepo root: a package.json with workspaces.',
+            fix: 'Run it inside a monorepo, or name the package folder with -w <workspace>.',
           },
         );
       }
@@ -108,7 +112,11 @@ export class Workspace {
       throw new DeveloperError(
         'leyyo.cli.generate.no-workspace',
         `Run it in a workspace or name one with -w: ${workspaces.join(', ')}`,
-        { workspaces },
+        {
+          workspaces,
+          hint: 'At the root of a monorepo the command does not guess which workspace the new code belongs to.',
+          fix: `cd into the workspace folder, or add -w with one of them: -w ${path.basename(workspaces[0] ?? 'base')}.`,
+        },
       );
     }
     const match = workspaces.find((w) => w === workspace || path.basename(w) === workspace);
@@ -120,6 +128,8 @@ export class Workspace {
         {
           workspace,
           workspaces,
+          hint: '-w takes a path of the root package.json workspaces (workspaces/base) or its folder name (base).',
+          fix: `Use one of: ${workspaces.join(', ')}; or add the folder to workspaces in the root package.json.`,
         },
       );
     }
@@ -161,7 +171,11 @@ export class Workspace {
       throw new DeveloperError(
         'leyyo.cli.generate.no-fqn',
         'No FQN prefix in src/fqn.ts; create it with: leyyo generate fqn <prefix>',
-        { file },
+        {
+          file,
+          hint: 'Generated code names its classes by FQN, whose prefix comes from defineFqnScope(...) in src/fqn.ts.',
+          fix: "Create the file: leyyo generate fqn com.acme.sales; or write export const FQN = defineFqnScope('com.acme.sales'); in src/fqn.ts.",
+        },
       );
     }
     return prefix;

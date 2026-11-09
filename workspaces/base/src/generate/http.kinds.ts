@@ -32,7 +32,11 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     throw new DeveloperError(
       'leyyo.cli.generate.unknown-route',
       `Unknown routes ${unknown.join(', ')}; any of: ${ROUTES.join(', ')}`,
-      { routes: unknown },
+      {
+        routes: unknown,
+        hint: '--routes picks which of the standard CRUD routes the contract gets; other names are not known.',
+        fix: `List some of them, comma-separated: --routes ${ROUTES.join(',')}.`,
+      },
     );
   }
   const has = (...names: Route[]): boolean => names.some((n) => routes.includes(n));

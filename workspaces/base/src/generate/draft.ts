@@ -39,7 +39,11 @@ export class Draft {
    */
   create(file: string, content: string): void {
     if (this.exists(file)) {
-      throw new DeveloperError('leyyo.cli.generate.exists', `${file} exists already`, { file });
+      throw new DeveloperError('leyyo.cli.generate.exists', `${file} exists already`, {
+        file,
+        hint: 'leyyo generate only creates new files; it never overwrites one that exists.',
+        fix: 'Pick another name, or delete or rename the existing file first.',
+      });
     }
     this._files.set(file, { file, content, isNew: true });
   }

@@ -117,6 +117,8 @@ function invalid(value: string): DeveloperError {
     `${value} is not a semver version or a step`,
     {
       value,
+      hint: 'Versions are semver (1.2.3, 1.2.0-beta.1); a step is build, patch, minor, major, beta or rc.',
+      fix: 'Correct the version in package.json to x.y.z[-pre], or call leyyo bump [build|patch|minor|major|beta|rc|<x.y.z>].',
     },
   );
 }
@@ -211,7 +213,11 @@ export function bump(root: string, step: BumpStep = 'build'): BumpResult {
     }
   }
   if (versions.size === 0) {
-    throw new DeveloperError('leyyo.cli.version.none', `No version file in ${root}`, { root });
+    throw new DeveloperError('leyyo.cli.version.none', `No version file in ${root}`, {
+      root,
+      hint: 'The version lives in the root package.json, in every workspace of a monorepo, or in the projects of an Angular library.',
+      fix: 'Add "version": "0.1.0" to those package.json files (in a monorepo, list the workspaces in the root package.json).',
+    });
   }
   const from = [...versions.values()].reduce((a, b) => (compareSemver(b, a) > 0 ? b : a));
   const to = nextVersion(from, step);

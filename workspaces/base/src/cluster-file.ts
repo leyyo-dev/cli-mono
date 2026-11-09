@@ -36,7 +36,12 @@ export function parseClusterFile(text: string): ClusterFileDto {
     throw new DeveloperError(
       'leyyo.cli.cluster.unknown-registry',
       `The default registry ${file.registry.default} is not in registry.available`,
-      { registry: file.registry.default },
+      {
+        registry: file.registry.default,
+        known: Object.keys(file.registry.available),
+        hint: 'registry.default names the registry used when a command gives no --registry; it must be a key of registry.available.',
+        fix: "Set registry.default to one of the keys of registry.available, or add it there: available: { verdaccio: 'http://localhost:4873' }.",
+      },
     );
   }
   return file;

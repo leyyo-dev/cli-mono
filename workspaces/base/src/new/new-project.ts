@@ -86,12 +86,20 @@ export function newProject(
     throw new DeveloperError(
       'leyyo.cli.new.invalid-name',
       `A project name is kebab-case, e.g. leyyo new sales: "${name ?? ''}"`,
-      { name },
+      {
+        name,
+        hint: 'The name becomes the folder <name>-mono and the package <scope>/<name>; both are kebab-case.',
+        fix: 'Use lowercase words and digits joined by dashes, starting with a letter: leyyo new sales-orders.',
+      },
     );
   }
   const dir = path.join(path.resolve(parent), `${base}-mono`);
   if (fs.existsSync(dir)) {
-    throw new DeveloperError('leyyo.cli.new.exists', `${dir} exists already`, { dir });
+    throw new DeveloperError('leyyo.cli.new.exists', `${dir} exists already`, {
+      dir,
+      hint: 'leyyo new creates a fresh folder and never writes over an existing one.',
+      fix: `Pick another name, run it in another folder, or move ${dir} away first.`,
+    });
   }
   const shell = options.shell ?? nodeShell;
   const scope = options.scope ?? '@leyyo';

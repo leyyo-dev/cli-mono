@@ -54,7 +54,11 @@ export function parseFields(
       throw new DeveloperError(
         'leyyo.cli.generate.invalid-field',
         `Expected name:type, name:type? or name:type=default, got "${entry}"`,
-        { entry },
+        {
+          entry,
+          hint: 'A field entry is a camelCase name, an optional :type (text when left out), ? for optional and =default.',
+          fix: 'Write entries like title, title:text?, limit:integer=20, separated by commas: --fields title,limit:integer=20.',
+        },
       );
     }
     const [, name = '', type = 'text', optional, initial] = match;

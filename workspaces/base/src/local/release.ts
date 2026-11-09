@@ -45,11 +45,18 @@ export function commit(
   options: CommitOptions = {},
 ): CommitResult {
   if (message.trim() === '') {
-    throw new DeveloperError('leyyo.cli.commit.no-message', 'A commit needs a message');
+    throw new DeveloperError('leyyo.cli.commit.no-message', 'A commit needs a message', {
+      hint: 'leyyo commit takes the message from its words, -m, or the one staged with leyyo stage; none was given.',
+      fix: 'Give a message: leyyo commit "fix the retry delay", or stage one first with leyyo stage "<message>".',
+    });
   }
   const status = shell.capture('git', ['status', '--porcelain'], root);
   if (status === '') {
-    throw new DeveloperError('leyyo.cli.commit.nothing', `Nothing to commit in ${root}`, { root });
+    throw new DeveloperError('leyyo.cli.commit.nothing', `Nothing to commit in ${root}`, {
+      root,
+      hint: 'git status shows no changed or new file, so there is nothing for a commit to hold.',
+      fix: 'Change a file first, or check that the files you expect are not ignored by .gitignore.',
+    });
   }
   const added = status
     .split('\n')
@@ -165,6 +172,9 @@ export async function publish(
   if (url === undefined) {
     throw new DeveloperError('leyyo.cli.publish.unknown-registry', `No registry ${key}`, {
       registry: key,
+      known: Object.keys(options.registries ?? DEFAULT_REGISTRIES),
+      hint: '--registry takes a registry key, not a URL: one of registry.available in cluster.yaml, or verdaccio without a cluster.',
+      fix: 'Use one of the known keys (leyyo publish --registry verdaccio), or add the key and its URL under registry.available in cluster.yaml.',
     });
   }
   const pendingOf = (): PublishTarget[] => {
@@ -198,7 +208,11 @@ export async function publish(
       throw new DeveloperError(
         'leyyo.cli.publish.changes',
         'There are changes; give a message (leyyo publish -m "<message>") or commit them',
-        { files: changes.split('\n') },
+        {
+          files: changes.split('\n'),
+          hint: 'A package is published only from a pushed commit, so the working tree must be clean.',
+          fix: 'Commit them first (leyyo commit "<message>"), or let publish commit them: leyyo publish -m "<message>".',
+        },
       );
     }
     commit(shell, root, options.message);
@@ -269,7 +283,12 @@ function loadCheck(shell: Shell, targets: readonly PublishTarget[]): void {
       throw new DeveloperError(
         'leyyo.cli.publish.load-failed',
         `${target.label} does not load from its build: ${error}`,
-        { package: target.label, error },
+        {
+          package: target.label,
+          error,
+          hint: 'The build is imported in plain Node.js as an application would; tests pass named imports of CommonJS that Node.js refuses.',
+          fix: "Fix the import named in the error, e.g. import pkg from 'x'; const { X } = pkg; for a CommonJS module, then npm run build and publish again.",
+        },
       );
     }
     log.info('loads', { package: target.label });

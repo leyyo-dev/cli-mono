@@ -35,7 +35,15 @@ function siblingOf(input: KindInput, type: string): string {
     throw new DeveloperError(
       'leyyo.cli.generate.no-sibling',
       'A new workspace copies its setup from another one; none found',
-      { like, workspaces: workspace.workspaces },
+      {
+        like,
+        workspaces: workspace.workspaces,
+        hint: 'A new workspace copies package.json and its configs from an existing workspace (--like, one of its type, or the first).',
+        fix:
+          like === undefined
+            ? 'Create the first workspace by hand (or with leyyo new), then generate the next one.'
+            : `Name an existing workspace with --like: ${workspace.workspaces.join(', ') || 'none yet'}.`,
+      },
     );
   }
   return found;
@@ -113,7 +121,11 @@ const workspaceKind: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.invalid-value',
         `A workspace type is one of ${TYPES.join(', ')}`,
-        { type },
+        {
+          type,
+          hint: 'The type goes into the keywords of the new package.json (leyyo key) and decides what it is set up as.',
+          fix: `Use one of them: --type ${TYPES.join('|')}; leave --type out for x-be-component.`,
+        },
       );
     }
     const siblingFolder = siblingOf(input, type);
@@ -153,6 +165,8 @@ const workspaceKind: Kind = {
       if (list.includes(folder)) {
         throw new DeveloperError('leyyo.cli.generate.exists', `${folder} is a workspace already`, {
           file: folder,
+          hint: 'The root package.json lists this folder in workspaces already; a workspace is created once.',
+          fix: 'Pick another name, or remove the old folder and its entry in workspaces first.',
         });
       }
       json['workspaces'] = [...list, folder];

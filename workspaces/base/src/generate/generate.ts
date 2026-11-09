@@ -66,13 +66,23 @@ export function generate(
     throw new DeveloperError(
       'leyyo.cli.generate.unknown-kind',
       `Unknown kind ${kind ?? '(none)'}; one of: ${Object.keys(KINDS).join(', ')}`,
-      { kind, kinds: Object.keys(KINDS) },
+      {
+        kind,
+        kinds: Object.keys(KINDS),
+        hint: 'leyyo generate writes only the kinds it knows; the first word after generate names one.',
+        fix: 'Use one of the listed kinds: leyyo generate <kind> <Name>; leyyo generate help describes each.',
+      },
     );
   }
   if (name === undefined || name.trim() === '') {
     throw new DeveloperError(
       'leyyo.cli.generate.no-name',
       `leyyo generate ${kind ?? ''} needs a name`,
+      {
+        kind,
+        hint: 'The name gives the class, file and export names of the generated code.',
+        fix: `Add the name after the kind: leyyo generate ${kind ?? '<kind>'} <Name>, e.g. leyyo generate ${kind ?? '<kind>'} Order.`,
+      },
     );
   }
   const flags = options.flags ?? {};

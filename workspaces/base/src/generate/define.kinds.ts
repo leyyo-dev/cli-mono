@@ -68,7 +68,11 @@ const enumKind: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.invalid-value',
         'An enum needs kebab-case values: --values credit-card,bank-transfer',
-        { values },
+        {
+          values,
+          hint: 'Enum values are kebab-case strings (leyyo nam.5); --values gives them, comma-separated.',
+          fix: `Give at least one kebab-case value: leyyo generate enum ${name} --values credit-card,bank-transfer.`,
+        },
       );
     }
     const file = path.join(folderOf(input), `${kebabOf(words)}.ts`);
@@ -163,7 +167,11 @@ function ruleSetKind(kind: 'view' | 'group'): Kind {
         throw new DeveloperError(
           'leyyo.cli.generate.invalid-value',
           `A ${kind} needs kebab-case keys: --keys public,admin`,
-          { keys },
+          {
+            keys,
+            hint: `A ${kind} is a set of kebab-case keys that fields join; --keys gives them, comma-separated.`,
+            fix: `Give at least one kebab-case key: leyyo generate ${kind} ${pascalOf(words)} --keys public,admin.`,
+          },
         );
       }
       const file = path.join(folderOf(input), `${kebabOf(words)}.${kind}.ts`);
@@ -256,7 +264,11 @@ const pipe: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.invalid-value',
         `A pipe mode is one of ${PIPE_MODES.join(', ')}`,
-        { mode },
+        {
+          mode,
+          hint: 'The mode says when the pipe runs on a field; only the modes of @leyyo/core exist (camelCase, as written).',
+          fix: `Use one of them: --mode ${PIPE_MODES.join('|')}; leave --mode out for beforeValidate.`,
+        },
       );
     }
     const option = optionOf(input);
@@ -386,7 +398,11 @@ const middleware: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.invalid-value',
         'A middleware kind is enricher, check or interceptor',
-        { kind },
+        {
+          kind,
+          hint: 'Middleware is an enricher (adds to the context), a check (allows or fails) or an interceptor (wraps the call).',
+          fix: `Use one of them: leyyo generate middleware ${name} --kind enricher|check|interceptor; leave --kind out for enricher.`,
+        },
       );
     }
     const { definer, callback, note } = MIDDLEWARE[kind];
@@ -449,7 +465,11 @@ const service: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.invalid-value',
         `Hooks are ${Object.keys(HOOKS).join(', ')}`,
-        { hooks: unknown },
+        {
+          hooks: unknown,
+          hint: 'A service hook is one of the lifecycle stages; each becomes a method with its decorator.',
+          fix: `List some of them, comma-separated: --hooks ${Object.keys(HOOKS).join(',')}.`,
+        },
       );
     }
     const file = path.join(folderOf(input), `${kebabOf(words)}.service.ts`);
@@ -498,7 +518,11 @@ const settings: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-default',
         `Every settings field needs a default: ${missing.join(', ')}`,
-        { fields: missing },
+        {
+          fields: missing,
+          hint: 'Settings are tuning values with defaults in code; a field without a default would have no value.',
+          fix: 'Give every field a default with =: --fields retries:integer=3,label:text=main.',
+        },
       );
     }
     const file = path.join(folderOf(input), `${kebabOf(words)}.settings.ts`);
@@ -536,6 +560,10 @@ const overrider: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-target',
         'An overrider needs the class it replaces: --target PriceService',
+        {
+          hint: 'An @Overrider replaces one class of the container, so the generator must know which one.',
+          fix: `Name the class: leyyo generate overrider ${name} --target PriceService (with --package <name> when it is not in src).`,
+        },
       );
     }
     const base = baseWordsOf(input.name, 'service');
@@ -674,6 +702,10 @@ const providerKind: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-area',
         'A provider needs its area: --area storage',
+        {
+          hint: 'A provider extends the <Area>Provider class of its area, so the generator must know the area.',
+          fix: `Name the area: leyyo generate provider ${input.name} --area storage (with --package <name> when <Area>Provider is not in src).`,
+        },
       );
     }
     const areaWords = wordsOf(areaName);

@@ -16,6 +16,10 @@ function valuesOf(input: KindInput): string[] {
     throw new DeveloperError(
       'leyyo.cli.generate.no-values',
       'A literal needs its values: --values draft,active',
+      {
+        hint: 'A literal is a fixed list of values (leyyo lit); the generator writes them from --values.',
+        fix: `Give them comma-separated: leyyo generate literal ${input.name} --values draft,active.`,
+      },
     );
   }
   const wrong = values.filter((v) => !KEBAB.test(v));
@@ -23,7 +27,11 @@ function valuesOf(input: KindInput): string[] {
     throw new DeveloperError(
       'leyyo.cli.generate.invalid-value',
       `Literal values are kebab-case: ${wrong.join(', ')}`,
-      { values: wrong },
+      {
+        values: wrong,
+        hint: 'Literal values are kebab-case strings, never all caps (leyyo lit.2.4).',
+        fix: 'Write them in lowercase words joined by dashes: --values in-progress,on-hold.',
+      },
     );
   }
   return values;
@@ -109,6 +117,8 @@ const literal: Kind = {
       if (current?.includes(`export const ${items} `) === true) {
         throw new DeveloperError('leyyo.cli.generate.exists', `${items} is in ${file} already`, {
           file,
+          hint: 'A literal without a type is one export of src/constants.ts; it exists there already.',
+          fix: `Pick another name, or edit ${items} in src/constants.ts by hand.`,
         });
       }
       input.draft.edit(file, (text) =>
@@ -171,6 +181,10 @@ const asl: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-fields',
         'Context fields need --fields: --fields tenantId,locale:text=tr',
+        {
+          hint: 'The generator writes one context field per --fields entry; without one there is nothing to write.',
+          fix: `Give them as name:type=default: leyyo generate asl ${input.name} --fields tenantId,locale:text=tr.`,
+        },
       );
     }
     const listOf = (key: string): Set<string> =>

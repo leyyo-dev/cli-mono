@@ -28,7 +28,11 @@ function check(values: readonly string[], pattern: RegExp, what: string, example
     throw new DeveloperError(
       'leyyo.cli.generate.invalid-value',
       `Not ${what}: ${wrong.join(', ')}; e.g. ${example}`,
-      { values: wrong },
+      {
+        values: wrong,
+        hint: `Names of ${what} follow the naming rules; .dlq names belong to the broker library and are never given.`,
+        fix: `Write them like ${example}, comma-separated.`,
+      },
     );
   }
 }
@@ -111,6 +115,10 @@ const listener: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-events',
         'A listener needs its topics: --events orders.order-created',
+        {
+          hint: 'A listener subscribes to its topics; the generator writes one handler per --events entry.',
+          fix: `Name them: leyyo generate listener ${input.name} --events orders.order-created`,
+        },
       );
     }
     check(events, TOPIC, 'topics (nam.9)', 'orders.order-created');
@@ -158,6 +166,10 @@ const producer: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-events',
         'A producer needs its topics: --events orders.order-created',
+        {
+          hint: 'A producer sends to its topics; the generator writes one send method per --events entry.',
+          fix: `Name them: leyyo generate producer ${input.name} --events orders.order-created`,
+        },
       );
     }
     check(events, TOPIC, 'topics (nam.9)', 'orders.order-created');
@@ -214,6 +226,10 @@ const subscriber: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-channels',
         'A subscriber needs its channels: --channels caches.entry-changed',
+        {
+          hint: 'A subscriber listens to its channels; the generator writes one handler per --channels entry.',
+          fix: `Name them: leyyo generate subscriber ${input.name} --channels caches.entry-changed`,
+        },
       );
     }
     check(channels, CHANNEL, 'channels (nam.9, * for one segment)', 'caches.entry-changed');
@@ -264,6 +280,10 @@ const publisher: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-channels',
         'A publisher needs its channels: --channels caches.entry-changed',
+        {
+          hint: 'A publisher sends to its channels; the generator writes one publish method per --channels entry.',
+          fix: `Name them: leyyo generate publisher ${input.name} --channels caches.entry-changed`,
+        },
       );
     }
     check(channels, TOPIC, 'channels (nam.9)', 'caches.entry-changed');
@@ -334,6 +354,10 @@ const mqttSubscriber: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-topics',
         'An MQTT subscriber needs its filters: --topics devices/+/telemetry',
+        {
+          hint: 'An MQTT subscriber listens to its topic filters; the generator writes one handler per --topics entry.',
+          fix: `Name them: leyyo generate mqtt-subscriber ${input.name} --topics devices/+/telemetry`,
+        },
       );
     }
     check(
@@ -394,6 +418,10 @@ const mqttPublisher: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-topics',
         'An MQTT publisher needs its topics: --topics devices/{deviceId}/commands',
+        {
+          hint: 'An MQTT publisher sends to its topics; the generator writes one publish method per --topics entry.',
+          fix: `Name them: leyyo generate mqtt-publisher ${input.name} --topics devices/{deviceId}/commands`,
+        },
       );
     }
     check(
@@ -449,6 +477,10 @@ const worker: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-queues',
         'A worker needs its queues: --queues emails.send-welcome',
+        {
+          hint: 'A worker takes jobs from its queues; the generator writes one handler per --queues entry.',
+          fix: `Name them: leyyo generate worker ${input.name} --queues emails.send-welcome`,
+        },
       );
     }
     check(queues, TOPIC, 'queues (<domain>.<command>, nam.9)', 'emails.send-welcome');
@@ -493,6 +525,10 @@ const dispatcher: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-queues',
         'A dispatcher needs its queues: --queues emails.send-welcome',
+        {
+          hint: 'A dispatcher adds jobs to its queues; the generator writes one method per --queues entry.',
+          fix: `Name them: leyyo generate dispatcher ${input.name} --queues emails.send-welcome`,
+        },
       );
     }
     check(queues, TOPIC, 'queues (<domain>.<command>, nam.9)', 'emails.send-welcome');
@@ -634,6 +670,10 @@ const grpc: Kind = {
       throw new DeveloperError(
         'leyyo.cli.generate.no-service',
         'A gRPC controller needs its generated service: --service OrderService --from gen/order_pb.ts',
+        {
+          hint: 'A gRPC controller serves a service generated from a .proto; --service names it and --from is its file in src.',
+          fix: `Give both: leyyo generate grpc ${input.name} --service OrderService --from gen/order_pb.ts`,
+        },
       );
     }
     const methods = listOf(input, 'methods');

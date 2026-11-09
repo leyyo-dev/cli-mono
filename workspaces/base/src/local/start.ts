@@ -57,7 +57,12 @@ export function start(
     throw new DeveloperError(
       'leyyo.cli.start.no-app',
       `No application (${APPS.join(', ')}) ${workspace === undefined ? 'in' : `named ${workspace} in`} ${root}`,
-      { root, workspace },
+      {
+        root,
+        workspace,
+        hint: `leyyo start runs a workspace (or the project) whose package.json keywords hold ${APPS.join(' or ')}.`,
+        fix: `Pass the folder or package name of an application with -w, or add x-bare-app or x-nest-app to the keywords of its package.json.`,
+      },
     );
   }
   const [app] = picked;
@@ -65,7 +70,11 @@ export function start(
     throw new DeveloperError(
       'leyyo.cli.start.which-app',
       `Several applications; pick one with -w: ${picked.map((a) => path.basename(a.dir)).join(', ')}`,
-      { apps: picked.map((a) => a.json.name) },
+      {
+        apps: picked.map((a) => a.json.name),
+        hint: 'leyyo start runs one application; with several it does not guess which.',
+        fix: `Name one with -w: leyyo start -w ${path.basename(app?.dir ?? picked[0]?.dir ?? '<workspace>')}.`,
+      },
     );
   }
   const scripts = options.isProd === true ? ['build', 'start'] : ['dev'];
@@ -74,7 +83,12 @@ export function start(
     throw new DeveloperError(
       'leyyo.cli.start.no-script',
       `${app.json.name ?? app.dir} has no ${missing.join(', ')} script`,
-      { app: app.json.name, scripts: missing },
+      {
+        app: app.json.name,
+        scripts: missing,
+        hint: 'leyyo start runs the dev script; with --prod it runs build and then start.',
+        fix: `Add the missing scripts to the package.json of ${app.json.name ?? app.dir}, a dev script that runs the sources in watch mode, or build and start for --prod.`,
+      },
     );
   }
   for (const script of scripts) {

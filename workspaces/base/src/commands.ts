@@ -140,6 +140,8 @@ class Context {
           `No package.json in ${this.pwd} or above`,
           {
             pwd: this.pwd,
+            hint: 'Project commands work on the project of the current folder: the git root or the nearest folder with a package.json.',
+            fix: 'Run the command inside a project folder (cd into it), or create a project first: leyyo new <name>.',
           },
         );
       }
@@ -211,7 +213,10 @@ const ONE: Readonly<Record<string, Command>> = {
     run: (ctx, parsed) => {
       const message = (parsed.message ?? parsed.words.join(' ')).trim();
       if (message === '') {
-        throw new DeveloperError('leyyo.cli.stage.no-message', 'leyyo stage needs a message');
+        throw new DeveloperError('leyyo.cli.stage.no-message', 'leyyo stage needs a message', {
+          hint: 'A staged message becomes the commit message when leyyo-all publish commits this project.',
+          fix: 'Give the message as words or with -m: leyyo stage "fix the retry delay" or leyyo stage -m "fix the retry delay".',
+        });
       }
       const project = ctx.cluster.projectOf(ctx.pwd);
       project.stage(message);
@@ -400,7 +405,11 @@ const ONE: Readonly<Record<string, Command>> = {
         throw new DeveloperError(
           'leyyo.cli.doctor.problems',
           `${String(result.problems.length)} problems in ${ctx.root}`,
-          { count: result.problems.length },
+          {
+            count: result.problems.length,
+            hint: 'leyyo doctor checks the mechanical rules of the project; each problem above names its rule and file.',
+            fix: 'Run leyyo doctor --fix to fix what it can, then correct the rest by hand as the warnings above say, and run leyyo doctor again.',
+          },
         );
       }
       log.info('healthy', { root: ctx.root });
@@ -643,7 +652,12 @@ class CliImpl implements Cli {
       throw new DeveloperError(
         'leyyo.cli.unknown-command',
         `Unknown command ${parsed.command}; one of: ${Object.keys(commands).join(', ')}`,
-        { command: parsed.command, commands: Object.keys(commands) },
+        {
+          command: parsed.command,
+          commands: Object.keys(commands),
+          hint: 'Only the commands listed in the message exist; a mistyped one is never guessed.',
+          fix: `Use one of the listed commands; leyyo --help (or leyyo-all --help) shows each with its description.`,
+        },
       );
     }
     await command.run(new Context(pwd, shell), parsed);
@@ -743,6 +757,8 @@ function printListing(ctx: Context, parsed: Parsed, word: string | undefined): v
   if (listing === undefined) {
     throw new DeveloperError('leyyo.cli.list.unknown', `List one of: ${LIST_WORDS.join(', ')}`, {
       word,
+      hint: 'leyyo list reads one kind of definition from the sources; the word names that kind.',
+      fix: `Name one of them: leyyo list <${LIST_WORDS.join('|')}> [--deps] [--json|--md] [-w <workspace>].`,
     });
   }
   process.stdout.write(renderListing(listing, format));
@@ -755,6 +771,9 @@ function depOptions(ctx: Context, parsed: Parsed): { scope?: string; registry?: 
   if (parsed.registry !== undefined && registry === undefined) {
     throw new DeveloperError('leyyo.cli.unknown-registry', `No registry ${parsed.registry}`, {
       registry: parsed.registry,
+      known: Object.keys(ctx.registries),
+      hint: '--registry takes a registry key, not a URL: one of registry.available in cluster.yaml, or verdaccio without a cluster.',
+      fix: `Use one of the known keys (--registry ${Object.keys(ctx.registries)[0] ?? 'verdaccio'}), or add the key and its URL under registry.available in cluster.yaml.`,
     });
   }
   return {

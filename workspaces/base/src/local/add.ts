@@ -107,6 +107,8 @@ export function addPackage(
   if (match === null) {
     throw new DeveloperError('leyyo.cli.add.invalid-name', `Not a package name: "${spec ?? ''}"`, {
       spec,
+      hint: 'leyyo add takes an npm package name, optionally with a range: lowercase, an optional @scope/, then @<range>.',
+      fix: 'Name the package: leyyo add @leyyo/log-pino or leyyo add @leyyo/log-pino@^4.1.0 [-w <workspace>].',
     });
   }
   const workspace = Workspace.find(pwd, options.workspace);
@@ -127,6 +129,8 @@ export function addPackage(
     if (!/^\d+\.\d+\.\d+/.test(version)) {
       throw new DeveloperError('leyyo.cli.add.not-found', `${name} is not in the registry`, {
         name,
+        hint: 'Without a range, leyyo add takes the latest version from the registry npm is configured with (npm view <name> version).',
+        fix: `Check the spelling of ${name} and the registry of the project's .npmrc (npm view ${name} version), or give a range: ${name}@^1.0.0.`,
       });
     }
     return `^${version}`;

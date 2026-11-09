@@ -58,6 +58,8 @@ export class Cluster {
     if (!fs.existsSync(file)) {
       throw new DeveloperError('leyyo.cli.cluster.not-found', `No ${CLUSTER_FILE} at ${file}`, {
         file,
+        hint: `A cluster is described by its ${CLUSTER_FILE}; the path given does not point to one.`,
+        fix: `Pass the path of an existing ${CLUSTER_FILE}, or create one there (name, root, folders, registry).`,
       });
     }
     return new Cluster(parseClusterFile(fs.readFileSync(file, 'utf8')), path.dirname(file), shell);
@@ -77,7 +79,11 @@ export class Cluster {
         throw new DeveloperError(
           'leyyo.cli.cluster.not-found',
           `No ${CLUSTER_FILE} in ${start} or a parent folder`,
-          { start },
+          {
+            start,
+            hint: `Cluster commands (leyyo status, stage, leyyo-all ...) need a ${CLUSTER_FILE} in the folder or a parent.`,
+            fix: `Run the command below the folder of ${CLUSTER_FILE}, or create one above the projects:\nname: my-cluster\nfolders: ['.']\nregistry:\n  default: verdaccio\n  available: { verdaccio: 'http://localhost:4873' }`,
+          },
         );
       }
     }
@@ -101,7 +107,11 @@ export class Cluster {
       throw new DeveloperError(
         'leyyo.cli.project.not-found',
         `${pwd} is not a project of the cluster ${this.file.name}`,
-        { pwd },
+        {
+          pwd,
+          hint: `Only folders found under root and folders of ${CLUSTER_FILE} (minus the skipped prefixes) are projects of the cluster.`,
+          fix: `Run the command inside a project folder, or add its parent folder to folders in ${CLUSTER_FILE}.`,
+        },
       );
     }
     return found;
@@ -118,7 +128,12 @@ export class Cluster {
       throw new DeveloperError(
         'leyyo.cli.cluster.unknown-registry',
         `No registry ${name} in ${CLUSTER_FILE}`,
-        { registry: name },
+        {
+          registry: name,
+          known: Object.keys(this.file.registry.available),
+          hint: `--registry takes a key of registry.available in ${CLUSTER_FILE}, not a URL.`,
+          fix: `Use one of the known keys, or add it under registry.available in ${CLUSTER_FILE}: ${name}: 'http://localhost:4873'.`,
+        },
       );
     }
     return url;
@@ -177,7 +192,11 @@ export class Cluster {
       throw new DeveloperError(
         'leyyo.cli.publish.not-staged',
         'Changed projects need a staged message (leyyo stage "<message>"), or --force',
-        { projects: unstaged.map((p) => p.name) },
+        {
+          projects: unstaged.map((p) => p.name),
+          hint: 'Publishing commits every changed project with its staged message; a changed project without one has no message.',
+          fix: 'In each listed project run leyyo stage "<message>", then publish again; or run leyyo-all publish --force to commit them with a generated message.',
+        },
       );
     }
     const versions = new Map<string, string>();
