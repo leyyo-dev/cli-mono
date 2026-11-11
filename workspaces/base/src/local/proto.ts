@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { DeveloperError } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 
 /**
@@ -74,11 +75,40 @@ class ProtoToolImpl implements ProtoTool {
   }
 
   generate(dir: string, shell: Shell): void {
-    if (fs.existsSync(path.join(dir, 'buf.yaml')) && !fs.existsSync(path.join(dir, 'buf.lock'))) {
+    if (!fs.existsSync(path.join(dir, 'buf.yaml'))) {
+      throw new DeveloperError('leyyo.cli.proto.no-buf-yaml', `No buf.yaml in ${dir}`, {
+        dir,
+        hint: 'leyyo proto runs buf in the workspace whose proto/ folder holds the .proto files, the {name}-contracts package (leyyo rule mon.2.2.6); buf.yaml says where they are.',
+        fix: 'Run it in that workspace (cd workspaces/contracts); the first time, leyyo proto init writes buf.yaml and buf.gen.yaml there.',
+      });
+    }
+    if (
+      !this._isInstalled(dir, '@bufbuild/buf') ||
+      !this._isInstalled(dir, '@bufbuild/protoc-gen-es')
+    ) {
+      throw new DeveloperError('leyyo.cli.proto.no-buf', `buf is not installed for ${dir}`, {
+        dir,
+        hint: 'leyyo proto runs buf and protoc-gen-es of the project (npx), never a global copy, so every machine generates the same code.',
+        fix: 'npm i -D @bufbuild/buf @bufbuild/protoc-gen-es (in the workspace, or -w <workspace> at the root of a monorepo)',
+      });
+    }
+    if (!fs.existsSync(path.join(dir, 'buf.lock'))) {
       shell.run('npx', ['buf', 'dep', 'update'], dir);
     }
     shell.run('npx', ['buf', 'generate'], dir);
     shell.run('npx', ['buf', 'lint'], dir);
+  }
+
+  /** Whether a package is installed for `dir`: in its node_modules or one above (a monorepo). */
+  private _isInstalled(dir: string, name: string): boolean {
+    for (let at = path.resolve(dir); ; at = path.dirname(at)) {
+      if (fs.existsSync(path.join(at, 'node_modules', name, 'package.json'))) {
+        return true;
+      }
+      if (path.dirname(at) === at) {
+        return false;
+      }
+    }
   }
 }
 

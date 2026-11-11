@@ -833,7 +833,14 @@ describe('[4.1] generate', () => {
         runs.push([command, ...args].join(' '));
       },
     };
+    // Without buf.yaml (the wrong folder) and without buf, it says what to do instead of failing in npx.
+    await expect(cli.one(['proto'], dir, shell)).rejects.toThrow('No buf.yaml');
     await cli.one(['proto', 'init'], dir, shell);
+    await expect(cli.one(['proto'], dir, shell)).rejects.toThrow('buf is not installed');
+    for (const name of ['buf', 'protoc-gen-es']) {
+      fs.mkdirSync(path.join(dir, 'node_modules', '@bufbuild', name), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'node_modules', '@bufbuild', name, 'package.json'), '{}');
+    }
     expect(read(dir, 'buf.yaml')).toContain('COMMENT_SERVICE');
     expect(read(dir, 'buf.gen.yaml')).toContain('buf.build/community/pseudomuto-doc');
     expect(fs.existsSync(path.join(dir, 'proto'))).toBe(true);
