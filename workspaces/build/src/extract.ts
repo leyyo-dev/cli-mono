@@ -9,6 +9,7 @@ import {
   Project,
   type PropertyDeclaration,
   type SourceFile,
+  Scope,
   SyntaxKind,
 } from 'ts-morph';
 import type {
@@ -627,7 +628,15 @@ class Extractor {
             .map((d) => d.getName())
             .filter((d) => HOOKS.includes(d)),
         );
-        entry = { ...entry, hooks };
+        const methods = cls
+          .getMethods()
+          .filter(
+            (m) =>
+              !m.isStatic() && m.getScope() !== Scope.Private && m.getScope() !== Scope.Protected,
+          )
+          .map((m) => m.getName())
+          .filter((n) => !n.startsWith('_') && !n.startsWith('$') && !n.startsWith('#'));
+        entry = { ...entry, hooks, methods: [...new Set(methods)] };
         break;
       }
       case 'provider': {

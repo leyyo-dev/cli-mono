@@ -19,6 +19,8 @@ export interface DoctorProblem {
   readonly message: string;
   /** Whether `doctor` can fix it (`--fix`). */
   readonly isFixable: boolean;
+  /** A recommendation (`sty.3`): reported, never failing `doctor`. */
+  readonly isWarning?: true;
 }
 
 /** What `doctor` found and, with `isFix`, fixed. */
@@ -341,6 +343,7 @@ function checkSources(
     file: path.join(folder, p.file),
     message: p.message,
     isFixable: false,
+    ...(p.isWarning === true ? { isWarning: true as const } : {}),
   }));
   found.push(...registrationProblems(root, folder, textOf(json['name']) ?? ''));
   const assets = path.join(src, 'assets');

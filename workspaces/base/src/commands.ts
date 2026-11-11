@@ -402,15 +402,18 @@ const ONE: Readonly<Record<string, Command>> = {
         log.warn(problem.message, {
           rule: problem.rule,
           file: problem.file,
+          ...(problem.isWarning === true ? { recommendation: true } : {}),
           ...(problem.isFixable ? { fix: 'leyyo doctor --fix' } : {}),
         });
       }
-      if (result.problems.length > 0) {
+      // Recommendations (`sty.3`) are reported above and never fail the command.
+      const failing = result.problems.filter((p) => p.isWarning !== true);
+      if (failing.length > 0) {
         throw new DeveloperError(
           'leyyo.cli.doctor.problems',
-          `${String(result.problems.length)} problems in ${ctx.root}`,
+          `${String(failing.length)} problems in ${ctx.root}`,
           {
-            count: result.problems.length,
+            count: failing.length,
             hint: 'leyyo doctor checks the mechanical rules of the project; each problem above names its rule and file.',
             fix: 'Run leyyo doctor --fix to fix what it can, then correct the rest by hand as the warnings above say, and run leyyo doctor again.',
           },

@@ -163,6 +163,8 @@ export interface ManifestEntry {
   readonly area?: string;
   /** The lifecycle hooks of a service. */
   readonly hooks?: readonly string[];
+  /** The public methods a service declares itself (not `_x`, `$x`, accessors), for `sty.3.2`. */
+  readonly methods?: readonly string[];
   /** The variable that holds a decorator definition (`injectableDef`), for references to it. */
   readonly defVar?: string;
   /** Decorators one of which the class must carry (`requiresClass`), as written. */
