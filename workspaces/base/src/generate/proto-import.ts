@@ -333,7 +333,7 @@ class ProtoWriter {
   /** The leyyo type of a field. */
   private _typeOf(field: FieldJson, owner: string): FieldType {
     const prefix = this._input.workspace.fqnPrefix(this._input.draft);
-    const item = this._itemOf(field, owner, prefix);
+    // A map is a list of its entry messages; the entry gets no DTO of its own.
     if (field.label === 'LABEL_REPEATED' && field.type === 'TYPE_MESSAGE') {
       const entry = this._messages.get(field.typeName ?? '');
       if (entry?.options?.mapEntry === true) {
@@ -352,6 +352,7 @@ class ProtoWriter {
         };
       }
     }
+    const item = this._itemOf(field, owner, prefix);
     return field.label === 'LABEL_REPEATED'
       ? { leyyo: `List<${item.leyyo}>`, ts: `${item.ts}[]`, imports: item.imports }
       : item;

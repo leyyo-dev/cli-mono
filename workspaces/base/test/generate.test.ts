@@ -990,6 +990,8 @@ describe('[4.1] generate', () => {
     expect(read(dir, 'src/shop/order-status.ts')).toContain(
       "const ITEMS = ['open', 'on-hold'] as const;",
     );
+    // The entry message of a map gets no DTO of its own.
+    expect(fs.existsSync(path.join(dir, 'src/shop/order-labels-entry.dto.ts'))).toBe(false);
     expect(read(dir, 'test/shop.grpc-api.test.ts')).toContain(
       'expect(grpcContract.viewOf(ShopGrpcApi).service).toBe(OrderService);',
     );
