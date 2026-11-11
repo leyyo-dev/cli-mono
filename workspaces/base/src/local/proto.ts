@@ -1,0 +1,86 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Shell } from '../shell.ts';
+
+/**
+ * The `buf.yaml` of a `{name}-contracts` package (leyyo rule `mon.2.2.7`): the module `proto`,
+ * protovalidate as a dependency, buf's `STANDARD` lint with the comments of services, methods,
+ * messages and enums, without the three rules that ask for a message per request and response.
+ */
+const BUF_YAML = `version: v2
+modules:
+  - path: proto
+deps:
+  - buf.build/bufbuild/protovalidate
+lint:
+  use: [STANDARD, COMMENT_SERVICE, COMMENT_RPC, COMMENT_MESSAGE, COMMENT_ENUM]
+  except: [RPC_REQUEST_STANDARD_NAME, RPC_RESPONSE_STANDARD_NAME, RPC_REQUEST_RESPONSE_UNIQUE]
+breaking:
+  use: [FILE]
+`;
+
+/**
+ * The `buf.gen.yaml` of a `{name}-contracts` package: the TypeScript of protobuf-es into
+ * `src/gen` (buf.validate from `@bufbuild/protovalidate`), and the API document into
+ * `docs/api.md` (leyyo rule `mon.2.2.10`).
+ */
+const BUF_GEN_YAML = `# leyyo proto: the TypeScript of proto/ into src/gen, and its API document into docs/api.md.
+version: v2
+plugins:
+  - local: protoc-gen-es
+    out: src/gen
+    opt:
+      - target=ts
+      - import_extension=ts
+      - rewrite_imports=./buf/validate/**/*_pb.js:@bufbuild/protovalidate/gen
+  - remote: buf.build/community/pseudomuto-doc
+    out: docs
+    opt: [markdown, api.md]
+inputs:
+  - directory: proto
+`;
+
+/** The `.proto` files of a workspace: their code, their document and their checks with buf. */
+export interface ProtoTool {
+  /**
+   * Writes `buf.yaml` and `buf.gen.yaml` where they are missing, and `proto/`; the names of the
+   * files written.
+   */
+  init(dir: string): string[];
+  /** Generates the code and the document (`buf generate`), then lints (`buf lint`). */
+  generate(dir: string, shell: Shell): void;
+}
+
+class ProtoToolImpl implements ProtoTool {
+  init(dir: string): string[] {
+    const written: string[] = [];
+    for (const [name, content] of [
+      ['buf.yaml', BUF_YAML],
+      ['buf.gen.yaml', BUF_GEN_YAML],
+    ] as const) {
+      const file = path.join(dir, name);
+      if (!fs.existsSync(file)) {
+        fs.writeFileSync(file, content);
+        written.push(name);
+      }
+    }
+    const proto = path.join(dir, 'proto');
+    if (!fs.existsSync(proto)) {
+      fs.mkdirSync(proto);
+      fs.writeFileSync(path.join(proto, '.gitkeep'), '');
+      written.push('proto/');
+    }
+    return written;
+  }
+
+  generate(dir: string, shell: Shell): void {
+    if (fs.existsSync(path.join(dir, 'buf.yaml')) && !fs.existsSync(path.join(dir, 'buf.lock'))) {
+      shell.run('npx', ['buf', 'dep', 'update'], dir);
+    }
+    shell.run('npx', ['buf', 'generate'], dir);
+    shell.run('npx', ['buf', 'lint'], dir);
+  }
+}
+
+/** The `.proto` files of a workspace: `leyyo proto`, `leyyo proto init`. */
+export const protoTool: ProtoTool = new ProtoToolImpl();

@@ -654,34 +654,52 @@ const socket: Kind = {
   },
 };
 
-/** A gRPC controller: `leyyo generate grpc Order --service OrderService --from gen/order_pb.ts --methods getOrder`. */
+/**
+ * A gRPC controller: of a service generated from its .proto (`--service OrderService --from
+ * gen/order_pb.ts --methods getOrder`), or of a code-first contract (`--contract OrderGrpcApi`).
+ */
 const grpc: Kind = {
   description:
-    'A gRPC controller (@GrpcController, @GrpcMethod) of a service generated from its .proto: --service OrderService --from gen/order_pb.ts --methods getOrder,listOrders',
+    'A gRPC controller (@GrpcController) of a service generated from its .proto: --service OrderService --from gen/order_pb.ts --methods getOrder,listOrders; or of a code-first contract: --contract OrderGrpcApi',
   /**
    *
    */
   run: (input) => {
     const words = baseWordsOf(input.name, 'grpc');
     const cls = `${pascalOf(words)}Grpc`;
+    const file = path.join(folderOf(input), `${kebabOf(words)}.grpc.ts`);
+    const contract = input.options['contract'];
+    if (contract !== undefined) {
+      const contractFile = findClass(input, contract);
+      emitHost(input, file, cls, 'grpc-controller', [
+        `import { GrpcController } from '@leyyo/grpc';`,
+        `import { ${contract} } from '${input.workspace.specifier(file, contractFile)}';`,
+        '',
+        `/** Serves \`${contract}\`: override its @Rpc methods; they take and give its DTOs. */`,
+        `@GrpcController(${contract})`,
+        `export class ${cls} extends ${contract} {}`,
+      ]);
+      input.notes.push(`override the @Rpc methods of ${contract} in ${cls}`);
+      needs(input, '@leyyo/grpc');
+      return;
+    }
     const service = input.options['service'];
     const from = input.options['from'];
     if (service === undefined || from === undefined) {
       throw new DeveloperError(
         'leyyo.cli.generate.no-service',
-        'A gRPC controller needs its generated service: --service OrderService --from gen/order_pb.ts',
+        'A gRPC controller needs its generated service (--service OrderService --from gen/order_pb.ts) or its contract (--contract OrderGrpcApi)',
         {
-          hint: 'A gRPC controller serves a service generated from a .proto; --service names it and --from is its file in src.',
-          fix: `Give both: leyyo generate grpc ${input.name} --service OrderService --from gen/order_pb.ts`,
+          hint: 'A gRPC controller serves a service generated from a .proto (--service names it, --from is its file in src) or a code-first contract (--contract).',
+          fix: `Give one of them: leyyo generate grpc ${input.name} --service OrderService --from gen/order_pb.ts, or --contract OrderGrpcApi`,
         },
       );
     }
     const methods = listOf(input, 'methods');
     check(methods, NAME, 'gRPC method names', 'getOrder');
-    const file = path.join(folderOf(input), `${kebabOf(words)}.grpc.ts`);
     const serviceFile = input.workspace.src(from);
     if (!input.draft.exists(serviceFile)) {
-      input.notes.push(`${from} is not in src yet; generate it from the .proto (buf generate)`);
+      input.notes.push(`${from} is not in src yet; generate it from the .proto (leyyo proto)`);
     }
     const members = methods.map((m) => [
       `  /** Serves \`${m}\` of \`${service}\`. */`,
@@ -703,6 +721,103 @@ const grpc: Kind = {
   },
 };
 
+/** A gRPC package: dotted lower-case parts with a version (`orders.v1`). */
+const PACKAGE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
+/** How a method streams: the suffix of `--methods watch:server`. */
+const STREAMS = ['server', 'client', 'bidi'];
+
+/**
+ * A code-first gRPC contract: `leyyo generate grpc-api Order --package orders.v1 --methods
+ * getOrder,watchOrders:server`; its test writes the .proto and the numbers (`npm run test:fix`).
+ */
+const grpcApi: Kind = {
+  description:
+    'A code-first gRPC contract (@GrpcApi, @Rpc) whose .proto its test writes: --package orders.v1 --methods getOrder,watchOrders:server',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'grpc-api');
+    const cls = `${pascalOf(words)}GrpcApi`;
+    const pkg = input.options['package'];
+    if (pkg === undefined || !PACKAGE.test(pkg)) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-package',
+        'A gRPC contract needs its package with a version: --package orders.v1',
+        {
+          package: pkg,
+          hint: 'The package of the .proto names the service everywhere (orders.v1.OrderService); its last part is its version, so a breaking change gets a new one.',
+          fix: `Give it: leyyo generate grpc-api ${input.name} --package orders.v1`,
+        },
+      );
+    }
+    const methods = listOf(input, 'methods').map((m) => {
+      const [name = '', stream] = m.split(':');
+      return { name, stream };
+    });
+    check(
+      methods.map((m) => m.name),
+      NAME,
+      'gRPC method names',
+      'getOrder',
+    );
+    const service = `${pkg}.${pascalOf(words)}Service`;
+    const file = path.join(folderOf(input), `${kebabOf(words)}.grpc-api.ts`);
+    const members = methods.map(({ name, stream }) => {
+      const isStream = stream !== undefined && STREAMS.includes(stream);
+      const options = isStream ? `{ stream: '${stream}' }` : '';
+      const inType =
+        stream === 'client' || stream === 'bidi' ? 'AsyncIterable<unknown>' : 'unknown';
+      const outType =
+        stream === 'server' || stream === 'bidi' ? 'AsyncIterable<unknown>' : 'Promise<unknown>';
+      return [
+        `  /** TODO: what ${name} does (its comment in the .proto). */`,
+        `  @Rpc(${options})`,
+        `  ${name}(input: ${inType}): ${outType} {`,
+        '    return rpcContract(input);',
+        '  }',
+      ].join('\n');
+    });
+    input.draft.create(
+      file,
+      `${[
+        `import { GrpcApi, Rpc, rpcContract } from '@leyyo/grpc';`,
+        '',
+        `/**`,
+        ` * The gRPC contract of ${service}, code first: its .proto is written by its test`,
+        ` * (\`npm run test:fix\`); add @Input and @Output DTOs to the methods, then pass the`,
+        ` * generated numbers: @GrpcApi('${service}', { numbers }).`,
+        ` */`,
+        `@GrpcApi('${service}')`,
+        members.length === 0
+          ? `export class ${cls} {}`
+          : [`export class ${cls} {`, members.join('\n\n'), '}'].join('\n'),
+      ].join('\n')}\n`,
+    );
+    input.workspace.addExport(input.draft, file, [cls]);
+    addTest(
+      input,
+      file,
+      cls,
+      [`import { grpcContract } from '@leyyo/grpc';`, `import { ${cls} } from '<self>';`],
+      [
+        [
+          'its .proto and numbers are up to date',
+          [
+            `const files = grpcContract.files(${cls});`,
+            'await expect(files.proto).toMatchFileSnapshot(`../proto/${files.protoPath}`);',
+            'await expect(files.numbers).toMatchFileSnapshot(`../src/gen/${files.numbersPath}`);',
+          ],
+        ],
+      ],
+    );
+    input.notes.push(
+      'run npm run test:fix to write the .proto into proto/ and its numbers into src/gen/; publish proto/ with the package (leyyo rule mon.2.2.8)',
+    );
+    needs(input, '@leyyo/grpc');
+  },
+};
+
 /** The kinds of the transports: broker events, pub/sub, MQTT, queue jobs, schedules, WebSocket and gRPC (GraphQL: `graphqlKinds`). */
 export const transportKinds: Readonly<Record<string, Kind>> = {
   listener,
@@ -716,4 +831,5 @@ export const transportKinds: Readonly<Record<string, Kind>> = {
   scheduler,
   socket,
   grpc,
+  'grpc-api': grpcApi,
 };

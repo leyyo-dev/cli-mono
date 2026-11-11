@@ -294,6 +294,7 @@ describe('[4.1] generate', () => {
       'scheduler',
       'socket',
       'grpc',
+      'grpc-api',
       'resolver',
       'test',
       'workspace',
@@ -690,7 +691,7 @@ describe('[4.1] generate', () => {
       flags: { service: 'OrderService', from: 'gen/order_pb.ts', methods: 'getOrder' },
     });
     expect(result.notes).toContain(
-      'gen/order_pb.ts is not in src yet; generate it from the .proto (buf generate)',
+      'gen/order_pb.ts is not in src yet; generate it from the .proto (leyyo proto)',
     );
     const grpc = read(dir, 'src/order.grpc.ts');
     expect(grpc).toContain("import { OrderService } from './gen/order_pb.ts';");
@@ -795,5 +796,48 @@ describe('[4.1] generate', () => {
     expect(
       keyOf(errorOf(() => generate(dir, 'dispatcher', 'Y', { flags: { queues: 'emails' } }))),
     ).toBe('leyyo.cli.generate.invalid-value');
+  });
+
+  it('[4.1.29] grpc-api: a code-first contract, its test writing the .proto; a grpc controller of it', () => {
+    const dir = makePackage();
+    const result = generate(dir, 'grpc-api', 'Order', {
+      flags: { package: 'orders.v1', methods: 'getOrder,watchOrders:server' },
+    });
+    const api = read(dir, 'src/order.grpc-api.ts');
+    expect(api).toContain("@GrpcApi('orders.v1.OrderService')\nexport class OrderGrpcApi {");
+    expect(api).toContain('  @Rpc()\n  getOrder(input: unknown): Promise<unknown> {');
+    expect(api).toContain(
+      "  @Rpc({ stream: 'server' })\n  watchOrders(input: unknown): AsyncIterable<unknown> {",
+    );
+    const test = read(dir, 'test/order.grpc-api.test.ts');
+    expect(test).toContain('const files = grpcContract.files(OrderGrpcApi);');
+    expect(test).toContain('async () => {');
+    expect(result.notes.join(' ')).toContain('npm run test:fix');
+    generate(dir, 'grpc', 'Order', { flags: { contract: 'OrderGrpcApi' } });
+    const controller = read(dir, 'src/order.grpc.ts');
+    expect(controller).toContain("import { OrderGrpcApi } from './order.grpc-api.ts';");
+    expect(controller).toContain(
+      '@GrpcController(OrderGrpcApi)\nexport class OrderGrpc extends OrderGrpcApi {}',
+    );
+    expect(keyOf(errorOf(() => generate(dir, 'grpc-api', 'X')))).toBe(
+      'leyyo.cli.generate.no-package',
+    );
+  });
+
+  it('[4.1.30] proto init writes the buf files of a contracts package; proto runs buf', async () => {
+    const dir = makePackage();
+    const runs: string[] = [];
+    const shell = {
+      capture: (): string => '',
+      run: (command: string, args: readonly string[]): void => {
+        runs.push([command, ...args].join(' '));
+      },
+    };
+    await cli.one(['proto', 'init'], dir, shell);
+    expect(read(dir, 'buf.yaml')).toContain('COMMENT_SERVICE');
+    expect(read(dir, 'buf.gen.yaml')).toContain('buf.build/community/pseudomuto-doc');
+    expect(fs.existsSync(path.join(dir, 'proto'))).toBe(true);
+    await cli.one(['proto'], dir, shell);
+    expect(runs).toEqual(['npx buf dep update', 'npx buf generate', 'npx buf lint']);
   });
 });

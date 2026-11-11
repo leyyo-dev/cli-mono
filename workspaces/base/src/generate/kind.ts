@@ -56,7 +56,7 @@ export function addTest(
   const test = path.join(workspace.dir, 'test', `${testName}.test.ts`);
   const body = cases.map(([name, lines], index) =>
     [
-      `  it('[${number}.1.${String(index + 1)}] ${name}', () => {`,
+      `  it('[${number}.1.${String(index + 1)}] ${name}', ${lines.some((l) => l.includes('await ')) ? 'async ' : ''}() => {`,
       ...lines.map((l) => `    ${l}`),
       '  });',
     ].join('\n'),

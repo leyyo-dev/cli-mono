@@ -22,6 +22,7 @@ import { newProject } from './new/new-project.ts';
 import { cleanCheck, gitRoot, guard } from './local/git.ts';
 import { installGuard } from './local/hook.ts';
 import { minify } from './local/minify.ts';
+import { protoTool } from './local/proto.ts';
 import { start } from './local/start.ts';
 import { commit, DEFAULT_REGISTRIES, publish } from './local/release.ts';
 import { bump } from './local/version.ts';
@@ -100,6 +101,7 @@ const VALUE_FLAGS = new Set([
   'messages',
   'service',
   'methods',
+  'contract',
   'scope',
   'github',
   'fqn',
@@ -540,6 +542,22 @@ const ONE: Readonly<Record<string, Command>> = {
       } else {
         guard(ctx.shell, ctx.root);
       }
+    },
+  },
+  proto: {
+    description:
+      'Generates the code and the API document of the .proto files of this workspace with buf, then lints them; proto init writes buf.yaml and buf.gen.yaml of a {name}-contracts package (leyyo rules mon.2.2.7, mon.2.2.10)',
+    run: (ctx, parsed) => {
+      if (parsed.words[0] === 'init') {
+        for (const file of protoTool.init(ctx.pwd)) {
+          log.info('created', { file });
+        }
+        log.info('next', {
+          step: 'npm i -D @bufbuild/buf @bufbuild/protoc-gen-es, then leyyo proto',
+        });
+        return;
+      }
+      protoTool.generate(ctx.pwd, ctx.shell);
     },
   },
   'clean-check': {
