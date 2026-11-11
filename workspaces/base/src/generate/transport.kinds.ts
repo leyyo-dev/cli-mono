@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { basicKinds, findClass } from './basic.kinds.ts';
+import { protoImport } from './proto-import.ts';
 import { addTest, docOf, folderOf, needs, type Kind, type KindInput } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, wordsOf } from './names.ts';
 
@@ -732,11 +733,15 @@ const STREAMS = ['server', 'client', 'bidi'];
  */
 const grpcApi: Kind = {
   description:
-    'A code-first gRPC contract (@GrpcApi, @Rpc) whose .proto its test writes: --package orders.v1 --methods getOrder,watchOrders:server',
+    'A code-first gRPC contract (@GrpcApi, @Rpc) whose .proto its test writes: --package orders.v1 --methods getOrder,watchOrders:server; or one bound to the service of another .proto, with its DTOs and literals: --from-proto proto/x.proto --service-from gen/x_pb.ts [--service X]',
   /**
    *
    */
   run: (input) => {
+    if (input.options['from-proto'] !== undefined) {
+      protoImport.run(input);
+      return;
+    }
     const words = baseWordsOf(input.name, 'grpc-api');
     const cls = `${pascalOf(words)}GrpcApi`;
     const pkg = input.options['package'];

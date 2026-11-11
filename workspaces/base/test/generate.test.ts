@@ -840,4 +840,152 @@ describe('[4.1] generate', () => {
     await cli.one(['proto'], dir, shell);
     expect(runs).toEqual(['npx buf dep update', 'npx buf generate', 'npx buf lint']);
   });
+
+  it('[4.1.31] grpc-api --from-proto: DTOs, literals and a contract bound to the generated service', () => {
+    const dir = makePackage();
+    const image = {
+      file: [
+        {
+          name: 'shop/v1/order.proto',
+          package: 'shop.v1',
+          enumType: [
+            {
+              name: 'OrderStatus',
+              value: [
+                { name: 'ORDER_STATUS_UNSPECIFIED', number: 0 },
+                { name: 'ORDER_STATUS_OPEN', number: 1 },
+                { name: 'ORDER_STATUS_ON_HOLD', number: 2 },
+              ],
+            },
+          ],
+          messageType: [
+            {
+              name: 'GetOrderRequest',
+              field: [{ name: 'order_id', jsonName: 'orderId', number: 1, type: 'TYPE_INT64' }],
+            },
+            {
+              name: 'Line',
+              field: [
+                { name: 'sku', jsonName: 'sku', number: 1, type: 'TYPE_STRING' },
+                { name: 'quantity', jsonName: 'quantity', number: 2, type: 'TYPE_UINT32' },
+              ],
+            },
+            {
+              name: 'Order',
+              field: [
+                { name: 'id', jsonName: 'id', number: 1, type: 'TYPE_INT64' },
+                {
+                  name: 'status',
+                  jsonName: 'status',
+                  number: 2,
+                  type: 'TYPE_ENUM',
+                  typeName: '.shop.v1.OrderStatus',
+                },
+                {
+                  name: 'lines',
+                  jsonName: 'lines',
+                  number: 3,
+                  label: 'LABEL_REPEATED',
+                  type: 'TYPE_MESSAGE',
+                  typeName: '.shop.v1.Line',
+                },
+                {
+                  name: 'labels',
+                  jsonName: 'labels',
+                  number: 4,
+                  label: 'LABEL_REPEATED',
+                  type: 'TYPE_MESSAGE',
+                  typeName: '.shop.v1.Order.LabelsEntry',
+                },
+                {
+                  name: 'created_at',
+                  jsonName: 'createdAt',
+                  number: 5,
+                  type: 'TYPE_MESSAGE',
+                  typeName: '.google.protobuf.Timestamp',
+                },
+                { name: 'card', jsonName: 'card', number: 6, type: 'TYPE_STRING', oneofIndex: 0 },
+                {
+                  name: 'note',
+                  jsonName: 'note',
+                  number: 7,
+                  type: 'TYPE_STRING',
+                  proto3Optional: true,
+                  oneofIndex: 1,
+                },
+              ],
+              nestedType: [
+                {
+                  name: 'LabelsEntry',
+                  options: { mapEntry: true },
+                  field: [
+                    { name: 'key', number: 1, type: 'TYPE_STRING' },
+                    { name: 'value', number: 2, type: 'TYPE_STRING' },
+                  ],
+                },
+              ],
+            },
+          ],
+          service: [
+            {
+              name: 'OrderService',
+              method: [
+                {
+                  name: 'GetOrder',
+                  inputType: '.shop.v1.GetOrderRequest',
+                  outputType: '.shop.v1.Order',
+                },
+                {
+                  name: 'WatchLines',
+                  inputType: '.shop.v1.GetOrderRequest',
+                  outputType: '.shop.v1.Line',
+                  serverStreaming: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const asked: string[] = [];
+    const shell = {
+      capture: (command: string, args: readonly string[]): string => {
+        asked.push([command, ...args].join(' '));
+        return JSON.stringify(image);
+      },
+      run: (): void => undefined,
+    };
+    const result = generate(dir, 'grpc-api', 'Shop', {
+      flags: {
+        'from-proto': 'proto/shop/v1/order.proto',
+        'service-from': 'gen/shop/v1/order_pb.ts',
+      },
+      shell,
+    });
+    expect(asked).toEqual(['npx buf build --path proto/shop/v1/order.proto -o -#format=json']);
+    const api = read(dir, 'src/shop.grpc-api.ts');
+    expect(api).toContain("import { OrderService } from './gen/shop/v1/order_pb.ts';");
+    expect(api).toContain("@GrpcApi('shop.v1.OrderService', { service: OrderService })");
+    expect(api).toContain(
+      '  @Rpc()\n  @Input(GetOrderRequestDto)\n  @Output(OrderDto)\n  getOrder(input: GetOrderRequestDto): Promise<OrderDto> {',
+    );
+    expect(api).toContain("  @Rpc({ stream: 'server' })");
+    expect(api).toContain('  watchLines(input: GetOrderRequestDto): AsyncIterable<LineDto> {');
+    const order = read(dir, 'src/shop/order.dto.ts');
+    expect(order).toContain("@Field('integer') id!: number;");
+    expect(order).toContain("@Field('com.acme.sales.OrderStatus') status!: OrderStatus;");
+    expect(order).toContain("@Field('List<com.acme.sales.LineDto>') lines!: LineDto[];");
+    expect(order).toContain("@Field('Map<text, text>') labels!: Record<string, string>;");
+    expect(order).toContain("@Field('date') createdAt!: Date;");
+    expect(order).toContain("@Field('text | undefined') card?: string;");
+    expect(order).toContain("@Field('text | undefined') note?: string;");
+    expect(order).toContain("import type { OrderStatus } from './order-status.ts';");
+    expect(read(dir, 'src/shop/order-status.ts')).toContain(
+      "const ITEMS = ['open', 'on-hold'] as const;",
+    );
+    expect(read(dir, 'test/shop.grpc-api.test.ts')).toContain(
+      'expect(grpcContract.viewOf(ShopGrpcApi).service).toBe(OrderService);',
+    );
+    expect(result.notes.join(' ')).toContain('gen/shop/v1/order_pb.ts is not in src yet');
+  });
 });

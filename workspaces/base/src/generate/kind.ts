@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { Shell } from '../shell.ts';
 import type { Draft } from './draft.ts';
 import { sentenceOf } from './names.ts';
 import type { Workspace } from './workspace.ts';
@@ -13,6 +14,8 @@ export interface KindInput {
   readonly options: Readonly<Record<string, string | undefined>>;
   /** Notes for the developer, e.g. a dependency the new code needs. */
   readonly notes: string[];
+  /** Runs a tool the kind reads from (`buf build` of a `.proto`); none in some tests. */
+  readonly shell?: Shell;
 }
 
 /** A kind of `leyyo generate`: `error`, `dto`, `config`... */

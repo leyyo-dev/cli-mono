@@ -90,7 +90,14 @@ export function generate(
     generator.isRoot === true ? Workspace.root(pwd) : Workspace.find(pwd, flags['workspace']);
   const draft = new Draft();
   const notes: string[] = [];
-  generator.run({ workspace, draft, name: name.trim(), options: flags, notes });
+  generator.run({
+    workspace,
+    draft,
+    name: name.trim(),
+    options: flags,
+    notes,
+    ...(options.shell === undefined ? {} : { shell: options.shell }),
+  });
   if (options.isDryRun !== true) {
     draft.write();
     try {

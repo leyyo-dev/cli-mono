@@ -102,6 +102,8 @@ const VALUE_FLAGS = new Set([
   'service',
   'methods',
   'contract',
+  'from-proto',
+  'service-from',
   'scope',
   'github',
   'fqn',
