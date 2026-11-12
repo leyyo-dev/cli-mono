@@ -161,11 +161,9 @@ function typeOfRole(role: string): string {
     case 'js':
       return 'x-js-component';
     case 'service':
-      return 'x-bare-app';
     case 'manager':
-      return 'x-nest-app';
-    case 'nest':
-      return 'x-nj-component';
+      // A leyyo manager is a leyyo application too, never NestJS (mon.2.6.2).
+      return 'x-bare-app';
     default:
       return 'x-be-component';
   }
