@@ -50,7 +50,15 @@ function siblingOf(input: KindInput, type: string): string {
 }
 
 /** The package.json of a new workspace, made from its sibling's. */
-function packageOf(sibling: Json, name: string, folder: string, type: string, doc: string): Json {
+function packageOf(
+  sibling: Json,
+  name: string,
+  folder: string,
+  type: string,
+  doc: string,
+  peers: Json,
+  coreRange: string | undefined,
+): Json {
   const isTypes = name.endsWith('-types');
   const isApp = type.endsWith('-app');
   const language = ((sibling['keywords'] ?? []) as string[]).filter((k) =>
@@ -58,7 +66,9 @@ function packageOf(sibling: Json, name: string, folder: string, type: string, do
   );
   const core = (deps: unknown): Json | undefined => {
     const range = (deps as Json | undefined)?.['@leyyo/core'];
-    return isTypes || range === undefined ? undefined : { '@leyyo/core': range };
+    const kept = isTypes || range === undefined ? {} : { '@leyyo/core': range };
+    const all = { ...peers, ...kept };
+    return Object.keys(all).length === 0 ? undefined : all;
   };
   const exports = sibling['exports'] as Json | undefined;
   const json: Json = {};
@@ -102,21 +112,110 @@ function packageOf(sibling: Json, name: string, folder: string, type: string, do
         json[key] = value;
     }
   }
+  if (json['description'] === undefined) {
+    const { name: own, ...rest } = json;
+    return packageOfRest({ name: own ?? name, description: doc, ...rest }, isApp, core, coreRange);
+  }
+  return packageOfRest(json, isApp, core, coreRange);
+}
+
+/** Adds the dependencies a sibling did not have, and `private` for an app. */
+function packageOfRest(
+  json: Json,
+  isApp: boolean,
+  core: (deps: unknown) => Json | undefined,
+  coreRange: string | undefined,
+): Json {
+  // A sibling without dependencies (a types package) still gives the others theirs.
+  for (const key of ['peerDependencies', 'devDependencies']) {
+    if (json[key] === undefined) {
+      const kept = core({ '@leyyo/core': coreRange });
+      if (kept !== undefined) {
+        json[key] = kept;
+      }
+    }
+  }
   return isApp ? { ...json, private: true } : json;
 }
 
-/** A new workspace of a monorepo: `leyyo generate workspace sales-types --type x-js-component`. */
+/**
+ * The `{name}` of the monorepo (leyyo `mon.1`): its root package name or folder without the scope
+ * and `-mono`; `undefined` when neither ends with `-mono`.
+ */
+function monoNameOf(rootDir: string): string | undefined {
+  const file = path.join(rootDir, 'package.json');
+  const value = fs.existsSync(file) ? readJson(file)['name'] : undefined;
+  const named = typeof value === 'string' ? value : '';
+  for (const candidate of [named.replace(/^@[^/]+\//, ''), path.basename(rootDir)]) {
+    if (candidate.endsWith('-mono') && candidate.length > '-mono'.length) {
+      return candidate.slice(0, -'-mono'.length);
+    }
+  }
+  return undefined;
+}
+
+/** The type of a sub-project by its role (`mon.2`), when `--type` is left out. */
+function typeOfRole(role: string): string {
+  switch (role) {
+    case 'types':
+    case 'js':
+      return 'x-js-component';
+    case 'service':
+      return 'x-bare-app';
+    case 'manager':
+      return 'x-nest-app';
+    case 'nest':
+      return 'x-nj-component';
+    default:
+      return 'x-be-component';
+  }
+}
+
+/** The range of `@leyyo/core` the workspaces of the root use, if any does. */
+function coreRangeOf(rootDir: string, folders: readonly string[]): string | undefined {
+  for (const w of folders) {
+    const file = path.join(rootDir, w, 'package.json');
+    if (!fs.existsSync(file)) {
+      continue;
+    }
+    const json = readJson(file);
+    for (const key of ['peerDependencies', 'dependencies', 'devDependencies']) {
+      const range = (json[key] as Json | undefined)?.['@leyyo/core'];
+      if (typeof range === 'string') {
+        return range;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The package names of the workspaces of the root. */
+function packagesOf(rootDir: string, folders: readonly string[]): string[] {
+  return folders.flatMap((w) => {
+    const file = path.join(rootDir, w, 'package.json');
+    return fs.existsSync(file) ? [String(readJson(file)['name'])] : [];
+  });
+}
+
+/**
+ * A new workspace of a monorepo, `{name}-{role}` in `workspaces/{role}` (leyyo `mon.1`):
+ * `leyyo generate workspace contracts` (or `sales-contracts`) in `sales-mono`.
+ */
 const workspaceKind: Kind = {
-  description: `A new workspace of the monorepo, set up like a sibling: [--type ${TYPES.join('|')}] [--like <workspace>] [--package @scope/name] [--doc "<text>"]`,
+  description: `A new workspace {name}-<role> of the monorepo in workspaces/<role>, set up like a sibling: [--type ${TYPES.join('|')}] [--like <workspace>] [--package @scope/name] [--doc "<text>"]`,
   isRoot: true,
   /**
    *
    */
   run: (input) => {
     const { workspace: root, draft } = input;
-    const words = wordsOf(input.name);
-    const folderName = kebabOf(words);
-    const type = input.options['type'] ?? 'x-be-component';
+    const mono = monoNameOf(root.dir);
+    const given = kebabOf(wordsOf(input.name));
+    // The role alone names the folder; the package is `{name}-{role}` (mon.1).
+    const folderName =
+      mono !== undefined && given.startsWith(`${mono}-`) ? given.slice(mono.length + 1) : given;
+    const words = wordsOf(mono === undefined ? folderName : `${mono}-${folderName}`);
+    const type = input.options['type'] ?? typeOfRole(folderName);
     if (!TYPES.includes(type)) {
       throw new DeveloperError(
         'leyyo.cli.generate.invalid-value',
@@ -134,13 +233,22 @@ const workspaceKind: Kind = {
     const folder = path.posix.join(path.posix.dirname(siblingFolder), folderName);
     const dir = path.join(root.dir, folder);
     const scope = /^(@[^/]+)\//.exec(String(sibling['name']))?.[1];
-    const name =
-      input.options['package'] ?? (scope === undefined ? folderName : `${scope}/${folderName}`);
+    const base = kebabOf(words);
+    const name = input.options['package'] ?? (scope === undefined ? base : `${scope}/${base}`);
     const doc = input.options['doc'] ?? sentenceOf(words);
     const isTypes = name.endsWith('-types');
+    // contracts (and every other backend part) build on the types of the monorepo (mon.2.2.4).
+    const typesPackage =
+      scope !== undefined && mono !== undefined ? `${scope}/${mono}-types` : undefined;
+    const peers: Json =
+      !isTypes &&
+      typesPackage !== undefined &&
+      packagesOf(root.dir, root.workspaces).includes(typesPackage)
+        ? { [typesPackage]: '*' }
+        : {};
     draft.create(
       path.join(dir, 'package.json'),
-      `${JSON.stringify(packageOf(sibling, name, folder, type, doc), null, 2)}\n`,
+      `${JSON.stringify(packageOf(sibling, name, folder, type, doc, peers, coreRangeOf(root.dir, root.workspaces)), null, 2)}\n`,
     );
     for (const file of COPIED) {
       const source = path.join(siblingDir, file);

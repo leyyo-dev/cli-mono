@@ -566,30 +566,31 @@ describe('[4.1] generate', () => {
       flags: { type: 'x-js-component' },
     });
     const json = JSON.parse(
-      fs.readFileSync(path.join(root, 'workspaces/sales-types/package.json'), 'utf8'),
+      fs.readFileSync(path.join(root, 'workspaces/types/package.json'), 'utf8'),
     ) as Record<string, unknown>;
     expect(json).toEqual({
       name: '@acme/sales-types',
+      description: 'Sales types',
       version: '1.2.3',
       keywords: ['typescript', 'x-js-component', 'x-mr-child'],
-      repository: { type: 'git', url: 'x', directory: 'workspaces/sales-types' },
+      repository: { type: 'git', url: 'x', directory: 'workspaces/types' },
       exports: { '.': { types: './dist/index.d.ts' } },
       scripts: { test: 'vitest run' },
     });
-    expect(read(root, 'workspaces/sales-types/src/index.ts')).toBe('export {};\n');
-    expect(read(root, 'workspaces/sales-types/tsconfig.json')).toContain('tsconfig.base.json');
+    expect(read(root, 'workspaces/types/src/index.ts')).toBe('export {};\n');
+    expect(read(root, 'workspaces/types/tsconfig.json')).toContain('tsconfig.base.json');
     expect((JSON.parse(read(root, 'package.json')) as { workspaces: string[] }).workspaces).toEqual(
-      ['workspaces/core', 'workspaces/sales-types'],
+      ['workspaces/core', 'workspaces/types'],
     );
     generate(root, 'workspace', 'sales-api', { flags: { type: 'x-bare-app' } });
-    const app = JSON.parse(read(root, 'workspaces/sales-api/package.json')) as Record<
-      string,
-      unknown
-    >;
+    const app = JSON.parse(read(root, 'workspaces/api/package.json')) as Record<string, unknown>;
     expect(app['private']).toBe(true);
     expect(app['exports']).toBeUndefined();
-    expect(app['peerDependencies']).toEqual({ '@leyyo/core': '^4.1.44' });
-    expect(read(root, 'workspaces/sales-api/src/guard.ts')).toContain(
+    expect(app['peerDependencies']).toEqual({
+      '@acme/sales-types': '*',
+      '@leyyo/core': '^4.1.44',
+    });
+    expect(read(root, 'workspaces/api/src/guard.ts')).toContain(
       "packageGuard.register('@acme/sales-api', import.meta.url);",
     );
     expect(keyOf(errorOf(() => generate(root, 'workspace', 'sales-api')))).toBe(
@@ -996,5 +997,46 @@ describe('[4.1] generate', () => {
       'expect(grpcContract.viewOf(ShopGrpcApi).service).toBe(OrderService);',
     );
     expect(result.notes.join(' ')).toContain('gen/shop/v1/order_pb.ts is not in src yet');
+  });
+
+  it('[4.1.32] workspace: the role names the folder, the package is {name}-{role}', () => {
+    const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-gen-')), 'iam-mono');
+    const write = (file: string, data: unknown): void => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), `${JSON.stringify(data, null, 2)}\n`);
+    };
+    write('package.json', {
+      name: '@im/iam-mono',
+      private: true,
+      workspaces: ['workspaces/types'],
+    });
+    write('workspaces/types/package.json', {
+      name: '@im/iam-types',
+      version: '0.1.0',
+      keywords: ['typescript', 'x-js-component', 'x-mr-child'],
+    });
+    write('workspaces/other/package.json', { peerDependencies: { '@leyyo/core': '^4.1.195' } });
+    const rootJson = JSON.parse(read(root, 'package.json')) as { workspaces: string[] };
+    write('package.json', { ...rootJson, workspaces: ['workspaces/types', 'workspaces/other'] });
+    generate(root, 'workspace', 'contracts');
+    const json = JSON.parse(read(root, 'workspaces/contracts/package.json')) as Record<
+      string,
+      unknown
+    >;
+    expect(json['name']).toBe('@im/iam-contracts');
+    expect(json['description']).toBe('Iam contracts');
+    expect(json['keywords']).toEqual(['typescript', 'x-be-component', 'x-mr-child']);
+    const deps = { '@im/iam-types': '*', '@leyyo/core': '^4.1.195' };
+    expect(json['peerDependencies']).toEqual(deps);
+    expect(json['devDependencies']).toEqual(deps);
+    expect(read(root, 'workspaces/contracts/src/guard.ts')).toContain("'@im/iam-contracts'");
+    generate(root, 'workspace', 'iam-service');
+    const service = JSON.parse(read(root, 'workspaces/service/package.json')) as Record<
+      string,
+      unknown
+    >;
+    expect(service['name']).toBe('@im/iam-service');
+    expect(service['keywords']).toEqual(['typescript', 'x-bare-app', 'x-mr-child']);
+    expect(service['private']).toBe(true);
   });
 });
