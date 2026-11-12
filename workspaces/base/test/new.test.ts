@@ -71,6 +71,10 @@ describe('[5.1] new', () => {
       '"customConditions": ["@leyyo/sales-report-mono"]',
     );
     expect(read('CONTRIBUTING.md')).toContain('leyyo g fqn leyyo.sales-report -w base');
+    // The to-do list is private (tdo.3): written, never committed.
+    expect(result.files).toContain('docs/private/todo.md');
+    expect(result.files).not.toContain('docs/todo.md');
+    expect(read('.gitignore')).toContain('docs/private/');
     expect(fs.statSync(path.join(result.dir, '.githooks/pre-commit')).mode & 0o111).not.toBe(0);
     expect(shell.runs).toEqual(['git init -b main', 'git config core.hooksPath .githooks']);
     expect(result.next[0]).toBe('cd sales-report-mono');
