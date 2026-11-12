@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
 import {
   dependencyManifests,
+  emptyNoteOf,
   LIST_WORDS,
   listOf,
   openApiOf,
@@ -843,6 +844,47 @@ function printListing(ctx: Context, parsed: Parsed, word: string | undefined): v
     });
   }
   process.stdout.write(renderListing(listing, format));
+  // Why it is empty goes to stderr, so the JSON of --json stays clean; it is no failure.
+  const note =
+    word === undefined
+      ? undefined
+      : emptyNoteOf(word, listing, installedOf(packageDirsOf(ctx, parsed)));
+  if (note !== undefined) {
+    process.stderr.write(`${note}\n`);
+  }
+}
+
+/**
+ * The packages a project has: the dependencies of every kind and the names of its package
+ * folders and of the root above them.
+ */
+function installedOf(dirs: readonly string[]): ReadonlySet<string> {
+  const installed = new Set<string>();
+  const roots = new Set(dirs);
+  for (const dir of dirs) {
+    try {
+      roots.add(Workspace.root(dir).dir);
+    } catch {
+      // A folder outside a monorepo has no root above it.
+    }
+  }
+  for (const dir of roots) {
+    const file = path.join(dir, 'package.json');
+    if (!fs.existsSync(file)) {
+      continue;
+    }
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    if (typeof json['name'] === 'string') {
+      installed.add(json['name']);
+    }
+    for (const key of ['dependencies', 'devDependencies', 'peerDependencies']) {
+      const deps = json[key];
+      if (typeof deps === 'object' && deps !== null) {
+        Object.keys(deps).forEach((name) => installed.add(name));
+      }
+    }
+  }
+  return installed;
 }
 
 /** The scope and the registry URL of `info` and `update`. */

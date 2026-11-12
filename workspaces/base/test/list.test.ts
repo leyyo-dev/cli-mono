@@ -102,4 +102,31 @@ describe('[10.1] listings', () => {
     expect(await printed(['-h'], root)).toContain('generate  ');
     expect(fs.existsSync(path.join(root, '.git'))).toBe(false);
   });
+
+  it('[10.1.5] an empty listing of an area says why on stderr, and succeeds', async () => {
+    const root = makeRepo();
+    const notes = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await printed(['list', 'events', '--json'], root)).toBe('[]\n');
+      expect(String(notes.mock.calls[0]?.[0])).toBe(
+        'list events: this project has none of @leyyo/broker, @leyyo/pubsub, @leyyo/mqtt; nothing to list\n',
+      );
+      notes.mockClear();
+      write(path.join(root, 'workspaces/orders/package.json'), {
+        name: '@acme/orders',
+        version: '1.2.0',
+        dependencies: { '@leyyo/broker': '^4.1.0' },
+      });
+      await printed(['list', 'events'], root);
+      expect(String(notes.mock.calls[0]?.[0])).toBe(
+        'list events: @leyyo/broker is installed, but nothing of it is defined\n',
+      );
+      notes.mockClear();
+      // A listing with rows, or a word of no area, has no note.
+      await printed(['list', 'errors'], root);
+      expect(notes).not.toHaveBeenCalled();
+    } finally {
+      notes.mockRestore();
+    }
+  });
 });

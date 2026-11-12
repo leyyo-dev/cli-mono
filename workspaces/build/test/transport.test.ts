@@ -207,4 +207,38 @@ export class MailDispatcher {
         .sort(),
     ).toEqual(['g:fil.1.1 src/mail.ts', 'g:nam.9.1 src/welcome-mail.worker.ts']);
   });
+
+  it('[7.1.7] a decorator counts only when it comes from its leyyo package (prd.4.4)', () => {
+    const manifest = readManifest(
+      makePackage({
+        'other.ts': `
+import { Listener, OnEvent } from 'some-other-events';
+@Listener()
+export class NotOurs {
+  @OnEvent('orders.order-created') changed(): Promise<void> { return x(); }
+}
+`,
+        'ours.ts': `
+import { Listener as BrokerListener, OnEvent as On } from '@leyyo/broker';
+@BrokerListener()
+export class Ours {
+  @On('orders.order-created') changed(): Promise<void> { return x(); }
+}
+`,
+        'shared.ts': `
+import { Listener, OnEvent } from './events.ts';
+@Listener()
+export class FromProject {
+  @OnEvent('orders.order-paid') paid(): Promise<void> { return x(); }
+}
+`,
+      }),
+    );
+    const listeners = manifest.entries.filter((e) => e.kind === 'listener').map((e) => e.name);
+    expect(listeners.sort()).toEqual(['FromProject', 'Ours']);
+    const ours = manifest.entries.find((e) => e.name === 'Ours');
+    expect(ours?.handlers).toEqual([
+      { member: 'changed', kind: 'event', name: 'orders.order-created', input: undefined },
+    ]);
+  });
 });

@@ -58,6 +58,41 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
 /** The words of `leyyo list`. */
 export const LIST_WORDS: readonly string[] = Object.keys(WORDS);
 
+/**
+ * The leyyo packages whose areas a listing reads (`prd.4.3`): a project with none of them gets an
+ * empty listing and a note of why. A word not here reads what every project may have.
+ */
+export const LIST_COVERS: Readonly<Record<string, readonly string[]>> = {
+  events: ['@leyyo/broker', '@leyyo/pubsub', '@leyyo/mqtt'],
+  jobs: ['@leyyo/queue'],
+  schedulers: ['@leyyo/scheduler'],
+  sockets: ['@leyyo/websocket'],
+  grpc: ['@leyyo/grpc'],
+  resolvers: ['@leyyo/graphql'],
+  entities: ['@leyyo/entity'],
+  remotes: ['@leyyo/http'],
+};
+
+/**
+ * Why a listing is empty, for a note beside it; `undefined` when it is not empty or the word
+ * covers no package. `installed` are the packages the project has (its dependencies of every
+ * kind and its own names).
+ */
+export function emptyNoteOf(
+  word: string,
+  listing: Listing,
+  installed: ReadonlySet<string>,
+): string | undefined {
+  const covers = LIST_COVERS[word];
+  if (covers === undefined || listing.rows.length > 0) {
+    return undefined;
+  }
+  const present = covers.filter((p) => installed.has(p));
+  return present.length === 0
+    ? `list ${word}: this project has none of ${covers.join(', ')}; nothing to list`
+    : `list ${word}: ${present.join(', ')} ${present.length === 1 ? 'is' : 'are'} installed, but nothing of ${present.length === 1 ? 'it' : 'them'} is defined`;
+}
+
 const where = (e: ManifestEntry): string => `${e.file}:${String(e.line)}`;
 
 /** The rows of one entry in the listing of `word`. */

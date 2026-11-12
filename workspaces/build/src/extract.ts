@@ -26,6 +26,45 @@ import type {
   ManifestUsage,
 } from './manifest.ts';
 
+/**
+ * The package each decorator of an area comes from (`prd.4.4`): a decorator of that name imported
+ * from another package (a library with its own `@Listener`) is not counted. One imported from a
+ * file of the project (a re-export) or defined in the package itself is taken as the area's.
+ */
+const DECORATOR_PACKAGES: Readonly<Record<string, string>> = {
+  Listener: '@leyyo/broker',
+  Producer: '@leyyo/broker',
+  OnEvent: '@leyyo/broker',
+  Publish: '@leyyo/broker',
+  Worker: '@leyyo/queue',
+  Dispatcher: '@leyyo/queue',
+  OnJob: '@leyyo/queue',
+  Enqueue: '@leyyo/queue',
+  Subscriber: '@leyyo/pubsub',
+  Publisher: '@leyyo/pubsub',
+  OnChannel: '@leyyo/pubsub',
+  Emit: '@leyyo/pubsub',
+  MqttSubscriber: '@leyyo/mqtt',
+  MqttPublisher: '@leyyo/mqtt',
+  OnTopic: '@leyyo/mqtt',
+  PublishTopic: '@leyyo/mqtt',
+  WsController: '@leyyo/websocket',
+  OnMessage: '@leyyo/websocket',
+  OnConnect: '@leyyo/websocket',
+  OnDisconnect: '@leyyo/websocket',
+  Scheduler: '@leyyo/scheduler',
+  GrpcController: '@leyyo/grpc',
+  GrpcMethod: '@leyyo/grpc',
+  GraphqlResolver: '@leyyo/graphql',
+  Entity: '@leyyo/entity',
+};
+
+/** A name a file imports: its name in the module, and the module. */
+interface ImportedName {
+  readonly name: string;
+  readonly from: string;
+}
+
 /** The class decorators that give a class its stereotype. */
 const CLASS_KINDS: Readonly<Record<string, string>> = {
   Injectable: 'service',
@@ -161,6 +200,8 @@ class Extractor {
   private readonly _prefix: string | undefined;
   private readonly _entries: ManifestEntry[] = [];
   private readonly _usages: ManifestUsage[] = [];
+  /** The named imports of each file read so far (`_importsOf`). */
+  private readonly _imports = new Map<SourceFile, ReadonlyMap<string, ImportedName>>();
   private readonly _hookImports: ManifestHookImport[] = [];
   /** `def.conflicts(...)` calls, by the definition (its variable or its factory name). */
   private readonly _conflicts = new Map<string, string[]>();
@@ -395,6 +436,45 @@ class Extractor {
     });
   }
 
+  /**
+   * Whether a decorator of the file is the one of its area (`DECORATOR_PACKAGES`): not imported
+   * from another package. A decorator of no area, one imported from a file of the project, and
+   * one the package defines itself count.
+   */
+  private _isOwn(file: SourceFile, decorator: string): boolean {
+    const own = DECORATOR_PACKAGES[this._nameOf(file, decorator)];
+    if (own === undefined) {
+      return true;
+    }
+    const from = this._importsOf(file).get(decorator)?.from;
+    return from === undefined || from.startsWith('.') || from === own;
+  }
+
+  /** The name a decorator has in its module: `BrokerListener` of `Listener as BrokerListener`. */
+  private _nameOf(file: SourceFile, decorator: string): string {
+    return this._importsOf(file).get(decorator)?.name ?? decorator;
+  }
+
+  /** The named imports of a file, by the name used in the file. */
+  private _importsOf(file: SourceFile): ReadonlyMap<string, ImportedName> {
+    let imports = this._imports.get(file);
+    if (imports === undefined) {
+      const found = new Map<string, ImportedName>();
+      for (const declaration of file.getImportDeclarations()) {
+        const from = declaration.getModuleSpecifierValue();
+        for (const named of declaration.getNamedImports()) {
+          found.set(named.getAliasNode()?.getText() ?? named.getName(), {
+            name: named.getName(),
+            from,
+          });
+        }
+      }
+      imports = found;
+      this._imports.set(file, imports);
+    }
+    return imports;
+  }
+
   private _routes(cls: ClassDeclaration, base: string): ManifestRoute[] {
     return cls.getMethods().flatMap((m) => {
       const verb = m.getDecorators().find((d) => VERBS[d.getName()] !== undefined);
@@ -419,11 +499,12 @@ class Extractor {
 
   /** The handlers of a transport host, by the decorators of its methods. */
   private _handlers(cls: ClassDeclaration): ManifestHandler[] {
+    const file = cls.getSourceFile();
     return cls.getMethods().flatMap((m) => {
       const input = m.getDecorator('Input')?.getArguments()[0]?.getText();
       return m.getDecorators().flatMap((d) => {
-        const kind = HANDLER_KINDS[d.getName()];
-        if (kind === undefined) {
+        const kind = HANDLER_KINDS[this._nameOf(file, d.getName())];
+        if (kind === undefined || !this._isOwn(file, d.getName())) {
           return [];
         }
         const args = d
@@ -476,8 +557,10 @@ class Extractor {
     if (name === undefined) {
       return;
     }
-    const decorators = cls.getDecorators();
-    const kinds = decorators.map((d) => CLASS_KINDS[d.getName()]).filter((k) => k !== undefined);
+    const decorators = cls.getDecorators().filter((d) => this._isOwn(file, d.getName()));
+    const kinds = decorators
+      .map((d) => CLASS_KINDS[this._nameOf(file, d.getName())])
+      .filter((k) => k !== undefined);
     const hasFields = cls.getProperties().some((p) => p.getDecorator('Field') !== undefined);
     const parent = cls.getExtends()?.getText();
     const isProvider =
