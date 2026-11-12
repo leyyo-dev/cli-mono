@@ -24,6 +24,7 @@ import { installGuard } from './local/hook.ts';
 import { minify } from './local/minify.ts';
 import { protoTool } from './local/proto.ts';
 import { runTask } from './local/run-task.ts';
+import { exportTexts, sendTexts, TEXT_SERVER_TOKEN } from './local/texts.ts';
 import { start } from './local/start.ts';
 import { commit, DEFAULT_REGISTRIES, publish } from './local/release.ts';
 import { bump } from './local/version.ts';
@@ -85,6 +86,7 @@ const VALUE_FLAGS = new Set([
   'type',
   'like',
   'out',
+  'languages',
   'events',
   'channels',
   'pubsub',
@@ -330,6 +332,44 @@ const ONE: Readonly<Record<string, Command>> = {
       'The config keys: environment name, type, default, secret (leyyo list config) [--json|--md] [-w <workspace>]',
     run: (ctx, parsed) => {
       printListing(ctx, parsed, 'config');
+    },
+  },
+  texts: {
+    description: `The texts of the project as catalog files { version, name, type, data }: texts export --languages en,tr [--out texts] [-w <workspace>]; texts send <dir|file>... --url <text server> (adds only what the server lacks; token in ${TEXT_SERVER_TOKEN})`,
+    run: async (ctx, parsed) => {
+      const [action, ...sources] = parsed.words;
+      if (action === 'export') {
+        const own = packageDirsOf(ctx, parsed);
+        const out = path.resolve(ctx.pwd, parsed.flags['out'] ?? 'texts');
+        const files = exportTexts(own, manifestsOf(own, false), {
+          languages: (parsed.flags['languages'] ?? '')
+            .split(',')
+            .map((l) => l.trim())
+            .filter((l) => l !== ''),
+          out,
+        });
+        log.info('texts written', { out: path.relative(ctx.pwd, out) || '.', files: files.length });
+        return;
+      }
+      const url = parsed.flags['url'];
+      if (action === 'send' && sources.length > 0 && url !== undefined && url !== '') {
+        const sent = await sendTexts(
+          sources.map((s) => path.resolve(ctx.pwd, s)),
+          url,
+        );
+        for (const s of sent) {
+          log.info(s.isNew ? 'catalog added' : 'catalog merged', {
+            name: s.name,
+            added: s.added.length,
+          });
+        }
+        return;
+      }
+      throw new DeveloperError('leyyo.cli.texts.usage', 'leyyo texts takes export or send', {
+        action,
+        hint: 'export writes the catalog files of the project; send adds what a text server lacks from them, never overwriting a text.',
+        fix: 'Run leyyo texts export --languages en,tr, fill the empty texts, then leyyo texts send texts --url https://texts.example.com.',
+      });
     },
   },
   openapi: {

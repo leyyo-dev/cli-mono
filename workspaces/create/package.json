@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/create",
-  "version": "4.1.42",
+  "version": "4.1.43",
   "description": "npm create @leyyo <name>: a new Leyyo monorepo from the templates of the leyyo command line",
   "keywords": [
     "leyyo",

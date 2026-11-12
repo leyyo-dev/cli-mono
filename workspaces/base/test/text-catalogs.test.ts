@@ -1,0 +1,176 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { DeveloperError, logger } from '@leyyo/core';
+import { textCatalogFiles, TextFileVersionError } from '@leyyo/i18n';
+import { cli } from '@leyyo/cli';
+
+afterEach(() => {
+  logger.$testReset();
+  vi.restoreAllMocks();
+});
+
+const write = (file: string, data: unknown): void => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data, null, 2));
+};
+
+/** A monorepo with an `orders` workspace: two error classes, asset texts in en and tr. */
+function makeRepo(): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-texts-'));
+  write(path.join(root, 'package.json'), {
+    name: 'acme-mono',
+    private: true,
+    workspaces: ['workspaces/orders'],
+  });
+  const orders = path.join(root, 'workspaces/orders');
+  write(path.join(orders, 'package.json'), { name: '@acme/orders', version: '1.2.0' });
+  write(
+    path.join(orders, 'src/errors.ts'),
+    [
+      "@ErrorDef({ message: 'Order {{orderId}} is locked', fqn: 'acme.orders.OrderLockedError' })",
+      'export class OrderLockedError extends ConflictError {}',
+      "@ErrorDef({ message: 'Order {{orderId}} is gone', fqn: 'acme.orders.OrderGoneError' })",
+      'export class OrderGoneError extends NotFoundError {}',
+      '',
+    ].join('\n'),
+  );
+  write(path.join(orders, 'src/assets/i18n/en.json'), {
+    'acme.orders.error': { OrderLockedError: 'Order {{orderId}} is locked' },
+    'acme.orders.OrderStatus': { open: 'Open', closed: 'Closed' },
+    'acme.orders.Order': { meta: { name: 'Order' }, property: { total: 'Total' } },
+  });
+  write(path.join(orders, 'src/assets/i18n/tr.json'), {
+    'acme.orders.error': { OrderLockedError: 'Sipariş {{orderId}} kilitli' },
+    'acme.orders.OrderStatus': { open: 'Açık' },
+  });
+  return root;
+}
+
+const read = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+describe('[11.1] texts export', () => {
+  it('[11.1.1] writes one file { version, name, type, data } per catalog, empty where no text is known', async () => {
+    const root = makeRepo();
+    await cli.one(['texts', 'export', '--languages', 'en,tr', '--out', 'out'], root);
+    const out = path.join(root, 'out');
+    expect(fs.readdirSync(out).sort()).toEqual([
+      'acme.orders#errors.json',
+      'acme.orders.Order#meta.json',
+      'acme.orders.Order#properties.json',
+      'acme.orders.OrderStatus.json',
+    ]);
+    expect(read(path.join(out, 'acme.orders#errors.json'))).toEqual({
+      version: textCatalogFiles.version,
+      name: 'acme.orders#errors',
+      type: 'errors',
+      data: {
+        OrderLockedError: { en: 'Order {{orderId}} is locked', tr: 'Sipariş {{orderId}} kilitli' },
+        // No text in the assets: the default message of the class, the rest empty.
+        OrderGoneError: { en: 'Order {{orderId}} is gone', tr: '' },
+      },
+    });
+    expect(read(path.join(out, 'acme.orders.OrderStatus.json'))).toMatchObject({
+      type: 'enum',
+      data: { open: { en: 'Open', tr: 'Açık' }, closed: { en: 'Closed', tr: '' } },
+    });
+    expect(read(path.join(out, 'acme.orders.Order#properties.json'))).toMatchObject({
+      type: 'properties',
+      data: { total: { en: 'Total', tr: '' } },
+    });
+    expect(read(path.join(out, 'acme.orders.Order#meta.json'))).toMatchObject({ type: 'entity' });
+  });
+
+  it('[11.1.2] needs languages; texts takes export or send', async () => {
+    const root = makeRepo();
+    await expect(cli.one(['texts', 'export'], root)).rejects.toThrow(DeveloperError);
+    await expect(cli.one(['texts', 'export', '--languages', 'EN!'], root)).rejects.toThrow(
+      DeveloperError,
+    );
+    await expect(cli.one(['texts', 'import'], root)).rejects.toThrow(DeveloperError);
+    await expect(cli.one(['texts', 'send', 'out'], root)).rejects.toThrow(DeveloperError);
+  });
+});
+
+describe('[11.2] texts send', () => {
+  const kept = new Map<string, unknown>();
+  const auth: (string | undefined)[] = [];
+  let server: http.Server;
+  let url = '';
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      auth.push(req.headers.authorization);
+      const name = decodeURIComponent((req.url ?? '').replace('/leyyo/text-catalogs/', ''));
+      if (req.method === 'GET') {
+        const found = kept.get(name);
+        res.writeHead(found === undefined ? 404 : 200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(found ?? {}));
+        return;
+      }
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString()));
+      req.on('end', () => {
+        const put = JSON.parse(body) as { type: string; values: unknown };
+        kept.set(name, { name, type: put.type, values: put.values });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(kept.get(name)));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    url = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) =>
+      server.close(() => {
+        resolve();
+      }),
+    );
+  });
+
+  it('[11.2.1] adds only what the server lacks, never overwriting a text', async () => {
+    const root = makeRepo();
+    await cli.one(['texts', 'export', '--languages', 'en,tr', '--out', 'out'], root);
+    kept.set('acme.orders#errors', {
+      name: 'acme.orders#errors',
+      type: 'errors',
+      values: { OrderLockedError: { en: 'Edited on the server' } },
+    });
+    vi.stubEnv('LEYYO_TEXT_SERVER_TOKEN', 'secret');
+    await cli.one(['texts', 'send', 'out', '--url', `${url}/`], root);
+    expect(kept.get('acme.orders#errors')).toEqual({
+      name: 'acme.orders#errors',
+      type: 'errors',
+      values: {
+        OrderLockedError: { en: 'Edited on the server', tr: 'Sipariş {{orderId}} kilitli' },
+        OrderGoneError: { en: 'Order {{orderId}} is gone' },
+      },
+    });
+    expect(kept.get('acme.orders.OrderStatus')).toMatchObject({
+      values: { open: { en: 'Open', tr: 'Açık' }, closed: { en: 'Closed' } },
+    });
+    expect(auth.every((a) => a === 'Bearer secret')).toBe(true);
+    // A second send finds everything there and writes nothing.
+    const before = auth.length;
+    await cli.one(['texts', 'send', path.join(root, 'out'), '--url', url], root);
+    expect(auth.length - before).toBe(4);
+    vi.unstubAllEnvs();
+  });
+
+  it('[11.2.2] a file of another version is refused', async () => {
+    const root = makeRepo();
+    write(path.join(root, 'old.json'), {
+      version: '0.0',
+      name: 'acme.orders#errors',
+      type: 'errors',
+      data: {},
+    });
+    await expect(cli.one(['texts', 'send', 'old.json', '--url', url], root)).rejects.toThrow(
+      TextFileVersionError,
+    );
+  });
+});
