@@ -30,6 +30,7 @@ export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './
 export { cleanCheck, gitRoot, guard, guardProblems, type GuardProblem } from './local/git.ts';
 export { installGuard, PRE_COMMIT } from './local/hook.ts';
 export { minify, type MinifiedFile } from './local/minify.ts';
+export { runTask, type RunTaskOptions } from './local/run-task.ts';
 export { start } from './local/start.ts';
 export {
   commit,

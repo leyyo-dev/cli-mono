@@ -23,6 +23,7 @@ import { cleanCheck, gitRoot, guard } from './local/git.ts';
 import { installGuard } from './local/hook.ts';
 import { minify } from './local/minify.ts';
 import { protoTool } from './local/proto.ts';
+import { runTask } from './local/run-task.ts';
 import { start } from './local/start.ts';
 import { commit, DEFAULT_REGISTRIES, publish } from './local/release.ts';
 import { bump } from './local/version.ts';
@@ -365,6 +366,23 @@ const ONE: Readonly<Record<string, Command>> = {
         ...(workspace === undefined ? {} : { workspace }),
       });
       log.info('stopped', { app });
+    },
+  },
+  run: {
+    description:
+      'Runs a task of the application (tasks of @leyyo/core) with its config and connections, then exits; without a task it lists them: run [<task> [args]] [--build] [-w <workspace>]',
+    run: (ctx, parsed) => {
+      const workspace = parsed.flags['workspace'];
+      const [task, ...words] = parsed.words;
+      // Everything else on the line belongs to the task: its words, then its flags.
+      const flags = Object.entries(parsed.flags)
+        .filter(([key]) => key !== 'workspace' && key !== 'build')
+        .map(([key, value]) => (value === 'true' ? `--${key}` : `--${key}=${value ?? ''}`));
+      const app = runTask(ctx.shell, ctx.root, task, [...words, ...flags], {
+        isBuild: parsed.flags['build'] === 'true',
+        ...(workspace === undefined ? {} : { workspace }),
+      });
+      log.info('task run', { app, task: task ?? 'list' });
     },
   },
   add: {

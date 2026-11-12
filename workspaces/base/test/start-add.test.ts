@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
-import { addPackage, cli, start, type Shell } from '@leyyo/cli';
+import { addPackage, cli, runTask, start, type Shell } from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
@@ -13,6 +13,8 @@ afterEach(() => {
 /** Answers `npm view` from a table, records `npm run` and `npm install`. */
 class FakeShell implements Shell {
   readonly runs: string[] = [];
+  /** The task environment of each run that had one. */
+  readonly tasks: string[] = [];
 
   constructor(
     private readonly _latest: Readonly<Record<string, string>> = {},
@@ -27,8 +29,11 @@ class FakeShell implements Shell {
     return version;
   }
 
-  run(command: string, args: readonly string[], cwd: string): void {
+  run(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): void {
     this.runs.push(`${path.basename(cwd)}: ${[command, ...args].join(' ')}`);
+    if (env?.['LEYYO_TASK'] !== undefined) {
+      this.tasks.push(`${env['LEYYO_TASK']} ${env['LEYYO_TASK_ARGS'] ?? ''}`);
+    }
     if (args[0] === 'install') {
       this._onInstall();
     }
@@ -157,5 +162,39 @@ describe('[8.2] add', () => {
     expect(keyOf(() => addPackage(shell, root, '@leyyo/nothing', { workspace: 'base' }))).toBe(
       'leyyo.cli.add.not-found',
     );
+  });
+});
+
+describe('[8.3] run', () => {
+  it('[8.3.1] runs the start script with the task and its arguments; without one it lists', async () => {
+    const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
+    fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
+    const shell = new FakeShell();
+    expect(runTask(shell, root, 'entity.schema', ['--dry-run'])).toBe('@acme/api');
+    await cli.one(
+      ['run', 'entity.schema', 'orders', '--dry-run', '-w', 'api', '--build'],
+      root,
+      shell,
+    );
+    await cli.one(['run'], root, shell);
+    expect(shell.runs).toEqual([
+      'api: npm run start',
+      'api: npm run build',
+      'api: npm run start',
+      'api: npm run start',
+    ]);
+    expect(shell.tasks).toEqual([
+      'entity.schema ["--dry-run"]',
+      'entity.schema ["orders","--dry-run"]',
+      'list []',
+    ]);
+  });
+
+  it('[8.3.2] an app without a build or a start script fails', () => {
+    const shell = new FakeShell();
+    const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
+    expect(keyOf(() => runTask(shell, root, 'entity.schema', []))).toBe('leyyo.cli.run.not-built');
+    const bare = makeRepo({ api: { dev: 'x' } });
+    expect(keyOf(() => runTask(shell, bare, 'entity.schema', []))).toBe('leyyo.cli.run.no-script');
   });
 });

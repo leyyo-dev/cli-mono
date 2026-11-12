@@ -73,3 +73,8 @@ registry:
 - `start(shell, root, { workspace, isProd })` runs the application's `dev` script (or `build`
   and `start`); `addPackage(shell, pwd, spec, options)` adds a package with its `@leyyo` peers.
   They are `leyyo start` and `leyyo add`.
+- `runTask(shell, root, task, args, { workspace, isBuild })` runs a task of the application
+  (`tasks` of `@leyyo/core`, e.g. `entity.schema`): its `start` script with `LEYYO_TASK` and
+  `LEYYO_TASK_ARGS`, so the application opens its connections, runs the task and exits; without a
+  task it lists them. It is `leyyo run [<task> [args]] [--build] [-w <workspace>]`; the words and
+  flags after the task are the task's (`leyyo run entity.schema --dry-run`).

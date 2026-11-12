@@ -14,7 +14,7 @@ interface AppJson {
 }
 
 /** An application of a project: its folder and package.json. */
-interface App {
+export interface App {
   readonly dir: string;
   readonly json: AppJson;
 }
@@ -36,19 +36,16 @@ function appsOf(root: string): App[] {
 }
 
 /**
- * Starts the application of a project: its `dev` script (watching the sources), or with
- * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
- * several (a folder or package name).
- * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`,
- * `leyyo.cli.start.no-script`.
+ * The one application of a project that `leyyo start` or `leyyo run` works on; `workspace`
+ * picks one when there are several (a folder or package name).
+ * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`.
  */
-export function start(
-  shell: Shell,
+export function pickApp(
   root: string,
-  options: { readonly workspace?: string; readonly isProd?: boolean } = {},
-): string {
+  workspace: string | undefined,
+  command: 'start' | 'run',
+): App {
   const apps = appsOf(root);
-  const { workspace } = options;
   const picked =
     workspace === undefined
       ? apps
@@ -60,7 +57,7 @@ export function start(
       {
         root,
         workspace,
-        hint: `leyyo start runs a workspace (or the project) whose package.json keywords hold ${APPS.join(' or ')}.`,
+        hint: `leyyo ${command} runs a workspace (or the project) whose package.json keywords hold ${APPS.join(' or ')}.`,
         fix: `Pass the folder or package name of an application with -w, or add x-bare-app or x-nest-app to the keywords of its package.json.`,
       },
     );
@@ -72,11 +69,27 @@ export function start(
       `Several applications; pick one with -w: ${picked.map((a) => path.basename(a.dir)).join(', ')}`,
       {
         apps: picked.map((a) => a.json.name),
-        hint: 'leyyo start runs one application; with several it does not guess which.',
-        fix: `Name one with -w: leyyo start -w ${path.basename(app?.dir ?? picked[0]?.dir ?? '<workspace>')}.`,
+        hint: `leyyo ${command} runs one application; with several it does not guess which.`,
+        fix: `Name one with -w: leyyo ${command} -w ${path.basename(app?.dir ?? picked[0]?.dir ?? '<workspace>')}.`,
       },
     );
   }
+  return app;
+}
+
+/**
+ * Starts the application of a project: its `dev` script (watching the sources), or with
+ * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
+ * several (a folder or package name).
+ * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`,
+ * `leyyo.cli.start.no-script`.
+ */
+export function start(
+  shell: Shell,
+  root: string,
+  options: { readonly workspace?: string; readonly isProd?: boolean } = {},
+): string {
+  const app = pickApp(root, options.workspace, 'start');
   const scripts = options.isProd === true ? ['build', 'start'] : ['dev'];
   const missing = scripts.filter((s) => app.json.scripts?.[s] === undefined);
   if (missing.length > 0) {
