@@ -45,7 +45,6 @@ Install it once per machine: `npm i -g @leyyo/cli-runner`. Nothing a CI runs (`n
 | `clear-dist` / `clear-nm`                                                                                         | deletes `dist/` / `node_modules/` (the lock file stays)                                                                                                                                                                                                                                                                                                                     |
 | `list <errors\|literals\|enums\|config\|routes\|resolvers\|services\|...\|all> [--deps] [--json\|--md] [-w <ws>]` | what the packages define, read from their sources (`@leyyo/build`); at a monorepo root every workspace; `--deps` adds the dependencies                                                                                                                                                                                                                                      |
 | `routes`, `config`                                                                                                | `list routes`, `list config`                                                                                                                                                                                                                                                                                                                                                |
-| `openapi [--out <file>] [-w <ws>]`                                                                                | an OpenAPI 3.1 document of the HTTP contracts, from the sources and the dependencies' manifests                                                                                                                                                                                                                                                                             |
 | `texts export --languages en,tr [--out texts] [-w <ws>]`, `texts send <dir\|file>... --url <server>`              | the texts of the project as catalog files `{ version, name, type, data }` (`@leyyo/i18n`): from the `assets/i18n` texts and the sources (error classes, literals, enums, entity fields), empty where no text is known; `send` adds to a text server only the texts it lacks, never overwriting one (token in `LEYYO_TEXT_SERVER_TOKEN`)                                     |
 | `start [-w <app>] [--prod]`                                                                                       | runs the `dev` script of the application (`x-bare-app`, `x-nest-app`); `--prod` runs `build`, then `start`                                                                                                                                                                                                                                                                  |
 | `add <name[@range]> [-w <ws>] [--no-install]`                                                                     | adds a package: peer and dev dependency of a component (`one`), dependency of an app, with its missing `@leyyo` peers; notes how to attach a provider                                                                                                                                                                                                                       |
@@ -65,6 +64,33 @@ Install it once per machine: `npm i -g @leyyo/cli-runner`. Nothing a CI runs (`n
 | `publish [--force] [--registry k] [names...]`                  | the cascade publish of `@leyyo/cli`             |
 
 `help` lists the commands. Publishing to npm (`--registry npm`) is the developer's own call.
+
+## Commands of the packages
+
+Thin core, growing edges (the leyyo rule `prd.4`): a command that loads the code of the project
+comes with the package of its capability, never with the CLI. A package declares its commands in
+its package.json:
+
+```json
+"leyyo": { "cli": { "entry": "./dist/cli.js",
+  "commands": { "openapi": { "description": "...", "covers": ["@leyyo/common-http"] } } } }
+```
+
+The CLI finds them among the dependencies of the project (`leyyo <command> --help` shows them)
+and runs the entry in a process of its own in the project's folder, so the project's own packages
+run it; the request (the command, its arguments, the definitions read from the sources, the
+project's name, version and description) is a JSON file named by `LEYYO_CLI_REQUEST`. `--build`
+builds the project first.
+
+| Command    | Package               | What it does                                                                           |
+| ---------- | --------------------- | -------------------------------------------------------------------------------------- |
+| `openapi`  | `@leyyo/doc-openapi`  | the OpenAPI document as the server serves it: `[--out <file>] [--context-path <path>]` |
+| `asyncapi` | `@leyyo/doc-asyncapi` | the AsyncAPI document of the event contracts: `[--out <file>]`                         |
+
+A project without the package is told to add it (`leyyo add @leyyo/doc-openapi --dev`). A listing
+of an area the project does not have (`leyyo list events` without a messaging package) is empty,
+with a note on stderr of why, and succeeds. Decorators of an area count only when they come from
+its leyyo package.
 
 ## Generate
 

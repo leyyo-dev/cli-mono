@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { listOf, openApiOf, readManifest } from '@leyyo/build';
+import { listOf, readManifest } from '@leyyo/build';
 
 /** A package with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
@@ -187,7 +187,5 @@ export class ViewApi {
       'status',
       'price',
     ]);
-    const doc = JSON.stringify(openApiOf([manifest], { title: 'shop', version: '1.0.0' }));
-    expect(doc).toContain('"title":{"type":"string"}');
   });
 });

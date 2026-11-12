@@ -75,17 +75,15 @@ describe('[10.1] listings', () => {
     expect(await printed(['list', 'errors', '--deps'], root)).toContain('OrderLockedError');
   });
 
-  it('[10.1.2] openapi writes the document of the contracts', async () => {
+  it('[10.1.2] openapi comes with @leyyo/doc-openapi; a project without it is told to add it', async () => {
     const root = makeRepo();
-    await cli.one(['openapi', '--out', 'api.json', '-w', 'orders'], root);
-    const doc = JSON.parse(fs.readFileSync(path.join(root, 'api.json'), 'utf8')) as {
-      info: unknown;
-      paths: Record<string, unknown>;
-    };
-    expect(doc.info).toEqual({ title: '@acme/orders', version: '1.2.0' });
-    expect(Object.keys(doc.paths)).toEqual(['/orders/{id}']);
-    expect(JSON.parse(await printed(['openapi', '-w', 'orders'], root))).toMatchObject({
-      openapi: '3.1.0',
+    const error = await cli.one(['openapi', '-w', 'orders'], root).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({
+      code: 'leyyo.cli.contribution-missing',
+      params: expect.objectContaining({ package: '@leyyo/doc-openapi' }) as unknown,
     });
   });
 
@@ -128,5 +126,48 @@ describe('[10.1] listings', () => {
     } finally {
       notes.mockRestore();
     }
+  });
+
+  it('[10.1.6] a command a package declares runs its entry in the project, with the request', async () => {
+    const root = makeRepo();
+    const pkg = path.join(root, 'node_modules', '@acme', 'doc-tool');
+    write(path.join(pkg, 'package.json'), {
+      name: '@acme/doc-tool',
+      leyyo: {
+        cli: {
+          entry: './cli.mjs',
+          commands: { 'doc-tool': { description: 'Writes the request', covers: [] } },
+        },
+      },
+    });
+    write(
+      path.join(pkg, 'cli.mjs'),
+      "import fs from 'node:fs';\nfs.copyFileSync(process.env.LEYYO_CLI_REQUEST, 'request.json');\n",
+    );
+    write(path.join(root, 'workspaces/orders/package.json'), {
+      name: '@acme/orders',
+      version: '1.2.0',
+      description: 'Orders',
+      devDependencies: { '@acme/doc-tool': '*' },
+    });
+    const help = await printed(['doc-tool', '--help', '-w', 'orders'], root);
+    expect(help).toBe('doc-tool  Writes the request (@acme/doc-tool)\n');
+    await cli.one(['doc-tool', '--out', 'x.json', '-w', 'orders'], root);
+    const request = JSON.parse(fs.readFileSync(path.join(root, 'request.json'), 'utf8')) as {
+      command: string;
+      args: string[];
+      project: unknown;
+      definitions: { kind: string; name: string; file: string }[];
+    };
+    expect(request.command).toBe('doc-tool');
+    expect(request.args).toEqual(['--out', 'x.json']);
+    expect(request.project).toEqual({
+      name: '@acme/orders',
+      version: '1.2.0',
+      description: 'Orders',
+    });
+    expect(request.definitions.map((d) => `${d.kind} ${d.name}`)).toContain(
+      'error OrderLockedError',
+    );
   });
 });

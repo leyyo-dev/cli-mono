@@ -6,7 +6,6 @@ import {
   emptyNoteOf,
   LIST_WORDS,
   listOf,
-  openApiOf,
   readManifest,
   renderListing,
   type ListingFormat,
@@ -26,6 +25,12 @@ import { minify } from './local/minify.ts';
 import { protoTool } from './local/proto.ts';
 import { runTask } from './local/run-task.ts';
 import { exportTexts, sendTexts, TEXT_SERVER_TOKEN } from './local/texts.ts';
+import {
+  contributionsOf,
+  missingContribution,
+  runContribution,
+  type Contribution,
+} from './local/contributions.ts';
 import { start } from './local/start.ts';
 import { commit, DEFAULT_REGISTRIES, publish } from './local/release.ts';
 import { bump } from './local/version.ts';
@@ -373,30 +378,6 @@ const ONE: Readonly<Record<string, Command>> = {
       });
     },
   },
-  openapi: {
-    description:
-      'An OpenAPI 3.1 document of the HTTP contracts, read from the sources: [--out <file>] [-w <workspace>]',
-    run: (ctx, parsed) => {
-      const own = packageDirsOf(ctx, parsed);
-      const manifests = manifestsOf(own, true);
-      const first = own[0] === undefined ? undefined : readManifest(own[0]);
-      const document = openApiOf(manifests, {
-        title: first?.package.name ?? 'api',
-        version: first?.package.version ?? '0.0.0',
-      });
-      const text = `${JSON.stringify(document, null, 2)}\n`;
-      const out = parsed.flags['out'];
-      if (out === undefined) {
-        process.stdout.write(text);
-      } else {
-        fs.writeFileSync(path.resolve(ctx.pwd, out), text);
-        log.info('openapi written', {
-          file: out,
-          paths: Object.keys(document['paths'] as object).length,
-        });
-      }
-    },
-  },
   start: {
     description:
       'Starts the application of the project: its dev script (watching the sources); --prod builds and runs start [-w <workspace>]',
@@ -721,14 +702,38 @@ class CliImpl implements Cli {
   ): Promise<void> {
     const parsed = this._parse(args, fallback);
     const command = commands[ALIASES[parsed.command] ?? parsed.command];
+    const ctx = new Context(pwd, shell);
+    // The commands the packages of the project bring (prd.4.2); only for one project.
+    const contributions = commands === ONE ? this._contributions(ctx, parsed) : [];
+    const contributed =
+      command === undefined ? contributions.find((c) => c.command === parsed.command) : undefined;
     // `--help` and `-h` only print; they never run the command (a publish once ran on `--help`).
     if (args.includes('--help') || args.includes('-h')) {
       const shown =
-        command === undefined
-          ? Object.entries(commands).map(([k, c]) => `${k}  ${c.description}`)
-          : [`${parsed.command}  ${command.description}`];
+        command !== undefined
+          ? [`${parsed.command}  ${command.description}`]
+          : contributed !== undefined
+            ? [`${parsed.command}  ${contributed.description} (${contributed.pkg})`]
+            : [
+                ...Object.entries(commands).map(([k, c]) => `${k}  ${c.description}`),
+                ...contributions.map((c) => `${c.command}  ${c.description} (${c.pkg})`),
+              ];
       process.stdout.write(`${shown.join('\n')}\n`);
       return;
+    }
+    if (contributed !== undefined) {
+      const dirs = packageDirsOf(ctx, parsed);
+      runContribution(shell, contributed, {
+        args: this._rest(args, parsed.command),
+        dirs,
+        root: this._rootOf(ctx),
+        isBuild: parsed.flags['build'] === 'true',
+      });
+      return;
+    }
+    const missing = command === undefined ? missingContribution(parsed.command) : undefined;
+    if (missing !== undefined) {
+      throw missing;
     }
     if (command === undefined) {
       throw new DeveloperError(
@@ -743,6 +748,44 @@ class CliImpl implements Cli {
       );
     }
     await command.run(new Context(pwd, shell), parsed);
+  }
+
+  /** The commands the packages of the project bring; none outside a project. */
+  private _contributions(ctx: Context, parsed: Parsed): Contribution[] {
+    try {
+      return contributionsOf(packageDirsOf(ctx, parsed), this._rootOf(ctx));
+    } catch {
+      // Outside a project there is nothing that brings a command.
+      return [];
+    }
+  }
+
+  /** The root of the project of `pwd`: the monorepo's, else the package's own folder. */
+  private _rootOf(ctx: Context): string {
+    try {
+      return Workspace.root(ctx.pwd).dir;
+    } catch {
+      return ctx.pwd;
+    }
+  }
+
+  /** What followed the command, without the flags of the CLI itself (`-w`, `--build`). */
+  private _rest(args: readonly string[], command: string): string[] {
+    const rest: string[] = [];
+    let isAfter = false;
+    for (let at = 0; at < args.length; at++) {
+      const arg = args[at] ?? '';
+      if (!isAfter) {
+        isAfter = arg === command;
+        continue;
+      }
+      if (arg === '-w' || arg === '--workspace') {
+        at++;
+      } else if (arg !== '--build' && !arg.startsWith('--workspace=')) {
+        rest.push(arg);
+      }
+    }
+    return rest;
   }
 
   private _parse(args: readonly string[], fallback: string): Parsed {

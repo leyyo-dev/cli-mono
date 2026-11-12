@@ -2,13 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  decoratorProblems,
-  manifestProblems,
-  openApiOf,
-  readManifest,
-  type Manifest,
-} from '@leyyo/build';
+import { decoratorProblems, manifestProblems, readManifest } from '@leyyo/build';
 
 /** A package with the given files under `src`. */
 function makePackage(name: string, files: Readonly<Record<string, string>>): string {
@@ -209,91 +203,5 @@ export class Api {
       '@Controller on the method Api.wrong (line 7); it is for class',
       '@Get on the field Api.field (line 6); it is for method',
     ]);
-  });
-});
-
-describe('[5.1] openapi', () => {
-  it('[5.1.1] paths, parameters, bodies, answers and errors of the contracts', () => {
-    const app = makePackage('@acme/orders', {
-      'order.api.ts': `
-export class OrderDto { @Field('integer') id!: number; @Field('text[]') tags!: string[]; @Field('ItemDto') item?: ItemDto; }
-export class ItemDto { @Field('text') name!: string; }
-export class OrderIdDto { @Path() @Field('integer') orderId!: number; @Header('Accept-Language') @Field('text | undefined') language?: string; }
-export class NewOrderDto { @Field('text') title!: string; @Field('integer') size = 1; @Query() @Field('boolean | undefined') dry?: boolean; }
-@ErrorDef({ fqn: 'acme.orders.OrderLockedError', message: 'Order {{orderId}} is locked' })
-export class OrderLockedError extends ConflictError {}
-@HttpApi('/orders')
-export class OrderApi {
-  @Get('/:orderId') @Input(OrderIdDto) @Output(OrderDto) @Throws(OrderLockedError, Unknown)
-  one(input: OrderIdDto): Promise<OrderDto> { return contract(input); }
-  @Get() @Output(HttpList.type(OrderDto))
-  list(): Promise<HttpList<OrderDto>> { return contract(); }
-  @Post() @Input(NewOrderDto) @Output(OrderDto)
-  create(input: NewOrderDto): Promise<OrderDto> { return contract(input); }
-  @Delete('/:orderId') @Input(OrderIdDto)
-  remove(input: OrderIdDto): Promise<void> { return contract(input); }
-}
-`,
-    });
-    const core: Manifest = {
-      version: 1,
-      package: { name: '@leyyo/core', version: '4.1.50' },
-      fqnPrefix: undefined,
-      entries: [
-        {
-          kind: 'error',
-          name: 'ConflictError',
-          fqn: 'leyyo.core.ConflictError',
-          file: 'src/e.ts',
-          line: 1,
-          isExported: true,
-          status: 409,
-        },
-      ],
-      classes: {},
-    };
-    const doc = openApiOf([readManifest(app), core], {
-      title: '@acme/orders',
-      version: '1.0.0',
-    }) as {
-      info: unknown;
-      paths: Record<string, Record<string, Record<string, unknown>>>;
-      components: { schemas: Record<string, unknown> };
-    };
-    expect(doc.info).toEqual({ title: '@acme/orders', version: '1.0.0' });
-    expect(Object.keys(doc.paths)).toEqual(['/orders/{orderId}', '/orders']);
-    const one = doc.paths['/orders/{orderId}']?.['get'];
-    expect(one?.['parameters']).toEqual([
-      { name: 'orderId', in: 'path', required: true, schema: { type: 'integer' } },
-      { name: 'Accept-Language', in: 'header', required: false, schema: { type: 'string' } },
-    ]);
-    expect(Object.keys(one?.['responses'] as object)).toEqual(['200', '409', '500']);
-    const create = doc.paths['/orders']?.['post'];
-    expect(create?.['requestBody']).toEqual({
-      required: true,
-      content: {
-        'application/json': {
-          schema: {
-            type: 'object',
-            properties: { title: { type: 'string' }, size: { type: 'integer' } },
-            required: ['title'],
-          },
-        },
-      },
-    });
-    expect(Object.keys(create?.['responses'] as object)).toEqual(['201']);
-    expect(
-      Object.keys(doc.paths['/orders/{orderId}']?.['delete']?.['responses'] as object),
-    ).toEqual(['204']);
-    expect(Object.keys(doc.components.schemas).sort()).toEqual(['Error', 'ItemDto', 'OrderDto']);
-    expect(doc.components.schemas['OrderDto']).toEqual({
-      type: 'object',
-      properties: {
-        id: { type: 'integer' },
-        tags: { type: 'array', items: { type: 'string' } },
-        item: { $ref: '#/components/schemas/ItemDto' },
-      },
-      required: ['id', 'tags'],
-    });
   });
 });
