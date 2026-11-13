@@ -197,6 +197,12 @@ export interface Manifest {
   /** The format of the manifest; raised when it changes. */
   readonly version: 1;
   readonly package: { readonly name: string; readonly version: string | undefined };
+  /**
+   * The project group of the package (`readProject` of `@leyyo/core`): `leyyo.project` of its
+   * package.json, else `{name}` of the `{name}-mono` it is built in. A running service reads it
+   * from here (`systemInfo.project`), since its image has no monorepo; missing when none is given.
+   */
+  readonly project?: string;
   /** The FQN prefix of `src/fqn.ts`. */
   readonly fqnPrefix: string | undefined;
   readonly entries: readonly ManifestEntry[];

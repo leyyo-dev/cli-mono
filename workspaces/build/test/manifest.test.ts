@@ -371,3 +371,27 @@ describe('[1.3] checks', () => {
     expect(sizes.every((p) => p.isWarning === true)).toBe(true);
   });
 });
+
+describe('[1.4] project group', () => {
+  it('[1.4.1] the manifest carries the project of the monorepo, or leyyo.project of the package', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-build-mono-'));
+    const write = (file: string, json: unknown): string => {
+      fs.mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), JSON.stringify(json));
+      return path.join(root, path.dirname(file));
+    };
+    try {
+      write('gateway-mono/package.json', { name: '@acme/gateway-mono', workspaces: ['ws/*'] });
+      const service = write('gateway-mono/ws/service/package.json', { name: '@acme/gs' });
+      const other = write('gateway-mono/ws/ops/package.json', {
+        name: '@acme/ops',
+        leyyo: { project: 'ops' },
+      });
+      expect(readManifest(service).project).toBe('gateway');
+      expect(readManifest(other).project).toBe('ops');
+      expect(readManifest(makePackage({})).project).toBeUndefined();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

@@ -41,6 +41,10 @@ the stereotype of their class (`g:fil.1.1`) and config sections outside `src/con
 
 `leyyo-build manifest [dir]` (the bin of this package) writes `dist/leyyo.manifest.json` at the
 end of every package's `build` (`cli.3.5`), so the manifest ships with the package.
+It also carries the project group of the package (`project`, from `readProject` of
+`@leyyo/core`: `"leyyo": { "project": "gateway" }` of its package.json, else `{name}` of the
+`{name}-mono` it is built in), which a running service reads as `systemInfo.project`, since its
+image has no monorepo.
 `dependencyManifests(dir)` reads the manifests of the dependencies (a package of the same monorepo
 from its sources), and `crossProblems(manifest, deps)` finds an FQN defined twice, here or by a
 dependency; `leyyo doctor` reports them, `leyyo list --deps` lists the dependencies too.

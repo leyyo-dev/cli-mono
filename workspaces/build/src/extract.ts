@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readProject } from '@leyyo/core';
 import {
   type CallExpression,
   type ClassDeclaration,
@@ -1191,9 +1192,11 @@ export function readManifest(dir: string): Manifest {
   };
   const fqnPrefix = prefixOf(dir);
   const extractor = new Extractor(dir, fqnPrefix);
+  const project = readProject(dir);
   return {
     version: 1,
     package: { name: json.name ?? path.basename(dir), version: json.version },
+    ...(project === undefined ? {} : { project }),
     fqnPrefix,
     entries: extractor.run(),
     classes: extractor.classes(),
