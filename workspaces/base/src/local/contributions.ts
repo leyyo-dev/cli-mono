@@ -30,6 +30,7 @@ export interface Contribution {
 const KNOWN_CONTRIBUTIONS: Readonly<Record<string, string>> = {
   openapi: '@leyyo/doc-openapi',
   asyncapi: '@leyyo/doc-asyncapi',
+  template: '@leyyo/template',
 };
 
 /** The package.json of a folder, or `undefined`. */

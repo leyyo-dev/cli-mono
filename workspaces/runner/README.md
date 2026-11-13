@@ -82,10 +82,11 @@ run it; the request (the command, its arguments, the definitions read from the s
 project's name, version and description) is a JSON file named by `LEYYO_CLI_REQUEST`. `--build`
 builds the project first.
 
-| Command    | Package               | What it does                                                                           |
-| ---------- | --------------------- | -------------------------------------------------------------------------------------- |
-| `openapi`  | `@leyyo/doc-openapi`  | the OpenAPI document as the server serves it: `[--out <file>] [--context-path <path>]` |
-| `asyncapi` | `@leyyo/doc-asyncapi` | the AsyncAPI document of the event contracts: `[--out <file>]`                         |
+| Command    | Package               | What it does                                                                                                                                                   |
+| ---------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openapi`  | `@leyyo/doc-openapi`  | the OpenAPI document as the server serves it: `[--out <file>] [--context-path <path>]`                                                                         |
+| `asyncapi` | `@leyyo/doc-asyncapi` | the AsyncAPI document of the event contracts: `[--out <file>]`                                                                                                 |
+| `template` | `@leyyo/template`     | renders a template of `src/assets` with the project's engine and texts: `preview <name> [--data <file.json>] [--lang <code>] [--engine <tech>] [--out <file>]` |
 
 A project without the package is told to add it (`leyyo add @leyyo/doc-openapi --dev`). A listing
 of an area the project does not have (`leyyo list events` without a messaging package) is empty,
