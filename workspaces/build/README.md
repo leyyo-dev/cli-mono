@@ -14,63 +14,12 @@
 
 # @leyyo/build
 
-The static manifest of a Leyyo package (ts-morph): its classes, definitions, errors, literals, config and routes, for listings and build-time checks
+The `leyyo-build` bin of a Leyyo package: `leyyo-build manifest [dir]` writes
+`dist/leyyo.manifest.json` at the end of every package's `build` (`cli.3.5`), so the manifest
+ships with the package. It fails, writing nothing, while a `@Field()` of the package is still
+empty (`leyyo fill`).
 
-`readManifest(dir)` reads the sources of a package (`src`, with ts-morph, without running them)
-and answers what it defines:
-
-- classes with a role: errors (their parent, message and params), DTOs, config sections (their
-  keys `<PREFIX>_<FIELD>`, types, defaults and secrets), settings, contracts (their routes),
-  controllers, remotes, services (their hooks), hosts, overriders, providers (their area);
-- entities of leyyo/entity-mono (`@Entity`), with their model: isolation, pair keys and their
-  fields (`@InPair`, the `name` field, `null` for a computed key), portion (`inPortion` relations
-  and enums), relations and enum fields, search paths by level (`@Search('high' | 'middle')`),
-  `@Filterable` and `@Sortable` fields, and the standard routes when the package defines them
-  (`@HttpApi(path) class X extends EntityApi(Entity)`, served by `EntityController(X, Entity)`);
-- definitions: literals and enums (their values, followed into other files), types, validators,
-  pipes, decorators (targets, repeat), middleware (enricher, check, interceptor; contexts), class
-  rules, units, context fields, views, groups and provider areas;
-- the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/fqn.ts`.
-
-`listOf(word, manifests)` and `renderListing(listing, 'table' | 'json' | 'md')` make the listings
-of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals
-and enums), `config`, `routes`, `services`, ... `all`);
-`manifestProblems(dir, manifest)` finds missing English texts (`txt.1.5`), files not named after
-the stereotype of their class (`g:fil.1.1`) and config sections outside `src/config` (`env.3.1`);
-`leyyo doctor` reports them.
-
-`leyyo-build manifest [dir]` (the bin of this package) writes `dist/leyyo.manifest.json` at the
-end of every package's `build` (`cli.3.5`), so the manifest ships with the package.
-It also carries the project group of the package (`project`, from `readProject` of
-`@leyyo/core`: `"leyyo": { "project": "gateway" }` of its package.json, else `{name}` of the
-`{name}-mono` it is built in), which a running service reads as `systemInfo.project`, since its
-image has no monorepo.
-`dependencyManifests(dir)` reads the manifests of the dependencies (a package of the same monorepo
-from its sources), and `crossProblems(manifest, deps)` finds an FQN defined twice, here or by a
-dependency; `leyyo doctor` reports them, `leyyo list --deps` lists the dependencies too.
-
-`decoratorProblems(manifest, deps)` checks every decorator used on a class or a member against
-its definition in the manifest of the package it is imported from: its targets
-(`leyyo.core.decorator.invalid-target`), `repeat` (`repeated`), `requiresClass` (`requires-class`,
-also through the classes a class extends; skipped when one of them is unknown) and conflicts
-(`conflict`). `manifestProblems` also finds an `import()` in a lifecycle hook that is neither
-awaited, returned nor in `lifecycle.defer(...)` (`lifecycle.defer`). Definitions are read also
-inside `builtin(...)` and `registry.$leyyo.defineSystem(...)`; decorators made by a helper at run
-time (`methodDef('GET', 'Get')`) are not seen and not checked.
-
-`fillTypes(dir, deps, { isWrite, isUpdate })` writes the TypeScript type of a field into its
-empty `@Field()` (`@Field() totals!: Record<string, OrderObject>` becomes
-`@Field('Record<string, company.OrderObject>')`), as a type expression of `@leyyo/core`: names
-defined here or in a dependency are written with their FQN, `?` adds `| undefined`, `Date` is
-`date`, type parameters of the class stay and its `@Dto()` gets `params`; a field without a type
-is read from its initializer. A type already written is kept when it narrows the TypeScript type
-(`text`, `integer`, `List<T>`, a short name, fewer union members); otherwise it is a mismatch,
-replaced only with `isUpdate`. A type with no expression (a function, an interface without an
-FQN) is left empty and reported. `unfilledFields(dir)` lists the empty `@Field()`s;
-`leyyo-build manifest` fails on them before writing the manifest, as the classes would fail when
-loaded (`leyyo.core.dto.no-type`).
-
-`openApiOf(manifests, { title, version })` makes an OpenAPI 3.1 document of the contracts: paths,
-parameters (`@Path`, `@Query`, `@Header`, `@Cookie` fields of the input DTO), bodies, answers
-(the output DTO or a page of it) and errors by status (`@Throws`, the status of the HTTP error
-class they extend); `leyyo openapi [--out <file>]`.
+The static manifest itself (ts-morph: `readManifest`, the listings, the checks, `fillTypes`) is
+read by `@leyyo/cli`, a peer dependency of this package: the engine of the CLI is the base of the
+monorepo and depends on no other workspace (the leyyo `mon.3.11`), so this package builds on it.
+`runBuild(args, cwd)` and `writeManifest(dir)` are its own API.

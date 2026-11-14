@@ -11,6 +11,12 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 - `create-leyyo` (`workspaces/create-leyyo`) is the one package outside the `@leyyo` scope: npm
   turns `npm create leyyo` into `create-leyyo` only. It has no code of its own: its `index.ts`
   re-exports `create` of `@leyyo/create` (a peer dependency), which its bin runs.
+- `workspaces/base` (`@leyyo/cli`) is the base of the monorepo (the leyyo `mon.3.11`): it depends
+  on no other workspace. The static manifest reader (`src/manifest/`: `readManifest`, the
+  listings, the checks, `fillTypes`) lives there; `@leyyo/build` (the `leyyo-build` bin) depends
+  on it as a peer, linked with `"*"`, and keeps only `runBuild` and `writeManifest`. Its tests of
+  the reader stay in `workspaces/build/test` (their ids never change) and import it from
+  `@leyyo/cli`.
 - The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
