@@ -1,16 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
-import { dependencyManifests } from './manifest/deps.ts';
-import { readManifest } from './manifest/extract.ts';
 import {
+  dependencyManifests,
   emptyNoteOf,
   LIST_WORDS,
-  listOf,
-  renderListing,
   type ListingFormat,
-} from './manifest/listing.ts';
-import type { Manifest } from './manifest/manifest.ts';
+  listOf,
+  type Manifest,
+  readManifest,
+  renderListing,
+} from '@leyyo/cli-manifest';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
 import { Workspace } from './generate/workspace.ts';

@@ -22,8 +22,9 @@
   },
   "type": "module",
   "workspaces": [
-    "workspaces/base",
+    "workspaces/manifest",
     "workspaces/build",
+    "workspaces/base",
     "workspaces/runner",
     "workspaces/create",
     "workspaces/create-leyyo"

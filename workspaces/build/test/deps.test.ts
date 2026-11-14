@@ -4,7 +4,7 @@ import path from 'node:path';
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { runBuild, writeManifest } from '@leyyo/build';
-import { crossProblems, dependencyManifests, readManifest, type Manifest } from '@leyyo/cli';
+import type { Manifest } from '@leyyo/cli-manifest';
 
 const write = (file: string, data: unknown): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -55,37 +55,6 @@ function makeRepo(): { readonly root: string; readonly app: string } {
   write(path.join(root, 'node_modules/plain/package.json'), { name: 'plain' });
   return { root, app };
 }
-
-describe('[3.1] dependencies', () => {
-  it('[3.1.1] a link is read from its sources, an installed package from its manifest', () => {
-    const { app } = makeRepo();
-    const deps = dependencyManifests(app);
-    expect(deps.map((d) => d.package.name)).toEqual(['@acme/lib', '@acme/remote']);
-    expect(deps[0]?.entries.map((e) => e.fqn)).toEqual(['acme.lib.LockedError']);
-  });
-
-  it('[3.1.2] an FQN defined twice, here or by a dependency, is a problem', () => {
-    const { app } = makeRepo();
-    const manifest = readManifest(app);
-    expect(crossProblems(manifest, dependencyManifests(app))).toEqual([
-      {
-        rule: 'leyyo.core.fqn.duplicated',
-        file: 'src/errors.ts',
-        message: 'LockedError has the FQN acme.lib.LockedError, which @acme/lib defines too',
-      },
-    ]);
-    const twice: Manifest = {
-      ...manifest,
-      entries: [
-        ...manifest.entries,
-        { ...manifest.entries[1], name: 'Other' } as Manifest['entries'][number],
-      ],
-    };
-    expect(crossProblems(twice, []).map((p) => p.message)).toEqual([
-      'Other and OwnError have the same FQN acme.app.OwnError',
-    ]);
-  });
-});
 
 describe('[3.2] leyyo-build', () => {
   it('[3.2.1] writes dist/leyyo.manifest.json', () => {

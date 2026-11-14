@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
-import { readManifest } from '../manifest/extract.ts';
+import { readManifest } from '@leyyo/cli-manifest';
 import type { Shell } from '../shell.ts';
 
 /**

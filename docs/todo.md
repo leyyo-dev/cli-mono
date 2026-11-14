@@ -8,7 +8,7 @@
 
 ## `leyyo migrate nest` (user, 2026-11-08)
 
-- [3][low] Write a codemod on ts-morph (already used by the manifest reader of `@leyyo/cli`) that turns a NestJS
+- [3][low] Write a codemod on ts-morph (already used by the manifest reader `@leyyo/cli-manifest`) that turns a NestJS
   project into a Leyyo one. After the refactor of the core, while its APIs stand still. Its first
   user is the move of the NestJS projects to impala-rd: every fix done by hand there becomes a
   rule of the codemod.

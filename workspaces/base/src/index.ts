@@ -3,38 +3,6 @@ import './guard.ts';
 export { CLUSTER_FILE, Cluster, type PublishOptions, type PublishSummary } from './cluster.ts';
 export { ClusterFileDto, ClusterRegistryDto, parseClusterFile } from './cluster-file.ts';
 export { cli, type Cli } from './commands.ts';
-export { manifestProblems, type ManifestProblem } from './manifest/checks.ts';
-export { decoratorProblems } from './manifest/decorators.ts';
-export { crossProblems, dependencyManifests, MANIFEST_FILE } from './manifest/deps.ts';
-export { readManifest } from './manifest/extract.ts';
-export {
-  fillTypes,
-  narrowsType,
-  unfilledFields,
-  type FillChange,
-  type FillOptions,
-  type FillProblem,
-  type FillResult,
-} from './manifest/fill.ts';
-export {
-  emptyNoteOf,
-  LIST_COVERS,
-  LIST_WORDS,
-  listOf,
-  renderListing,
-  type Listing,
-  type ListingFormat,
-} from './manifest/listing.ts';
-export type {
-  Manifest,
-  ManifestCrud,
-  ManifestEntry,
-  ManifestEnumField,
-  ManifestField,
-  ManifestModel,
-  ManifestRelation,
-  ManifestRoute,
-} from './manifest/manifest.ts';
 export { CliCommandError } from './cli-command.error.ts';
 export {
   generate,

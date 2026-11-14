@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { MANIFEST_FILE, readManifest, unfilledFields } from '@leyyo/cli';
+import { MANIFEST_FILE, readManifest, unfilledFields } from '@leyyo/cli-manifest';
 
 /** Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`; answers the file. */
 export function writeManifest(dir: string): string {

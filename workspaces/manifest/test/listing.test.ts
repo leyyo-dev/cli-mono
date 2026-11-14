@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { LIST_WORDS, listOf, renderListing, type Manifest, type ManifestEntry } from '@leyyo/cli';
+import {
+  LIST_WORDS,
+  listOf,
+  renderListing,
+  type Manifest,
+  type ManifestEntry,
+} from '@leyyo/cli-manifest';
 
 const at = { file: 'src/a.ts', line: 3, isExported: true };
 

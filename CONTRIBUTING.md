@@ -11,12 +11,16 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 - `create-leyyo` (`workspaces/create-leyyo`) is the one package outside the `@leyyo` scope: npm
   turns `npm create leyyo` into `create-leyyo` only. It has no code of its own: its `index.ts`
   re-exports `create` of `@leyyo/create` (a peer dependency), which its bin runs.
-- `workspaces/base` (`@leyyo/cli`) is the base of the monorepo (the leyyo `mon.3.11`): it depends
-  on no other workspace. The static manifest reader (`src/manifest/`: `readManifest`, the
-  listings, the checks, `fillTypes`) lives there; `@leyyo/build` (the `leyyo-build` bin) depends
-  on it as a peer, linked with `"*"`, and keeps only `runBuild` and `writeManifest`. Its tests of
-  the reader stay in `workspaces/build/test` (their ids never change) and import it from
-  `@leyyo/cli`.
+- `workspaces/base` (`@leyyo/cli`) is the base of the monorepo (the leyyo `mon.3.11`). The static
+  manifest reader (`readManifest`, the listings, the checks, `fillTypes`; ts-morph) is the light
+  workspace `@leyyo/cli-manifest` in `workspaces/manifest`, the exception of `mon.3.11`: it
+  depends only on `@leyyo/core` and `ts-morph`, and both the base and `@leyyo/build` (the
+  `leyyo-build` bin, every project's dev dependency) depend on it as a peer, linked with `"*"`.
+  So `@leyyo/build` never depends on `@leyyo/cli` and a project does not install the engine of
+  the CLI (`@leyyo/common-http`, `@leyyo/i18n`, figlet, js-yaml, terser) to build. The base
+  depends on no other workspace; it imports the reader from `@leyyo/cli-manifest` and does not
+  re-export it. The tests of the reader live in `workspaces/manifest/test` (their ids kept);
+  `@leyyo/build` keeps only `runBuild` and `writeManifest` and their tests.
 - The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.

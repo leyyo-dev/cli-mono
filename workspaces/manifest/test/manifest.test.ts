@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { listOf, manifestProblems, readManifest, renderListing } from '@leyyo/cli';
+import { listOf, manifestProblems, readManifest, renderListing } from '@leyyo/cli-manifest';
 
 /** A package with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {

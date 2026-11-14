@@ -1,7 +1,7 @@
 {
   "name": "@leyyo/build",
-  "version": "4.1.54",
-  "description": "The static manifest of a Leyyo package (ts-morph): its classes, definitions, errors, literals, config and routes, for listings and build-time checks",
+  "version": "4.1.55",
+  "description": "The leyyo-build bin of a Leyyo package: writes its static manifest (dist/leyyo.manifest.json) at the end of its build",
   "keywords": [
     "leyyo",
     "typescript",
@@ -53,11 +53,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/cli": "^4.1.51",
+    "@leyyo/cli-manifest": "^4.1.54",
     "@leyyo/core": "^4.1.220"
   },
   "devDependencies": {
-    "@leyyo/cli": "*",
+    "@leyyo/cli-manifest": "*",
     "@leyyo/core": "^4.1.220"
   },
   "bin": {

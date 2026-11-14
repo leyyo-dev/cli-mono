@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
-import type { Manifest } from '../manifest/manifest.ts';
+import type { Manifest } from '@leyyo/cli-manifest';
 import {
   textCatalogFiles,
   textCheck,
