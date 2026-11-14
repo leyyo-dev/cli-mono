@@ -2,10 +2,12 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 import {
+  changedPackages,
   compareSemver,
   parseSemver,
   readPackage,
   versionFiles,
+  withoutVersions,
   type PackageFile,
 } from './version.ts';
 
@@ -23,17 +25,56 @@ export function gitRoot(shell: Shell, pwd: string): string | undefined {
   return tryGit(shell, pwd, 'rev-parse', '--show-toplevel');
 }
 
-/** A version file that is not raised over HEAD, or the reason the versions do not fit. */
+/** What is wrong with a version file about to be committed. */
+export type GuardProblemKind = 'not-raised' | 'stray' | 'invalid';
+
+/** A version file whose version does not fit what changed. */
 export interface GuardProblem {
   readonly file: string;
+  readonly kind: GuardProblemKind;
   readonly message: string;
 }
 
+/** The non-empty lines of a git answer. */
+export function linesOf(text: string): string[] {
+  return text
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim() !== '');
+}
+
 /**
- * The problems of the versions about to be committed (leyyo rule `ver`): a version file whose
- * version is not greater than in HEAD, a version that is no semver, workspaces with different
- * versions. `staged` reads the index (`git show :file`), otherwise the working files. Nothing is
- * checked for the first commit, a merge or a file that is new.
+ * The version files whose package changed against HEAD (`changedPackages`): in the index when
+ * `staged`, otherwise in the working tree (new files included).
+ */
+export function changedVersionFiles(shell: Shell, root: string, staged: boolean): string[] {
+  const files = staged
+    ? linesOf(shell.capture('git', ['diff', '--cached', '--name-only'], root))
+    : [
+        ...linesOf(shell.capture('git', ['diff', 'HEAD', '--name-only'], root)),
+        ...linesOf(shell.capture('git', ['ls-files', '--others', '--exclude-standard'], root)),
+      ];
+  const head = packageAt(shell, root, 'HEAD');
+  const current = staged
+    ? packageAt(shell, root, '')
+    : (file: string): PackageFile | undefined => readPackage(path.join(root, file));
+  const isVersionOnly = (file: string): boolean => {
+    const [before, after] = [head(file), current(file)];
+    return (
+      before !== undefined &&
+      after !== undefined &&
+      JSON.stringify(withoutVersions(before)) === JSON.stringify(withoutVersions(after))
+    );
+  };
+  return changedPackages(root, files, isVersionOnly, versionFiles(root, current));
+}
+
+/**
+ * The problems of the versions about to be committed (leyyo rule `ver`): a package that changed
+ * keeps a version not greater than in HEAD (`not-raised`), a package that did not change has
+ * another version (`stray`), a version is no semver (`invalid`). Packages version on their own.
+ * `staged` reads the index, otherwise the working tree. Nothing is checked for the first commit,
+ * a merge or a version file that is new.
  */
 export function guardProblems(shell: Shell, root: string, staged: boolean): GuardProblem[] {
   if (tryGit(shell, root, 'rev-parse', '--verify', '--quiet', 'HEAD') === undefined) {
@@ -42,51 +83,60 @@ export function guardProblems(shell: Shell, root: string, staged: boolean): Guar
   if (tryGit(shell, root, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD') !== undefined) {
     return [];
   }
-  const read =
-    (rev: string) =>
-    (file: string): PackageFile | undefined => {
-      const text = tryGit(shell, root, 'show', `${rev}:${file}`);
-      try {
-        return text === undefined ? undefined : (JSON.parse(text) as PackageFile);
-      } catch {
-        return undefined;
-      }
-    };
+  const head = packageAt(shell, root, 'HEAD');
   const current = staged
-    ? read('')
+    ? packageAt(shell, root, '')
     : (file: string): PackageFile | undefined => readPackage(path.join(root, file));
+  const changed = new Set(changedVersionFiles(shell, root, staged));
   const problems: GuardProblem[] = [];
-  const versions = new Map<string, string>();
   for (const file of versionFiles(root, current)) {
     const version = current(file)?.version;
     if (typeof version !== 'string') {
       continue;
     }
-    versions.set(file, version);
     if (parseSemver(version) === undefined) {
-      problems.push({ file, message: `"${version}" is not a semver version` });
+      problems.push({ file, kind: 'invalid', message: `"${version}" is not a semver version` });
       continue;
     }
-    const head = read('HEAD')(file)?.version;
-    if (
-      typeof head === 'string' &&
-      parseSemver(head) !== undefined &&
-      compareSemver(version, head) <= 0
-    ) {
-      problems.push({ file, message: `version ${version} is not greater than ${head} in HEAD` });
+    const before = head(file)?.version;
+    if (typeof before !== 'string' || parseSemver(before) === undefined) {
+      continue;
     }
-  }
-  if (new Set(versions.values()).size > 1) {
-    problems.push({
-      file: 'workspaces',
-      message: `the workspaces must share one version: ${[...versions].map(([f, v]) => `${f}=${v}`).join(', ')}`,
-    });
+    if (changed.has(file) && compareSemver(version, before) <= 0) {
+      problems.push({
+        file,
+        kind: 'not-raised',
+        message: `its package changed, but version ${version} is not greater than ${before} in HEAD`,
+      });
+    } else if (!changed.has(file) && version !== before) {
+      problems.push({
+        file,
+        kind: 'stray',
+        message: `nothing of its package changed, but its version moved from ${before} to ${version}`,
+      });
+    }
   }
   return problems;
 }
 
+/** Reads a package.json at a revision (`HEAD`, or `''` for the index). */
+function packageAt(
+  shell: Shell,
+  root: string,
+  rev: string,
+): (file: string) => PackageFile | undefined {
+  return (file) => {
+    const text = tryGit(shell, root, 'show', `${rev}:${file}`);
+    try {
+      return text === undefined ? undefined : (JSON.parse(text) as PackageFile);
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 /**
- * Stops a commit whose versions are not raised; the pre-commit hook runs it.
+ * Stops a commit whose versions do not fit what changed; the pre-commit hook runs it.
  * @throws {DeveloperError} `leyyo.cli.guard.version` with the problems.
  */
 export function guard(shell: Shell, root: string): void {
@@ -94,11 +144,11 @@ export function guard(shell: Shell, root: string): void {
   if (problems.length > 0) {
     throw new DeveloperError(
       'leyyo.cli.guard.version',
-      `Commit stopped: ${problems.map((p) => `${p.file}: ${p.message}`).join('; ')}; raise the version (leyyo bump) and stage it`,
+      `Commit stopped: ${problems.map((p) => `${p.file}: ${p.message}`).join('; ')}`,
       {
         problems: problems.map((p) => `${p.file}: ${p.message}`),
-        hint: 'Every commit raises the version above the one in HEAD, the same in every workspace; the pre-commit hook checks it.',
-        fix: 'Run leyyo bump (or leyyo bump minor|major|patch|beta|rc), git add the version files and commit again; leyyo commit "<message>" does both.',
+        hint: 'Packages version on their own: a commit raises the version of every package it changes above HEAD and leaves the others as they are; the pre-commit hook checks it.',
+        fix: 'Raise the changed ones (leyyo bump, or leyyo bump minor|major|patch|beta|rc -w <workspace>) and git add them, put back the version of an unchanged one (git checkout HEAD -- <file>), then commit again; leyyo commit "<message>" raises the changed ones itself.',
       },
     );
   }

@@ -487,10 +487,14 @@ function checkRoot(root: string, json: Json | undefined): Finding[] {
   return found;
 }
 
-/** The version of this CLI: `@leyyo/build` is published with it, under the same version. */
-function cliVersion(): string {
+/**
+ * The range of `@leyyo/build` that doctor writes: the major of this CLI. Packages version on
+ * their own, so the build tool's version is not the CLI's; the newest of the major installs.
+ */
+function buildRange(): string {
   const json = readJson(fileURLToPath(new URL('../../package.json', import.meta.url)));
-  return textOf(json?.['version']) ?? '4.1.14';
+  const major = /^(\d+)\./.exec(textOf(json?.['version']) ?? '')?.[1] ?? '4';
+  return `^${major}.0.0`;
 }
 
 /**
@@ -516,7 +520,7 @@ function checkBuildTool(root: string, json: Json, workspaces: readonly string[])
         const current = readJson(file) ?? {};
         const devDependencies = {
           ...(current['devDependencies'] as Json | undefined),
-          '@leyyo/build': `^${cliVersion()}`,
+          '@leyyo/build': buildRange(),
         };
         current['devDependencies'] = Object.fromEntries(
           Object.entries(devDependencies).sort(([a], [b]) => a.localeCompare(b)),

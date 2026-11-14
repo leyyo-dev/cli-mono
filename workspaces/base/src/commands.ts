@@ -20,7 +20,7 @@ import { doctor } from './local/doctor.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
 import { newProject } from './new/new-project.ts';
-import { cleanCheck, gitRoot, guard } from './local/git.ts';
+import { changedVersionFiles, cleanCheck, gitRoot, guard } from './local/git.ts';
 import { installGuard } from './local/hook.ts';
 import { minify } from './local/minify.ts';
 import { protoTool } from './local/proto.ts';
@@ -35,7 +35,7 @@ import {
 } from './local/contributions.ts';
 import { start } from './local/start.ts';
 import { commit, DEFAULT_REGISTRIES, publish } from './local/release.ts';
-import { bump } from './local/version.ts';
+import { bump, readPackage, versionFiles } from './local/version.ts';
 import type { Project } from './project.ts';
 import { nodeShell, type Shell } from './shell.ts';
 
@@ -286,10 +286,31 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   bump: {
     description:
-      'Raises the version of every version file: the build number, or minor | major | patch | beta | rc | <x.y.z>',
+      'Raises the version of the packages that changed against HEAD (or of one: -w <workspace|package>): the build number, or minor | major | patch | beta | rc | <x.y.z>',
     run: (ctx, parsed) => {
-      const result = bump(ctx.root, parsed.words[0] ?? 'build');
-      log.info('version raised', { from: result.from, to: result.to, files: result.files });
+      const workspace = parsed.flags['workspace'];
+      const files =
+        workspace === undefined
+          ? changedVersionFiles(ctx.shell, ctx.root, false)
+          : versionFilesOf(ctx.root, workspace);
+      if (files.length === 0) {
+        throw new DeveloperError(
+          'leyyo.cli.version.unchanged',
+          workspace === undefined
+            ? `No package of ${ctx.root} changed against HEAD`
+            : `No package ${workspace} in ${ctx.root}`,
+          {
+            root: ctx.root,
+            workspace,
+            hint: 'Packages version on their own: bump raises the packages that changed, or the one -w names (its folder under workspaces/ or its package name).',
+            fix: 'Change a package first, or name one: leyyo bump minor -w base.',
+          },
+        );
+      }
+      const result = bump(ctx.root, parsed.words[0] ?? 'build', files);
+      for (const r of result.raised) {
+        log.info('version raised', { package: r.name ?? r.file, from: r.from, to: r.to });
+      }
     },
   },
   commit: {
@@ -300,7 +321,7 @@ const ONE: Readonly<Record<string, Command>> = {
       const message = (parsed.message ?? parsed.words.join(' ')).trim() || stagedMessage(root);
       const result = commit(ctx.shell, root, message ?? '');
       clearStaged(root);
-      log.info('committed', { message, bumped: result.bumped });
+      log.info('committed', { message, raised: result.raised });
       if (result.left.length > 0) {
         log.info('not staged, left out', { files: result.left });
       }
@@ -531,7 +552,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   info: {
     description:
-      'Shows every @leyyo dependency: its ranges, installed copies and the registry version; warns on old ranges and second copies [--scope @x] [--registry k]',
+      'Shows every @leyyo dependency: its ranges, installed copies and the registry version; warns on ranges the registry version is outside of and on second copies [--scope @x] [--registry k]',
     run: (ctx, parsed) => {
       const infos = dependencyInfo(ctx.shell, ctx.root, depOptions(ctx, parsed));
       for (const info of infos) {
@@ -543,7 +564,7 @@ const ONE: Readonly<Record<string, Command>> = {
         });
       }
       for (const info of infos.filter((i) => i.isOutdated)) {
-        log.warn('a range is below the registry version; leyyo update raises it', {
+        log.warn('the registry version is outside a range; leyyo update raises it', {
           name: info.name,
           latest: info.latest,
           ranges: info.uses.map((u) => `${u.file} ${u.kind}: ${u.range}`),
@@ -559,7 +580,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   update: {
     description:
-      'Raises every @leyyo range below the registry version to ^<version>, then npm install [--dry-run] [--no-install] [--scope @x] [--registry k]',
+      'Raises every @leyyo range the registry version is outside of to ^<version>, then npm install [--dry-run] [--no-install] [--scope @x] [--registry k]',
     run: (ctx, parsed) => {
       const changes = updateDependencies(ctx.shell, ctx.root, {
         ...depOptions(ctx, parsed),
@@ -1012,6 +1033,19 @@ function depOptions(ctx: Context, parsed: Parsed): { scope?: string; registry?: 
   };
 }
 
+/** The version files of a workspace (its folder under `workspaces/`, or its package name). */
+function versionFilesOf(root: string, workspace: string): string[] {
+  return versionFiles(root).filter((file) => {
+    const dir = path.posix.dirname(file);
+    return (
+      dir === `workspaces/${workspace}` ||
+      dir === workspace ||
+      dir.startsWith(`workspaces/${workspace}/projects/`) ||
+      readPackage(path.join(root, file))?.name === workspace
+    );
+  });
+}
+
 /** The message staged in `.git/leyyo-staged`, if any. */
 function stagedMessage(root: string): string | undefined {
   const file = path.join(root, '.git', 'leyyo-staged');
@@ -1050,6 +1084,7 @@ function report(summary: Awaited<ReturnType<Cluster['publish']>>): void {
     published: summary.published.map((p) => `${p.project}@${p.version}`),
     failed: summary.failed.map((f) => f.project),
     skipped: summary.skipped,
+    current: summary.current,
   });
   const notDone = [...summary.failed.map((f) => f.project), ...summary.skipped];
   if (notDone.length > 0) {

@@ -27,7 +27,15 @@ export {
 } from './local/deps.ts';
 export { doctor, type DoctorProblem, type DoctorResult } from './local/doctor.ts';
 export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './local/files.ts';
-export { cleanCheck, gitRoot, guard, guardProblems, type GuardProblem } from './local/git.ts';
+export {
+  changedVersionFiles,
+  cleanCheck,
+  gitRoot,
+  guard,
+  guardProblems,
+  type GuardProblem,
+  type GuardProblemKind,
+} from './local/git.ts';
 export { installGuard, PRE_COMMIT } from './local/hook.ts';
 export { minify, type MinifiedFile } from './local/minify.ts';
 export { runTask, type RunTaskOptions } from './local/run-task.ts';
@@ -43,10 +51,13 @@ export {
 } from './local/release.ts';
 export {
   bump,
+  changedPackages,
   compareSemver,
   nextVersion,
   parseSemver,
+  satisfies,
   versionFiles,
   type BumpResult,
   type BumpStep,
+  type RaisedVersion,
 } from './local/version.ts';

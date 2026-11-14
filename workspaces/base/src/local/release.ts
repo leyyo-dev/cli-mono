@@ -3,9 +3,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DeveloperError, logger } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
-import { cleanCheck, guardProblems, tryGit } from './git.ts';
+import { cleanCheck, guardProblems, linesOf, tryGit } from './git.ts';
 import { minify } from './minify.ts';
-import { bump, readPackage, versionFiles } from './version.ts';
+import { bump, readPackage, versionFiles, withoutVersions } from './version.ts';
 
 const log = logger.named('leyyo.cli.Release');
 
@@ -20,8 +20,8 @@ const COMPONENT_TYPES = ['x-be-component', 'x-nj-component', 'x-ng-component', '
 
 /** What `commit` did. */
 export interface CommitResult {
-  /** The version raised before the commit, when it was not raised yet. */
-  readonly bumped: string | undefined;
+  /** The versions raised before the commit (`name@version`), of the packages that changed. */
+  readonly raised: readonly string[];
   /** Changed or new files the commit left out because they were not staged. */
   readonly left: readonly string[];
 }
@@ -31,12 +31,12 @@ function unstagedOf(shell: Shell, root: string, files: readonly string[]): strin
   if (files.length === 0) {
     return [];
   }
-  return lines(shell.capture('git', ['diff', '--name-only', '--', ...files], root));
+  return linesOf(shell.capture('git', ['diff', '--name-only', '--', ...files], root));
 }
 
 /** The staged files of `root`. */
 function stagedOf(shell: Shell, root: string): string[] {
-  return lines(shell.capture('git', ['diff', '--cached', '--name-only'], root));
+  return linesOf(shell.capture('git', ['diff', '--cached', '--name-only'], root));
 }
 
 /**
@@ -62,12 +62,14 @@ export function assertStaged(shell: Shell, root: string, files: readonly string[
 
 /**
  * Commits what is staged, nothing else: a version file whose only unstaged change is its version
- * (`leyyo bump`, or raised by hand) is staged with it; when the staged versions are not above
- * HEAD, the build number is raised and the version files are staged, unless one of them has
- * another unstaged change. A failed commit (the hook) restores the files it wrote. The files
- * left out are answered.
+ * (`leyyo bump`, or raised by hand) is staged with it. Packages version on their own: a package
+ * whose staged changes leave its version not above HEAD gets its build number raised (and the
+ * packages of the project whose ranges that leaves, `bump`), staged with package-lock.json,
+ * unless a version file has another unstaged change. A failed commit (the hook) restores the
+ * files it wrote. The files left out are answered.
  * @throws {DeveloperError} `leyyo.cli.commit.nothing`, `leyyo.cli.commit.no-message`,
- * `leyyo.cli.commit.unstaged`.
+ * `leyyo.cli.commit.unstaged`, `leyyo.cli.commit.versions` (an unchanged package with another
+ * version, a version that is no semver).
  */
 export function commit(shell: Shell, root: string, message: string): CommitResult {
   if (message.trim() === '') {
@@ -80,11 +82,11 @@ export function commit(shell: Shell, root: string, message: string): CommitResul
   if (fs.existsSync(path.join(root, 'package-lock.json'))) {
     versioned.push('package-lock.json');
   }
-  const raised = unstagedOf(shell, root, versioned).filter((file) =>
+  const byHand = unstagedOf(shell, root, versioned).filter((file) =>
     isVersionOnly(shell, root, file),
   );
-  if (raised.length > 0) {
-    shell.run('git', ['add', '--', ...raised], root);
+  if (byHand.length > 0) {
+    shell.run('git', ['add', '--', ...byHand], root);
   }
   if (stagedOf(shell, root).length === 0) {
     throw new DeveloperError('leyyo.cli.commit.nothing', `Nothing staged in ${root}`, {
@@ -94,16 +96,26 @@ export function commit(shell: Shell, root: string, message: string): CommitResul
       fix: 'Stage the files of this commit first (git add <files>), then commit again.',
     });
   }
-  let bumped: string | undefined;
+  const problems = guardProblems(shell, root, true);
+  const wrong = problems.filter((p) => p.kind !== 'not-raised');
+  if (wrong.length > 0) {
+    throw versionError(
+      root,
+      wrong.map((p) => `${p.file}: ${p.message}`),
+    );
+  }
+  let raised: string[] = [];
   const written = new Map<string, string>();
-  if (guardProblems(shell, root, true).length > 0) {
+  const toRaise = problems.map((p) => p.file);
+  if (toRaise.length > 0) {
     assertStaged(shell, root, versioned);
     for (const file of versioned) {
       written.set(file, fs.readFileSync(path.join(root, file), 'utf8'));
     }
-    bumped = bump(root, 'build').to;
-    shell.run('git', ['add', '--', ...versioned], root);
-    log.info('version raised', { version: bumped });
+    const result = bump(root, 'build', toRaise);
+    raised = result.raised.map((r) => `${r.name ?? r.file}@${r.to}`);
+    shell.run('git', ['add', '--', ...result.files], root);
+    log.info('version raised', { raised });
   }
   try {
     shell.run('git', ['commit', '-m', message], root);
@@ -118,7 +130,7 @@ export function commit(shell: Shell, root: string, message: string): CommitResul
     }
     throw e;
   }
-  return { bumped, left: changedOf(shell, root) };
+  return { raised, left: changedOf(shell, root) };
 }
 
 /** Whether the only unstaged change of a version file is its version (and the lock's entries). */
@@ -138,34 +150,23 @@ function isVersionOnly(shell: Shell, root: string, file: string): boolean {
   }
 }
 
-/** A package.json or package-lock.json without its versions: `version` and `packages.*.version`. */
-function withoutVersions(json: unknown): unknown {
-  if (typeof json !== 'object' || json === null) {
-    return json;
-  }
-  const rest: Record<string, unknown> = { ...(json as Record<string, unknown>) };
-  delete rest['version'];
-  const packages = rest['packages'];
-  if (typeof packages === 'object' && packages !== null) {
-    const stripped: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(packages)) {
-      stripped[key] = withoutVersions(entry);
-    }
-    rest['packages'] = stripped;
-  }
-  return rest;
+/** The error of versions that do not fit what changed, which commit cannot fix itself. */
+function versionError(root: string, problems: readonly string[]): DeveloperError {
+  return new DeveloperError(
+    'leyyo.cli.commit.versions',
+    `The versions do not fit what changed: ${problems.join('; ')}`,
+    {
+      root,
+      problems,
+      hint: 'Packages version on their own: commit raises the packages that changed, but it never puts back the version of a package that did not change, and it cannot read a version that is no semver.',
+      fix: 'Put back the version of an unchanged package (git checkout HEAD -- <file>), or stage a change of it; correct a version that is no semver; then commit again.',
+    },
+  );
 }
 
 /** The changed, staged or new files of `root`, as `git status` names them. */
 function changedOf(shell: Shell, root: string): string[] {
-  return lines(shell.capture('git', ['status', '--porcelain'], root)).map((l) => l.slice(3));
-}
-
-function lines(text: string): string[] {
-  return text
-    .split('\n')
-    .map((l) => l.trimEnd())
-    .filter((l) => l.trim() !== '');
+  return linesOf(shell.capture('git', ['status', '--porcelain'], root)).map((l) => l.slice(3));
 }
 
 /** Options of `publish`. */

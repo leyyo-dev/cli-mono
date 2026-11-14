@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { compareSemver } from './local/version.ts';
+import { compareSemver, satisfies } from './local/version.ts';
 import type { Shell } from './shell.ts';
 
 /** One published package of a project: a workspace, or a library inside an Angular workspace. */
@@ -47,7 +47,7 @@ export class Project {
   descendants: Project[] = [];
   /** Changed by the developer: uncommitted files or a staged message. */
   isChanged = false;
-  /** Uses a project that will be published. */
+  /** Uses a project that will be published; it publishes too when a new version leaves its ranges. */
   isAffected = false;
   /** The projects whose publish makes this one publish. */
   affectedBy: Project[] = [];
@@ -138,8 +138,25 @@ export class Project {
   }
 
   /**
-   * Sets the ranges of the given packages in every package.json of the project, e.g. after
-   * they were published; links inside a monorepo (`*`) stay.
+   * The ranges of the project that the given versions leave, as `name@version` (links inside a
+   * monorepo, `*`, never do).
+   */
+  leftBy(versions: ReadonlyMap<string, string>): string[] {
+    const left = new Set<string>();
+    for (const pkg of this._packages) {
+      for (const [name, version] of versions) {
+        const range = pkg.ranges[name];
+        if (range !== undefined && range !== '*' && !satisfies(version, range)) {
+          left.add(`${name}@${version}`);
+        }
+      }
+    }
+    return [...left];
+  }
+
+  /**
+   * Sets the range `^<version>` in every package.json of the project whose range the version
+   * leaves, e.g. after it was published; a range that holds it and links (`*`) stay.
    */
   useVersions(versions: ReadonlyMap<string, string>): void {
     for (const pkg of this._packages) {
@@ -150,7 +167,12 @@ export class Project {
         const ranges = json[kind] as Record<string, string> | undefined;
         for (const [name, version] of versions) {
           const current = ranges?.[name];
-          if (ranges !== undefined && current !== undefined && current !== '*') {
+          if (
+            ranges !== undefined &&
+            current !== undefined &&
+            current !== '*' &&
+            !satisfies(version, current)
+          ) {
             ranges[name] = `^${version}`;
             changed ||= current !== ranges[name];
           }

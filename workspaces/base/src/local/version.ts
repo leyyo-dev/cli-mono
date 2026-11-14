@@ -188,56 +188,226 @@ export function versionFiles(
   return ['package.json'];
 }
 
-/** What `bump` did. */
-export interface BumpResult {
+/** One version raised by `bump`. */
+export interface RaisedVersion {
+  /** The version file, relative to the root. */
+  readonly file: string;
+  /** The package's name. */
+  readonly name: string | undefined;
   readonly from: string;
   readonly to: string;
+}
+
+/** What `bump` did. */
+export interface BumpResult {
+  /** The versions raised: the ones asked for, then the packages whose ranges they left. */
+  readonly raised: readonly RaisedVersion[];
+  /** Every file written, package-lock.json included. */
   readonly files: readonly string[];
 }
 
+/** The kinds of dependencies whose ranges `bump` keeps in step. */
+const RANGE_KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
+
 /**
- * Raises the version of a project and aligns it: the highest version of its version files, raised
- * by `step`, goes into every one of them and into their entries of package-lock.json.
+ * Raises the versions of the given version files (all of them without a list), each from its own
+ * version by `step`; packages version on their own (leyyo rule `ver`). A package of the project
+ * whose range a raised version leaves gets the range `^<new>` and is raised too (the build
+ * number; a major of a peer gives a major), and so on. package-lock.json follows.
  * @throws {DeveloperError} `leyyo.cli.version.none` without a version,
  * `leyyo.cli.version.invalid` for one that is no semver.
  */
-export function bump(root: string, step: BumpStep = 'build'): BumpResult {
-  const versions = new Map<string, string>();
-  for (const file of versionFiles(root)) {
-    const version = readPackage(path.join(root, file))?.version;
-    if (typeof version === 'string') {
-      if (parseSemver(version) === undefined) {
-        throw invalid(version);
-      }
-      versions.set(file, version);
+export function bump(root: string, step: BumpStep = 'build', only?: readonly string[]): BumpResult {
+  const all = versionFiles(root);
+  const jsons = new Map<string, Record<string, unknown>>();
+  for (const file of all) {
+    const json = readPackage(path.join(root, file)) as Record<string, unknown> | undefined;
+    if (json !== undefined && typeof json['version'] === 'string') {
+      jsons.set(file, json);
     }
   }
-  if (versions.size === 0) {
+  if (jsons.size === 0) {
     throw new DeveloperError('leyyo.cli.version.none', `No version file in ${root}`, {
       root,
       hint: 'The version lives in the root package.json, in every workspace of a monorepo, or in the projects of an Angular library.',
       fix: 'Add "version": "0.1.0" to those package.json files (in a monorepo, list the workspaces in the root package.json).',
     });
   }
-  const from = [...versions.values()].reduce((a, b) => (compareSemver(b, a) > 0 ? b : a));
-  const to = nextVersion(from, step);
-  for (const file of versions.keys()) {
-    const full = path.join(root, file);
-    writeJson(full, { ...(readPackage(full) as object), version: to });
+  const raised: RaisedVersion[] = [];
+  const written = new Set<string>();
+  const raise = (file: string, by: BumpStep): void => {
+    const json = jsons.get(file);
+    if (json === undefined || raised.some((r) => r.file === file)) {
+      return;
+    }
+    const from = json['version'] as string;
+    if (parseSemver(from) === undefined) {
+      throw invalid(from);
+    }
+    const to = nextVersion(from, by);
+    json['version'] = to;
+    written.add(file);
+    raised.push({
+      file,
+      name: typeof json['name'] === 'string' ? json['name'] : undefined,
+      from,
+      to,
+    });
+  };
+  for (const file of only ?? [...jsons.keys()]) {
+    raise(file, step);
   }
+  // The packages of the project whose ranges a raised version leaves, until none is left; the
+  // array iterator also visits the versions raised while it runs.
+  for (const source of raised) {
+    if (source.name === undefined) {
+      continue;
+    }
+    const isMajor =
+      (parseSemver(source.to)?.numbers[0] ?? 0) > (parseSemver(source.from)?.numbers[0] ?? 0);
+    for (const [file, json] of jsons) {
+      for (const kind of RANGE_KINDS) {
+        const ranges = json[kind] as Record<string, string> | undefined;
+        const range = ranges?.[source.name];
+        if (
+          ranges === undefined ||
+          range === undefined ||
+          range === '*' ||
+          satisfies(source.to, range)
+        ) {
+          continue;
+        }
+        ranges[source.name] = `^${source.to}`;
+        written.add(file);
+        raise(file, kind === 'peerDependencies' && isMajor ? 'major' : 'build');
+      }
+    }
+  }
+  for (const file of written) {
+    writeJson(path.join(root, file), jsons.get(file));
+  }
+  const files = [...written];
   const lockFile = path.join(root, 'package-lock.json');
-  if (fs.existsSync(lockFile)) {
+  if (files.length > 0 && fs.existsSync(lockFile)) {
     const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as {
-      packages?: Record<string, { version?: string }>;
+      packages?: Record<string, Record<string, unknown>>;
     };
-    for (const file of versions.keys()) {
+    for (const file of files) {
       const dir = path.posix.dirname(file);
       const entry = lock.packages?.[dir === '.' ? '' : dir];
-      if (entry !== undefined && typeof entry.version === 'string') {
-        entry.version = to;
+      const json = jsons.get(file);
+      if (entry === undefined || json === undefined) {
+        continue;
+      }
+      if (typeof entry['version'] === 'string') {
+        entry['version'] = json['version'];
+      }
+      for (const kind of RANGE_KINDS) {
+        const ranges = entry[kind] as Record<string, string> | undefined;
+        for (const name of Object.keys(ranges ?? {})) {
+          const next = (json[kind] as Record<string, string> | undefined)?.[name];
+          if (ranges !== undefined && next !== undefined) {
+            ranges[name] = next;
+          }
+        }
       }
     }
     writeJson(lockFile, lock);
+    files.push('package-lock.json');
   }
-  return { from, to, files: [...versions.keys()] };
+  return { raised, files };
+}
+
+/**
+ * Whether `version` is in `range`: `*` (or empty, `x`), an exact version, `^`, `~` and `>=`
+ * ranges, as npm reads them (a pre-release only within its own `x.y.z`). Other ranges (tags,
+ * `||`, hyphens) never are, so they are raised.
+ */
+export function satisfies(version: string, range: string): boolean {
+  const text = range.trim();
+  if (text === '*' || text === '' || text === 'x') {
+    return true;
+  }
+  const match = /^(\^|~|>=)?\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(text);
+  const [v, floor] = [parseSemver(version), parseSemver(match?.[2] ?? '')];
+  if (match === null || v === undefined || floor === undefined) {
+    return false;
+  }
+  const base = match[2] ?? '';
+  if (compareSemver(version, base) < 0) {
+    return false;
+  }
+  const [major, minor, patch] = floor.numbers;
+  if (
+    v.pre.length > 0 &&
+    (floor.pre.length === 0 || v.numbers.join('.') !== floor.numbers.join('.'))
+  ) {
+    return false;
+  }
+  switch (match[1]) {
+    case undefined:
+      return compareSemver(version, base) === 0;
+    case '>=':
+      return true;
+    case '~':
+      return v.numbers[0] === major && v.numbers[1] === minor;
+    default:
+      if (major > 0) {
+        return v.numbers[0] === major;
+      }
+      if (minor > 0) {
+        return v.numbers[0] === 0 && v.numbers[1] === minor;
+      }
+      return v.numbers[0] === 0 && v.numbers[1] === 0 && v.numbers[2] === patch;
+  }
+}
+
+/** A package.json or package-lock.json without its versions: `version` and `packages.*.version`. */
+export function withoutVersions(json: unknown): unknown {
+  if (typeof json !== 'object' || json === null) {
+    return json;
+  }
+  const rest: Record<string, unknown> = { ...(json as Record<string, unknown>) };
+  delete rest['version'];
+  const packages = rest['packages'];
+  if (typeof packages === 'object' && packages !== null) {
+    const stripped: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(packages)) {
+      stripped[key] = withoutVersions(entry);
+    }
+    rest['packages'] = stripped;
+  }
+  return rest;
+}
+
+/**
+ * The version files whose package changed, of the changed files given (relative to the root): a
+ * file in the folder of a version file changes its package (the version file itself only when
+ * more than its version changed, `isVersionOnly`); a file of an Angular workspace outside its
+ * `projects/` changes all of its libraries; in a project of one package every file does.
+ * package-lock.json and the other files of a monorepo's root change none.
+ */
+export function changedPackages(
+  root: string,
+  files: readonly string[],
+  isVersionOnly: (file: string) => boolean,
+  all: readonly string[] = versionFiles(root),
+): string[] {
+  const changed = files.filter(
+    (f) => f !== 'package-lock.json' && !(all.includes(f) && isVersionOnly(f)),
+  );
+  return all.filter((file) => {
+    const dir = path.posix.dirname(file);
+    const ng = /^(?:(.*)\/)?projects\/[^/]+$/.exec(dir);
+    return changed.some((f) => {
+      if (dir === '.' || f.startsWith(`${dir}/`)) {
+        return true;
+      }
+      if (ng === null) {
+        return false;
+      }
+      const ngRoot = ng[1] === undefined ? '' : `${ng[1]}/`;
+      return f.startsWith(ngRoot) && !f.startsWith(`${ngRoot}projects/`);
+    });
+  });
 }

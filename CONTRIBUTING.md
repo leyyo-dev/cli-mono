@@ -27,6 +27,8 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 
 ## Before committing
 
-`npm run check` must pass. Every commit raises the version, the same in every workspace:
-`leyyo commit "<message>"` raises the build number when needed. The pre-commit hook
-(`leyyo guard`) refuses a commit whose version is not greater than the one in `HEAD`.
+`npm run check` must pass. Packages version on their own: every commit raises the version of
+each package it changes and leaves the others as they are. Stage the files (`git add`), then
+`leyyo commit "<message>"` raises the build number of the changed packages when needed. The
+pre-commit hook (`leyyo guard`) refuses a commit that leaves a changed package at its version in
+`HEAD` or moves the version of a package that did not change.

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { compareVersions } from '../project.ts';
 import type { Shell } from '../shell.ts';
 import { packageDirs } from './files.ts';
+import { satisfies } from './version.ts';
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
 type DependencyKind = (typeof KINDS)[number];
@@ -32,7 +32,7 @@ export interface DependencyInfo {
   readonly latest: string | undefined;
   /** A package of the project itself, linked inside it. */
   readonly isOwn: boolean;
-  /** A range of it is below the registry's version (`npm.2.1`). */
+  /** The registry's version is outside a range of it (a major, a minor on 0.x). */
   readonly isOutdated: boolean;
   /** More than one copy is installed (`one`). */
   readonly isDuplicate: boolean;
@@ -139,7 +139,7 @@ function latestOf(
 
 /**
  * The dependencies of the project in a scope (`@leyyo` by default): where they are named, with
- * which ranges, their installed copies and the registry's version, so ranges below it (`npm.2.1`)
+ * which ranges, their installed copies and the registry's version, so ranges it is outside of
  * and second copies (`one`) are found.
  */
 export function dependencyInfo(
@@ -171,8 +171,7 @@ export function dependencyInfo(
     const isOutdated =
       latest !== undefined &&
       named.some((u) => {
-        const minimum = minimumOf(u.range);
-        return minimum !== undefined && compareVersions(minimum, latest) < 0;
+        return minimumOf(u.range) !== undefined && !satisfies(latest, u.range);
       });
     const found = copies.get(name) ?? [];
     return {
@@ -188,8 +187,8 @@ export function dependencyInfo(
 }
 
 /**
- * Raises every range of the scope's packages that is below the registry's version to
- * `^<version>` (`npm.2.1`), in every package.json of the project; links (`*`) and the project's
+ * Raises every range of the scope's packages that the registry's version is outside of (a major,
+ * a minor on 0.x) to `^<version>`; a newer version inside a range is fine, in every package.json of the project; links (`*`) and the project's
  * own packages stay. Then runs `npm install`, unless `isInstall` is `false`. Answers the changes.
  */
 export function updateDependencies(
@@ -203,8 +202,7 @@ export function updateDependencies(
       continue;
     }
     for (const use of info.uses) {
-      const minimum = minimumOf(use.range);
-      if (minimum !== undefined && compareVersions(minimum, info.latest) < 0) {
+      if (minimumOf(use.range) !== undefined && !satisfies(info.latest, use.range)) {
         changes.push({ ...use, name: info.name, next: `^${info.latest}` });
       }
     }

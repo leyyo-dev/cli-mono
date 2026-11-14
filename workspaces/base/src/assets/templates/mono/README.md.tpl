@@ -2,7 +2,7 @@
 
 __DESCRIPTION__
 
-Workspaces (all share one version):
+Workspaces (each versions on its own):
 
 - `workspaces/base`: `__SCOPE__/__NAME__`, the base package (`x-be-component`).
 

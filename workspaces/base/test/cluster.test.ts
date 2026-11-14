@@ -26,6 +26,13 @@ const standard = () =>
     'zz-old': [{ name: 'old', version: '1.0.0' }],
   });
 
+/** Sets the version of a workspace by hand, e.g. a major that leaves the ranges of its users. */
+const setVersion = (pwd: string, workspace: string, version: string): void => {
+  const file = path.join(pwd, 'workspaces', workspace, 'package.json');
+  const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+  fs.writeFileSync(file, JSON.stringify({ ...json, version }));
+};
+
 const errorOf = (fn: () => unknown): unknown => {
   try {
     fn();
@@ -119,10 +126,11 @@ describe('[1.2] state', () => {
 });
 
 describe('[1.3] publish', () => {
-  it('[1.3.1] changed projects publish in order, users get the new ranges', async () => {
+  it('[1.3.1] changed projects publish in order, users whose ranges they leave follow', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
+    setVersion(pwd('core-mono'), 'core', '5.0.0');
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('call language');
     const summary = await cluster.publish();
@@ -132,12 +140,11 @@ describe('[1.3] publish', () => {
       '@leyyo/app-mono',
       '@leyyo/server-mono',
     ]);
-    expect(summary.published[0]?.version).toBe('4.1.31');
+    expect(summary.published[0]?.version).toBe('5.0.0');
     expect(shell.runs.filter((c) => c.startsWith('core-mono: '))).toEqual([
       'core-mono: npm install',
       'core-mono: npm run check',
-      // The files the publish wrote, then the raised version: never git add -A.
-      'core-mono: git add -- workspaces/core/package.json',
+      // The files the publish wrote, never git add -A; the version was raised by hand.
       'core-mono: git add -- workspaces/core/package.json',
       'core-mono: git commit -m call language',
       'core-mono: git push',
@@ -145,11 +152,11 @@ describe('[1.3] publish', () => {
       'core-mono: npm run build',
       'core-mono: npm publish ./workspaces/core --registry http://localhost:4873',
     ]);
-    expect(shell.runs).toContain('http-mono: git commit -m use @leyyo/core-mono@4.1.31');
+    expect(shell.runs).toContain('http-mono: git commit -m use @leyyo/core@5.0.0');
     const http = JSON.parse(
       fs.readFileSync(path.join(pwd('http-mono'), 'workspaces/http/package.json'), 'utf8'),
     ) as { version: string; peerDependencies: Record<string, string> };
-    expect(http.peerDependencies['@leyyo/core']).toBe('^4.1.31');
+    expect(http.peerDependencies['@leyyo/core']).toBe('^5.0.0');
     expect(http.version).toBe('4.1.4');
     expect(cluster.projectOf(pwd('core-mono')).staged).toBeUndefined();
   });
@@ -163,17 +170,18 @@ describe('[1.3] publish', () => {
     expect(shell.runs.filter((r) => r.includes('git commit'))).toEqual([]);
     cluster.projectOf(pwd('http-mono')).stage('retry delay');
     const summary = await cluster.publish({ registry: 'verdaccio' });
-    expect(summary.published.map((p) => p.project)).toEqual([
-      '@leyyo/http-mono',
-      '@leyyo/app-mono',
-    ]);
-    expect(shell.runs).toContain('app-mono: git commit -m use @leyyo/http-mono@4.1.4');
+    // http gets a build number, which stays in the range of app: app does not publish.
+    expect(summary.published.map((p) => p.project)).toEqual(['@leyyo/http-mono']);
+    expect(summary.published[0]?.version).toBe('4.1.4');
+    expect(summary.current).toEqual(['@leyyo/app-mono']);
+    expect(shell.runs.filter((r) => r.startsWith('app-mono: '))).toEqual([]);
   });
 
   it('[1.3.3] a failure skips the projects that use it; only limits the targets', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
+    setVersion(pwd('core-mono'), 'core', '5.0.0');
     shell.failing.add('http-mono');
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('call language');
@@ -204,6 +212,21 @@ describe('[1.3] publish', () => {
     });
     expect(shell.runs.filter((r) => r.includes('git commit') || r.includes('publish'))).toEqual([]);
     expect(JSON.stringify(cli.help('all'))).not.toContain('force');
+  });
+
+  it('[1.3.5] a build number stays in every range: only the changed project publishes', async () => {
+    const { pwd } = standard();
+    const shell = new FakeShell();
+    shell.dirty['core-mono'] = 1;
+    const cluster = Cluster.find(pwd('core-mono'), shell);
+    cluster.projectOf(pwd('core-mono')).stage('call language');
+    const summary = await cluster.publish();
+    expect(summary.published).toEqual([{ project: '@leyyo/core-mono', version: '4.1.31' }]);
+    expect(summary.current).toEqual(['@leyyo/http-mono', '@leyyo/app-mono', '@leyyo/server-mono']);
+    const http = JSON.parse(
+      fs.readFileSync(path.join(pwd('http-mono'), 'workspaces/http/package.json'), 'utf8'),
+    ) as { peerDependencies: Record<string, string> };
+    expect(http.peerDependencies['@leyyo/core']).toBe('^4.1.29');
   });
 });
 
@@ -283,6 +306,7 @@ describe('[1.4] commands', () => {
     }
     shell.failingEvery.clear();
     shell.dirty['core-mono'] = 1;
+    setVersion(pwd('core-mono'), 'core', '5.0.0');
     shell.failing.add('http-mono');
     await cli.one(['stage', 'call language'], pwd('core-mono'), shell);
     await expect(cli.all(['publish'], pwd('core-mono'), shell)).rejects.toMatchObject({

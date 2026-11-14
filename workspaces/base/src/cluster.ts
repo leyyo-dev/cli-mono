@@ -31,6 +31,8 @@ export interface PublishSummary {
   readonly failed: readonly { readonly project: string; readonly error: unknown }[];
   /** Not published because a project they use failed. */
   readonly skipped: readonly string[];
+  /** Not published: they use a published project, but its new versions stay in their ranges. */
+  readonly current: readonly string[];
 }
 
 /**
@@ -169,8 +171,8 @@ export class Cluster {
   }
 
   /**
-   * Publishes the changed projects and every project that uses them, in dependency order:
-   * the ranges of the packages just published are raised, then `npm install`, `npm run check`,
+   * Publishes the changed projects and the projects that use them whose ranges the new versions
+   * leave (a major, a minor on 0.x), in dependency order: those ranges become `^<version>`, then `npm install`, `npm run check`,
    * the package.json files and the lock are staged (a project where they hold a change nobody
    * staged fails), and `leyyo commit` commits what is staged with the staged message (or the
    * projects that made it publish; the build number is raised) and `leyyo publish` (push, test, build, publish what the registry lacks).
@@ -206,6 +208,7 @@ export class Cluster {
     const published: { project: string; version: string }[] = [];
     const failed: { project: string; error: unknown }[] = [];
     const skipped: string[] = [];
+    const current: string[] = [];
     const broken = new Set<Project>();
     for (const project of targets) {
       if (project.ancestors.some((a) => broken.has(a))) {
@@ -215,6 +218,11 @@ export class Cluster {
         continue;
       }
       try {
+        if (!project.isChanged && project.leftBy(versions).length === 0) {
+          current.push(project.name);
+          log.info('in range, not published', { project: project.name });
+          continue;
+        }
         await this._publishOne(project, registry, versions);
         const version = project.version ?? '';
         for (const pkg of project.packages) {
@@ -228,7 +236,7 @@ export class Cluster {
         log.error('publish failed', e, { project: project.name });
       }
     }
-    return { published, failed, skipped };
+    return { published, failed, skipped, current };
   }
 
   private async _publishOne(
@@ -247,11 +255,11 @@ export class Cluster {
       written.push('package-lock.json');
     }
     assertStaged(shell, pwd, written);
+    const message = this._messageOf(project, versions) ?? '';
     project.useVersions(versions);
     shell.run('npm', ['install'], pwd);
     shell.run('npm', ['run', 'check'], pwd);
     shell.run('git', ['add', '--', ...written], pwd);
-    const message = this._messageOf(project) ?? '';
     if (shell.capture('git', ['status', '--porcelain'], pwd) !== '') {
       commitProject(shell, pwd, message);
     }
@@ -261,18 +269,16 @@ export class Cluster {
   }
 
   /**
-   * The commit message of a project: its staged one, or the projects that made it publish
-   * (`use @leyyo/core-mono@4.1.31`); `undefined` when it has neither.
+   * The commit message of a project: its staged one, or the new versions that left its ranges
+   * (`use @leyyo/core@5.0.0`); `undefined` when it has neither.
    */
-  private _messageOf(project: Project): string | undefined {
+  private _messageOf(project: Project, versions: ReadonlyMap<string, string>): string | undefined {
     const staged = project.staged?.trim();
     if (staged !== undefined && staged !== '') {
       return staged;
     }
-    if (project.affectedBy.length === 0) {
-      return undefined;
-    }
-    return `use ${project.affectedBy.map((p) => `${p.name}@${p.version ?? ''}`).join(', ')}`;
+    const left = project.leftBy(versions);
+    return left.length === 0 ? undefined : `use ${left.join(', ')}`;
   }
 
   private _affect(source: Project, chain: Project[]): void {

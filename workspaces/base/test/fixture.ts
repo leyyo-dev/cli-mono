@@ -49,6 +49,15 @@ function changedFiles(pwd: string): string[] {
   return out;
 }
 
+/** The names of `count` changed files, in the first workspace of a project (so it changes). */
+function dirtyFiles(pwd: string, count: number): string[] {
+  const root = JSON.parse(fs.readFileSync(path.join(pwd, 'package.json'), 'utf8')) as {
+    workspaces?: string[];
+  };
+  const dir = root.workspaces?.[0] ?? '.';
+  return Array.from({ length: count }, (_, i) => path.posix.join(dir, `f${String(i)}`));
+}
+
 /** Writes a cluster of monorepos under a temp folder and answers its paths. */
 export function makeCluster(
   projects: Record<string, readonly FixturePackage[]>,
@@ -105,7 +114,7 @@ export class FakeShell implements Shell {
     if (command === 'git') {
       switch (first ?? '') {
         case 'status': {
-          const lines = Array.from({ length: this.dirty[name] ?? 0 }, (_, i) => ` M f${String(i)}`);
+          const lines = dirtyFiles(cwd, this.dirty[name] ?? 0).map((f) => ` M ${f}`);
           return [...lines, ...changedFiles(cwd).map((f) => ` M ${f}`)].join('\n');
         }
         case 'diff': {
@@ -113,8 +122,7 @@ export class FakeShell implements Shell {
           if (!rest.includes('--cached')) {
             return '';
           }
-          const lines = Array.from({ length: this.dirty[name] ?? 0 }, (_, i) => `f${String(i)}`);
-          return [...lines, ...changedFiles(cwd)].join('\n');
+          return [...dirtyFiles(cwd, this.dirty[name] ?? 0), ...changedFiles(cwd)].join('\n');
         }
         case 'rev-list':
           return rest.includes('--left-right') ? '0\t2' : '0';
