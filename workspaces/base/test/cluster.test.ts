@@ -136,8 +136,9 @@ describe('[1.3] publish', () => {
     expect(shell.runs.filter((c) => c.startsWith('core-mono: '))).toEqual([
       'core-mono: npm install',
       'core-mono: npm run check',
-      'core-mono: git add -A',
-      'core-mono: git add workspaces/core/package.json',
+      // The files the publish wrote, then the raised version: never git add -A.
+      'core-mono: git add -- workspaces/core/package.json',
+      'core-mono: git add -- workspaces/core/package.json',
       'core-mono: git commit -m call language',
       'core-mono: git push',
       'core-mono: npm test',

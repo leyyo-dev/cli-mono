@@ -18,68 +18,154 @@ export const DEFAULT_REGISTRIES: Readonly<Record<string, string>> = {
 /** The keywords of the published component types (leyyo rule `key`). */
 const COMPONENT_TYPES = ['x-be-component', 'x-nj-component', 'x-ng-component', 'x-js-component'];
 
-/** Options of `commit`. */
-export interface CommitOptions {
-  /** Commits only what is staged, without `git add -A`. */
-  readonly isStagedOnly?: boolean;
-}
-
 /** What `commit` did. */
 export interface CommitResult {
   /** The version raised before the commit, when it was not raised yet. */
   readonly bumped: string | undefined;
-  /** New files the commit added. */
-  readonly added: readonly string[];
+  /** Changed or new files the commit left out because they were not staged. */
+  readonly left: readonly string[];
+}
+
+/** The files of `root` whose working copy differs from their staged copy, of the given ones. */
+function unstagedOf(shell: Shell, root: string, files: readonly string[]): string[] {
+  if (files.length === 0) {
+    return [];
+  }
+  return lines(shell.capture('git', ['diff', '--name-only', '--', ...files], root));
+}
+
+/** The staged files of `root`. */
+function stagedOf(shell: Shell, root: string): string[] {
+  return lines(shell.capture('git', ['diff', '--cached', '--name-only'], root));
 }
 
 /**
- * Commits a project: stops without changes; adds every file (`git add -A`, the `.gitignore`
- * decides) unless only the staged ones go; raises the build number when the versions are not
- * above HEAD (and stages the version files); commits with the message. The hook checks again.
- * @throws {DeveloperError} `leyyo.cli.commit.nothing`, `leyyo.cli.commit.no-message`.
+ * Stops when a file that leyyo is about to write has a change that is not staged: staging the
+ * file after writing it would put that change, maybe another session's, into the commit.
+ * @throws {DeveloperError} `leyyo.cli.commit.unstaged`.
  */
-export function commit(
-  shell: Shell,
-  root: string,
-  message: string,
-  options: CommitOptions = {},
-): CommitResult {
+export function assertStaged(shell: Shell, root: string, files: readonly string[]): void {
+  const dirty = unstagedOf(shell, root, files);
+  if (dirty.length > 0) {
+    throw new DeveloperError(
+      'leyyo.cli.commit.unstaged',
+      `Files that leyyo writes have changes that are not staged: ${dirty.join(', ')}`,
+      {
+        root,
+        files: dirty,
+        hint: 'leyyo writes these files (the versions, the ranges, package-lock.json) and stages them; staging them now would also put a change into the commit that nobody staged, maybe the work of another session.',
+        fix: 'Stage the change if it belongs to this commit (git add <file>), or finish or set it aside first (git stash push <file>), then run the command again.',
+      },
+    );
+  }
+}
+
+/**
+ * Commits what is staged, nothing else: a version file whose only unstaged change is its version
+ * (`leyyo bump`, or raised by hand) is staged with it; when the staged versions are not above
+ * HEAD, the build number is raised and the version files are staged, unless one of them has
+ * another unstaged change. A failed commit (the hook) restores the files it wrote. The files
+ * left out are answered.
+ * @throws {DeveloperError} `leyyo.cli.commit.nothing`, `leyyo.cli.commit.no-message`,
+ * `leyyo.cli.commit.unstaged`.
+ */
+export function commit(shell: Shell, root: string, message: string): CommitResult {
   if (message.trim() === '') {
     throw new DeveloperError('leyyo.cli.commit.no-message', 'A commit needs a message', {
       hint: 'leyyo commit takes the message from its words, -m, or the one staged with leyyo stage; none was given.',
       fix: 'Give a message: leyyo commit "fix the retry delay", or stage one first with leyyo stage "<message>".',
     });
   }
-  const status = shell.capture('git', ['status', '--porcelain'], root);
-  if (status === '') {
-    throw new DeveloperError('leyyo.cli.commit.nothing', `Nothing to commit in ${root}`, {
+  const versioned = [...versionFiles(root)];
+  if (fs.existsSync(path.join(root, 'package-lock.json'))) {
+    versioned.push('package-lock.json');
+  }
+  const raised = unstagedOf(shell, root, versioned).filter((file) =>
+    isVersionOnly(shell, root, file),
+  );
+  if (raised.length > 0) {
+    shell.run('git', ['add', '--', ...raised], root);
+  }
+  if (stagedOf(shell, root).length === 0) {
+    throw new DeveloperError('leyyo.cli.commit.nothing', `Nothing staged in ${root}`, {
       root,
-      hint: 'git status shows no changed or new file, so there is nothing for a commit to hold.',
-      fix: 'Change a file first, or check that the files you expect are not ignored by .gitignore.',
+      left: changedOf(shell, root),
+      hint: 'leyyo commit commits only what is staged, so a change of another session is never swept in; nothing is staged now.',
+      fix: 'Stage the files of this commit first (git add <files>), then commit again.',
     });
   }
-  const added = status
-    .split('\n')
-    .filter((line) => line.startsWith('??'))
-    .map((line) => line.slice(3));
-  if (options.isStagedOnly !== true) {
-    for (const file of added) {
-      log.info('new file', { file });
-    }
-    shell.run('git', ['add', '-A'], root);
-  }
   let bumped: string | undefined;
-  if (guardProblems(shell, root, false).length > 0) {
-    bumped = bump(root, 'build').to;
-    const files = [...versionFiles(root)];
-    if (fs.existsSync(path.join(root, 'package-lock.json'))) {
-      files.push('package-lock.json');
+  const written = new Map<string, string>();
+  if (guardProblems(shell, root, true).length > 0) {
+    assertStaged(shell, root, versioned);
+    for (const file of versioned) {
+      written.set(file, fs.readFileSync(path.join(root, file), 'utf8'));
     }
-    shell.run('git', ['add', ...files], root);
+    bumped = bump(root, 'build').to;
+    shell.run('git', ['add', '--', ...versioned], root);
     log.info('version raised', { version: bumped });
   }
-  shell.run('git', ['commit', '-m', message], root);
-  return { bumped, added: options.isStagedOnly === true ? [] : added };
+  try {
+    shell.run('git', ['commit', '-m', message], root);
+  } catch (e) {
+    // The files were staged as they were on disk, so writing them back and staging them again
+    // restores the index too.
+    for (const [file, text] of written) {
+      fs.writeFileSync(path.join(root, file), text);
+    }
+    if (written.size > 0) {
+      shell.run('git', ['add', '--', ...written.keys()], root);
+    }
+    throw e;
+  }
+  return { bumped, left: changedOf(shell, root) };
+}
+
+/** Whether the only unstaged change of a version file is its version (and the lock's entries). */
+function isVersionOnly(shell: Shell, root: string, file: string): boolean {
+  const staged = tryGit(shell, root, 'show', `:${file}`);
+  const full = path.join(root, file);
+  if (staged === undefined || !fs.existsSync(full)) {
+    return false;
+  }
+  try {
+    return (
+      JSON.stringify(withoutVersions(JSON.parse(staged))) ===
+      JSON.stringify(withoutVersions(JSON.parse(fs.readFileSync(full, 'utf8'))))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** A package.json or package-lock.json without its versions: `version` and `packages.*.version`. */
+function withoutVersions(json: unknown): unknown {
+  if (typeof json !== 'object' || json === null) {
+    return json;
+  }
+  const rest: Record<string, unknown> = { ...(json as Record<string, unknown>) };
+  delete rest['version'];
+  const packages = rest['packages'];
+  if (typeof packages === 'object' && packages !== null) {
+    const stripped: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(packages)) {
+      stripped[key] = withoutVersions(entry);
+    }
+    rest['packages'] = stripped;
+  }
+  return rest;
+}
+
+/** The changed, staged or new files of `root`, as `git status` names them. */
+function changedOf(shell: Shell, root: string): string[] {
+  return lines(shell.capture('git', ['status', '--porcelain'], root)).map((l) => l.slice(3));
+}
+
+function lines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim() !== '');
 }
 
 /** Options of `publish`. */
@@ -207,11 +293,11 @@ export async function publish(
     if (options.message === undefined) {
       throw new DeveloperError(
         'leyyo.cli.publish.changes',
-        'There are changes; give a message (leyyo publish -m "<message>") or commit them',
+        'There are changes; stage them and give a message (leyyo publish -m "<message>"), or commit them',
         {
           files: changes.split('\n'),
           hint: 'A package is published only from a pushed commit, so the working tree must be clean.',
-          fix: 'Commit them first (leyyo commit "<message>"), or let publish commit them: leyyo publish -m "<message>".',
+          fix: 'Stage the files of the commit (git add <files>) and commit them (leyyo commit "<message>"), or let publish commit what is staged: leyyo publish -m "<message>".',
         },
       );
     }

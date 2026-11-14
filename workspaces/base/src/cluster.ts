@@ -3,7 +3,11 @@ import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
 import { parseClusterFile, type ClusterFileDto } from './cluster-file.ts';
 import { Project } from './project.ts';
-import { commit as commitProject, publish as publishProject } from './local/release.ts';
+import {
+  assertStaged,
+  commit as commitProject,
+  publish as publishProject,
+} from './local/release.ts';
 import { nodeShell, type Shell } from './shell.ts';
 
 const log = logger.named('leyyo.cli.Cluster');
@@ -167,8 +171,9 @@ export class Cluster {
   /**
    * Publishes the changed projects and every project that uses them, in dependency order:
    * the ranges of the packages just published are raised, then `npm install`, `npm run check`,
-   * `leyyo commit` with the staged message (or the projects that made it publish; the build
-   * number is raised) and `leyyo publish` (push, test, build, publish what the registry lacks).
+   * the package.json files and the lock are staged (a project where they hold a change nobody
+   * staged fails), and `leyyo commit` commits what is staged with the staged message (or the
+   * projects that made it publish; the build number is raised) and `leyyo publish` (push, test, build, publish what the registry lacks).
    * A project that fails stops the projects that use it; the others go on.
    * @throws {DeveloperError} `leyyo.cli.publish.not-staged` when a changed project has no
    * staged message: every changed project gives its own.
@@ -233,9 +238,19 @@ export class Cluster {
   ): Promise<void> {
     const { shell } = this;
     const pwd = project.pwd;
+    // The files the publish writes: the ranges and the lock. They are staged after writing, so
+    // a change nobody staged must not be in them.
+    const written = project.packages.map((p) =>
+      path.relative(pwd, path.join(p.dir, 'package.json')).split(path.sep).join('/'),
+    );
+    if (fs.existsSync(path.join(pwd, 'package-lock.json'))) {
+      written.push('package-lock.json');
+    }
+    assertStaged(shell, pwd, written);
     project.useVersions(versions);
     shell.run('npm', ['install'], pwd);
     shell.run('npm', ['run', 'check'], pwd);
+    shell.run('git', ['add', '--', ...written], pwd);
     const message = this._messageOf(project) ?? '';
     if (shell.capture('git', ['status', '--porcelain'], pwd) !== '') {
       commitProject(shell, pwd, message);

@@ -147,30 +147,30 @@ describe('[3.2] commit and guard', () => {
     ).toEqual([expect.stringContaining('the workspaces must share one version')]);
   });
 
-  it('[3.2.2] commit adds everything, raises the build number and commits', () => {
+  it('[3.2.2] commit commits what is staged, raises the build number and leaves the rest', () => {
     const root = makeRepo();
     write(path.join(root, 'new.txt'), 'hello');
+    write(path.join(root, 'other.txt'), 'not mine');
+    git(root, 'add', 'new.txt');
     const result = commit(nodeShell, root, 'add a file');
-    expect(result).toEqual({ bumped: '1.2.4', added: ['new.txt'] });
+    expect(result).toEqual({ bumped: '1.2.4', left: ['other.txt'] });
     expect(git(root, 'log', '-1', '--format=%s')).toBe('add a file');
-    expect(git(root, 'status', '--porcelain')).toBe('');
+    expect(git(root, 'status', '--porcelain')).toBe('?? other.txt');
     expect(git(root, 'show', 'HEAD:workspaces/b/package.json')).toContain('1.2.4');
+    expect(git(root, 'show', 'HEAD:package-lock.json')).toContain('1.2.4');
     expect((errorOf(() => commit(nodeShell, root, 'again')) as DeveloperError).code).toBe(
       'leyyo.cli.commit.nothing',
     );
     expect((errorOf(() => commit(nodeShell, root, ' ')) as DeveloperError).code).toBe(
       'leyyo.cli.commit.no-message',
     );
-    write(path.join(root, 'a.txt'), 'a');
-    write(path.join(root, 'b.txt'), 'b');
-    git(root, 'add', 'a.txt');
-    bump(root);
-    git(root, 'add', '-A', 'workspaces', 'package-lock.json');
-    expect(commit(nodeShell, root, 'only a', { isStagedOnly: true })).toEqual({
+    // A version raised by leyyo bump (not staged) is staged with the commit, and kept.
+    bump(root, 'minor');
+    expect(commit(nodeShell, root, 'minor step')).toEqual({
       bumped: undefined,
-      added: [],
+      left: ['other.txt'],
     });
-    expect(git(root, 'status', '--porcelain')).toBe('?? b.txt');
+    expect(git(root, 'show', 'HEAD:workspaces/a/package.json')).toContain('1.3.0');
   });
 
   it('[3.2.3] the hook is installed; a tree that is not pushed is not clean', () => {
@@ -217,6 +217,28 @@ describe('[3.2] commit and guard', () => {
         }) as DeveloperError
       ).code,
     ).toBe('leyyo.cli.clean.not-pushed');
+  });
+
+  it('[3.2.4] a version file with a change nobody staged stops the commit; a failed commit restores', () => {
+    const root = makeRepo();
+    write(path.join(root, 'x.txt'), 'x');
+    git(root, 'add', 'x.txt');
+    // Another session added a dependency to workspace a and did not stage it.
+    const file = path.join(root, 'workspaces/a/package.json');
+    const theirs = { name: '@leyyo/demo-a', version: '1.2.3', dependencies: { lodash: '^4' } };
+    write(file, theirs);
+    expect((errorOf(() => commit(nodeShell, root, 'mine')) as DeveloperError).code).toBe(
+      'leyyo.cli.commit.unstaged',
+    );
+    expect(read(file)).toEqual(theirs);
+    expect(git(root, 'log', '-1', '--format=%s')).toBe('first');
+    git(root, 'checkout', '--', 'workspaces/a/package.json');
+    // A hook that refuses the commit: the versions and the index are as they were.
+    write(path.join(root, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n');
+    fs.chmodSync(path.join(root, '.git/hooks/pre-commit'), 0o755);
+    expect(() => commit(nodeShell, root, 'refused')).toThrow();
+    expect(read(file).version).toBe('1.2.3');
+    expect(git(root, 'diff', '--cached', '--name-only')).toBe('x.txt');
   });
 });
 
@@ -312,6 +334,7 @@ describe('[3.4] publish', () => {
     await cli.one(['banner'], root);
     await cli.one(['minify'], root);
     write(path.join(root, '.git/leyyo-staged'), 'from stage\n');
+    git(root, 'add', '-A');
     await cli.one(['commit'], root);
     expect(git(root, 'log', '-1', '--format=%s')).toBe('from stage');
     bump(root);

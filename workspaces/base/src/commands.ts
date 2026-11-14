@@ -47,7 +47,6 @@ interface Parsed {
   readonly words: readonly string[];
   readonly registry: string | undefined;
   readonly message: string | undefined;
-  readonly isStagedOnly: boolean;
   readonly isDryRun: boolean;
   readonly isMinified: boolean;
   /** The flags with a value (`--parent conflict`, `-w base`) and the other flags of `generate`. */
@@ -295,18 +294,21 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   commit: {
     description:
-      'Commits everything (git add -A) with a message, raising the build number when needed: leyyo commit "<message>" [--staged]',
+      'Commits what is staged with a message, raising the build number when needed: leyyo commit "<message>"',
     run: (ctx, parsed) => {
       const root = ctx.root;
       const message = (parsed.message ?? parsed.words.join(' ')).trim() || stagedMessage(root);
-      const result = commit(ctx.shell, root, message ?? '', { isStagedOnly: parsed.isStagedOnly });
+      const result = commit(ctx.shell, root, message ?? '');
       clearStaged(root);
       log.info('committed', { message, bumped: result.bumped });
+      if (result.left.length > 0) {
+        log.info('not staged, left out', { files: result.left });
+      }
     },
   },
   publish: {
     description:
-      'Commits (with -m) and pushes, then tests, builds and publishes what the registry lacks: [--registry k] [-m "<message>"] [--minify] [--dry-run]',
+      'Commits what is staged (with -m) and pushes, then tests, builds and publishes what the registry lacks: [--registry k] [-m "<message>"] [--minify] [--dry-run]',
     run: async (ctx, parsed) => {
       const root = ctx.root;
       const message = parsed.message ?? stagedMessage(root);
@@ -889,7 +891,6 @@ class CliImpl implements Cli {
       words: rest,
       registry,
       message,
-      isStagedOnly: flags.has('--staged'),
       isDryRun: flags.has('--dry-run'),
       isMinified: flags.has('--minify'),
       flags: values,

@@ -108,6 +108,14 @@ export class FakeShell implements Shell {
           const lines = Array.from({ length: this.dirty[name] ?? 0 }, (_, i) => ` M f${String(i)}`);
           return [...lines, ...changedFiles(cwd).map((f) => ` M ${f}`)].join('\n');
         }
+        case 'diff': {
+          // Everything changed counts as staged; nothing is left unstaged.
+          if (!rest.includes('--cached')) {
+            return '';
+          }
+          const lines = Array.from({ length: this.dirty[name] ?? 0 }, (_, i) => `f${String(i)}`);
+          return [...lines, ...changedFiles(cwd)].join('\n');
+        }
         case 'rev-list':
           return rest.includes('--left-right') ? '0\t2' : '0';
         case 'show': {

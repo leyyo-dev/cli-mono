@@ -37,7 +37,6 @@ export {
   DEFAULT_REGISTRIES,
   publish,
   publishTargets,
-  type CommitOptions,
   type CommitResult,
   type PublishLocalOptions,
   type PublishTarget,
