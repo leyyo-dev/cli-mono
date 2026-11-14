@@ -22,10 +22,11 @@
   },
   "type": "module",
   "workspaces": [
-    "workspaces/build",
     "workspaces/base",
+    "workspaces/build",
     "workspaces/runner",
-    "workspaces/create"
+    "workspaces/create",
+    "workspaces/create-leyyo"
   ],
   "engines": {
     "node": ">=26"

@@ -1,10 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { readManifest } from './extract.ts';
-import { unfilledFields } from './fill.ts';
-
-/** The file of the manifest in a package: `dist/leyyo.manifest.json` (`cli.3.5`). */
-export const MANIFEST_FILE = path.join('dist', 'leyyo.manifest.json');
+import { MANIFEST_FILE, readManifest, unfilledFields } from '@leyyo/cli';
 
 /** Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`; answers the file. */
 export function writeManifest(dir: string): string {

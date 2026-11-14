@@ -1,16 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
+import { dependencyManifests } from './manifest/deps.ts';
+import { readManifest } from './manifest/extract.ts';
 import {
-  dependencyManifests,
   emptyNoteOf,
   LIST_WORDS,
   listOf,
-  readManifest,
   renderListing,
   type ListingFormat,
-  type Manifest,
-} from '@leyyo/build';
+} from './manifest/listing.ts';
+import type { Manifest } from './manifest/manifest.ts';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
 import { Workspace } from './generate/workspace.ts';
@@ -47,7 +47,6 @@ interface Parsed {
   readonly words: readonly string[];
   readonly registry: string | undefined;
   readonly message: string | undefined;
-  readonly force: boolean;
   readonly isStagedOnly: boolean;
   readonly isDryRun: boolean;
   readonly isMinified: boolean;
@@ -736,7 +735,6 @@ const ALL: Readonly<Record<string, Command>> = {
     run: async (ctx, parsed) => {
       report(
         await ctx.cluster.publish({
-          force: parsed.force,
           ...(parsed.registry === undefined ? {} : { registry: parsed.registry }),
           ...(parsed.words.length === 0 ? {} : { only: parsed.words }),
         }),
@@ -891,7 +889,6 @@ class CliImpl implements Cli {
       words: rest,
       registry,
       message,
-      force: flags.has('--force'),
       isStagedOnly: flags.has('--staged'),
       isDryRun: flags.has('--dry-run'),
       isMinified: flags.has('--minify'),

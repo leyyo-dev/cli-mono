@@ -3,7 +3,9 @@ import path from 'node:path';
 import type { ManifestProblem } from './checks.ts';
 import { readManifest } from './extract.ts';
 import type { Manifest } from './manifest.ts';
-import { MANIFEST_FILE } from './write.ts';
+
+/** The file of the manifest in a package: `dist/leyyo.manifest.json` (`cli.3.5`). */
+export const MANIFEST_FILE = path.join('dist', 'leyyo.manifest.json');
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'];
 

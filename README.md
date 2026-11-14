@@ -26,12 +26,13 @@ run in all of them, and the cascade publish that raises the users of a published
 builds on `@leyyo/core` (logging, errors, DTOs) from the registry. All workspaces share one
 version.
 
-| Workspace | Folder              | Package             | What it is                                                         |
-| --------- | ------------------- | ------------------- | ------------------------------------------------------------------ |
-| build     | `workspaces/build`  | `@leyyo/build`      | the static manifest of a package (ts-morph): listings and checks   |
-| base      | `workspaces/base`   | `@leyyo/cli`        | the engine: cluster, projects, graph, publish, commands            |
-| runner    | `workspaces/runner` | `@leyyo/cli-runner` | the `leyyo` and `leyyo-all` commands                               |
-| create    | `workspaces/create` | `@leyyo/create`     | `npm create @leyyo <name>`: `leyyo new` without installing the CLI |
+| Workspace    | Folder                    | Package             | What it is                                                         |
+| ------------ | ------------------------- | ------------------- | ------------------------------------------------------------------ |
+| build        | `workspaces/build`        | `@leyyo/build`      | the static manifest of a package (ts-morph): listings and checks   |
+| base         | `workspaces/base`         | `@leyyo/cli`        | the engine: cluster, projects, graph, publish, commands            |
+| runner       | `workspaces/runner`       | `@leyyo/cli-runner` | the `leyyo` and `leyyo-all` commands                               |
+| create       | `workspaces/create`       | `@leyyo/create`     | `npm create @leyyo <name>`: `leyyo new` without installing the CLI |
+| create-leyyo | `workspaces/create-leyyo` | `create-leyyo`      | `npm create leyyo <name>`: the same, unscoped                      |
 
 ## Commands
 

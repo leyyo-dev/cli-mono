@@ -4,7 +4,8 @@ import path from 'node:path';
 import { Writable } from 'node:stream';
 import { parseType } from '@leyyo/core';
 import { describe, expect, it } from 'vitest';
-import { fillTypes, narrowsType, runBuild, unfilledFields, type Manifest } from '@leyyo/build';
+import { runBuild } from '@leyyo/build';
+import { fillTypes, narrowsType, unfilledFields, type Manifest } from '@leyyo/cli';
 
 /** A package `@acme/sales` (FQN prefix `com.acme.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {

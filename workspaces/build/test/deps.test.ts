@@ -3,14 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import {
-  crossProblems,
-  dependencyManifests,
-  readManifest,
-  runBuild,
-  writeManifest,
-  type Manifest,
-} from '@leyyo/build';
+import { runBuild, writeManifest } from '@leyyo/build';
+import { crossProblems, dependencyManifests, readManifest, type Manifest } from '@leyyo/cli';
 
 const write = (file: string, data: unknown): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });

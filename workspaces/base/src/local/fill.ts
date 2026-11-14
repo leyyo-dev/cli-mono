@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { dependencyManifests, fillTypes, type FillOptions, type FillResult } from '@leyyo/build';
+import { dependencyManifests } from '../manifest/deps.ts';
+import { fillTypes, type FillOptions, type FillResult } from '../manifest/fill.ts';
 import type { Shell } from '../shell.ts';
 
 /** What `leyyo fill` did, or would do, in one package. */

@@ -15,11 +15,6 @@ export const CLUSTER_FILE = 'cluster.yaml';
 export interface PublishOptions {
   /** The registry key; the cluster's default when left out. Runs `npm run publish:<key>`. */
   readonly registry?: string;
-  /**
-   * Publishes changed projects without a staged message too, when a message can be made for
-   * them (the projects they were affected by); a changed project with nothing to say is refused.
-   */
-  readonly force?: boolean;
   /** Only these projects (and what they make publish), by name; all changed ones by default. */
   readonly only?: readonly string[];
 }
@@ -176,7 +171,7 @@ export class Cluster {
    * number is raised) and `leyyo publish` (push, test, build, publish what the registry lacks).
    * A project that fails stops the projects that use it; the others go on.
    * @throws {DeveloperError} `leyyo.cli.publish.not-staged` when a changed project has no
-   * staged message and `force` is not set.
+   * staged message: every changed project gives its own.
    */
   async publish(options: PublishOptions = {}): Promise<PublishSummary> {
     const registry = options.registry ?? this.file.registry.default;
@@ -191,25 +186,13 @@ export class Cluster {
       );
     }
     const unstaged = targets.filter((p) => p.isChanged && p.staged === undefined);
-    if (options.force !== true && unstaged.length > 0) {
+    if (unstaged.length > 0) {
       throw new DeveloperError(
         'leyyo.cli.publish.not-staged',
-        'Changed projects need a staged message (leyyo stage "<message>"), or --force',
+        'Changed projects need a staged message (leyyo stage "<message>")',
         {
           projects: unstaged.map((p) => p.name),
-          hint: 'Publishing commits every changed project with its staged message; a changed project without one has no message.',
-          fix: 'In each listed project run leyyo stage "<message>", then publish again; or run leyyo-all publish --force to commit them with a generated message.',
-        },
-      );
-    }
-    const silent = targets.filter((p) => this._messageOf(p) === undefined);
-    if (silent.length > 0) {
-      throw new DeveloperError(
-        'leyyo.cli.publish.no-message',
-        'Changed projects have no staged message and nothing to make one from',
-        {
-          projects: silent.map((p) => p.name),
-          hint: 'A commit message is made only for a project that publishes because a project it uses did; a changed project needs its own, even with --force.',
+          hint: 'Publishing commits every changed project with its own staged message; only a project that publishes because a project it uses did gets a made one (use ...).',
           fix: 'In each listed project run leyyo stage "<message>", then publish again.',
         },
       );

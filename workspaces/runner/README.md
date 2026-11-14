@@ -62,7 +62,7 @@ Install it once per machine: `npm i -g @leyyo/cli-runner`. Nothing a CI runs (`n
 | `graph`                                                        | what each project uses, in publish order                                               |
 | `pull`, `install`, `check`, `lint`, `format`, `test`, `doctor` | the command in every project, one after another; exits with 1 when any project failed  |
 | `clear-dist` / `clear-nm`                                      | deletes `dist/` / `node_modules/` everywhere                                           |
-| `publish [--force] [--registry k] [names...]`                  | the cascade publish of `@leyyo/cli`; exits with 1 when a project failed or was skipped |
+| `publish [--registry k] [names...]`                            | the cascade publish of `@leyyo/cli`; exits with 1 when a project failed or was skipped |
 
 `help` lists the commands. Publishing to npm (`--registry npm`) is the developer's own call.
 

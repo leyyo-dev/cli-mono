@@ -46,13 +46,12 @@ registry:
 - A project is changed when git has uncommitted files or a message is staged for it
   (`project.stage(message)`, kept in `.git/leyyo-staged`, never committed); every project that
   uses a changed one is affected.
-- `cluster.publish({ registry, force, only })` publishes the changed and affected projects in
+- `cluster.publish({ registry, only })` publishes the changed and affected projects in
   order: the ranges of the packages just published are raised (`^<version>`, links `*` stay),
   then `npm install`, `npm run version:bump`, `npm run check`, a commit with the staged message
   (or `use <projects>`), `git push` and `npm run publish:<registry>`. A changed project without
-  a staged message stops it (`leyyo.cli.publish.not-staged`) unless `force`; with `force` a
-  changed project still needs a message, since nothing makes one for it
-  (`leyyo.cli.publish.no-message`); a project that fails skips the projects using it.
+  a staged message stops it (`leyyo.cli.publish.not-staged`): every changed project gives its own
+  message, nothing bypasses it; a project that fails skips the projects using it.
 - `cli.one(args, pwd)` and `cli.all(args, pwd)` are the commands of `@leyyo/cli-runner`. A
   `leyyo-all` command that fails in any project (and a publish with a failed or skipped project)
   throws `CliCommandError` naming them, so `leyyo-all` exits with 1.

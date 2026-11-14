@@ -1,15 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  crossProblems,
-  decoratorProblems,
-  dependencyManifests,
-  fillTypes,
-  manifestProblems,
-  readManifest,
-  type Manifest,
-} from '@leyyo/build';
+import { manifestProblems } from '../manifest/checks.ts';
+import { decoratorProblems } from '../manifest/decorators.ts';
+import { crossProblems, dependencyManifests } from '../manifest/deps.ts';
+import { readManifest } from '../manifest/extract.ts';
+import { fillTypes } from '../manifest/fill.ts';
+import type { Manifest } from '../manifest/manifest.ts';
 import { writeBanner } from './files.ts';
 
 /** A rule a project breaks, found by `doctor`. */

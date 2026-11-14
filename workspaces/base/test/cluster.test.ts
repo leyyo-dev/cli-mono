@@ -153,16 +153,12 @@ describe('[1.3] publish', () => {
     expect(cluster.projectOf(pwd('core-mono')).staged).toBeUndefined();
   });
 
-  it('[1.3.2] an unstaged change stops the publish unless forced', async () => {
+  it('[1.3.2] an unstaged change stops the publish', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['http-mono'] = 1;
     const cluster = Cluster.find(pwd('core-mono'), shell);
     await expect(cluster.publish()).rejects.toMatchObject({ code: 'leyyo.cli.publish.not-staged' });
-    // Forced, a changed project still needs a message: nothing makes one for it.
-    await expect(cluster.publish({ force: true, registry: 'verdaccio' })).rejects.toMatchObject({
-      code: 'leyyo.cli.publish.no-message',
-    });
     expect(shell.runs.filter((r) => r.includes('git commit'))).toEqual([]);
     cluster.projectOf(pwd('http-mono')).stage('retry delay');
     const summary = await cluster.publish({ registry: 'verdaccio' });
@@ -193,6 +189,20 @@ describe('[1.3] publish', () => {
     cluster.projectOf(pwd('http-mono')).stage('retry delay');
     const only = await cluster.publish({ only: ['@leyyo/server-mono'] });
     expect(only.published.map((p) => p.project)).toEqual(['@leyyo/server-mono']);
+  });
+
+  it('[1.3.4] there is no --force: a changed project without its own message never publishes', async () => {
+    const { pwd } = standard();
+    const shell = new FakeShell();
+    shell.dirty['http-mono'] = 1;
+    await expect(
+      cli.all(['publish', '--force', '--registry', 'verdaccio'], pwd('core-mono'), shell),
+    ).rejects.toMatchObject({
+      code: 'leyyo.cli.publish.not-staged',
+      params: { projects: ['@leyyo/http-mono'] },
+    });
+    expect(shell.runs.filter((r) => r.includes('git commit') || r.includes('publish'))).toEqual([]);
+    expect(JSON.stringify(cli.help('all'))).not.toContain('force');
   });
 });
 
