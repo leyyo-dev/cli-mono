@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { logger, packageGuard, type DeveloperError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { run } from '@leyyo/cli-runner';
 import { makeCluster } from '../../base/test/fixture.ts';
 
@@ -36,10 +37,7 @@ describe('[2.1] one copy per process', () => {
     vi.resetModules();
     packageGuard.$testReset('@leyyo/core');
     packageGuard.$testReset('@leyyo/cli');
-    const error = await import('@leyyo/cli-runner').then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(import('@leyyo/cli-runner'));
     expect((error as DeveloperError).code).toBe('leyyo.core.package.duplicate');
     expect((error as DeveloperError).params['packageName']).toBe('@leyyo/cli-runner');
   });

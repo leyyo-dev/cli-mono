@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
+import { testKit } from '@leyyo/test';
 import { runBuild, writeManifest } from '@leyyo/build';
 import type { Manifest } from '@leyyo/cli-manifest';
 
@@ -19,7 +19,7 @@ const ERROR = (name: string, fqn: string): string =>
  * manifest) and the `lib` workspace.
  */
 function makeRepo(): { readonly root: string; readonly app: string } {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-deps-'));
+  const root = testKit.tempFolder({}).path;
   const app = path.join(root, 'workspaces/app');
   const lib = path.join(root, 'workspaces/lib');
   write(path.join(app, 'package.json'), {

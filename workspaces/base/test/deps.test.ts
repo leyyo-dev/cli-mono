@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { logger } from '@leyyo/core';
+import { testKit } from '@leyyo/test';
 import { cli, dependencyInfo, updateDependencies } from '@leyyo/cli';
 import { RegistryShell } from './fixture.ts';
 
@@ -20,7 +20,7 @@ const write = (file: string, data: unknown): void => {
  * `@leyyo/core` and `@leyyo/server`; `@leyyo/core` is installed twice (hoisted and nested).
  */
 function makeRepo(): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-deps-'));
+  const root = testKit.tempFolder({}).path;
   write(path.join(root, 'package.json'), {
     name: 'acme-mono',
     private: true,

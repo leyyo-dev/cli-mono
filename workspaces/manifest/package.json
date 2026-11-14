@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-manifest",
-  "version": "4.1.57",
+  "version": "4.1.58",
   "description": "The static manifest reader of a Leyyo package (ts-morph): its classes, definitions, errors, literals, config and routes, the listings, the build-time checks and the types of empty @Field()s",
   "keywords": [
     "leyyo",
@@ -57,7 +57,11 @@
     "@leyyo/core": "^4.1.220"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.220"
+    "@leyyo/core": "^4.1.221",
+    "@leyyo/http": "^4.1.34",
+    "@leyyo/server": "^4.1.65",
+    "@leyyo/test": "^0.1.10",
+    "vitest": "^5.0.5"
   },
   "dependencies": {
     "ts-morph": "^28.0.0"

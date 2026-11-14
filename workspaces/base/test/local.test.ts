@@ -5,6 +5,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
+import { testKit } from '@leyyo/test';
 import {
   bannerOf,
   bump,
@@ -31,15 +33,6 @@ afterEach(() => {
   logger.$testReset();
 });
 
-const errorOf = (fn: () => unknown): unknown => {
-  try {
-    fn();
-  } catch (e) {
-    return e;
-  }
-  return undefined;
-};
-
 const write = (file: string, data: unknown): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, typeof data === 'string' ? data : `${JSON.stringify(data, null, 2)}\n`);
@@ -51,7 +44,7 @@ const git = (cwd: string, ...args: string[]): string =>
 
 /** A real git repository of a monorepo with two workspaces at `version`, committed. */
 function makeRepo(version = '1.2.3'): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-cli-repo-'));
+  const root = testKit.tempFolder({}).path;
   write(path.join(root, 'package.json'), {
     name: '@leyyo/demo-mono',
     private: true,
@@ -88,10 +81,10 @@ describe('[3.1] versions', () => {
     expect(nextVersion('1.2.3', 'beta')).toBe('1.2.4-beta.1');
     expect(nextVersion('1.2.4-beta.1', 'beta')).toBe('1.2.4-beta.2');
     expect(nextVersion('1.2.3', '4.0.0')).toBe('4.0.0');
-    expect((errorOf(() => nextVersion('1.2', 'build')) as DeveloperError).code).toBe(
+    expect((testTool.errorOf(() => nextVersion('1.2', 'build')) as DeveloperError).code).toBe(
       'leyyo.cli.version.invalid',
     );
-    expect((errorOf(() => nextVersion('1.2.3', 'huge')) as DeveloperError).code).toBe(
+    expect((testTool.errorOf(() => nextVersion('1.2.3', 'huge')) as DeveloperError).code).toBe(
       'leyyo.cli.version.invalid',
     );
   });
@@ -118,12 +111,14 @@ describe('[3.1] versions', () => {
       '1.3.0',
     ]);
     expect(read(path.join(root, 'workspaces/b/package.json')).version).toBe('1.2.10');
-    const single = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-cli-one-'));
+    const single = testKit.tempFolder({}).path;
     write(path.join(single, 'package.json'), { name: '@leyyo/x', version: '0.1.0' });
     expect(bump(single).raised[0]?.to).toBe('0.1.1');
-    const none = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-cli-none-'));
+    const none = testKit.tempFolder({}).path;
     write(path.join(none, 'package.json'), { name: 'x' });
-    expect((errorOf(() => bump(none)) as DeveloperError).code).toBe('leyyo.cli.version.none');
+    expect((testTool.errorOf(() => bump(none)) as DeveloperError).code).toBe(
+      'leyyo.cli.version.none',
+    );
   });
 
   it('[3.1.3] a range holds a version as npm reads it', () => {
@@ -189,7 +184,7 @@ describe('[3.2] commit and guard', () => {
     const root = makeRepo();
     const problemsOf = (): unknown =>
       (
-        errorOf(() => {
+        testTool.errorOf(() => {
           guard(nodeShell, root);
         }) as DeveloperError
       ).params['problems'];
@@ -235,10 +230,10 @@ describe('[3.2] commit and guard', () => {
     // Packages version on their own: b did not change.
     expect(git(root, 'show', 'HEAD:workspaces/b/package.json')).toContain('1.2.3');
     expect(git(root, 'show', 'HEAD:package-lock.json')).toContain('1.2.4');
-    expect((errorOf(() => commit(nodeShell, root, 'again')) as DeveloperError).code).toBe(
+    expect((testTool.errorOf(() => commit(nodeShell, root, 'again')) as DeveloperError).code).toBe(
       'leyyo.cli.commit.nothing',
     );
-    expect((errorOf(() => commit(nodeShell, root, ' ')) as DeveloperError).code).toBe(
+    expect((testTool.errorOf(() => commit(nodeShell, root, ' ')) as DeveloperError).code).toBe(
       'leyyo.cli.commit.no-message',
     );
     // A version raised by leyyo bump (not staged) is staged with the commit, and kept.
@@ -251,7 +246,7 @@ describe('[3.2] commit and guard', () => {
     write(path.join(root, 'workspaces/a/last.txt'), 'last');
     git(root, 'add', 'workspaces/a/last.txt');
     bump(root, 'build', ['workspaces/b/package.json']);
-    expect((errorOf(() => commit(nodeShell, root, 'stray')) as DeveloperError).code).toBe(
+    expect((testTool.errorOf(() => commit(nodeShell, root, 'stray')) as DeveloperError).code).toBe(
       'leyyo.cli.commit.versions',
     );
   });
@@ -267,7 +262,7 @@ describe('[3.2] commit and guard', () => {
     git(root, 'config', '--unset', 'core.hooksPath');
     expect(
       (
-        errorOf(() => {
+        testTool.errorOf(() => {
           cleanCheck(nodeShell, root);
         }) as DeveloperError
       ).code,
@@ -277,12 +272,12 @@ describe('[3.2] commit and guard', () => {
     git(root, 'commit', '-q', '-am', 'hook');
     expect(
       (
-        errorOf(() => {
+        testTool.errorOf(() => {
           cleanCheck(nodeShell, root);
         }) as DeveloperError
       ).code,
     ).toBe('leyyo.cli.clean.no-upstream');
-    const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-cli-remote-'));
+    const remote = testKit.tempFolder({}).path;
     git(remote, 'init', '-q', '--bare');
     git(root, 'remote', 'add', 'origin', remote);
     git(root, 'push', '-q', '-u', 'origin', 'main');
@@ -295,7 +290,7 @@ describe('[3.2] commit and guard', () => {
     git(root, 'commit', '-q', '-am', 'later');
     expect(
       (
-        errorOf(() => {
+        testTool.errorOf(() => {
           cleanCheck(nodeShell, root);
         }) as DeveloperError
       ).code,
@@ -310,7 +305,7 @@ describe('[3.2] commit and guard', () => {
     const theirsFile = path.join(root, 'workspaces/b/package.json');
     const theirs = { name: '@leyyo/demo-b', version: '1.2.3', dependencies: { lodash: '^4' } };
     write(theirsFile, theirs);
-    expect((errorOf(() => commit(nodeShell, root, 'mine')) as DeveloperError).code).toBe(
+    expect((testTool.errorOf(() => commit(nodeShell, root, 'mine')) as DeveloperError).code).toBe(
       'leyyo.cli.commit.unstaged',
     );
     expect(read(theirsFile)).toEqual(theirs);
@@ -512,7 +507,7 @@ describe('[3.4] publish', () => {
       code: 'leyyo.cli.publish.load-failed',
       params: { package: '@leyyo/store@1.0.1' },
     });
-    const error = await publish(shell, root, { message: 'release' }).catch((e: unknown) => e);
+    const error = await testTool.rejectionOf(publish(shell, root, { message: 'release' }));
     expect((error as DeveloperError).message).toContain("Named export 'GrpcStatus' not found");
     expect(shell.runs.filter((r) => r.includes('npm publish'))).toEqual([]);
     expect(shell.runs).toContain('store-mono: npm run build');

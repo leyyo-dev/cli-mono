@@ -1,24 +1,25 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { parseType } from '@leyyo/core';
+import { testKit } from '@leyyo/test';
 import { describe, expect, it } from 'vitest';
 import { fillTypes, narrowsType, type Manifest } from '@leyyo/cli-manifest';
 
 /** A package `@acme/sales` (FQN prefix `com.acme.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-fill-'));
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: '@acme/sales' }));
   const all: Record<string, string> = {
     'fqn.ts':
       "import { defineFqnScope } from '@leyyo/core';\nexport const FQN = defineFqnScope('com.acme.sales');\n",
     ...files,
   };
-  for (const [file, content] of Object.entries(all)) {
-    fs.mkdirSync(path.dirname(path.join(dir, 'src', file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'src', file), content);
-  }
-  return dir;
+  const sources = Object.entries(all).map(([file, content]): [string, string] => [
+    `src/${file}`,
+    content,
+  ]);
+  return testKit.tempFolder({
+    'package.json': JSON.stringify({ name: '@acme/sales' }),
+    ...Object.fromEntries(sources),
+  }).path;
 }
 
 /** The manifest of a dependency `@acme/company` that defines `OrderObject`. */

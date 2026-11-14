@@ -1,8 +1,9 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
+import { testKit } from '@leyyo/test';
 import { cli } from '@leyyo/cli';
 
 afterEach(() => {
@@ -17,7 +18,7 @@ const write = (file: string, data: unknown): void => {
 
 /** A monorepo with an `orders` workspace (an error, a config section, a contract) and `docs` (no sources). */
 function makeRepo(): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-list-'));
+  const root = testKit.tempFolder({}).path;
   write(path.join(root, 'package.json'), {
     name: 'acme-mono',
     private: true,
@@ -77,10 +78,7 @@ describe('[10.1] listings', () => {
 
   it('[10.1.2] openapi comes with @leyyo/doc-openapi; a project without it is told to add it', async () => {
     const root = makeRepo();
-    const error = await cli.one(['openapi', '-w', 'orders'], root).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(cli.one(['openapi', '-w', 'orders'], root));
     expect(error).toMatchObject({
       code: 'leyyo.cli.contribution-missing',
       params: expect.objectContaining({ package: '@leyyo/doc-openapi' }) as unknown,

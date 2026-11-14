@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DeveloperError, logger } from '@leyyo/core';
+import { testKit } from '@leyyo/test';
 import { textCatalogFiles, TextFileVersionError } from '@leyyo/i18n';
 import { cli, CliCommandError, nodeShell } from '@leyyo/cli';
 import { sendTexts } from '../src/local/texts.ts';
@@ -20,7 +21,7 @@ const write = (file: string, data: unknown): void => {
 
 /** A monorepo with an `orders` workspace: two error classes, asset texts in en and tr. */
 function makeRepo(): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-texts-'));
+  const root = testKit.tempFolder({}).path;
   write(path.join(root, 'package.json'), {
     name: 'acme-mono',
     private: true,

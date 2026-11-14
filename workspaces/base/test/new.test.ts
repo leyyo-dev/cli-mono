@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
+import { testKit } from '@leyyo/test';
 import { cli, newProject, type Shell } from '@leyyo/cli';
 
 afterEach(() => {
@@ -40,7 +41,7 @@ const keyOf = (fn: () => unknown): unknown => {
 
 describe('[5.1] new', () => {
   it('[5.1.1] writes the root and the base workspace with every placeholder filled', () => {
-    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-new-'));
+    const parent = testKit.tempFolder({}).path;
     const shell = new RecordingShell();
     const result = newProject(parent, 'sales-report', { shell, isBanner: false });
     expect(result.dir).toBe(path.join(parent, 'sales-report-mono'));
@@ -81,7 +82,7 @@ describe('[5.1] new', () => {
   });
 
   it('[5.1.2] options, banners and a name with -mono', () => {
-    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-new-'));
+    const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'billing-mono', {
       shell: new RecordingShell(),
       scope: '@acme',
@@ -103,7 +104,7 @@ describe('[5.1] new', () => {
   });
 
   it('[5.1.3] a wrong name or an existing folder fails', async () => {
-    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-new-'));
+    const parent = testKit.tempFolder({}).path;
     expect(keyOf(() => newProject(parent, 'Sales'))).toBe('leyyo.cli.new.invalid-name');
     expect(keyOf(() => newProject(parent, undefined))).toBe('leyyo.cli.new.invalid-name');
     fs.mkdirSync(path.join(parent, 'taken-mono'));
@@ -117,7 +118,7 @@ describe('[5.1] new', () => {
   });
 
   it('[5.1.4] quotes of a description or an author stay valid JSON; a bad scope, organization or FQN fails', () => {
-    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-new-'));
+    const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'quotes', {
       shell: new RecordingShell(),
       description: 'Say "hi" \\ bye',

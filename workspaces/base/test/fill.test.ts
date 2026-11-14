@@ -1,28 +1,20 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { logger } from '@leyyo/core';
+import { testKit } from '@leyyo/test';
 import { cli } from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
 });
 
-const write = (file: string, data: unknown): void => {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data, null, 2));
-};
-
 /** A package with one DTO whose fields are given. */
 function makePackage(fields: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-fill-cli-'));
-  write(path.join(dir, 'package.json'), { name: '@acme/orders', version: '1.0.0' });
-  write(
-    path.join(dir, 'src/order.dto.ts'),
-    `import { Field } from '@leyyo/core';\nexport class OrderDto {\n${fields}\n}\n`,
-  );
-  return dir;
+  return testKit.tempFolder({
+    'package.json': JSON.stringify({ name: '@acme/orders', version: '1.0.0' }, null, 2),
+    'src/order.dto.ts': `import { Field } from '@leyyo/core';\nexport class OrderDto {\n${fields}\n}\n`,
+  }).path;
 }
 
 describe('[12.1] fill', () => {

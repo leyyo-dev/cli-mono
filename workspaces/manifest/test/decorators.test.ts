@@ -1,18 +1,17 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { testKit } from '@leyyo/test';
 import { decoratorProblems, manifestProblems, readManifest } from '@leyyo/cli-manifest';
 
 /** A package with the given files under `src`. */
 function makePackage(name: string, files: Readonly<Record<string, string>>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-dec-'));
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
-  for (const [file, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, 'src', file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'src', file), content);
-  }
-  return dir;
+  const sources = Object.entries(files).map(([file, content]): [string, string] => [
+    `src/${file}`,
+    content,
+  ]);
+  return testKit.tempFolder({
+    'package.json': JSON.stringify({ name, version: '1.0.0' }),
+    ...Object.fromEntries(sources),
+  }).path;
 }
 
 /** A library that defines decorators the way the core does. */

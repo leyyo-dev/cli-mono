@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
 import { logger, ValidationError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { cli, Cluster, compareVersions, parseClusterFile } from '@leyyo/cli';
 import { FakeShell, makeCluster } from './fixture.ts';
 
@@ -33,15 +34,6 @@ const setVersion = (pwd: string, workspace: string, version: string): void => {
   fs.writeFileSync(file, JSON.stringify({ ...json, version }));
 };
 
-const errorOf = (fn: () => unknown): unknown => {
-  try {
-    fn();
-  } catch (e) {
-    return e;
-  }
-  return undefined;
-};
-
 describe('[1.1] cluster', () => {
   it('[1.1.1] cluster.yaml has defaults; an unknown default registry is refused', () => {
     const file = parseClusterFile('folders: [leyyo]');
@@ -49,12 +41,14 @@ describe('[1.1] cluster', () => {
     expect(file.registry.default).toBe('verdaccio');
     expect(
       (
-        errorOf(() =>
+        testTool.errorOf(() =>
           parseClusterFile('registry: { default: npm, available: {} }'),
         ) as DeveloperError
       ).code,
     ).toBe('leyyo.cli.cluster.unknown-registry');
-    expect(errorOf(() => parseClusterFile('folders: { a: 1 }'))).toBeInstanceOf(ValidationError);
+    expect(testTool.errorOf(() => parseClusterFile('folders: { a: 1 }'))).toBeInstanceOf(
+      ValidationError,
+    );
   });
 
   it('[1.1.2] finds cluster.yaml upwards, skips prefixes and orders users after used', () => {
@@ -72,13 +66,13 @@ describe('[1.1] cluster', () => {
     expect(cluster.projectOf(pwd('core-mono')).descendants).toHaveLength(3);
     expect(app.version).toBe('4.1.5');
     expect(cluster.registryUrl()).toBe('http://localhost:4873');
-    expect((errorOf(() => cluster.projectOf('/nowhere')) as DeveloperError).code).toBe(
+    expect((testTool.errorOf(() => cluster.projectOf('/nowhere')) as DeveloperError).code).toBe(
       'leyyo.cli.project.not-found',
     );
-    expect((errorOf(() => Cluster.find('/')) as DeveloperError).code).toBe(
+    expect((testTool.errorOf(() => Cluster.find('/')) as DeveloperError).code).toBe(
       'leyyo.cli.cluster.not-found',
     );
-    expect((errorOf(() => cluster.registryUrl('npm')) as DeveloperError).code).toBe(
+    expect((testTool.errorOf(() => cluster.registryUrl('npm')) as DeveloperError).code).toBe(
       'leyyo.cli.cluster.unknown-registry',
     );
   });

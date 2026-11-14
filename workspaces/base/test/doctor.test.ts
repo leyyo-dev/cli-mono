@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { logger } from '@leyyo/core';
+import { testKit } from '@leyyo/test';
 import { cli, doctor, newProject, type Shell } from '@leyyo/cli';
 
 afterEach(() => {
@@ -24,7 +24,7 @@ const write = (file: string, data: unknown): void => {
 
 /** A fresh project of `leyyo new`. */
 function healthy(): string {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-doctor-'));
+  const parent = testKit.tempFolder({}).path;
   return newProject(parent, 'sales', { shell: quiet, isGitInit: false, core: '^4.1.44' }).dir;
 }
 
@@ -178,7 +178,7 @@ describe('[7.1] doctor', () => {
     expect(fixed['devDependencies']?.['@leyyo/build']).toMatch(/^\^\d+\.\d+\.\d+/);
     expect(fixed['keywords']).toEqual(['x-monorepo']);
 
-    const single = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-doctor-'));
+    const single = testKit.tempFolder({}).path;
     write(path.join(single, 'package.json'), {
       name: '@acme/one',
       version: '1.0.0',

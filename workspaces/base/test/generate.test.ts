@@ -4,26 +4,19 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
+import { testKit } from '@leyyo/test';
 import { cli, generate, generateKinds } from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
 });
 
-const errorOf = (fn: () => unknown): unknown => {
-  try {
-    fn();
-  } catch (e) {
-    return e;
-  }
-  return undefined;
-};
-
 const keyOf = (e: unknown): unknown => (e as DeveloperError).params['$code'];
 
 /** A package with `src/index.ts` and, when `hasFqn`, `src/fqn.ts` of `com.acme.sales`. */
 function makePackage(keywords: readonly string[] = ['x-be-component'], hasFqn = true): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-gen-'));
+  const dir = testKit.tempFolder({}).path;
   fs.writeFileSync(
     path.join(dir, 'package.json'),
     JSON.stringify({ name: '@acme/sales', version: '1.0.0', keywords, dependencies: {} }),
@@ -44,9 +37,9 @@ describe('[4.1] generate', () => {
     expect(read(dir, 'src/fqn.ts')).toContain(
       "export const FQN = defineFqnScope('com.acme.sales');",
     );
-    expect(keyOf(errorOf(() => generate(makePackage(undefined, false), 'fqn', 'Not Valid')))).toBe(
-      'leyyo.core.fqn.invalid',
-    );
+    expect(
+      keyOf(testTool.errorOf(() => generate(makePackage(undefined, false), 'fqn', 'Not Valid'))),
+    ).toBe('leyyo.core.fqn.invalid');
   });
 
   it('[4.1.2] error: the class with its params, export, text and test', () => {
@@ -128,9 +121,9 @@ describe('[4.1] generate', () => {
     expect(page).toContain("@Dto({ params: ['T'] })");
     expect(page).toContain('export class PageDto<T> {');
     expect(page).toContain("@Field('T[]') items!: T[];");
-    expect(keyOf(errorOf(() => generate(dir, 'dto', 'X', { flags: { from: 'Missing' } })))).toBe(
-      'leyyo.cli.generate.not-found',
-    );
+    expect(
+      keyOf(testTool.errorOf(() => generate(dir, 'dto', 'X', { flags: { from: 'Missing' } }))),
+    ).toBe('leyyo.cli.generate.not-found');
   });
 
   it('[4.1.5] validator: the definition, its text and a test with a probe', () => {
@@ -184,7 +177,7 @@ describe('[4.1] generate', () => {
 
     generate(dir, 'controller', 'Health', { flags: { path: '/health' } });
     expect(read(dir, 'src/health.controller.ts')).toContain("@Controller({ path: '/health' })");
-    expect(keyOf(errorOf(() => generate(dir, 'remote', 'Invoice')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'remote', 'Invoice')))).toBe(
       'leyyo.cli.generate.not-found',
     );
   });
@@ -193,7 +186,7 @@ describe('[4.1] generate', () => {
     const dir = makePackage();
     generate(dir, 'error', 'Gone');
     const index = read(dir, 'src/index.ts');
-    expect(keyOf(errorOf(() => generate(dir, 'error', 'GoneError')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'error', 'GoneError')))).toBe(
       'leyyo.cli.generate.exists',
     );
     expect(read(dir, 'src/index.ts')).toBe(index);
@@ -213,25 +206,29 @@ describe('[4.1] generate', () => {
 
   it('[4.1.9] wrong input fails with its key', () => {
     const plain = makePackage(undefined, false);
-    expect(keyOf(errorOf(() => generate(plain, 'error', 'X')))).toBe('leyyo.cli.generate.no-fqn');
+    expect(keyOf(testTool.errorOf(() => generate(plain, 'error', 'X')))).toBe(
+      'leyyo.cli.generate.no-fqn',
+    );
     const dir = makePackage();
-    expect(keyOf(errorOf(() => generate(dir, 'widget', 'X')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'widget', 'X')))).toBe(
       'leyyo.cli.generate.unknown-kind',
     );
-    expect(keyOf(errorOf(() => generate(dir, 'error', ' ')))).toBe('leyyo.cli.generate.no-name');
-    expect(keyOf(errorOf(() => generate(dir, 'error', 'X', { flags: { parent: 'nope' } })))).toBe(
-      'leyyo.cli.generate.unknown-parent',
-    );
-    expect(keyOf(errorOf(() => generate(dir, 'dto', 'X', { flags: { fields: '1bad' } })))).toBe(
-      'leyyo.cli.generate.invalid-field',
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'error', ' ')))).toBe(
+      'leyyo.cli.generate.no-name',
     );
     expect(
-      keyOf(errorOf(() => generate(dir, 'contract', 'X', { flags: { routes: 'patch' } }))),
+      keyOf(testTool.errorOf(() => generate(dir, 'error', 'X', { flags: { parent: 'nope' } }))),
+    ).toBe('leyyo.cli.generate.unknown-parent');
+    expect(
+      keyOf(testTool.errorOf(() => generate(dir, 'dto', 'X', { flags: { fields: '1bad' } }))),
+    ).toBe('leyyo.cli.generate.invalid-field');
+    expect(
+      keyOf(testTool.errorOf(() => generate(dir, 'contract', 'X', { flags: { routes: 'patch' } }))),
     ).toBe('leyyo.cli.generate.unknown-route');
   });
 
   it('[4.1.10] a monorepo root needs -w', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-gen-'));
+    const root = testKit.tempFolder({}).path;
     fs.writeFileSync(
       path.join(root, 'package.json'),
       JSON.stringify({ name: 'mono', workspaces: ['workspaces/sales'] }),
@@ -239,11 +236,11 @@ describe('[4.1] generate', () => {
     const dir = path.join(root, 'workspaces/sales');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: '@acme/sales' }));
-    expect(keyOf(errorOf(() => generate(root, 'fqn', 'com.acme.sales')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(root, 'fqn', 'com.acme.sales')))).toBe(
       'leyyo.cli.generate.no-workspace',
     );
     expect(
-      keyOf(errorOf(() => generate(root, 'fqn', 'x.y', { flags: { workspace: 'nope' } }))),
+      keyOf(testTool.errorOf(() => generate(root, 'fqn', 'x.y', { flags: { workspace: 'nope' } }))),
     ).toBe('leyyo.cli.generate.unknown-workspace');
     generate(root, 'fqn', 'com.acme.sales', { flags: { workspace: 'sales' } });
     expect(fs.existsSync(path.join(dir, 'src/fqn.ts'))).toBe(true);
@@ -353,15 +350,15 @@ describe('[4.1] generate', () => {
     );
     expect(
       keyOf(
-        errorOf(() =>
+        testTool.errorOf(() =>
           generate(dir, 'literal', 'Priority', { flags: { values: 'a', 'no-type': 'true' } }),
         ),
       ),
     ).toBe('leyyo.cli.generate.exists');
     expect(
-      keyOf(errorOf(() => generate(dir, 'literal', 'Size', { flags: { values: 'Big' } }))),
+      keyOf(testTool.errorOf(() => generate(dir, 'literal', 'Size', { flags: { values: 'Big' } }))),
     ).toBe('leyyo.cli.generate.invalid-value');
-    expect(keyOf(errorOf(() => generate(dir, 'literal', 'Size')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'literal', 'Size')))).toBe(
       'leyyo.cli.generate.no-values',
     );
   });
@@ -401,7 +398,7 @@ describe('[4.1] generate', () => {
     expect(read(dir, 'src/index.ts')).toContain(
       "export { salesCtx, type SalesCtx } from './sales.ctx.ts';",
     );
-    expect(keyOf(errorOf(() => generate(dir, 'asl', 'Billing')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'asl', 'Billing')))).toBe(
       'leyyo.cli.generate.no-fields',
     );
   });
@@ -424,10 +421,10 @@ describe('[4.1] generate', () => {
     );
     generate(dir, 'group', 'Step', { flags: { keys: 'create,update' } });
     expect(read(dir, 'test/step.group.test.ts')).toContain("expect(StepGroup.kind).toBe('group');");
-    expect(keyOf(errorOf(() => generate(dir, 'view', 'X', { flags: { keys: 'A' } })))).toBe(
-      'leyyo.cli.generate.invalid-value',
-    );
-    expect(keyOf(errorOf(() => generate(dir, 'enum', 'Y')))).toBe(
+    expect(
+      keyOf(testTool.errorOf(() => generate(dir, 'view', 'X', { flags: { keys: 'A' } }))),
+    ).toBe('leyyo.cli.generate.invalid-value');
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'enum', 'Y')))).toBe(
       'leyyo.cli.generate.invalid-value',
     );
   });
@@ -449,9 +446,9 @@ describe('[4.1] generate', () => {
     );
     generate(dir, 'pipe', 'Half', { flags: { mode: 'afterValidate', option: 'integer' } });
     expect(read(dir, 'src/pipes/half.ts')).toContain('export const Half = definePipe<number>({');
-    expect(keyOf(errorOf(() => generate(dir, 'pipe', 'P', { flags: { mode: 'later' } })))).toBe(
-      'leyyo.cli.generate.invalid-value',
-    );
+    expect(
+      keyOf(testTool.errorOf(() => generate(dir, 'pipe', 'P', { flags: { mode: 'later' } }))),
+    ).toBe('leyyo.cli.generate.invalid-value');
     generate(dir, 'rule', 'Timestamped');
     expect(read(dir, 'src/rules/timestamped.ts')).toContain(
       'class TimestampedBase extends Base {}',
@@ -479,7 +476,7 @@ describe('[4.1] generate', () => {
     );
     expect(read(dir, 'test/trace.test.ts')).toContain(".toBe('interceptor');");
     expect(
-      keyOf(errorOf(() => generate(dir, 'middleware', 'X', { flags: { kind: 'guard' } }))),
+      keyOf(testTool.errorOf(() => generate(dir, 'middleware', 'X', { flags: { kind: 'guard' } }))),
     ).toBe('leyyo.cli.generate.invalid-value');
   });
 
@@ -489,20 +486,24 @@ describe('[4.1] generate', () => {
     const service = read(dir, 'src/price.service.ts');
     expect(service).toContain("import { Injectable, OnReady, OnShutdown } from '@leyyo/core';");
     expect(service).toContain('  @OnShutdown()\n  stop(): void {');
-    expect(keyOf(errorOf(() => generate(dir, 'service', 'X', { flags: { hooks: 'never' } })))).toBe(
-      'leyyo.cli.generate.invalid-value',
-    );
+    expect(
+      keyOf(testTool.errorOf(() => generate(dir, 'service', 'X', { flags: { hooks: 'never' } }))),
+    ).toBe('leyyo.cli.generate.invalid-value');
     generate(dir, 'overrider', 'MyPriceService', { flags: { target: 'PriceService' } });
     const overrider = read(dir, 'src/my-price.service.ts');
     expect(overrider).toContain("import { PriceService } from './price.service.ts';");
     expect(overrider).toContain('export class MyPriceService extends PriceService {}');
-    expect(keyOf(errorOf(() => generate(dir, 'overrider', 'Z')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'overrider', 'Z')))).toBe(
       'leyyo.cli.generate.no-target',
     );
     generate(dir, 'settings', 'Worker', { flags: { fields: 'batchSize:integer=500' } });
     expect(read(dir, 'src/worker.settings.ts')).toContain("@Settings(FQN.of('WorkerSettings'))");
     expect(
-      keyOf(errorOf(() => generate(dir, 'settings', 'S', { flags: { fields: 'size:integer' } }))),
+      keyOf(
+        testTool.errorOf(() =>
+          generate(dir, 'settings', 'S', { flags: { fields: 'size:integer' } }),
+        ),
+      ),
     ).toBe('leyyo.cli.generate.no-default');
     generate(dir, 'unit', 'Reports');
     expect(read(dir, 'src/units/reports.unit.ts')).toContain(
@@ -526,7 +527,7 @@ describe('[4.1] generate', () => {
     expect(s3).toContain("import { StorageProvider, StorageSetup } from './storage.provider.ts';");
     expect(s3).toContain('export class S3StorageProvider extends StorageProvider<undefined> {');
     expect(s3).toContain("super('s3', name);");
-    expect(keyOf(errorOf(() => generate(dir, 'provider', 'Gcs')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'provider', 'Gcs')))).toBe(
       'leyyo.cli.generate.no-area',
     );
   });
@@ -542,7 +543,7 @@ describe('[4.1] generate', () => {
   });
 
   it('[4.1.22] workspace: set up like a sibling and listed in the root', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-gen-'));
+    const root = testKit.tempFolder({}).path;
     const write = (file: string, data: unknown): void => {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.writeFileSync(
@@ -593,10 +594,10 @@ describe('[4.1] generate', () => {
     expect(read(root, 'workspaces/api/src/guard.ts')).toContain(
       "packageGuard.register('@acme/sales-api', import.meta.url);",
     );
-    expect(keyOf(errorOf(() => generate(root, 'workspace', 'sales-api')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(root, 'workspace', 'sales-api')))).toBe(
       'leyyo.cli.generate.exists',
     );
-    expect(keyOf(errorOf(() => generate(os.tmpdir(), 'workspace', 'x')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(os.tmpdir(), 'workspace', 'x')))).toBe(
       'leyyo.cli.generate.no-monorepo',
     );
   });
@@ -623,9 +624,9 @@ describe('[4.1] generate', () => {
     const typed = read(dir, 'src/invoice.resolver.ts');
     expect(typed).toContain("import { InvoiceDto } from './invoice.dto.ts';");
     expect(typed).toContain('@GraphqlResolver(InvoiceDto)');
-    expect(keyOf(errorOf(() => generate(dir, 'resolver', 'x', { flags: { type: 'NoDto' } })))).toBe(
-      'leyyo.cli.generate.not-found',
-    );
+    expect(
+      keyOf(testTool.errorOf(() => generate(dir, 'resolver', 'x', { flags: { type: 'NoDto' } }))),
+    ).toBe('leyyo.cli.generate.not-found');
   });
 
   it('[4.1.24] listener and producer of broker events', () => {
@@ -660,14 +661,22 @@ describe('[4.1] generate', () => {
     expect(read(dir, 'src/audit.producer.ts')).toContain(
       'entryWritten(data: unknown, options?: ProduceOptions)',
     );
-    expect(keyOf(errorOf(() => generate(dir, 'listener', 'X')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'listener', 'X')))).toBe(
       'leyyo.cli.generate.no-events',
     );
     expect(
-      keyOf(errorOf(() => generate(dir, 'listener', 'Y', { flags: { events: 'OrderCreated' } }))),
+      keyOf(
+        testTool.errorOf(() =>
+          generate(dir, 'listener', 'Y', { flags: { events: 'OrderCreated' } }),
+        ),
+      ),
     ).toBe('leyyo.cli.generate.invalid-value');
     expect(
-      keyOf(errorOf(() => generate(dir, 'producer', 'Z', { flags: { events: 'orders.x.dlq' } }))),
+      keyOf(
+        testTool.errorOf(() =>
+          generate(dir, 'producer', 'Z', { flags: { events: 'orders.x.dlq' } }),
+        ),
+      ),
     ).toBe('leyyo.cli.generate.invalid-value');
   });
 
@@ -698,10 +707,12 @@ describe('[4.1] generate', () => {
     expect(grpc).toContain("import { OrderService } from './gen/order_pb.ts';");
     expect(grpc).toContain('@GrpcController(OrderService)\nexport class OrderGrpc {');
     expect(grpc).toContain("  @GrpcMethod('getOrder')\n  getOrder(): Promise<unknown> {");
-    expect(keyOf(errorOf(() => generate(dir, 'grpc', 'X')))).toBe('leyyo.cli.generate.no-service');
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'grpc', 'X')))).toBe(
+      'leyyo.cli.generate.no-service',
+    );
     expect(
       keyOf(
-        errorOf(() =>
+        testTool.errorOf(() =>
           generate(dir, 'grpc', 'Y', {
             flags: { service: 'S', from: 'a.ts', methods: 'get-order' },
           }),
@@ -729,11 +740,15 @@ describe('[4.1] generate', () => {
     expect(read(dir, 'src/local-cache.publisher.ts')).toContain(
       '  entryChanged(data: unknown, options?: EmitOptions): Promise<void> {\n    return emitted(data, options);',
     );
-    expect(keyOf(errorOf(() => generate(dir, 'subscriber', 'X')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'subscriber', 'X')))).toBe(
       'leyyo.cli.generate.no-channels',
     );
     expect(
-      keyOf(errorOf(() => generate(dir, 'publisher', 'Y', { flags: { channels: 'caches.*' } }))),
+      keyOf(
+        testTool.errorOf(() =>
+          generate(dir, 'publisher', 'Y', { flags: { channels: 'caches.*' } }),
+        ),
+      ),
     ).toBe('leyyo.cli.generate.invalid-value');
   });
 
@@ -760,12 +775,14 @@ describe('[4.1] generate', () => {
     expect(publisher).toContain(
       '  commands(data: unknown, options?: PublishTopicOptions): Promise<void> {\n    return publishedTopic(data, options);',
     );
-    expect(keyOf(errorOf(() => generate(dir, 'mqtt-subscriber', 'X')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'mqtt-subscriber', 'X')))).toBe(
       'leyyo.cli.generate.no-topics',
     );
     expect(
       keyOf(
-        errorOf(() => generate(dir, 'mqtt-publisher', 'Y', { flags: { topics: 'devices/+/x' } })),
+        testTool.errorOf(() =>
+          generate(dir, 'mqtt-publisher', 'Y', { flags: { topics: 'devices/+/x' } }),
+        ),
       ),
     ).toBe('leyyo.cli.generate.invalid-value');
   });
@@ -793,9 +810,13 @@ describe('[4.1] generate', () => {
     expect(read(dir, 'src/mail.dispatcher.ts')).toContain(
       '  sendWelcome(data: unknown, options?: DispatchOptions): Promise<string> {\n    return enqueued(data, options);',
     );
-    expect(keyOf(errorOf(() => generate(dir, 'worker', 'X')))).toBe('leyyo.cli.generate.no-queues');
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'worker', 'X')))).toBe(
+      'leyyo.cli.generate.no-queues',
+    );
     expect(
-      keyOf(errorOf(() => generate(dir, 'dispatcher', 'Y', { flags: { queues: 'emails' } }))),
+      keyOf(
+        testTool.errorOf(() => generate(dir, 'dispatcher', 'Y', { flags: { queues: 'emails' } })),
+      ),
     ).toBe('leyyo.cli.generate.invalid-value');
   });
 
@@ -820,7 +841,7 @@ describe('[4.1] generate', () => {
     expect(controller).toContain(
       '@GrpcController(OrderGrpcApi)\nexport class OrderGrpc extends OrderGrpcApi {}',
     );
-    expect(keyOf(errorOf(() => generate(dir, 'grpc-api', 'X')))).toBe(
+    expect(keyOf(testTool.errorOf(() => generate(dir, 'grpc-api', 'X')))).toBe(
       'leyyo.cli.generate.no-package',
     );
   });
@@ -1000,7 +1021,7 @@ describe('[4.1] generate', () => {
   });
 
   it('[4.1.32] workspace: the role names the folder, the package is {name}-{role}', () => {
-    const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-gen-')), 'iam-mono');
+    const root = path.join(testKit.tempFolder({}).path, 'iam-mono');
     const write = (file: string, data: unknown): void => {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.writeFileSync(path.join(root, file), `${JSON.stringify(data, null, 2)}\n`);

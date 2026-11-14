@@ -1,21 +1,19 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { testKit } from '@leyyo/test';
+import { vitestKit } from '@leyyo/test/vitest';
 import { listOf, manifestProblems, readManifest, renderListing } from '@leyyo/cli-manifest';
 
 /** A package with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-build-'));
-  fs.writeFileSync(
-    path.join(dir, 'package.json'),
-    JSON.stringify({ name: '@acme/sales', version: '1.2.3' }),
-  );
-  for (const [file, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, 'src', file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'src', file), content);
-  }
-  return dir;
+  const sources = Object.entries(files).map(([file, content]): [string, string] => [
+    `src/${file}`,
+    content,
+  ]);
+  return testKit.tempFolder({
+    'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3' }),
+    ...Object.fromEntries(sources),
+  }).path;
 }
 
 const FILES: Readonly<Record<string, string>> = {
@@ -202,8 +200,7 @@ describe('[1.1] manifest', () => {
   });
 
   it('[1.1.2] a package without sources or an FQN scope has an empty manifest', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-build-'));
-    fs.writeFileSync(path.join(dir, 'package.json'), '{}');
+    const dir = testKit.tempFolder({ 'package.json': '{}' }).path;
     expect(readManifest(dir)).toEqual({
       version: 1,
       package: { name: path.basename(dir), version: undefined },
@@ -374,24 +371,19 @@ describe('[1.3] checks', () => {
 
 describe('[1.4] project group', () => {
   it('[1.4.1] the manifest carries the project of the monorepo, or leyyo.project of the package', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-build-mono-'));
-    const write = (file: string, json: unknown): string => {
-      fs.mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
-      fs.writeFileSync(path.join(root, file), JSON.stringify(json));
-      return path.join(root, path.dirname(file));
-    };
-    try {
-      write('gateway-mono/package.json', { name: '@acme/gateway-mono', workspaces: ['ws/*'] });
-      const service = write('gateway-mono/ws/service/package.json', { name: '@acme/gs' });
-      const other = write('gateway-mono/ws/ops/package.json', {
+    const root = vitestKit.tempFolder({
+      'gateway-mono/package.json': JSON.stringify({
+        name: '@acme/gateway-mono',
+        workspaces: ['ws/*'],
+      }),
+      'gateway-mono/ws/service/package.json': JSON.stringify({ name: '@acme/gs' }),
+      'gateway-mono/ws/ops/package.json': JSON.stringify({
         name: '@acme/ops',
         leyyo: { project: 'ops' },
-      });
-      expect(readManifest(service).project).toBe('gateway');
-      expect(readManifest(other).project).toBe('ops');
-      expect(readManifest(makePackage({})).project).toBeUndefined();
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+      }),
+    });
+    expect(readManifest(root.pathOf('gateway-mono/ws/service')).project).toBe('gateway');
+    expect(readManifest(root.pathOf('gateway-mono/ws/ops')).project).toBe('ops');
+    expect(readManifest(makePackage({})).project).toBeUndefined();
   });
 });

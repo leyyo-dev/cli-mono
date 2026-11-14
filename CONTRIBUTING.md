@@ -24,6 +24,9 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 - The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
+- Test projects are written with `testKit.tempFolder` of `@leyyo/test` (inside the temp folder of
+  each test file, `vitest.setup.ts`), the guard tests use `guardSuite` of `@leyyo/test/vitest` and
+  the errors a call throws are read with `testTool` of `@leyyo/core/testing`.
 
 ## Before committing
 

@@ -1,9 +1,9 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
+import { testKit } from '@leyyo/test';
 import { addPackage, cli, runTask, start } from '@leyyo/cli';
 import { RegistryShell } from './fixture.ts';
 
@@ -30,7 +30,7 @@ const keyOf = (fn: () => unknown): unknown => {
 
 /** A monorepo with a component `base` and the apps given by name. */
 function makeRepo(apps: Readonly<Record<string, Record<string, string>>> = {}): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-start-'));
+  const root = testKit.tempFolder({}).path;
   const folders = ['workspaces/base', ...Object.keys(apps).map((a) => `workspaces/${a}`)];
   write(path.join(root, 'package.json'), { name: 'acme-mono', private: true, workspaces: folders });
   write(path.join(root, 'workspaces/base/package.json'), {

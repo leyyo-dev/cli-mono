@@ -1,5 +1,5 @@
+import { testKit } from '@leyyo/test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { Shell } from '@leyyo/cli';
 
@@ -63,7 +63,7 @@ export function makeCluster(
   projects: Record<string, readonly FixturePackage[]>,
   clusterYaml = 'name: test\nroot: .\nfolders: [repos]\nprefixes: [zz-]\n',
 ): { readonly dir: string; readonly pwd: (name: string) => string } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-cli-'));
+  const dir = testKit.tempFolder({}).path;
   fs.writeFileSync(path.join(dir, 'cluster.yaml'), clusterYaml);
   for (const [folder, packages] of Object.entries(projects)) {
     const pwd = path.join(dir, 'repos', folder);
