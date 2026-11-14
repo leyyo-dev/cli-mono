@@ -3,32 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { logger } from '@leyyo/core';
-import { cli, dependencyInfo, updateDependencies, type Shell } from '@leyyo/cli';
+import { cli, dependencyInfo, updateDependencies } from '@leyyo/cli';
+import { RegistryShell } from './fixture.ts';
 
 afterEach(() => {
   logger.$testReset();
 });
-
-/** Answers `npm view <name> version` from a table and records `npm install`. */
-class RegistryShell implements Shell {
-  readonly runs: string[] = [];
-  readonly asked: string[][] = [];
-
-  constructor(private readonly _latest: Readonly<Record<string, string>>) {}
-
-  capture(_command: string, args: readonly string[]): string {
-    this.asked.push([...args]);
-    const version = this._latest[args[1] ?? ''];
-    if (version === undefined) {
-      throw new RangeError('E404');
-    }
-    return version;
-  }
-
-  run(command: string, args: readonly string[]): void {
-    this.runs.push([command, ...args].join(' '));
-  }
-}
 
 const write = (file: string, data: unknown): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -121,7 +101,7 @@ describe('[6.1] dependencies', () => {
       'devDependencies @leyyo/core ^4.1.33 → ^4.1.44',
     ]);
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
-    expect(shell.runs).toEqual([]);
+    expect(shell.commands).toEqual([]);
     updateDependencies(shell, root);
     const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<
       string,
@@ -132,9 +112,9 @@ describe('[6.1] dependencies', () => {
       '@leyyo/server': '^4.1.21',
     });
     expect(json['devDependencies']).toEqual({ '@leyyo/core': '^4.1.44', '@leyyo/types': '*' });
-    expect(shell.runs).toEqual(['npm install']);
+    expect(shell.commands).toEqual(['npm install']);
     expect(updateDependencies(shell, root)).toEqual([]);
-    expect(shell.runs).toEqual(['npm install']);
+    expect(shell.commands).toEqual(['npm install']);
   });
 
   it('[6.1.4] leyyo info and leyyo update run as commands', async () => {
@@ -142,7 +122,7 @@ describe('[6.1] dependencies', () => {
     const shell = new RegistryShell(LATEST);
     await cli.one(['info'], root, shell);
     await cli.one(['update', '--no-install'], root, shell);
-    expect(shell.runs).toEqual([]);
+    expect(shell.commands).toEqual([]);
     expect(fs.readFileSync(path.join(root, 'workspaces/base/package.json'), 'utf8')).toContain(
       '"@leyyo/core": "^4.1.44"',
     );

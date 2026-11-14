@@ -15,7 +15,10 @@ export const CLUSTER_FILE = 'cluster.yaml';
 export interface PublishOptions {
   /** The registry key; the cluster's default when left out. Runs `npm run publish:<key>`. */
   readonly registry?: string;
-  /** Publishes changed projects without a staged message too. */
+  /**
+   * Publishes changed projects without a staged message too, when a message can be made for
+   * them (the projects they were affected by); a changed project with nothing to say is refused.
+   */
   readonly force?: boolean;
   /** Only these projects (and what they make publish), by name; all changed ones by default. */
   readonly only?: readonly string[];
@@ -199,6 +202,18 @@ export class Cluster {
         },
       );
     }
+    const silent = targets.filter((p) => this._messageOf(p) === undefined);
+    if (silent.length > 0) {
+      throw new DeveloperError(
+        'leyyo.cli.publish.no-message',
+        'Changed projects have no staged message and nothing to make one from',
+        {
+          projects: silent.map((p) => p.name),
+          hint: 'A commit message is made only for a project that publishes because a project it uses did; a changed project needs its own, even with --force.',
+          fix: 'In each listed project run leyyo stage "<message>", then publish again.',
+        },
+      );
+    }
     const versions = new Map<string, string>();
     const published: { project: string; version: string }[] = [];
     const failed: { project: string; error: unknown }[] = [];
@@ -238,15 +253,28 @@ export class Cluster {
     project.useVersions(versions);
     shell.run('npm', ['install'], pwd);
     shell.run('npm', ['run', 'check'], pwd);
-    const message =
-      project.staged ??
-      `use ${project.affectedBy.map((p) => `${p.name}@${p.version ?? ''}`).join(', ')}`;
+    const message = this._messageOf(project) ?? '';
     if (shell.capture('git', ['status', '--porcelain'], pwd) !== '') {
       commitProject(shell, pwd, message);
     }
     project.stage(undefined);
     await publishProject(shell, pwd, { registry, registries: this.file.registry.available });
     project.reload();
+  }
+
+  /**
+   * The commit message of a project: its staged one, or the projects that made it publish
+   * (`use @leyyo/core-mono@4.1.31`); `undefined` when it has neither.
+   */
+  private _messageOf(project: Project): string | undefined {
+    const staged = project.staged?.trim();
+    if (staged !== undefined && staged !== '') {
+      return staged;
+    }
+    if (project.affectedBy.length === 0) {
+      return undefined;
+    }
+    return `use ${project.affectedBy.map((p) => `${p.name}@${p.version ?? ''}`).join(', ')}`;
   }
 
   private _affect(source: Project, chain: Project[]): void {

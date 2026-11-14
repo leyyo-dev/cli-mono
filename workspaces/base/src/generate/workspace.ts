@@ -210,21 +210,27 @@ export class Workspace {
       if (lines.at(-1) === '') {
         lines.pop();
       }
-      const same = lines.findIndex((l) => l.startsWith('export ') && fromOf(l) === from);
-      if (same !== -1) {
-        const old = /\{([^}]*)\}/.exec(lines[same] ?? '')?.[1] ?? '';
+      // An export may span lines (Prettier breaks a long one): each is taken whole.
+      const exports = exportsOf(lines);
+      const same = exports.find((e) => fromOf(e.text) === from);
+      if (same !== undefined) {
+        const old = /\{([^}]*)\}/.exec(same.text)?.[1] ?? '';
         const all = new Set([...old.split(',').map((n) => n.trim()), ...names]);
-        lines[same] = exportLine(
-          [...all].filter((n) => n !== ''),
-          from,
+        lines.splice(
+          same.start,
+          same.end - same.start + 1,
+          exportLine(
+            [...all].filter((n) => n !== ''),
+            from,
+          ),
         );
         return `${lines.join('\n')}\n`;
       }
       const line = exportLine(names, from);
-      const at = lines.findIndex((l) => l.startsWith('export ') && fromOf(l) > from);
-      const last = lines.findLastIndex((l) => l.startsWith('export '));
-      if (at !== -1 || last !== -1) {
-        lines.splice(at !== -1 ? at : last + 1, 0, line);
+      const after = exports.find((e) => fromOf(e.text) > from);
+      const last = exports.at(-1);
+      if (after !== undefined || last !== undefined) {
+        lines.splice(after !== undefined ? after.start : (last?.end ?? -1) + 1, 0, line);
       } else {
         // The first export: one blank line after the imports.
         while (lines.at(-1) === '') {
@@ -304,7 +310,28 @@ function exportLine(names: readonly string[], from: string): string {
   return `export { ${sorted.join(', ')} } from '${from}';`;
 }
 
-/** The path of an `export ... from '...'` line, to keep the exports in order. */
+/**
+ * The `export` statements of a file, each with its first and last line and its text joined: a
+ * statement ends at the line with its `;`.
+ */
+function exportsOf(
+  lines: readonly string[],
+): { readonly start: number; readonly end: number; readonly text: string }[] {
+  const found: { start: number; end: number; text: string }[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    if (!(lines[index] ?? '').startsWith('export ')) {
+      continue;
+    }
+    const start = index;
+    while (index < lines.length - 1 && !(lines[index] ?? '').trimEnd().endsWith(';')) {
+      index++;
+    }
+    found.push({ start, end: index, text: lines.slice(start, index + 1).join(' ') });
+  }
+  return found;
+}
+
+/** The path of an `export ... from '...'` statement, to keep the exports in order. */
 function fromOf(line: string): string {
   return /from\s+['"]([^'"]+)['"]/.exec(line)?.[1] ?? '';
 }

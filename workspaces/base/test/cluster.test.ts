@@ -80,6 +80,19 @@ describe('[1.1] cluster', () => {
     const sorted = ['4.1.10', '4.1.9', '4.2.0-beta.1', '4.2.0'].sort(compareVersions);
     expect(sorted).toEqual(['4.1.9', '4.1.10', '4.2.0-beta.1', '4.2.0']);
   });
+
+  it('[1.1.4] pre-releases follow semver: beta.2 before rc.1, beta.10 after beta.9', () => {
+    const sorted = ['4.2.0-rc.1', '4.2.0-beta.10', '4.2.0', '4.2.0-beta.2', '4.2.0-beta.9'].sort(
+      compareVersions,
+    );
+    expect(sorted).toEqual([
+      '4.2.0-beta.2',
+      '4.2.0-beta.9',
+      '4.2.0-beta.10',
+      '4.2.0-rc.1',
+      '4.2.0',
+    ]);
+  });
 });
 
 describe('[1.2] state', () => {
@@ -146,11 +159,18 @@ describe('[1.3] publish', () => {
     shell.dirty['http-mono'] = 1;
     const cluster = Cluster.find(pwd('core-mono'), shell);
     await expect(cluster.publish()).rejects.toMatchObject({ code: 'leyyo.cli.publish.not-staged' });
-    const summary = await cluster.publish({ force: true, registry: 'verdaccio' });
+    // Forced, a changed project still needs a message: nothing makes one for it.
+    await expect(cluster.publish({ force: true, registry: 'verdaccio' })).rejects.toMatchObject({
+      code: 'leyyo.cli.publish.no-message',
+    });
+    expect(shell.runs.filter((r) => r.includes('git commit'))).toEqual([]);
+    cluster.projectOf(pwd('http-mono')).stage('retry delay');
+    const summary = await cluster.publish({ registry: 'verdaccio' });
     expect(summary.published.map((p) => p.project)).toEqual([
       '@leyyo/http-mono',
       '@leyyo/app-mono',
     ]);
+    expect(shell.runs).toContain('app-mono: git commit -m use @leyyo/http-mono@4.1.4');
   });
 
   it('[1.3.3] a failure skips the projects that use it; only limits the targets', async () => {
@@ -159,7 +179,8 @@ describe('[1.3] publish', () => {
     shell.dirty['core-mono'] = 1;
     shell.failing.add('http-mono');
     const cluster = Cluster.find(pwd('core-mono'), shell);
-    const summary = await cluster.publish({ force: true });
+    cluster.projectOf(pwd('core-mono')).stage('call language');
+    const summary = await cluster.publish();
     expect(summary.failed.map((f) => f.project)).toEqual(['@leyyo/http-mono']);
     expect(summary.skipped).toEqual(['@leyyo/app-mono']);
     expect(summary.published.map((p) => p.project)).toEqual([
@@ -168,7 +189,9 @@ describe('[1.3] publish', () => {
     ]);
     shell.dirty = { 'server-mono': 1, 'http-mono': 1 };
     shell.failing.clear();
-    const only = await cluster.publish({ force: true, only: ['@leyyo/server-mono'] });
+    cluster.projectOf(pwd('server-mono')).stage('new routes');
+    cluster.projectOf(pwd('http-mono')).stage('retry delay');
+    const only = await cluster.publish({ only: ['@leyyo/server-mono'] });
     expect(only.published.map((p) => p.project)).toEqual(['@leyyo/server-mono']);
   });
 });
@@ -213,17 +236,18 @@ describe('[1.4] commands', () => {
     await cli.all(['graph'], pwd('core-mono'), shell);
     expect(lines.at(-1)?.fields).toMatchObject({ project: '@leyyo/server-mono' });
     shell.failing.add('http-mono');
-    await cli.all(['check'], pwd('core-mono'), shell);
-    expect(lines.at(-1)).toMatchObject({
-      message: 'failed in some projects',
-      fields: { projects: ['@leyyo/http-mono'] },
+    await expect(cli.all(['check'], pwd('core-mono'), shell)).rejects.toMatchObject({
+      name: 'CliCommandError',
+      params: { command: 'npm run check', project: '@leyyo/http-mono' },
     });
+    shell.failing.clear();
     for (const command of ['pull', 'install', 'lint', 'format', 'test', 'clear-dist', 'clear-nm']) {
       await cli.all([command], pwd('core-mono'), shell);
     }
     expect(shell.runs).toContain('app-mono: git pull');
     shell.dirty['app-mono'] = 1;
-    await cli.all(['publish', '--force', '@leyyo/app-mono'], pwd('core-mono'), shell);
+    await cli.one(['stage', 'bulk calls'], pwd('app-mono'), shell);
+    await cli.all(['publish', '@leyyo/app-mono'], pwd('core-mono'), shell);
     expect(shell.runs.at(-1)).toBe(
       'app-mono: npm publish ./workspaces/app-bulk --registry http://localhost:4873',
     );
@@ -234,5 +258,25 @@ describe('[1.4] commands', () => {
     expect(Object.keys(cli.help('one'))).toEqual(
       expect.arrayContaining(['stage', 'bump', 'commit', 'banner']),
     );
+  });
+
+  it('[1.4.3] leyyo-all fails when a project fails: every command, doctor and publish', async () => {
+    const { pwd } = standard();
+    const shell = new FakeShell();
+    shell.failingEvery.add('server-mono');
+    for (const command of ['check', 'test', 'lint', 'pull', 'install', 'doctor']) {
+      await expect(cli.all([command], pwd('core-mono'), shell), command).rejects.toMatchObject({
+        name: 'CliCommandError',
+        params: { project: '@leyyo/server-mono' },
+      });
+    }
+    shell.failingEvery.clear();
+    shell.dirty['core-mono'] = 1;
+    shell.failing.add('http-mono');
+    await cli.one(['stage', 'call language'], pwd('core-mono'), shell);
+    await expect(cli.all(['publish'], pwd('core-mono'), shell)).rejects.toMatchObject({
+      name: 'CliCommandError',
+      params: { command: 'publish', project: '@leyyo/http-mono, @leyyo/app-mono' },
+    });
   });
 });

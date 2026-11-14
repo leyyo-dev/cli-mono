@@ -25,6 +25,10 @@ const ENTITY_PARTS: Readonly<
 const ERROR_ROOT = '.error';
 /** The environment key of the token `send` gives the text server (`Authorization: Bearer`). */
 export const TEXT_SERVER_TOKEN = 'LEYYO_TEXT_SERVER_TOKEN';
+/** How long a call of the text server may take: 30 seconds. */
+const TEXT_SERVER_TIMEOUT_MS = 30_000;
+/** The hosts plain `http` may go to: this machine only. */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** What `exportTexts` takes. */
 export interface TextsExportOptions {
@@ -174,16 +178,21 @@ export function exportTexts(
  * Sends catalog files to a text server: for each one it reads the server's catalog
  * (`GET /leyyo/text-catalogs/:name`, 404 when it has none), adds only the texts the server lacks
  * (`textCatalogFiles.merge`, an existing text is never overwritten) and writes it back
- * (`PUT`) when anything was added. The token of `LEYYO_TEXT_SERVER_TOKEN` goes as a bearer token.
+ * (`PUT`) when anything was added. The token of `LEYYO_TEXT_SERVER_TOKEN` goes as a bearer token,
+ * so the URL is `https`, or plain `http` only to this machine (`localhost`, `127.0.0.1`, `[::1]`).
+ * Each call ends after `timeoutMs` (`TEXT_SERVER_TIMEOUT_MS` by default).
  * @param sources Files, or folders whose `.json` files are taken.
+ * @throws {DeveloperError} `leyyo.cli.texts.invalid-url` for a URL that is not `https` or local.
  * @throws {TextFileVersionError}, {InvalidTextError} for a file that is not a catalog file.
- * @throws {CliCommandError} when the server answers a call with an error.
+ * @throws {CliCommandError} when the server answers a call with an error, or not in time.
  */
 export async function sendTexts(
   sources: readonly string[],
   url: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  timeoutMs: number = TEXT_SERVER_TIMEOUT_MS,
 ): Promise<TextsSent[]> {
+  checkServerUrl(url);
   const files = sources.flatMap((s) =>
     fs.statSync(s).isDirectory()
       ? fs
@@ -203,7 +212,7 @@ export async function sendTexts(
   for (const file of files) {
     const incoming = textCatalogFiles.read(JSON.parse(fs.readFileSync(file, 'utf8')) as unknown);
     const address = `${base}/leyyo/text-catalogs/${encodeURIComponent(incoming.name)}`;
-    const read = await fetch(address, { headers });
+    const read = await call(address, 'GET', { headers }, timeoutMs);
     let current: TextCatalog | undefined;
     if (read.status !== 404) {
       check(read, 'GET', address);
@@ -211,20 +220,75 @@ export async function sendTexts(
     }
     const merged = textCatalogFiles.merge(current, incoming);
     if (merged.added.length > 0) {
-      const write = await fetch(address, {
-        method: 'PUT',
-        headers: { ...headers, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          type: merged.catalog.type,
-          values: merged.catalog.values,
-          by: 'leyyo texts send',
-        }),
-      });
+      const write = await call(
+        address,
+        'PUT',
+        {
+          method: 'PUT',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            type: merged.catalog.type,
+            values: merged.catalog.values,
+            by: 'leyyo texts send',
+          }),
+        },
+        timeoutMs,
+      );
       check(write, 'PUT', address);
     }
     sent.push({ name: incoming.name, added: merged.added, isNew: current === undefined });
   }
   return sent;
+}
+
+/**
+ * The URL of a text server, checked: `https`, or plain `http` to this machine only, since the token
+ * goes with every call.
+ * @throws {DeveloperError} `leyyo.cli.texts.invalid-url`.
+ */
+function checkServerUrl(url: string): void {
+  let parsed: URL | undefined;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = undefined;
+  }
+  const isSafe =
+    parsed !== undefined &&
+    (parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' &&
+        (LOCAL_HOSTS.has(parsed.hostname) || parsed.hostname.endsWith('.localhost'))));
+  if (!isSafe) {
+    throw new DeveloperError(
+      'leyyo.cli.texts.invalid-url',
+      `The text server URL must be https, or http to this machine: ${url}`,
+      {
+        url,
+        hint: 'leyyo texts send sends the token of LEYYO_TEXT_SERVER_TOKEN with every call; over plain http to another host anyone on the way could read it.',
+        fix: 'Give an https URL (--url https://texts.example.com), or http://localhost:<port> for a local server.',
+      },
+    );
+  }
+}
+
+/**
+ * A call of the text server that ends after `timeoutMs`.
+ * @throws {CliCommandError} when it cannot be made or does not end in time.
+ */
+async function call(
+  address: string,
+  method: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  try {
+    return await fetch(address, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    throw CliCommandError.from(e, {
+      command: `${method} ${address}`,
+      project: 'the text server',
+    });
+  }
 }
 
 /** Fails on an answer that is not a success. */

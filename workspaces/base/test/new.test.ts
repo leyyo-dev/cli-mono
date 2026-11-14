@@ -108,7 +108,43 @@ describe('[5.1] new', () => {
     expect(keyOf(() => newProject(parent, undefined))).toBe('leyyo.cli.new.invalid-name');
     fs.mkdirSync(path.join(parent, 'taken-mono'));
     expect(keyOf(() => newProject(parent, 'taken'))).toBe('leyyo.cli.new.exists');
-    await cli.one(['new', 'orders', '--no-git', '--no-banner', '--core', '^4.1.44'], parent);
+    await cli.one(
+      ['new', 'orders', '--no-git', '--no-banner', '--core', '^4.1.44'],
+      parent,
+      new RecordingShell(),
+    );
     expect(fs.existsSync(path.join(parent, 'orders-mono', 'workspaces', 'base'))).toBe(true);
+  });
+
+  it('[5.1.4] quotes of a description or an author stay valid JSON; a bad scope, organization or FQN fails', () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-new-'));
+    const result = newProject(parent, 'quotes', {
+      shell: new RecordingShell(),
+      description: 'Say "hi" \\ bye',
+      author: 'O"Brien',
+      isGitInit: false,
+      isBanner: false,
+    });
+    const json = (file: string): Record<string, unknown> =>
+      JSON.parse(fs.readFileSync(path.join(result.dir, file), 'utf8')) as Record<string, unknown>;
+    expect(json('package.json')['description']).toBe('Say "hi" \\ bye');
+    expect(json('workspaces/base/package.json')['author']).toMatchObject({ name: 'O"Brien' });
+    const options = { shell: new RecordingShell(), isGitInit: false, isBanner: false };
+    expect(keyOf(() => newProject(parent, 'a', { ...options, scope: "@acme'; evil()" }))).toBe(
+      'leyyo.cli.new.invalid-option',
+    );
+    expect(keyOf(() => newProject(parent, 'b', { ...options, scope: 'acme' }))).toBe(
+      'leyyo.cli.new.invalid-option',
+    );
+    expect(keyOf(() => newProject(parent, 'c', { ...options, github: 'acme/../x' }))).toBe(
+      'leyyo.cli.new.invalid-option',
+    );
+    expect(keyOf(() => newProject(parent, 'd', { ...options, fqn: 'Not Valid' }))).toBe(
+      'leyyo.cli.new.invalid-option',
+    );
+  });
+
+  it('[5.1.5] the temp folders of a test file are its own and go when it ends', () => {
+    expect(path.basename(os.tmpdir())).toMatch(/^leyyo-test-/);
   });
 });

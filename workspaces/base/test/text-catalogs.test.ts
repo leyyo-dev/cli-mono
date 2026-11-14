@@ -5,7 +5,8 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DeveloperError, logger } from '@leyyo/core';
 import { textCatalogFiles, TextFileVersionError } from '@leyyo/i18n';
-import { cli } from '@leyyo/cli';
+import { cli, CliCommandError, nodeShell } from '@leyyo/cli';
+import { sendTexts } from '../src/local/texts.ts';
 
 afterEach(() => {
   logger.$testReset();
@@ -172,5 +173,49 @@ describe('[11.2] texts send', () => {
     await expect(cli.one(['texts', 'send', 'old.json', '--url', url], root)).rejects.toThrow(
       TextFileVersionError,
     );
+  });
+
+  it('[11.2.3] the token goes only over https or to this machine', async () => {
+    const root = makeRepo();
+    await cli.one(['texts', 'export', '--languages', 'en', '--out', 'out'], root);
+    const before = auth.length;
+    for (const target of ['http://texts.example.com', 'ftp://127.0.0.1', 'not a url']) {
+      await expect(
+        cli.one(['texts', 'send', 'out', '--url', target], root),
+        target,
+      ).rejects.toMatchObject({ params: { $code: 'leyyo.cli.texts.invalid-url' } });
+    }
+    expect(auth.length).toBe(before);
+  });
+
+  it('[11.2.4] a server that does not answer ends the call after the timeout', async () => {
+    const root = makeRepo();
+    await cli.one(['texts', 'export', '--languages', 'en', '--out', 'out'], root);
+    const silent = http.createServer(() => undefined);
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    const address = silent.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    try {
+      const started = Date.now();
+      await expect(
+        sendTexts([path.join(root, 'out')], `http://127.0.0.1:${String(port)}`, {}, 100),
+      ).rejects.toBeInstanceOf(CliCommandError);
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      silent.closeAllConnections();
+      await new Promise<void>((resolve) =>
+        silent.close(() => {
+          resolve();
+        }),
+      );
+    }
+  });
+
+  it('[11.2.5] a command of the shell that hangs is ended after its timeout', () => {
+    const started = Date.now();
+    expect(() =>
+      nodeShell.capture(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], os.tmpdir(), 200),
+    ).toThrow(CliCommandError);
+    expect(Date.now() - started).toBeLessThan(5_000);
   });
 });

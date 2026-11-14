@@ -37,6 +37,10 @@ export interface NewProjectResult {
 }
 
 const NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+/** An npm scope: `@` and lowercase letters, digits, `-`, `.`, `_` (npm's own rule). */
+const SCOPE = /^@[a-z0-9][a-z0-9._-]*$/;
+/** A GitHub organization: letters, digits and single dashes, at most 39 characters. */
+const GITHUB = /^(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 /** Used when the registry cannot be asked for the latest `@leyyo/core`. */
 const FALLBACK_CORE = '^4.1.44';
 /** Used when the registry cannot be asked for the latest `@leyyo/build`. */
@@ -62,9 +66,44 @@ function fqnOf(scope: string, name: string): string {
   }
 }
 
+/**
+ * A value as it goes into a template: inside a JSON string of a `.json` file it is escaped, so a
+ * quote or a backslash of a description or an author never breaks the file.
+ */
+function valueFor(target: string, value: string): string {
+  return target.endsWith('.json') ? JSON.stringify(value).slice(1, -1) : value;
+}
+
+/**
+ * Checks an option that goes into code (TypeScript, JSON keys) as it is.
+ * @throws {DeveloperError} `leyyo.cli.new.invalid-option`.
+ */
+function checkOption(
+  option: string,
+  value: string | undefined,
+  pattern: RegExp,
+  fix: string,
+): void {
+  if (value !== undefined && !pattern.test(value)) {
+    throw new DeveloperError(
+      'leyyo.cli.new.invalid-option',
+      `--${option} is not valid: "${value}"`,
+      {
+        option,
+        value,
+        hint: `--${option} is written into the package names and the code of the new project as it is; only the characters of its rule are safe there.`,
+        fix,
+      },
+    );
+  }
+}
+
+/** How long `leyyo new` waits for an answer of the registry or git; a fallback is used then. */
+const ASK_TIMEOUT_MS = 10_000;
+
 function ask(shell: Shell, command: string, args: readonly string[], cwd: string): string {
   try {
-    return shell.capture(command, args, cwd);
+    return shell.capture(command, args, cwd, ASK_TIMEOUT_MS);
   } catch {
     return '';
   }
@@ -74,7 +113,8 @@ function ask(shell: Shell, command: string, args: readonly string[], cwd: string
  * Creates a Leyyo monorepo `<name>-mono` in `parent` from the templates of the CLI: the root
  * (package.json, tsconfig, ESLint, Prettier, Vitest, knip, the commit hook) and the base
  * workspace `workspaces/base` (`<scope>/<name>`); then `git init` and the README banners.
- * @throws {DeveloperError} `leyyo.cli.new.invalid-name` (not kebab-case), `leyyo.cli.new.exists`.
+ * @throws {DeveloperError} `leyyo.cli.new.invalid-name` (not kebab-case), `leyyo.cli.new.exists`,
+ * `leyyo.cli.new.invalid-option` (a scope, a GitHub organization or an FQN that is not valid).
  */
 export function newProject(
   parent: string,
@@ -92,6 +132,35 @@ export function newProject(
         fix: 'Use lowercase words and digits joined by dashes, starting with a letter: leyyo new sales-orders.',
       },
     );
+  }
+  checkOption(
+    'scope',
+    options.scope,
+    SCOPE,
+    'Give an npm scope: @ and lowercase letters, digits, dashes, dots or underscores, e.g. --scope=@acme.',
+  );
+  checkOption(
+    'github',
+    options.github,
+    GITHUB,
+    'Give a GitHub organization: letters, digits and single dashes, at most 39 characters, e.g. --github=acme-labs.',
+  );
+  if (options.fqn !== undefined) {
+    try {
+      defineFqnScope(options.fqn);
+    } catch (e) {
+      throw new DeveloperError(
+        'leyyo.cli.new.invalid-option',
+        `--fqn is not valid: "${options.fqn}"`,
+        {
+          cause: e instanceof Error ? e.message : String(e),
+          option: 'fqn',
+          value: options.fqn,
+          hint: 'The FQN prefix names the classes of the new project; it follows the FQN rules of @leyyo/core.',
+          fix: 'Give lowercase dotted words, e.g. --fqn=acme.sales.',
+        },
+      );
+    }
   }
   const dir = path.join(path.resolve(parent), `${base}-mono`);
   if (fs.existsSync(dir)) {
@@ -126,7 +195,7 @@ export function newProject(
     const target = targetOf(relative);
     let content = fs.readFileSync(source, 'utf8');
     for (const [key, value] of Object.entries(values)) {
-      content = content.replaceAll(key, value);
+      content = content.replaceAll(key, valueFor(target, value));
     }
     fs.mkdirSync(path.dirname(path.join(dir, target)), { recursive: true });
     fs.writeFileSync(path.join(dir, target), content);

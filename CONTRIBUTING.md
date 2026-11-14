@@ -3,7 +3,8 @@
 Leyyo monorepo of the command line (the leyyo `mon` rules). The engine `@leyyo/cli` lives in
 `workspaces/base`, the commands `@leyyo/cli-runner` in `workspaces/runner`. `@leyyo/core` comes
 from the registry (leyyo/common-mono publishes it); `@leyyo/cli` is linked from `workspaces/base`
-(`"*"`). `commands/` holds shared scripts copied verbatim; never edit them.
+(`"*"`). The developer tools (version, commit, publish, banner) are this repository's own CLI,
+installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folder.
 
 - Inside this repository packages resolve to their source through the `@leyyo/cli-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -13,6 +14,6 @@ from the registry (leyyo/common-mono publishes it); `@leyyo/cli` is linked from 
 
 ## Before committing
 
-`npm run check` must pass. Every commit raises the version, the same in every workspace: run
-`npm run version:bump`. The pre-commit hook refuses a commit whose version is not greater than the
-one in `HEAD`.
+`npm run check` must pass. Every commit raises the version, the same in every workspace:
+`leyyo commit "<message>"` raises the build number when needed. The pre-commit hook
+(`leyyo guard`) refuses a commit whose version is not greater than the one in `HEAD`.

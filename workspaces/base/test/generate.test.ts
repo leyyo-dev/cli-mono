@@ -1039,4 +1039,37 @@ describe('[4.1] generate', () => {
     expect(service['keywords']).toEqual(['typescript', 'x-bare-app', 'x-mr-child']);
     expect(service['private']).toBe(true);
   });
+
+  it('[4.1.33] a new export joins an export Prettier broke over lines, and goes after one', () => {
+    const dir = makePackage();
+    fs.writeFileSync(
+      path.join(dir, 'src/index.ts'),
+      [
+        "import './guard.ts';",
+        '',
+        'export {',
+        '  OrderLockedError,',
+        '  type OrderLockedParams,',
+        "} from './errors/order-locked.error.ts';",
+        'export {',
+        '  ZoneError,',
+        "} from './zz.ts';",
+        '',
+      ].join('\n'),
+    );
+    generate(dir, 'error', 'order-locked', { flags: { parent: 'conflict' } });
+    generate(dir, 'error', 'order-paid', { flags: { parent: 'conflict' } });
+    expect(read(dir, 'src/index.ts')).toBe(
+      [
+        "import './guard.ts';",
+        '',
+        "export { OrderLockedError, type OrderLockedParams } from './errors/order-locked.error.ts';",
+        "export { OrderPaidError } from './errors/order-paid.error.ts';",
+        'export {',
+        '  ZoneError,',
+        "} from './zz.ts';",
+        '',
+      ].join('\n'),
+    );
+  });
 });

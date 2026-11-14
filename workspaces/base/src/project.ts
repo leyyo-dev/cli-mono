@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { compareSemver } from './local/version.ts';
 import type { Shell } from './shell.ts';
 
 /** One published package of a project: a workspace, or a library inside an Angular workspace. */
@@ -222,16 +223,10 @@ function packagesOf(pwd: string): PackageInfo[] {
   return out;
 }
 
-/** Orders versions `x.y.z` (a pre-release after its number) from low to high. */
+/**
+ * Orders versions from low to high by semver precedence (`compareSemver`): a pre-release before its
+ * version, `beta.2` before `rc.1`.
+ */
 export function compareVersions(a: string, b: string): number {
-  const parse = (v: string): number[] =>
-    v.split(/[.-]/).map((s) => (/^\d+$/.test(s) ? Number(s) : -1));
-  const [x, y] = [parse(a), parse(b)];
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    const d = (x[i] ?? 0) - (y[i] ?? 0);
-    if (d !== 0) {
-      return d;
-    }
-  }
-  return 0;
+  return compareSemver(a, b);
 }

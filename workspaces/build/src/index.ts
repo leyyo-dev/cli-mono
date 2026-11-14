@@ -5,6 +5,15 @@ export { decoratorProblems } from './decorators.ts';
 export { crossProblems, dependencyManifests } from './deps.ts';
 export { readManifest } from './extract.ts';
 export {
+  fillTypes,
+  narrowsType,
+  unfilledFields,
+  type FillChange,
+  type FillOptions,
+  type FillProblem,
+  type FillResult,
+} from './fill.ts';
+export {
   emptyNoteOf,
   LIST_COVERS,
   LIST_WORDS,

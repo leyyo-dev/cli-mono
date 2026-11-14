@@ -5,8 +5,10 @@ import {
   crossProblems,
   decoratorProblems,
   dependencyManifests,
+  fillTypes,
   manifestProblems,
   readManifest,
+  type Manifest,
 } from '@leyyo/build';
 import { writeBanner } from './files.ts';
 
@@ -345,6 +347,7 @@ function checkSources(
     isFixable: false,
     ...(p.isWarning === true ? { isWarning: true as const } : {}),
   }));
+  found.push(...fillFindings(dir, folder, deps));
   found.push(...registrationProblems(root, folder, textOf(json['name']) ?? ''));
   const assets = path.join(src, 'assets');
   if (!fs.existsSync(assets)) {
@@ -560,4 +563,36 @@ export function doctor(root: string, options: { readonly isFix?: boolean } = {})
     }
   }
   return { problems, fixed };
+}
+
+/**
+ * What `leyyo fill` would do in a package: an empty `@Field()` (or `@Dto()` of a generic class)
+ * and a type it cannot write are problems; a written type that does not fit the TypeScript type
+ * is a warning.
+ */
+function fillFindings(dir: string, folder: string, deps: readonly Manifest[]): Finding[] {
+  const result = fillTypes(dir, deps);
+  const where = (c: { readonly class: string; readonly member: string | undefined }): string =>
+    c.member === undefined ? c.class : `${c.class}.${c.member}`;
+  return [
+    ...result.changes.map((c) => ({
+      rule: 'leyyo.cli.fill',
+      file: path.join(folder, c.file),
+      message: `@${c.decorator} of ${where(c)} is empty; leyyo fill writes ${c.after}`,
+      isFixable: false,
+    })),
+    ...result.problems.map((p) => ({
+      rule: 'leyyo.cli.fill',
+      file: path.join(folder, p.file),
+      message: `@Field() of ${where(p)}: ${p.message}`,
+      isFixable: false,
+    })),
+    ...result.mismatches.map((m) => ({
+      rule: 'leyyo.cli.fill',
+      file: path.join(folder, m.file),
+      message: `@Field('${m.before ?? ''}') of ${where(m)} does not fit its TypeScript type ${m.after}; leyyo fill --update writes it`,
+      isFixable: false,
+      isWarning: true as const,
+    })),
+  ];
 }

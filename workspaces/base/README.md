@@ -50,8 +50,14 @@ registry:
   order: the ranges of the packages just published are raised (`^<version>`, links `*` stay),
   then `npm install`, `npm run version:bump`, `npm run check`, a commit with the staged message
   (or `use <projects>`), `git push` and `npm run publish:<registry>`. A changed project without
-  a staged message stops it unless `force`; a project that fails skips the projects using it.
-- `cli.one(args, pwd)` and `cli.all(args, pwd)` are the commands of `@leyyo/cli-runner`.
+  a staged message stops it (`leyyo.cli.publish.not-staged`) unless `force`; with `force` a
+  changed project still needs a message, since nothing makes one for it
+  (`leyyo.cli.publish.no-message`); a project that fails skips the projects using it.
+- `cli.one(args, pwd)` and `cli.all(args, pwd)` are the commands of `@leyyo/cli-runner`. A
+  `leyyo-all` command that fails in any project (and a publish with a failed or skipped project)
+  throws `CliCommandError` naming them, so `leyyo-all` exits with 1.
+- `nodeShell` ends a captured command after 2 minutes (`CAPTURE_TIMEOUT_MS`) and a shown one
+  after 30 minutes (`RUN_TIMEOUT_MS`); `leyyo new` asks the registry for 10 seconds at most.
 - `generate(pwd, kind, name, { flags, isDryRun, shell })` writes a new file of a kind (28 of them,
   `generateKinds()`) with its export, its
   text and its test, and answers the files and notes; `generateKinds()` lists the kinds. The
@@ -70,6 +76,9 @@ registry:
 - `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
   problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
   it can. The scripts it expects are the ones of the `leyyo new` templates.
+- `fillPackages(dirs, pwd, { isWrite, isUpdate }, shell)` runs `fillTypes` of `@leyyo/build` on
+  every package and formats the written files with Prettier. It is `leyyo fill`; `doctor` reports
+  the same findings under `leyyo.cli.fill`.
 - `start(shell, root, { workspace, isProd })` runs the application's `dev` script (or `build`
   and `start`); `addPackage(shell, pwd, spec, options)` adds a package with its `@leyyo` peers.
   They are `leyyo start` and `leyyo add`.

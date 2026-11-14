@@ -18,6 +18,7 @@ import { addPackage } from './local/add.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { doctor } from './local/doctor.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
+import { fillPackages } from './local/fill.ts';
 import { newProject } from './new/new-project.ts';
 import { cleanCheck, gitRoot, guard } from './local/git.ts';
 import { installGuard } from './local/hook.ts';
@@ -25,6 +26,7 @@ import { minify } from './local/minify.ts';
 import { protoTool } from './local/proto.ts';
 import { runTask } from './local/run-task.ts';
 import { exportTexts, sendTexts, TEXT_SERVER_TOKEN } from './local/texts.ts';
+import { CliCommandError } from './cli-command.error.ts';
 import {
   contributionsOf,
   missingContribution,
@@ -186,7 +188,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `fill`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -205,7 +207,11 @@ const each = (description: string, command: string, ...args: string[]): Command 
   run: (ctx) => {
     const failed = ctx.cluster.runEach(command, args);
     if (failed.length > 0) {
-      log.error('failed in some projects', undefined, { projects: failed });
+      // Thrown, so `leyyo-all` exits with an error; each failure was logged with its own error.
+      throw new CliCommandError({
+        command: [command, ...args].join(' '),
+        project: failed.join(', '),
+      });
     }
   },
 });
@@ -426,6 +432,66 @@ const ONE: Readonly<Record<string, Command>> = {
       }
       for (const note of result.notes) {
         log.info('next', { step: note });
+      }
+    },
+  },
+  fill: {
+    description:
+      'Fills an empty @Field() from the TypeScript type of its field (names as their FQNs) and @Dto() of a generic DTO with its params; written types that do not fit are reported [--check] [--dry-run] [--update] [-w <workspace>]',
+    run: (ctx, parsed) => {
+      const isCheck = parsed.flags['check'] === 'true';
+      const isWrite = !isCheck && !parsed.isDryRun;
+      const reports = fillPackages(
+        packageDirsOf(ctx, parsed),
+        ctx.pwd,
+        { isWrite, isUpdate: parsed.flags['update'] === 'true' },
+        ctx.shell,
+      );
+      let open = 0;
+      for (const { workspace, result } of reports) {
+        for (const c of result.changes) {
+          log.info(isWrite ? 'filled' : 'would fill', {
+            workspace,
+            file: `${c.file}:${String(c.line)}`,
+            member: c.member === undefined ? c.class : `${c.class}.${c.member}`,
+            decorator: c.decorator,
+            type: c.after,
+          });
+        }
+        for (const m of result.mismatches) {
+          const place = {
+            workspace,
+            file: `${m.file}:${String(m.line)}`,
+            member: `${m.class}.${String(m.member)}`,
+            written: m.before,
+            typescript: m.after,
+          };
+          if (isWrite && parsed.flags['update'] === 'true') {
+            log.info('replaced', place);
+          } else {
+            log.warn('the written type does not fit the TypeScript type', {
+              ...place,
+              fix: 'leyyo fill --update',
+            });
+          }
+        }
+        for (const p of result.problems) {
+          log.warn(p.message, {
+            workspace,
+            file: `${p.file}:${String(p.line)}`,
+            member: `${p.class}.${String(p.member)}`,
+          });
+        }
+        open += result.problems.length + (isWrite ? 0 : result.changes.length);
+      }
+      if (open > 0 && !parsed.isDryRun) {
+        throw new DeveloperError('leyyo.cli.fill.open', `${String(open)} types are not filled`, {
+          count: open,
+          hint: 'A @Field() without a type fails when its class is loaded, and leyyo-build manifest refuses to build it.',
+          fix: isCheck
+            ? 'Run leyyo fill to write them; write the types it reports as problems by hand.'
+            : "Write the types reported above by hand (@Field('...')), or give the named types an FQN, then run leyyo fill again.",
+        });
       }
     },
   },
@@ -976,12 +1042,21 @@ function rowOf(project: Project, isFull: boolean): Record<string, unknown> {
   };
 }
 
+/**
+ * Logs what a publish did; a project that failed or was skipped fails the command, so
+ * `leyyo-all publish` exits with an error.
+ * @throws {CliCommandError} when a project failed or was skipped.
+ */
 function report(summary: Awaited<ReturnType<Cluster['publish']>>): void {
   log.info('publish done', {
     published: summary.published.map((p) => `${p.project}@${p.version}`),
     failed: summary.failed.map((f) => f.project),
     skipped: summary.skipped,
   });
+  const notDone = [...summary.failed.map((f) => f.project), ...summary.skipped];
+  if (notDone.length > 0) {
+    throw new CliCommandError({ command: 'publish', project: notDone.join(', ') });
+  }
 }
 
 /** The leyyo command line. */

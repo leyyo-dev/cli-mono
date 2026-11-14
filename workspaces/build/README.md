@@ -58,6 +58,18 @@ awaited, returned nor in `lifecycle.defer(...)` (`lifecycle.defer`). Definitions
 inside `builtin(...)` and `registry.$leyyo.defineSystem(...)`; decorators made by a helper at run
 time (`methodDef('GET', 'Get')`) are not seen and not checked.
 
+`fillTypes(dir, deps, { isWrite, isUpdate })` writes the TypeScript type of a field into its
+empty `@Field()` (`@Field() totals!: Record<string, OrderObject>` becomes
+`@Field('Record<string, company.OrderObject>')`), as a type expression of `@leyyo/core`: names
+defined here or in a dependency are written with their FQN, `?` adds `| undefined`, `Date` is
+`date`, type parameters of the class stay and its `@Dto()` gets `params`; a field without a type
+is read from its initializer. A type already written is kept when it narrows the TypeScript type
+(`text`, `integer`, `List<T>`, a short name, fewer union members); otherwise it is a mismatch,
+replaced only with `isUpdate`. A type with no expression (a function, an interface without an
+FQN) is left empty and reported. `unfilledFields(dir)` lists the empty `@Field()`s;
+`leyyo-build manifest` fails on them before writing the manifest, as the classes would fail when
+loaded (`leyyo.core.dto.no-type`).
+
 `openApiOf(manifests, { title, version })` makes an OpenAPI 3.1 document of the contracts: paths,
 parameters (`@Path`, `@Query`, `@Header`, `@Cookie` fields of the input DTO), bodies, answers
 (the output DTO or a page of it) and errors by status (`@Throws`, the status of the HTTP error

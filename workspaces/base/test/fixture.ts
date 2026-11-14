@@ -94,6 +94,8 @@ export class FakeShell implements Shell {
   dirty: Record<string, number> = {};
   /** Projects whose `npm run check` fails, by folder name. */
   failing = new Set<string>();
+  /** Projects where every command it runs fails, by folder name. */
+  failingEvery = new Set<string>();
   /** Answers of `npm view <name>` and `npm view <name>@<version>`. */
   published: Record<string, string> = {};
 
@@ -145,12 +147,54 @@ export class FakeShell implements Shell {
   run(command: string, args: readonly string[], cwd: string): void {
     const name = path.basename(cwd);
     this.runs.push(`${name}: ${[command, ...args].join(' ')}`);
-    if (command === 'npm' && args[1] === 'check' && this.failing.has(name)) {
+    if (
+      this.failingEvery.has(name) ||
+      (command === 'npm' && args[1] === 'check' && this.failing.has(name))
+    ) {
       throw new RangeError('check failed');
     }
     if (command === 'git' && args[0] === 'commit') {
       this.dirty[name] = 0;
       snapshot(cwd);
+    }
+  }
+}
+
+/**
+ * A shell that answers `npm view <name> ...` from a table of latest versions (`E404` for the
+ * others) and records what it runs: `runs` with the folder (`base: npm install`), `commands`
+ * without it, `asked` the arguments of every `npm view`, `tasks` the task of each run that had
+ * one. `onInstall` runs on every `npm install`.
+ */
+export class RegistryShell implements Shell {
+  readonly runs: string[] = [];
+  readonly commands: string[] = [];
+  readonly asked: string[][] = [];
+  readonly tasks: string[] = [];
+
+  constructor(
+    private readonly _latest: Readonly<Record<string, string>> = {},
+    private readonly _onInstall: () => void = () => undefined,
+  ) {}
+
+  capture(_command: string, args: readonly string[]): string {
+    this.asked.push([...args]);
+    const version = this._latest[args[1] ?? ''];
+    if (version === undefined) {
+      throw new RangeError('E404');
+    }
+    return version;
+  }
+
+  run(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): void {
+    const line = [command, ...args].join(' ');
+    this.runs.push(`${path.basename(cwd)}: ${line}`);
+    this.commands.push(line);
+    if (env?.['LEYYO_TASK'] !== undefined) {
+      this.tasks.push(`${env['LEYYO_TASK']} ${env['LEYYO_TASK_ARGS'] ?? ''}`);
+    }
+    if (args[0] === 'install') {
+      this._onInstall();
     }
   }
 }
