@@ -1,11 +1,12 @@
 import fs from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { testMatch } from '@leyyo/core/testing';
 import { guardSuite } from '@leyyo/test/vitest';
 
 guardSuite(2, '@leyyo/cli', () => import('@leyyo/cli'));
 
 describe('[2.1] one copy per process', () => {
-  it('[2.1.3] depends on no other workspace but the light manifest reader, which build uses alone', () => {
+  test('[2.1.3] depends on no other workspace but the light manifest reader, which build uses alone', () => {
     const json = (file: string): Record<string, Record<string, string> | undefined> =>
       JSON.parse(fs.readFileSync(new URL(file, import.meta.url), 'utf8')) as Record<
         string,
@@ -21,7 +22,7 @@ describe('[2.1] one copy per process', () => {
         names.has(n),
       );
     };
-    expect(workspacesOf('../package.json')).toEqual(['@leyyo/cli-manifest']);
-    expect(workspacesOf('../../build/package.json')).toEqual(['@leyyo/cli-manifest']);
+    testMatch.same(workspacesOf('../package.json'), ['@leyyo/cli-manifest']);
+    testMatch.same(workspacesOf('../../build/package.json'), ['@leyyo/cli-manifest']);
   });
 });

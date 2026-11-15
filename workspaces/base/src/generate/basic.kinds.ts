@@ -137,9 +137,9 @@ const error: Kind = {
         [
           params.length === 0 ? 'is an error' : 'is an error with its params',
           [
-            `expect(stereotypes.of(${cls})?.kind).toBe('error');`,
+            `assert.equal(stereotypes.of(${cls})?.kind, 'error');`,
             ...(params.length === 0 ? [] : [`const e = new ${cls}(${args});`]),
-            ...params.map((p) => `expect(e.${p.name}).toBe(${sampleOf(p)});`),
+            ...params.map((p) => `assert.equal(e.${p.name}, ${sampleOf(p)});`),
           ],
         ],
       ],
@@ -211,7 +211,7 @@ const dto: Kind = {
       file,
       cls,
       [`import { stereotypes } from '@leyyo/core';`, `import { ${cls} } from '<self>';`],
-      [['is a DTO', [`expect(stereotypes.of(${cls})?.kind).toBe('dto');`]]],
+      [['is a DTO', [`assert.equal(stereotypes.of(${cls})?.kind, 'dto');`]]],
     );
   },
 };
@@ -269,7 +269,7 @@ const config: Kind = {
       file,
       cls,
       [`import { stereotypes } from '@leyyo/core';`, `import { ${cls} } from '<self>';`],
-      [['is a config section', [`expect(stereotypes.of(${cls})?.kind).toBe('config');`]]],
+      [['is a config section', [`assert.equal(stereotypes.of(${cls})?.kind, 'config');`]]],
     );
   },
 };
@@ -310,7 +310,7 @@ const validator: Kind = {
       file,
       name,
       [`import { Field, parseInput } from '@leyyo/core';`, `import { ${name} } from '<self>';`],
-      [['accepts a valid value', ['expect(() => parseInput({ value: 1 }, Probe)).not.toThrow();']]],
+      [['accepts a valid value', ['assert.doesNotThrow(() => parseInput({ value: 1 }, Probe));']]],
       ['class Probe {', `  @Field('unknown') @${call} value: unknown;`, '}'],
     );
   },

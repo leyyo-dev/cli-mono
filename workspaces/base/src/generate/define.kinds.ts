@@ -40,7 +40,7 @@ function emit(
     [
       [
         `is ${/^[aeiou]/.test(stereotype.kind) ? 'an' : 'a'} ${stereotype.kind}`,
-        [`expect(stereotypes.of(${stereotype.marked})?.kind).toBe('${stereotype.kind}');`],
+        [`assert.equal(stereotypes.of(${stereotype.marked})?.kind, '${stereotype.kind}');`],
       ],
     ],
   );
@@ -111,8 +111,8 @@ const enumKind: Kind = {
         [
           'has its FQN and a text per value',
           [
-            `expect(getFqn(${name})).toBe('${fqn}');`,
-            `expect(Object.keys(texts['${fqn}'] ?? {}).sort()).toEqual(Object.values(${name}).sort());`,
+            `assert.equal(getFqn(${name}), '${fqn}');`,
+            `assert.deepEqual(Object.keys(texts['${fqn}'] ?? {}).sort(), Object.values(${name}).sort());`,
           ],
         ],
       ],
@@ -197,8 +197,8 @@ function ruleSetKind(kind: 'view' | 'group'): Kind {
           [
             `is a ${kind} with its keys`,
             [
-              `expect(${name}.kind).toBe('${kind}');`,
-              `expect(${name}.keys).toEqual([${keys.map((k) => `'${k}'`).join(', ')}]);`,
+              `assert.equal(${name}.kind, '${kind}');`,
+              `assert.deepEqual(${name}.keys, [${keys.map((k) => `'${k}'`).join(', ')}]);`,
             ],
           ],
         ],
@@ -358,7 +358,7 @@ const preset: Kind = {
       file,
       name,
       [`import { fieldsOf } from '@leyyo/core';`, `import { ${name} } from '<self>';`],
-      [['puts its decorators on a field', ['expect(fieldsOf(Probe)).toHaveLength(1);']]],
+      [['puts its decorators on a field', ['assert.equal(fieldsOf(Probe).length, 1);']]],
       ['class Probe {', `  @${name} value!: string;`, '}'],
     );
   },
@@ -664,7 +664,7 @@ const area: Kind = {
           'takes a provider of its area',
           [
             'const attached = FakeProvider.create().attach();',
-            `expect(stereotypes.of(attached)).toMatchObject({ kind: 'provider', sub: '${areaName}' });`,
+            `testMatch.like(stereotypes.of(attached), { kind: 'provider', sub: '${areaName}' });`,
           ],
         ],
       ],

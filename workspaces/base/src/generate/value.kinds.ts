@@ -154,8 +154,8 @@ const literal: Kind = {
         [
           'has its FQN and a text per value',
           [
-            `expect(getFqn(${items})).toBe('${fqn}');`,
-            `expect(Object.keys(texts['${fqn}'] ?? {}).sort()).toEqual([...${items}].sort());`,
+            `assert.equal(getFqn(${items}), '${fqn}');`,
+            `assert.deepEqual(Object.keys(texts['${fqn}'] ?? {}).sort(), [...${items}].sort());`,
           ],
         ],
       ],
@@ -233,8 +233,8 @@ const asl: Kind = {
         [
           'is a set of context fields',
           [
-            `expect(stereotypes.of(${name})?.kind).toBe('asl');`,
-            `expect(${name}.fields.map((f) => f.name)).toEqual([${fields.map((f) => `'${f.name}'`).join(', ')}]);`,
+            `assert.equal(stereotypes.of(${name})?.kind, 'asl');`,
+            `assert.deepEqual(${name}.fields.map((f) => f.name), [${fields.map((f) => `'${f.name}'`).join(', ')}]);`,
           ],
         ],
       ],

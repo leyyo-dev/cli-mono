@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { create as scoped } from '@leyyo/create';
 import { create } from 'create-leyyo';
 
 describe('[1.1] npm create leyyo', () => {
-  it('[1.1.1] runs create of @leyyo/create', () => {
-    expect(create).toBe(scoped);
+  test('[1.1.1] runs create of @leyyo/create', () => {
+    assert.equal(create, scoped);
   });
 });

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
@@ -48,13 +50,13 @@ function makeRepo(apps: Readonly<Record<string, Record<string, string>>> = {}): 
 }
 
 describe('[8.1] start', () => {
-  it('[8.1.1] runs the dev script of the app, or build and start with --prod', async () => {
+  test('[8.1.1] runs the dev script of the app, or build and start with --prod', async () => {
     const root = makeRepo({ api: { dev: 'tsx watch src/main.ts', build: 'tsc', start: 'node .' } });
     const shell = new RegistryShell();
-    expect(start(shell, root)).toBe('@acme/api');
+    assert.equal(start(shell, root), '@acme/api');
     start(shell, root, { isProd: true });
     await cli.one(['start', '-w', 'api'], root, shell);
-    expect(shell.runs).toEqual([
+    testMatch.same(shell.runs, [
       'api: npm run dev',
       'api: npm run build',
       'api: npm run start',
@@ -62,22 +64,32 @@ describe('[8.1] start', () => {
     ]);
   });
 
-  it('[8.1.2] no app, several apps or a missing script fail', () => {
+  test('[8.1.2] no app, several apps or a missing script fail', () => {
     const shell = new RegistryShell();
-    expect(keyOf(() => start(shell, makeRepo()))).toBe('leyyo.cli.start.no-app');
+    assert.equal(
+      keyOf(() => start(shell, makeRepo())),
+      'leyyo.cli.start.no-app',
+    );
     const two = makeRepo({ api: { dev: 'x' }, worker: {} });
-    expect(keyOf(() => start(shell, two))).toBe('leyyo.cli.start.which-app');
-    expect(keyOf(() => start(shell, two, { workspace: '@acme/worker' }))).toBe(
+    assert.equal(
+      keyOf(() => start(shell, two)),
+      'leyyo.cli.start.which-app',
+    );
+    assert.equal(
+      keyOf(() => start(shell, two, { workspace: '@acme/worker' })),
       'leyyo.cli.start.no-script',
     );
-    expect(keyOf(() => start(shell, two, { workspace: 'nope' }))).toBe('leyyo.cli.start.no-app');
+    assert.equal(
+      keyOf(() => start(shell, two, { workspace: 'nope' })),
+      'leyyo.cli.start.no-app',
+    );
   });
-  it('[8.1.3] the app runs without a time limit; only its build has one', () => {
+  test('[8.1.3] the app runs without a time limit; only its build has one', () => {
     const root = makeRepo({ api: { dev: 'tsx watch src/main.ts', build: 'tsc', start: 'node .' } });
     const shell = new RegistryShell();
     start(shell, root);
     start(shell, root, { isProd: true });
-    expect(shell.timeouts).toEqual({
+    testMatch.same(shell.timeouts, {
       'npm run dev': 0,
       'npm run build': undefined,
       'npm run start': 0,
@@ -86,7 +98,7 @@ describe('[8.1] start', () => {
 });
 
 describe('[8.2] add', () => {
-  it('[8.2.1] a component gets the package and its @leyyo peers as peer and dev dependencies', () => {
+  test('[8.2.1] a component gets the package and its @leyyo peers as peer and dev dependencies', () => {
     const root = makeRepo({ api: {} });
     const modules = path.join(root, 'node_modules');
     // npm install puts the package with its peer list and its provider types in node_modules.
@@ -104,86 +116,94 @@ describe('[8.2] add', () => {
       },
     );
     const result = addPackage(shell, path.join(root, 'workspaces/base/src'), '@leyyo/log-pino');
-    expect(result.added.map((a) => `${a.name} ${a.range}`)).toEqual([
-      '@leyyo/log-pino ^4.1.11',
-      '@leyyo/core ^4.1.46',
-    ]);
+    testMatch.same(
+      result.added.map((a) => `${a.name} ${a.range}`),
+      ['@leyyo/log-pino ^4.1.11', '@leyyo/core ^4.1.46'],
+    );
     const json = read(path.join(root, 'workspaces/base/package.json'));
-    expect(json['peerDependencies']).toEqual({
+    testMatch.same(json['peerDependencies'], {
       '@leyyo/core': '^4.1.46',
       '@leyyo/log-pino': '^4.1.11',
     });
-    expect(json['devDependencies']).toEqual(json['peerDependencies']);
+    testMatch.same(json['devDependencies'], json['peerDependencies']);
     const install = `${path.basename(root)}: npm install`;
-    expect(shell.runs).toEqual([install, install]);
-    expect(result.notes).toEqual([
+    testMatch.same(shell.runs, [install, install]);
+    testMatch.same(result.notes, [
       "set up the provider at start: import { PinoWriterProvider } from '@leyyo/log-pino'; PinoWriterProvider.create(); (attached when the application starts)",
     ]);
   });
 
-  it('[8.2.2] an app gets a dependency; a given range is kept; nothing twice', async () => {
+  test('[8.2.2] an app gets a dependency; a given range is kept; nothing twice', async () => {
     const root = makeRepo({ api: {} });
     const shell = new RegistryShell();
     const result = addPackage(shell, root, 'zod@^4.0.0', { workspace: 'api', isInstall: false });
-    expect(result.added).toEqual([{ name: 'zod', range: '^4.0.0', kinds: ['dependencies'] }]);
-    expect(read(path.join(root, 'workspaces/api/package.json'))['dependencies']).toEqual({
+    testMatch.same(result.added, [{ name: 'zod', range: '^4.0.0', kinds: ['dependencies'] }]);
+    testMatch.same(read(path.join(root, 'workspaces/api/package.json'))['dependencies'], {
       zod: '^4.0.0',
     });
-    expect(addPackage(shell, root, 'zod', { workspace: 'api' }).added).toEqual([]);
-    expect(shell.runs).toEqual([]);
+    testMatch.same(addPackage(shell, root, 'zod', { workspace: 'api' }).added, []);
+    testMatch.same(shell.runs, []);
     await cli.one(['add', 'yaml@^2.0.0', '-w', 'api', '--no-install'], root, shell);
-    expect(read(path.join(root, 'workspaces/api/package.json'))['dependencies']).toEqual({
+    testMatch.same(read(path.join(root, 'workspaces/api/package.json'))['dependencies'], {
       yaml: '^2.0.0',
       zod: '^4.0.0',
     });
   });
 
-  it('[8.2.3] a wrong name or a package the registry lacks fails', () => {
+  test('[8.2.3] a wrong name or a package the registry lacks fails', () => {
     const root = makeRepo();
     const shell = new RegistryShell();
-    expect(keyOf(() => addPackage(shell, root, 'Not A Name', { workspace: 'base' }))).toBe(
+    assert.equal(
+      keyOf(() => addPackage(shell, root, 'Not A Name', { workspace: 'base' })),
       'leyyo.cli.add.invalid-name',
     );
-    expect(keyOf(() => addPackage(shell, root, '@leyyo/nothing', { workspace: 'base' }))).toBe(
+    assert.equal(
+      keyOf(() => addPackage(shell, root, '@leyyo/nothing', { workspace: 'base' })),
       'leyyo.cli.add.not-found',
     );
   });
 });
 
 describe('[8.3] run', () => {
-  it('[8.3.1] runs the start script with the task and its arguments; without one it lists', async () => {
+  test('[8.3.1] runs the start script with the task and its arguments; without one it lists', async () => {
     const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
     fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
     const shell = new RegistryShell();
-    expect(runTask(shell, root, 'entity.schema', ['--dry-run'])).toBe('@acme/api');
+    assert.equal(runTask(shell, root, 'entity.schema', ['--dry-run']), '@acme/api');
     await cli.one(
       ['run', 'entity.schema', 'orders', '--dry-run', '-w', 'api', '--build'],
       root,
       shell,
     );
     await cli.one(['run'], root, shell);
-    expect(shell.runs).toEqual([
+    testMatch.same(shell.runs, [
       'api: npm run start',
       'api: npm run build',
       'api: npm run start',
       'api: npm run start',
     ]);
-    expect(shell.tasks).toEqual([
+    testMatch.same(shell.tasks, [
       'entity.schema ["--dry-run"]',
       'entity.schema ["orders","--dry-run"]',
       'list []',
     ]);
   });
 
-  it('[8.3.2] an app without a build or a start script fails', () => {
+  test('[8.3.2] an app without a build or a start script fails', () => {
     const shell = new RegistryShell();
     const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
-    expect(keyOf(() => runTask(shell, root, 'entity.schema', []))).toBe('leyyo.cli.run.not-built');
+    assert.equal(
+      keyOf(() => runTask(shell, root, 'entity.schema', [])),
+      'leyyo.cli.run.not-built',
+    );
     const bare = makeRepo({ api: { dev: 'x' } });
-    expect(keyOf(() => runTask(shell, bare, 'entity.schema', []))).toBe('leyyo.cli.run.no-script');
+    assert.equal(
+      keyOf(() => runTask(shell, bare, 'entity.schema', [])),
+      'leyyo.cli.run.no-script',
+    );
   });
 
-  it('[8.3.3] the arguments after the task go to it as given, the task without a time limit', async () => {
+  test('[8.3.3] the arguments after the task go to it as given, the task without a time limit', async () => {
     const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
     fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
     const shell = new RegistryShell();
@@ -209,12 +229,12 @@ describe('[8.3] run', () => {
       root,
       shell,
     );
-    expect(shell.tasks).toEqual([
+    testMatch.same(shell.tasks, [
       'orders.import ["--count","5","all","-m","note","--registry","x","--dry-run","--build","-w"]',
     ]);
-    expect(shell.timeouts).toEqual({ 'npm run build': undefined, 'npm run start': 0 });
+    testMatch.same(shell.timeouts, { 'npm run build': undefined, 'npm run start': 0 });
     // --help after the task is the task's; before it, the CLI's.
     await cli.one(['run', 'orders.import', '--help'], root, shell);
-    expect(shell.tasks.at(-1)).toBe('orders.import ["--help"]');
+    assert.equal(shell.tasks.at(-1), 'orders.import ["--help"]');
   });
 });

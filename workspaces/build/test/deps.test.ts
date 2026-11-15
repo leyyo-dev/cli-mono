@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Writable } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { testKit } from '@leyyo/test';
 import { runBuild, writeManifest } from '@leyyo/build';
 import type { Manifest } from '@leyyo/cli-manifest';
@@ -57,11 +58,11 @@ function makeRepo(): { readonly root: string; readonly app: string } {
 }
 
 describe('[3.2] leyyo-build', () => {
-  it('[3.2.1] writes dist/leyyo.manifest.json', () => {
+  test('[3.2.1] writes dist/leyyo.manifest.json', () => {
     const { app } = makeRepo();
     const file = writeManifest(app);
-    expect(path.relative(app, file)).toBe(path.join('dist', 'leyyo.manifest.json'));
-    expect((JSON.parse(fs.readFileSync(file, 'utf8')) as Manifest).package.name).toBe('@acme/app');
+    assert.equal(path.relative(app, file), path.join('dist', 'leyyo.manifest.json'));
+    assert.equal((JSON.parse(fs.readFileSync(file, 'utf8')) as Manifest).package.name, '@acme/app');
     let text = '';
     const out = new Writable({
       write(chunk: Buffer, _encoding, done) {
@@ -69,9 +70,9 @@ describe('[3.2] leyyo-build', () => {
         done();
       },
     });
-    expect(runBuild(['manifest'], app, out)).toBe(0);
-    expect(text).toBe(`manifest written: ${path.join('dist', 'leyyo.manifest.json')}\n`);
-    expect(runBuild([], app, out)).toBe(0);
-    expect(runBuild(['other'], app, out)).toBe(1);
+    assert.equal(runBuild(['manifest'], app, out), 0);
+    assert.equal(text, `manifest written: ${path.join('dist', 'leyyo.manifest.json')}\n`);
+    assert.equal(runBuild([], app, out), 0);
+    assert.equal(runBuild(['other'], app, out), 1);
   });
 });

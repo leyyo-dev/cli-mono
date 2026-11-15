@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import {
   LIST_WORDS,
   listOf,
@@ -114,80 +116,89 @@ const MANIFEST: Manifest = {
 };
 
 describe('[6.1] every listing', () => {
-  it('[6.1.1] each word has its columns and fills them, also without the optional values', () => {
+  test('[6.1.1] each word has its columns and fills them, also without the optional values', () => {
     for (const word of LIST_WORDS) {
       const listing = listOf(word, [MANIFEST]);
-      expect(listing, word).toBeDefined();
+      assert.notEqual(listing, undefined, word);
       for (const row of listing?.rows ?? []) {
-        expect(row, word).toHaveLength(listing?.columns.length ?? 0);
+        assert.equal(row.length, listing?.columns.length ?? 0, word);
       }
     }
-    expect(listOf('config', [MANIFEST])?.rows).toEqual([
+    testMatch.same(listOf('config', [MANIFEST])?.rows, [
       ['@acme/x', 'DB_HOST', 'text', '(required)', '', 'DbConfig'],
       ['@acme/x', 'pass', '', '(optional)', 'secret', 'DbConfig'],
       ['@acme/x', 'DB_SIZE', 'integer', '5', '', 'DbConfig'],
     ]);
-    expect(listOf('routes', [MANIFEST])?.rows.map((r) => r[3])).toEqual([
-      'OrderApi.one',
-      'HealthController.probe',
-    ]);
-    expect(listOf('errors', [MANIFEST])?.rows[1]).toEqual([
+    testMatch.same(
+      listOf('routes', [MANIFEST])?.rows.map((r) => r[3]),
+      ['OrderApi.one', 'HealthController.probe'],
+    );
+    testMatch.same(listOf('errors', [MANIFEST])?.rows[1], [
       '@acme/x',
       'BareError',
       '',
       '',
       'acme.BareError',
     ]);
-    expect(listOf('literals', [MANIFEST])?.rows[1]).toEqual(['@acme/x', 'Open', '', 'acme.Open']);
-    expect(listOf('controllers', [MANIFEST])?.rows.map((r) => r[2])).toEqual([
-      'OrderApi',
-      '/health',
-      '',
-    ]);
-    expect(listOf('providers', [MANIFEST])?.rows.map((r) => r[3])).toEqual(['storage', '']);
-    expect(listOf('decorators', [MANIFEST])?.rows[1]).toEqual([
+    testMatch.same(listOf('literals', [MANIFEST])?.rows[1], ['@acme/x', 'Open', '', 'acme.Open']);
+    testMatch.same(
+      listOf('controllers', [MANIFEST])?.rows.map((r) => r[2]),
+      ['OrderApi', '/health', ''],
+    );
+    testMatch.same(
+      listOf('providers', [MANIFEST])?.rows.map((r) => r[3]),
+      ['storage', ''],
+    );
+    testMatch.same(listOf('decorators', [MANIFEST])?.rows[1], [
       '@acme/x',
       'Mark',
       '',
       '',
       'acme.Mark',
     ]);
-    expect(listOf('middleware', [MANIFEST])?.rows.map((r) => r[3])).toEqual(['http', '']);
-    expect(listOf('validators', [MANIFEST])?.rows[1]).toEqual([
+    testMatch.same(
+      listOf('middleware', [MANIFEST])?.rows.map((r) => r[3]),
+      ['http', ''],
+    );
+    testMatch.same(listOf('validators', [MANIFEST])?.rows[1], [
       '@acme/x',
       'IsOdd',
       '',
       'acme.IsOdd',
     ]);
-    expect(listOf('services', [MANIFEST])?.rows.map((r) => r[2])).toEqual(['OnReady', '']);
-    expect(listOf('rules', [MANIFEST])?.rows).toEqual([
+    testMatch.same(
+      listOf('services', [MANIFEST])?.rows.map((r) => r[2]),
+      ['OnReady', ''],
+    );
+    testMatch.same(listOf('rules', [MANIFEST])?.rows, [
       ['@acme/x', 'rule', 'Audited', '', 'src/a.ts:3'],
     ]);
-    expect(listOf('settings', [MANIFEST])?.rows).toEqual([
+    testMatch.same(listOf('settings', [MANIFEST])?.rows, [
       ['@acme/x', 'WorkerSettings', 'batch', '', ''],
     ]);
   });
 
-  it('[6.1.2] Markdown escapes pipes; an empty listing still has its header', () => {
+  test('[6.1.2] Markdown escapes pipes; an empty listing still has its header', () => {
     const errors = listOf('errors', [
       { ...MANIFEST, entries: [entry('error', 'PipeError', { message: 'a | b' })] },
     ]);
-    expect(errors === undefined ? '' : renderListing(errors, 'md')).toContain('a \\| b');
+    assert.ok((errors === undefined ? '' : renderListing(errors, 'md')).includes('a \\| b'));
     const none = listOf('enums', []);
-    expect(none === undefined ? '' : renderListing(none)).toBe(
+    assert.equal(
+      none === undefined ? '' : renderListing(none),
       'package  enum  values  fqn\n-------  ----  ------  ---\n',
     );
   });
 
-  it('[6.1.3] an entity without a model, and the models with literals and enums', () => {
+  test('[6.1.3] an entity without a model, and the models with literals and enums', () => {
     const manifest: Manifest = {
       ...MANIFEST,
       entries: [entry('entity', 'Bare'), entry('literal', 'Mode', { values: ['on'] })],
     };
-    expect(listOf('entities', [manifest])?.rows).toEqual([
+    testMatch.same(listOf('entities', [manifest])?.rows, [
       ['@acme/x', 'Bare', '', '', '', '', 'acme.Bare'],
     ]);
-    expect(listOf('models', [manifest])?.rows).toEqual([
+    testMatch.same(listOf('models', [manifest])?.rows, [
       ['@acme/x', 'entity', 'Bare', 'acme.Bare', 'src/a.ts:3'],
       ['@acme/x', 'literal', 'Mode', 'acme.Mode', 'src/a.ts:3'],
     ]);

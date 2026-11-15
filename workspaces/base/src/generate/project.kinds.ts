@@ -302,10 +302,10 @@ const test: Kind = {
     draft.create(
       path.join(workspace.dir, 'test', `${kebabOf(words)}.test.ts`),
       [
-        `import { describe, it } from 'vitest';`,
+        `import { describe, test } from 'vitest';`,
         '',
         `describe('[${number}.1] ${words.join(' ')}', () => {`,
-        ...cases.map((c, index) => `  it.todo('[${number}.1.${String(index + 1)}] ${c}');`),
+        ...cases.map((c, index) => `  test.todo('[${number}.1.${String(index + 1)}] ${c}');`),
         '});',
         '',
       ].join('\n'),

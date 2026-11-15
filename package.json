@@ -27,7 +27,10 @@
     "workspaces/base",
     "workspaces/runner",
     "workspaces/create",
-    "workspaces/create-leyyo"
+    "workspaces/create-leyyo",
+    "workspaces/ts",
+    "workspaces/eslint",
+    "workspaces/schemas"
   ],
   "engines": {
     "node": ">=26"

@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
@@ -40,13 +42,14 @@ const keyOf = (fn: () => unknown): unknown => {
 };
 
 describe('[5.1] new', () => {
-  it('[5.1.1] writes the root and the base workspace with every placeholder filled', () => {
+  test('[5.1.1] writes the root and the base workspace with every placeholder filled', () => {
     const parent = testKit.tempFolder({}).path;
     const shell = new RecordingShell();
     const result = newProject(parent, 'sales-report', { shell, isBanner: false });
-    expect(result.dir).toBe(path.join(parent, 'sales-report-mono'));
-    expect(result.files).toEqual(
-      expect.arrayContaining([
+    assert.equal(result.dir, path.join(parent, 'sales-report-mono'));
+    testMatch.same(
+      result.files,
+      testMatch.someOf([
         '.gitignore',
         '.githooks/pre-commit',
         'package.json',
@@ -59,29 +62,29 @@ describe('[5.1] new', () => {
     );
     for (const file of result.files) {
       const content = fs.readFileSync(path.join(result.dir, file), 'utf8');
-      expect(content, file).not.toMatch(/__[A-Z]+__/);
+      assert.doesNotMatch(content, /__[A-Z]+__/, file);
     }
     const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
     const root = JSON.parse(read('package.json')) as Record<string, unknown>;
-    expect(root['name']).toBe('@leyyo/sales-report-mono');
-    expect(root['author']).toEqual({ name: 'Ada Lovelace' });
+    assert.equal(root['name'], '@leyyo/sales-report-mono');
+    testMatch.same(root['author'], { name: 'Ada Lovelace' });
     const base = JSON.parse(read('workspaces/base/package.json')) as Record<string, unknown>;
-    expect(base['name']).toBe('@leyyo/sales-report');
-    expect(base['peerDependencies']).toEqual({ '@leyyo/core': '^4.1.50' });
-    expect(read('tsconfig.base.json')).toContain(
-      '"customConditions": ["@leyyo/sales-report-mono"]',
+    assert.equal(base['name'], '@leyyo/sales-report');
+    testMatch.same(base['peerDependencies'], { '@leyyo/core': '^4.1.50' });
+    assert.ok(
+      read('tsconfig.base.json').includes('"customConditions": ["@leyyo/sales-report-mono"]'),
     );
-    expect(read('CONTRIBUTING.md')).toContain('leyyo g fqn leyyo.sales-report -w base');
+    assert.ok(read('CONTRIBUTING.md').includes('leyyo g fqn leyyo.sales-report -w base'));
     // The to-do list is private (tdo.3): written, never committed.
-    expect(result.files).toContain('docs/private/todo.md');
-    expect(result.files).not.toContain('docs/todo.md');
-    expect(read('.gitignore')).toContain('docs/private/');
-    expect(fs.statSync(path.join(result.dir, '.githooks/pre-commit')).mode & 0o111).not.toBe(0);
-    expect(shell.runs).toEqual(['git init -b main', 'git config core.hooksPath .githooks']);
-    expect(result.next[0]).toBe('cd sales-report-mono');
+    assert.ok(result.files.includes('docs/private/todo.md'));
+    assert.ok(!result.files.includes('docs/todo.md'));
+    assert.ok(read('.gitignore').includes('docs/private/'));
+    assert.notEqual(fs.statSync(path.join(result.dir, '.githooks/pre-commit')).mode & 0o111, 0);
+    testMatch.same(shell.runs, ['git init -b main', 'git config core.hooksPath .githooks']);
+    assert.equal(result.next[0], 'cd sales-report-mono');
   });
 
-  it('[5.1.2] options, banners and a name with -mono', () => {
+  test('[5.1.2] options, banners and a name with -mono', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'billing-mono', {
       shell: new RecordingShell(),
@@ -92,32 +95,43 @@ describe('[5.1] new', () => {
       core: '^4.1.44',
       isGitInit: false,
     });
-    expect(path.basename(result.dir)).toBe('billing-mono');
+    assert.equal(path.basename(result.dir), 'billing-mono');
     const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
-    expect(read('package.json')).toContain(
-      '"url": "git+https://github.com/acme-dev/billing-mono.git"',
+    assert.ok(
+      read('package.json').includes('"url": "git+https://github.com/acme-dev/billing-mono.git"'),
     );
-    expect(read('workspaces/base/README.md')).toContain('<!-- banner:start -->');
-    expect(read('workspaces/base/README.md')).toContain('Billing of Acme');
-    expect(read('workspaces/base/src/guard.ts')).toContain("packageGuard.register('@acme/billing'");
-    expect(read('CONTRIBUTING.md')).toContain('prefix `com.acme.billing`');
+    assert.ok(read('workspaces/base/README.md').includes('<!-- banner:start -->'));
+    assert.ok(read('workspaces/base/README.md').includes('Billing of Acme'));
+    assert.ok(
+      read('workspaces/base/src/guard.ts').includes("packageGuard.register('@acme/billing'"),
+    );
+    assert.ok(read('CONTRIBUTING.md').includes('prefix `com.acme.billing`'));
   });
 
-  it('[5.1.3] a wrong name or an existing folder fails', async () => {
+  test('[5.1.3] a wrong name or an existing folder fails', async () => {
     const parent = testKit.tempFolder({}).path;
-    expect(keyOf(() => newProject(parent, 'Sales'))).toBe('leyyo.cli.new.invalid-name');
-    expect(keyOf(() => newProject(parent, undefined))).toBe('leyyo.cli.new.invalid-name');
+    assert.equal(
+      keyOf(() => newProject(parent, 'Sales')),
+      'leyyo.cli.new.invalid-name',
+    );
+    assert.equal(
+      keyOf(() => newProject(parent, undefined)),
+      'leyyo.cli.new.invalid-name',
+    );
     fs.mkdirSync(path.join(parent, 'taken-mono'));
-    expect(keyOf(() => newProject(parent, 'taken'))).toBe('leyyo.cli.new.exists');
+    assert.equal(
+      keyOf(() => newProject(parent, 'taken')),
+      'leyyo.cli.new.exists',
+    );
     await cli.one(
       ['new', 'orders', '--no-git', '--no-banner', '--core', '^4.1.44'],
       parent,
       new RecordingShell(),
     );
-    expect(fs.existsSync(path.join(parent, 'orders-mono', 'workspaces', 'base'))).toBe(true);
+    assert.equal(fs.existsSync(path.join(parent, 'orders-mono', 'workspaces', 'base')), true);
   });
 
-  it('[5.1.4] quotes of a description or an author stay valid JSON; a bad scope, organization or FQN fails', () => {
+  test('[5.1.4] quotes of a description or an author stay valid JSON; a bad scope, organization or FQN fails', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'quotes', {
       shell: new RecordingShell(),
@@ -128,24 +142,28 @@ describe('[5.1] new', () => {
     });
     const json = (file: string): Record<string, unknown> =>
       JSON.parse(fs.readFileSync(path.join(result.dir, file), 'utf8')) as Record<string, unknown>;
-    expect(json('package.json')['description']).toBe('Say "hi" \\ bye');
-    expect(json('workspaces/base/package.json')['author']).toMatchObject({ name: 'O"Brien' });
+    assert.equal(json('package.json')['description'], 'Say "hi" \\ bye');
+    testMatch.like(json('workspaces/base/package.json')['author'], { name: 'O"Brien' });
     const options = { shell: new RecordingShell(), isGitInit: false, isBanner: false };
-    expect(keyOf(() => newProject(parent, 'a', { ...options, scope: "@acme'; evil()" }))).toBe(
+    assert.equal(
+      keyOf(() => newProject(parent, 'a', { ...options, scope: "@acme'; evil()" })),
       'leyyo.cli.new.invalid-option',
     );
-    expect(keyOf(() => newProject(parent, 'b', { ...options, scope: 'acme' }))).toBe(
+    assert.equal(
+      keyOf(() => newProject(parent, 'b', { ...options, scope: 'acme' })),
       'leyyo.cli.new.invalid-option',
     );
-    expect(keyOf(() => newProject(parent, 'c', { ...options, github: 'acme/../x' }))).toBe(
+    assert.equal(
+      keyOf(() => newProject(parent, 'c', { ...options, github: 'acme/../x' })),
       'leyyo.cli.new.invalid-option',
     );
-    expect(keyOf(() => newProject(parent, 'd', { ...options, fqn: 'Not Valid' }))).toBe(
+    assert.equal(
+      keyOf(() => newProject(parent, 'd', { ...options, fqn: 'Not Valid' })),
       'leyyo.cli.new.invalid-option',
     );
   });
 
-  it('[5.1.5] the temp folders of a test file are its own and go when it ends', () => {
-    expect(path.basename(os.tmpdir())).toMatch(/^leyyo-test-/);
+  test('[5.1.5] the temp folders of a test file are its own and go when it ends', () => {
+    assert.match(path.basename(os.tmpdir()), /^leyyo-test-/);
   });
 });

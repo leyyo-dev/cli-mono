@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli",
-  "version": "4.1.59",
+  "version": "4.1.60",
   "description": "The engine of the leyyo command line: the cluster of monorepos, their graph, status and cascade publish",
   "keywords": [
     "leyyo",
@@ -63,7 +63,7 @@
   "devDependencies": {
     "@leyyo/cli-manifest": "*",
     "@leyyo/common-http": "^4.1.220",
-    "@leyyo/core": "^4.1.221",
+    "@leyyo/core": "^4.1.223",
     "@leyyo/i18n": "^0.1.18",
     "@types/js-yaml": "^4.0.9",
     "@leyyo/http": "^4.1.34",

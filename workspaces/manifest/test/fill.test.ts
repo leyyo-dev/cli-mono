@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseType } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { fillTypes, narrowsType, type Manifest } from '@leyyo/cli-manifest';
 
 /** A package `@acme/sales` (FQN prefix `com.acme.sales`) with the given files under `src`. */
@@ -44,7 +46,7 @@ const read = (dir: string, file: string): string =>
   fs.readFileSync(path.join(dir, 'src', file), 'utf8');
 
 describe('[9.1] fill', () => {
-  it('[9.1.1] an empty @Field() gets the TypeScript type as it is written', () => {
+  test('[9.1.1] an empty @Field() gets the TypeScript type as it is written', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {
@@ -54,12 +56,15 @@ export class A {
 `,
     });
     const result = fillTypes(dir, [], { isWrite: true });
-    expect(result.changes.map((c) => c.after)).toEqual(['Record<string, Array<number>>']);
-    expect(read(dir, 'a.ts')).toContain("@Field('Record<string, Array<number>>')");
-    expect(result.files).toHaveLength(1);
+    testMatch.same(
+      result.changes.map((c) => c.after),
+      ['Record<string, Array<number>>'],
+    );
+    assert.ok(read(dir, 'a.ts').includes("@Field('Record<string, Array<number>>')"));
+    assert.equal(result.files.length, 1);
   });
 
-  it('[9.1.2] names of a dependency and of the package become their FQNs', () => {
+  test('[9.1.2] names of a dependency and of the package become their FQNs', () => {
     const dir = makePackage({
       'line.ts': `import { Field, Fqn } from '@leyyo/core';
 import { FQN } from './fqn.ts';
@@ -79,11 +84,11 @@ export class A {
     });
     fillTypes(dir, [COMPANY], { isWrite: true });
     const text = read(dir, 'a.ts');
-    expect(text).toContain("@Field('Record<string, company.OrderObject>') orders");
-    expect(text).toContain("@Field('com.acme.sales.Line[]') lines");
+    assert.ok(text.includes("@Field('Record<string, company.OrderObject>') orders"));
+    assert.ok(text.includes("@Field('com.acme.sales.Line[]') lines"));
   });
 
-  it('[9.1.3] optional fields, literals, Date and initializers', () => {
+  test('[9.1.3] optional fields, literals, Date and initializers', () => {
     const dir = makePackage({
       'a.ts': `import { Field as F } from '@leyyo/core';
 export class A {
@@ -97,7 +102,7 @@ export class A {
 `,
     });
     const after = fillTypes(dir, []).changes.map((c) => `${String(c.member)}: ${c.after}`);
-    expect(after).toEqual([
+    testMatch.same(after, [
       'note: string | undefined',
       "mode: 'fast' | 'slow' | null",
       'at: date',
@@ -105,10 +110,10 @@ export class A {
       'tags: string[]',
       'pair: [string, number]',
     ]);
-    expect(read(dir, 'a.ts')).toContain('@F() note?: string;');
+    assert.ok(read(dir, 'a.ts').includes('@F() note?: string;'));
   });
 
-  it('[9.1.4] a generic DTO gets params on its @Dto; a type parameter stays as it is', () => {
+  test('[9.1.4] a generic DTO gets params on its @Dto; a type parameter stays as it is', () => {
     const dir = makePackage({
       'page.ts': `import { Dto, Field } from '@leyyo/core';
 @Dto()
@@ -119,11 +124,11 @@ export class Page<T> {
     });
     fillTypes(dir, [], { isWrite: true });
     const text = read(dir, 'page.ts');
-    expect(text).toContain("@Dto({ params: ['T'] })");
-    expect(text).toContain("@Field('T[]')");
+    assert.ok(text.includes("@Dto({ params: ['T'] })"));
+    assert.ok(text.includes("@Field('T[]')"));
   });
 
-  it('[9.1.5] a narrower written type is kept; one that does not fit is a mismatch', () => {
+  test('[9.1.5] a narrower written type is kept; one that does not fit is a mismatch', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {
@@ -136,16 +141,17 @@ export class A {
     });
     const before = read(dir, 'a.ts');
     const result = fillTypes(dir, [], { isWrite: true });
-    expect(result.changes).toEqual([]);
-    expect(result.mismatches.map((m) => [m.member, m.before, m.after])).toEqual([
-      ['total', 'text', 'number'],
-    ]);
-    expect(read(dir, 'a.ts')).toBe(before);
+    testMatch.same(result.changes, []);
+    testMatch.same(
+      result.mismatches.map((m) => [m.member, m.before, m.after]),
+      [['total', 'text', 'number']],
+    );
+    assert.equal(read(dir, 'a.ts'), before);
     fillTypes(dir, [], { isWrite: true, isUpdate: true });
-    expect(read(dir, 'a.ts')).toContain("@Field('number') total");
+    assert.ok(read(dir, 'a.ts').includes("@Field('number') total"));
   });
 
-  it('[9.1.6] a type without an expression is a problem and stays empty', () => {
+  test('[9.1.6] a type without an expression is a problem and stays empty', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 import { Remote } from '@acme/unknown';
@@ -159,14 +165,17 @@ export class A {
 `,
     });
     const result = fillTypes(dir, [], { isWrite: true });
-    expect(result.changes).toEqual([]);
-    expect(result.problems.map((p) => p.member)).toEqual(['shape', 'remote', 'fn', 'mystery']);
-    expect(result.problems[0]?.message).toContain('Shape has no FQN in @acme/sales');
-    expect(result.problems[1]?.message).toContain('@acme/unknown, which has no leyyo manifest');
-    expect(result.files).toEqual([]);
+    testMatch.same(result.changes, []);
+    testMatch.same(
+      result.problems.map((p) => p.member),
+      ['shape', 'remote', 'fn', 'mystery'],
+    );
+    assert.ok(result.problems[0]?.message.includes('Shape has no FQN in @acme/sales'));
+    assert.ok(result.problems[1]?.message.includes('@acme/unknown, which has no leyyo manifest'));
+    testMatch.same(result.files, []);
   });
 
-  it('[9.1.7] a class argument is never touched', () => {
+  test('[9.1.7] a class argument is never touched', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 class B {}
@@ -176,10 +185,10 @@ export class A {
 `,
     });
     const result = fillTypes(dir, []);
-    expect([...result.changes, ...result.mismatches]).toEqual([]);
+    testMatch.same([...result.changes, ...result.mismatches], []);
   });
 
-  it('[9.1.8] an optional unknown or any gets no | undefined', () => {
+  test('[9.1.8] an optional unknown or any gets no | undefined', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {
@@ -189,8 +198,11 @@ export class A {
 `,
     });
     const result = fillTypes(dir, []);
-    expect(result.mismatches).toEqual([]);
-    expect(result.changes.map((c) => c.after)).toEqual(['unknown']);
+    testMatch.same(result.mismatches, []);
+    testMatch.same(
+      result.changes.map((c) => c.after),
+      ['unknown'],
+    );
   });
 });
 
@@ -198,20 +210,20 @@ describe('[9.2] narrowsType', () => {
   const narrows = (given: string, wanted: string): boolean =>
     narrowsType(parseType(given), parseType(wanted));
 
-  it('[9.2.1] built-ins, literals, short names and arrays', () => {
-    expect(narrows('text', 'string')).toBe(true);
-    expect(narrows('integer', 'number')).toBe(true);
-    expect(narrows("'a' | 'b'", 'string')).toBe(true);
-    expect(narrows('OrderObject', 'company.OrderObject')).toBe(true);
-    expect(narrows('List<text>', 'string[]')).toBe(true);
-    expect(narrows('Record<string, integer>', 'Record<string, Array<number>>')).toBe(false);
-    expect(narrows('string', 'text')).toBe(false);
-    expect(narrows('object', 'unknown')).toBe(true);
+  test('[9.2.1] built-ins, literals, short names and arrays', () => {
+    assert.equal(narrows('text', 'string'), true);
+    assert.equal(narrows('integer', 'number'), true);
+    assert.equal(narrows("'a' | 'b'", 'string'), true);
+    assert.equal(narrows('OrderObject', 'company.OrderObject'), true);
+    assert.equal(narrows('List<text>', 'string[]'), true);
+    assert.equal(narrows('Record<string, integer>', 'Record<string, Array<number>>'), false);
+    assert.equal(narrows('string', 'text'), false);
+    assert.equal(narrows('object', 'unknown'), true);
   });
 
-  it('[9.2.2] undefined and null are kept as the TypeScript type has them', () => {
-    expect(narrows('text | undefined', 'string | undefined')).toBe(true);
-    expect(narrows('text', 'string | undefined')).toBe(false);
-    expect(narrows('text | null', 'string')).toBe(false);
+  test('[9.2.2] undefined and null are kept as the TypeScript type has them', () => {
+    assert.equal(narrows('text | undefined', 'string | undefined'), true);
+    assert.equal(narrows('text', 'string | undefined'), false);
+    assert.equal(narrows('text | null', 'string'), false);
   });
 });

@@ -57,15 +57,22 @@ export function addTest(
   const { workspace, draft } = input;
   const number = String(workspace.nextTestNumber(draft));
   const test = path.join(workspace.dir, 'test', `${testName}.test.ts`);
+  const allLines = cases.flatMap(([, lines]) => lines);
   const body = cases.map(([name, lines], index) =>
     [
-      `  it('[${number}.1.${String(index + 1)}] ${name}', ${lines.some((l) => l.includes('await ')) ? 'async ' : ''}() => {`,
+      `  test('[${number}.1.${String(index + 1)}] ${name}', ${lines.some((l) => l.includes('await ')) ? 'async ' : ''}() => {`,
       ...lines.map((l) => `    ${l}`),
       '  });',
     ].join('\n'),
   );
   const lines = [
-    `import { describe, expect, it } from 'vitest';`,
+    // Tests assert with node:assert and testMatch of @leyyo/core/testing (the leyyo `tst` rule);
+    // only a file snapshot, which node:assert has no form of, keeps Vitest's expect.
+    `import { describe, ${allLines.some((l) => l.includes('expect(')) ? 'expect, ' : ''}test } from 'vitest';`,
+    `import { strict as assert } from 'node:assert';`,
+    ...(allLines.some((l) => l.includes('testMatch.'))
+      ? [`import { testMatch } from '@leyyo/core/testing';`]
+      : []),
     ...imports.map((i) =>
       i
         .replace('<self>', workspace.testSpecifier(test, file))

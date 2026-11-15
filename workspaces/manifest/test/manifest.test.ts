@@ -1,5 +1,7 @@
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { vitestKit } from '@leyyo/test/vitest';
 import { listOf, manifestProblems, readManifest, renderListing } from '@leyyo/cli-manifest';
@@ -100,12 +102,13 @@ export class S3StorageProvider extends StorageProvider { static create() { retur
 };
 
 describe('[1.1] manifest', () => {
-  it('[1.1.1] reads the classes with a role and the definitions of a package', () => {
+  test('[1.1.1] reads the classes with a role and the definitions of a package', () => {
     const manifest = readManifest(makePackage(FILES));
-    expect(manifest.package).toEqual({ name: '@acme/sales', version: '1.2.3' });
-    expect(manifest.fqnPrefix).toBe('com.acme.sales');
+    testMatch.same(manifest.package, { name: '@acme/sales', version: '1.2.3' });
+    assert.equal(manifest.fqnPrefix, 'com.acme.sales');
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
-    expect(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort()).toEqual(
+    testMatch.same(
+      manifest.entries.map((e) => `${e.kind} ${e.name}`).sort(),
       [
         'area StorageProvider',
         'asl salesCtx',
@@ -126,13 +129,13 @@ describe('[1.1] manifest', () => {
         'view UserView',
       ].sort(),
     );
-    expect(byName['OrderLockedError']).toMatchObject({
+    testMatch.like(byName['OrderLockedError'], {
       fqn: 'com.acme.sales.OrderLockedError',
       parent: 'ConflictError',
       params: ['orderId', 'lockedBy'],
       file: 'src/errors/order-locked.error.ts',
     });
-    expect(byName['OrdersConfig']?.fields).toEqual([
+    testMatch.same(byName['OrdersConfig']?.fields, [
       {
         name: 'timeoutMs',
         type: 'integer',
@@ -158,12 +161,12 @@ describe('[1.1] manifest', () => {
         env: 'ORDERS_NOTE',
       },
     ]);
-    expect(byName['OrderStatus']).toMatchObject({
+    testMatch.like(byName['OrderStatus'], {
       fqn: 'com.acme.sales.OrderStatus',
       values: ['draft', 'in-progress'],
     });
-    expect(byName['PaymentMethod']?.values).toEqual(['card', 'bank']);
-    expect(byName['OrderApi']?.routes).toEqual([
+    testMatch.same(byName['PaymentMethod']?.values, ['card', 'bank']);
+    testMatch.same(byName['OrderApi']?.routes, [
       {
         member: 'one',
         verb: 'GET',
@@ -181,27 +184,30 @@ describe('[1.1] manifest', () => {
         throws: [],
       },
     ]);
-    expect(byName['OrderController']?.contract).toBe('OrderApi');
-    expect(byName['HealthController']?.path).toBe('/health');
-    expect(byName['OrderService']?.hooks).toEqual(['OnReady', 'OnShutdown']);
-    expect(byName['Tag']).toMatchObject({
+    assert.equal(byName['OrderController']?.contract, 'OrderApi');
+    assert.equal(byName['HealthController']?.path, '/health');
+    testMatch.same(byName['OrderService']?.hooks, ['OnReady', 'OnShutdown']);
+    testMatch.like(byName['Tag'], {
       fqn: 'com.acme.sales.Tag',
       targets: ['method', 'field'],
       repeat: 'multiple',
     });
-    expect(byName['Identify']?.contexts).toEqual(['http', 'event']);
-    expect(byName['S3StorageProvider']?.area).toBe('storage');
-    expect(byName['UserView']?.values).toEqual(['public', 'admin']);
-    expect(byName['salesCtx']?.fields?.map((f) => `${f.name}:${f.type ?? ''}`)).toEqual([
-      'tenantId:text',
-      'roles:text[]',
-    ]);
-    expect(byName['OrderDto']?.fields?.map((f) => f.name)).toEqual(['id', 'total']);
+    testMatch.same(byName['Identify']?.contexts, ['http', 'event']);
+    assert.equal(byName['S3StorageProvider']?.area, 'storage');
+    testMatch.same(byName['UserView']?.values, ['public', 'admin']);
+    testMatch.same(
+      byName['salesCtx']?.fields?.map((f) => `${f.name}:${f.type ?? ''}`),
+      ['tenantId:text', 'roles:text[]'],
+    );
+    testMatch.same(
+      byName['OrderDto']?.fields?.map((f) => f.name),
+      ['id', 'total'],
+    );
   });
 
-  it('[1.1.2] a package without sources or an FQN scope has an empty manifest', () => {
+  test('[1.1.2] a package without sources or an FQN scope has an empty manifest', () => {
     const dir = testKit.tempFolder({ 'package.json': '{}' }).path;
-    expect(readManifest(dir)).toEqual({
+    testMatch.same(readManifest(dir), {
       version: 1,
       package: { name: path.basename(dir), version: undefined },
       fqnPrefix: undefined,
@@ -211,7 +217,7 @@ describe('[1.1] manifest', () => {
       hookImports: [],
     });
   });
-  it('[1.1.3] reads GraphQL resolvers with their fields', () => {
+  test('[1.1.3] reads GraphQL resolvers with their fields', () => {
     const dir = makePackage({
       'order.resolver.ts': `
 import { Input, Output } from '@leyyo/core';
@@ -231,8 +237,8 @@ export class OrderResolver {
 `,
     });
     const entry = readManifest(dir).entries.find((e) => e.name === 'OrderResolver');
-    expect(entry).toMatchObject({ kind: 'resolver', graphqlType: 'OrderDto' });
-    expect(entry?.operations).toEqual([
+    testMatch.like(entry, { kind: 'resolver', graphqlType: 'OrderDto' });
+    testMatch.same(entry?.operations, [
       {
         member: 'orders',
         kind: 'query',
@@ -266,41 +272,43 @@ export class OrderResolver {
         output: "'integer'",
       },
     ]);
-    expect(
+    testMatch.same(
       listOf('resolvers', [readManifest(dir)])?.rows.map((r) => r.slice(1, 4).concat(r[6] ?? '')),
-    ).toEqual([
-      ['query', 'orders', 'OrderResolver.orders', ''],
-      ['mutation', 'closeOrder', 'OrderResolver.close', ''],
-      ['field', 'OrderDto.customer', 'OrderResolver.customer', 'batch'],
-      ['field', 'OrderDto.size', 'OrderResolver.count', ''],
-    ]);
+      [
+        ['query', 'orders', 'OrderResolver.orders', ''],
+        ['mutation', 'closeOrder', 'OrderResolver.close', ''],
+        ['field', 'OrderDto.customer', 'OrderResolver.customer', 'batch'],
+        ['field', 'OrderDto.size', 'OrderResolver.count', ''],
+      ],
+    );
   });
 });
 
 describe('[1.2] listings', () => {
-  it('[1.2.1] config, routes and errors as a table, JSON and Markdown', () => {
+  test('[1.2.1] config, routes and errors as a table, JSON and Markdown', () => {
     const manifest = readManifest(makePackage(FILES));
     const config = listOf('config', [manifest]);
-    expect(config?.rows).toEqual([
+    testMatch.same(config?.rows, [
       ['@acme/sales', 'ORDERS_TIMEOUT_MS', 'integer', '3000', '', 'OrdersConfig'],
       ['@acme/sales', 'ORDERS_API_KEY', 'text', '(required)', 'secret', 'OrdersConfig'],
       ['@acme/sales', 'ORDERS_NOTE', 'text | undefined', '(optional)', '', 'OrdersConfig'],
     ]);
     const routes = listOf('routes', [manifest]);
-    expect(routes?.rows.map((r) => `${r[1] ?? ''} ${r[2] ?? ''} ${r[3] ?? ''}`)).toEqual([
-      'GET /orders/:orderId OrderApi.one',
-      'POST /orders OrderApi.create',
-    ]);
+    testMatch.same(
+      routes?.rows.map((r) => `${r[1] ?? ''} ${r[2] ?? ''} ${r[3] ?? ''}`),
+      ['GET /orders/:orderId OrderApi.one', 'POST /orders OrderApi.create'],
+    );
     const errors = listOf('errors', [manifest]);
-    expect(errors).toBeDefined();
+    assert.notEqual(errors, undefined);
     if (errors === undefined) {
       return;
     }
     const table = renderListing(errors);
-    expect(table.split('\n')[0]).toBe(
+    assert.equal(
+      table.split('\n')[0],
       'package      error             extends        message                                      fqn',
     );
-    expect(JSON.parse(renderListing(errors, 'json'))).toEqual([
+    testMatch.same(JSON.parse(renderListing(errors, 'json')), [
       {
         package: '@acme/sales',
         error: 'OrderLockedError',
@@ -309,14 +317,14 @@ describe('[1.2] listings', () => {
         fqn: 'com.acme.sales.OrderLockedError',
       },
     ]);
-    expect(renderListing(errors, 'md').split('\n')[1]).toBe('| --- | --- | --- | --- | --- |');
-    expect(listOf('nothing', [manifest])).toBeUndefined();
-    expect(listOf('all', [manifest])?.rows).toHaveLength(manifest.entries.length);
+    assert.equal(renderListing(errors, 'md').split('\n')[1], '| --- | --- | --- | --- | --- |');
+    assert.equal(listOf('nothing', [manifest]), undefined);
+    assert.equal(listOf('all', [manifest])?.rows.length, manifest.entries.length);
   });
 });
 
 describe('[1.3] checks', () => {
-  it('[1.3.1] missing texts, file suffixes and the config folder', () => {
+  test('[1.3.1] missing texts, file suffixes and the config folder', () => {
     const dir = makePackage({
       ...FILES,
       // An error next to the main class of its file stays there (fil.1.4).
@@ -329,11 +337,10 @@ describe('[1.3] checks', () => {
         'com.acme.sales.OrderStatus': { draft: 'Draft' },
       }),
     });
-    expect(
+    testMatch.same(
       manifestProblems(dir, readManifest(dir))
         .map((p) => `${p.rule} ${p.file} ${p.message}`)
         .sort(),
-    ).toEqual(
       [
         'txt.1.5 src/assets/i18n/en.json no text for validator IsEven under "com.acme.sales.error"',
         'txt.1.5 src/assets/i18n/en.json no text for error ProviderError under "com.acme.sales.error"',
@@ -347,7 +354,7 @@ describe('[1.3] checks', () => {
     );
   });
 
-  it('[1.3.2] classes too large are warnings; claude-ignore sty.3 excuses one', () => {
+  test('[1.3.2] classes too large are warnings; claude-ignore sty.3 excuses one', () => {
     const dir = makePackage({
       'wide.controller.ts':
         "import { Get } from '@leyyo/common-http';\nimport { Controller } from '@leyyo/server';\n\n@Controller()\nexport class WideController {\n  @Get('/1') g1(): number { return 1; }\n  @Get('/2') g2(): number { return 2; }\n  @Get('/3') g3(): number { return 3; }\n  @Get('/4') g4(): number { return 4; }\n  @Get('/5') g5(): number { return 5; }\n  @Get('/6') g6(): number { return 6; }\n  @Get('/7') g7(): number { return 7; }\n  @Get('/8') g8(): number { return 8; }\n  @Get('/9') g9(): number { return 9; }\n  @Get('/10') g10(): number { return 10; }\n  @Get('/11') g11(): number { return 11; }\n}\n",
@@ -361,16 +368,19 @@ describe('[1.3] checks', () => {
     const sizes = manifestProblems(dir, readManifest(dir)).filter((p) =>
       p.rule.startsWith('sty.3'),
     );
-    expect(sizes.map((p) => `${p.rule} ${p.file} ${p.message}`).sort()).toEqual([
+    testMatch.same(sizes.map((p) => `${p.rule} ${p.file} ${p.message}`).sort(), [
       'sty.3.1 src/wide.controller.ts:5 WideController has 11 endpoints, more than 10; move some into a child class',
       'sty.3.2 src/wide.service.ts:4 WideService has 11 public methods, more than 10; split it into smaller classes',
     ]);
-    expect(sizes.every((p) => p.isWarning === true)).toBe(true);
+    assert.equal(
+      sizes.every((p) => p.isWarning === true),
+      true,
+    );
   });
 });
 
 describe('[1.4] project group', () => {
-  it('[1.4.1] the manifest carries the project of the monorepo, or leyyo.project of the package', () => {
+  test('[1.4.1] the manifest carries the project of the monorepo, or leyyo.project of the package', () => {
     const root = vitestKit.tempFolder({
       'gateway-mono/package.json': JSON.stringify({
         name: '@acme/gateway-mono',
@@ -382,8 +392,8 @@ describe('[1.4] project group', () => {
         leyyo: { project: 'ops' },
       }),
     });
-    expect(readManifest(root.pathOf('gateway-mono/ws/service')).project).toBe('gateway');
-    expect(readManifest(root.pathOf('gateway-mono/ws/ops')).project).toBe('ops');
-    expect(readManifest(makePackage({})).project).toBeUndefined();
+    assert.equal(readManifest(root.pathOf('gateway-mono/ws/service')).project, 'gateway');
+    assert.equal(readManifest(root.pathOf('gateway-mono/ws/ops')).project, 'ops');
+    assert.equal(readManifest(makePackage({})).project, undefined);
   });
 });

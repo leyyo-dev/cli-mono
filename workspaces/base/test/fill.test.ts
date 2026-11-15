@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
 import { cli } from '@leyyo/cli';
@@ -18,24 +20,27 @@ function makePackage(fields: string): string {
 }
 
 describe('[12.1] fill', () => {
-  it('[12.1.1] --check and --dry-run write nothing; fill writes the types', async () => {
+  test('[12.1.1] --check and --dry-run write nothing; fill writes the types', async () => {
     const dir = makePackage('  @Field() totals!: Record<string, Array<number>>;');
     const file = path.join(dir, 'src/order.dto.ts');
     const before = fs.readFileSync(file, 'utf8');
-    await expect(cli.one(['fill', '--check'], dir)).rejects.toMatchObject({
-      code: 'leyyo.cli.fill.open',
-    });
+    await assert.rejects(
+      cli.one(['fill', '--check'], dir),
+      testMatch.error({
+        code: 'leyyo.cli.fill.open',
+      }),
+    );
     await cli.one(['fill', '--dry-run'], dir);
-    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
     await cli.one(['fill'], dir);
-    expect(fs.readFileSync(file, 'utf8')).toContain(
-      "@Field('Record<string, Array<number>>') totals",
+    assert.ok(
+      fs.readFileSync(file, 'utf8').includes("@Field('Record<string, Array<number>>') totals"),
     );
     await cli.one(['fill', '--check'], dir);
   });
 
-  it('[12.1.2] a type it cannot write fails the command', async () => {
+  test('[12.1.2] a type it cannot write fails the command', async () => {
     const dir = makePackage('  @Field() run!: () => void;');
-    await expect(cli.one(['fill'], dir)).rejects.toMatchObject({ code: 'leyyo.cli.fill.open' });
+    await assert.rejects(cli.one(['fill'], dir), testMatch.error({ code: 'leyyo.cli.fill.open' }));
   });
 });

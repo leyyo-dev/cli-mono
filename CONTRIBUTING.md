@@ -21,9 +21,25 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   depends on no other workspace; it imports the reader from `@leyyo/cli-manifest` and does not
   re-export it. The tests of the reader live in `workspaces/manifest/test` (their ids kept);
   `@leyyo/build` keeps only `runBuild` and `writeManifest` and their tests.
+- Editor support lives here, next to the engine, so the terminal, CI and the editor show the same
+  findings (user, 2026-11-15; not a separate `editor-mono`): `@leyyo/cli-ts` (`workspaces/ts`, a
+  TypeScript language service plugin for VS Code and IntelliJ: completions such as the FQN prefix
+  of `defineFqnScope`, diagnostics, quick fixes), `@leyyo/cli-eslint` (`workspaces/eslint`, the
+  mechanical rules, also in CI) and `@leyyo/cli-schemas` (`workspaces/schemas`, JSON schemas of
+  the texts, the settings and `cluster.yaml`). They hold no logic of their own: a quick fix runs
+  `generate` of `@leyyo/cli` (the code of `leyyo g`), a diagnostic runs a check of the engine or
+  the manifest reader, which `leyyo doctor` runs too. The engine never depends on them. tsserver
+  loads a plugin with `require`; `require` of the ESM engine works on Node 26 (checked
+  2026-11-15), so VS Code needs `typescript.tsserver.nodePath` on a Node 26 when its own Node is
+  older.
 - The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
+- Tests import `describe`/`test` from `vitest` (never `it`) and assert with `node:assert`
+  (`import { strict as assert } from 'node:assert'`) and `testMatch` of `@leyyo/core/testing`
+  where it has no form; never Vitest's `expect`. ESLint asks for `test` and an assertion in every
+  test. The tests `leyyo generate` writes follow the same rule; only a file snapshot keeps
+  `expect(...).toMatchFileSnapshot`.
 - Test projects are written with `testKit.tempFolder` of `@leyyo/test` (inside the temp folder of
   each test file, `vitest.setup.ts`), the guard tests use `guardSuite` of `@leyyo/test/vitest` and
   the errors a call throws are read with `testTool` of `@leyyo/core/testing`.

@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { logger } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { cli } from '@leyyo/cli';
 
@@ -52,15 +53,17 @@ async function printed(args: readonly string[], pwd: string): Promise<string> {
 }
 
 describe('[10.1] listings', () => {
-  it('[10.1.1] list, routes and config over the workspaces of a monorepo or one of them', async () => {
+  test('[10.1.1] list, routes and config over the workspaces of a monorepo or one of them', async () => {
     const root = makeRepo();
-    expect(await printed(['list', 'errors'], root)).toContain(
-      '@acme/orders  OrderLockedError  ConflictError  Locked',
+    assert.ok(
+      (await printed(['list', 'errors'], root)).includes(
+        '@acme/orders  OrderLockedError  ConflictError  Locked',
+      ),
     );
     const json = JSON.parse(
       await printed(['list', 'errors', '--json', '-w', 'orders'], root),
     ) as unknown[];
-    expect(json).toEqual([
+    testMatch.same(json, [
       {
         package: '@acme/orders',
         error: 'OrderLockedError',
@@ -69,42 +72,45 @@ describe('[10.1] listings', () => {
         fqn: 'acme.orders.OrderLockedError',
       },
     ]);
-    expect(await printed(['routes', '--md'], path.join(root, 'workspaces/orders'))).toContain(
-      '| @acme/orders | GET | /orders/:id | OrderApi.one |',
+    assert.ok(
+      (await printed(['routes', '--md'], path.join(root, 'workspaces/orders'))).includes(
+        '| @acme/orders | GET | /orders/:id | OrderApi.one |',
+      ),
     );
-    expect(await printed(['config'], root)).toContain('ORDERS_SIZE');
-    expect(await printed(['list', 'errors', '--deps'], root)).toContain('OrderLockedError');
+    assert.ok((await printed(['config'], root)).includes('ORDERS_SIZE'));
+    assert.ok((await printed(['list', 'errors', '--deps'], root)).includes('OrderLockedError'));
   });
 
-  it('[10.1.2] openapi comes with @leyyo/doc-openapi; a project without it is told to add it', async () => {
+  test('[10.1.2] openapi comes with @leyyo/doc-openapi; a project without it is told to add it', async () => {
     const root = makeRepo();
     const error = await testTool.rejectionOf(cli.one(['openapi', '-w', 'orders'], root));
-    expect(error).toMatchObject({
+    testMatch.like(error, {
       code: 'leyyo.cli.contribution-missing',
-      params: expect.objectContaining({ package: '@leyyo/doc-openapi' }) as unknown,
+      params: { package: '@leyyo/doc-openapi' },
     });
   });
 
-  it('[10.1.3] an unknown word or workspace fails', async () => {
+  test('[10.1.3] an unknown word or workspace fails', async () => {
     const root = makeRepo();
-    await expect(cli.one(['list', 'nothing'], root)).rejects.toThrow('List one of');
-    await expect(cli.one(['list'], root)).rejects.toThrow('List one of');
-    await expect(cli.one(['list', 'errors', '-w', 'nope'], root)).rejects.toThrow('nope');
+    await assert.rejects(cli.one(['list', 'nothing'], root), { message: /List one of/ });
+    await assert.rejects(cli.one(['list'], root), { message: /List one of/ });
+    await assert.rejects(cli.one(['list', 'errors', '-w', 'nope'], root), { message: /nope/ });
   });
 
-  it('[10.1.4] --help and -h print the description and never run the command', async () => {
+  test('[10.1.4] --help and -h print the description and never run the command', async () => {
     const root = makeRepo();
-    expect(await printed(['publish', '--help'], root)).toContain('publish  ');
-    expect(await printed(['-h'], root)).toContain('generate  ');
-    expect(fs.existsSync(path.join(root, '.git'))).toBe(false);
+    assert.ok((await printed(['publish', '--help'], root)).includes('publish  '));
+    assert.ok((await printed(['-h'], root)).includes('generate  '));
+    assert.equal(fs.existsSync(path.join(root, '.git')), false);
   });
 
-  it('[10.1.5] an empty listing of an area says why on stderr, and succeeds', async () => {
+  test('[10.1.5] an empty listing of an area says why on stderr, and succeeds', async () => {
     const root = makeRepo();
     const notes = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      expect(await printed(['list', 'events', '--json'], root)).toBe('[]\n');
-      expect(String(notes.mock.calls[0]?.[0])).toBe(
+      assert.equal(await printed(['list', 'events', '--json'], root), '[]\n');
+      assert.equal(
+        String(notes.mock.calls[0]?.[0]),
         'list events: this project has none of @leyyo/broker, @leyyo/pubsub, @leyyo/mqtt; nothing to list\n',
       );
       notes.mockClear();
@@ -114,19 +120,20 @@ describe('[10.1] listings', () => {
         dependencies: { '@leyyo/broker': '^4.1.0' },
       });
       await printed(['list', 'events'], root);
-      expect(String(notes.mock.calls[0]?.[0])).toBe(
+      assert.equal(
+        String(notes.mock.calls[0]?.[0]),
         'list events: @leyyo/broker is installed, but nothing of it is defined\n',
       );
       notes.mockClear();
       // A listing with rows, or a word of no area, has no note.
       await printed(['list', 'errors'], root);
-      expect(notes).not.toHaveBeenCalled();
+      assert.equal(notes.mock.calls.length, 0);
     } finally {
       notes.mockRestore();
     }
   });
 
-  it('[10.1.6] a command a package declares runs its entry in the project, with the request', async () => {
+  test('[10.1.6] a command a package declares runs its entry in the project, with the request', async () => {
     const root = makeRepo();
     const pkg = path.join(root, 'node_modules', '@acme', 'doc-tool');
     write(path.join(pkg, 'package.json'), {
@@ -149,7 +156,7 @@ describe('[10.1] listings', () => {
       devDependencies: { '@acme/doc-tool': '*' },
     });
     const help = await printed(['doc-tool', '--help', '-w', 'orders'], root);
-    expect(help).toBe('doc-tool  Writes the request (@acme/doc-tool)\n');
+    assert.equal(help, 'doc-tool  Writes the request (@acme/doc-tool)\n');
     await cli.one(['doc-tool', '--out', 'x.json', '-w', 'orders'], root);
     const request = JSON.parse(fs.readFileSync(path.join(root, 'request.json'), 'utf8')) as {
       command: string;
@@ -157,19 +164,19 @@ describe('[10.1] listings', () => {
       project: unknown;
       definitions: { kind: string; name: string; file: string }[];
     };
-    expect(request.command).toBe('doc-tool');
-    expect(request.args).toEqual(['--out', 'x.json']);
-    expect(request.project).toEqual({
+    assert.equal(request.command, 'doc-tool');
+    testMatch.same(request.args, ['--out', 'x.json']);
+    testMatch.same(request.project, {
       name: '@acme/orders',
       version: '1.2.0',
       description: 'Orders',
     });
-    expect(request.definitions.map((d) => `${d.kind} ${d.name}`)).toContain(
-      'error OrderLockedError',
+    assert.ok(
+      request.definitions.map((d) => `${d.kind} ${d.name}`).includes('error OrderLockedError'),
     );
   });
 
-  it('[10.1.7] the request lives in node_modules/.cache/leyyo of the project, gone after the run; requests left a day ago are swept', async () => {
+  test('[10.1.7] the request lives in node_modules/.cache/leyyo of the project, gone after the run; requests left a day ago are swept', async () => {
     const root = makeRepo();
     const pkg = path.join(root, 'node_modules', '@acme', 'doc-tool');
     write(path.join(pkg, 'package.json'), {
@@ -195,8 +202,11 @@ describe('[10.1] listings', () => {
     fs.utimesSync(old, twoDaysAgo, twoDaysAgo);
     await cli.one(['doc-tool'], root);
     const request = fs.readFileSync(path.join(root, 'request-path.txt'), 'utf8');
-    expect(path.dirname(request)).toBe(cache);
-    expect(path.basename(request)).toMatch(/^cli-request-\d+-[\w-]+\.json$/);
-    expect([request, old, fresh].map((f) => fs.existsSync(f))).toEqual([false, false, true]);
+    assert.equal(path.dirname(request), cache);
+    assert.match(path.basename(request), /^cli-request-\d+-[\w-]+\.json$/);
+    testMatch.same(
+      [request, old, fresh].map((f) => fs.existsSync(f)),
+      [false, false, true],
+    );
   });
 });

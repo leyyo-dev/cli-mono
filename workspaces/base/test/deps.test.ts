@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
 import { cli, dependencyInfo, updateDependencies } from '@leyyo/cli';
@@ -52,34 +54,40 @@ function makeRepo(): string {
 const LATEST = { '@leyyo/core': '5.0.1', '@leyyo/server': '4.1.21' };
 
 describe('[6.1] dependencies', () => {
-  it('[6.1.1] info: ranges, copies, the registry version, old ranges and second copies', () => {
+  test('[6.1.1] info: ranges, copies, the registry version, old ranges and second copies', () => {
     const root = makeRepo();
     const infos = dependencyInfo(new RegistryShell(LATEST), root);
-    expect(infos.map((i) => i.name)).toEqual(['@leyyo/core', '@leyyo/server', '@leyyo/types']);
+    testMatch.same(
+      infos.map((i) => i.name),
+      ['@leyyo/core', '@leyyo/server', '@leyyo/types'],
+    );
     const [core, server, types] = infos;
-    expect(core?.uses).toEqual([
+    testMatch.same(core?.uses, [
       { file: 'workspaces/base/package.json', kind: 'peerDependencies', range: '^4.1.33' },
       { file: 'workspaces/base/package.json', kind: 'devDependencies', range: '^4.1.33' },
     ]);
-    expect(core?.copies.map((c) => c.version).sort()).toEqual(['4.1.20', '4.1.33']);
-    expect(core?.latest).toBe('5.0.1');
-    expect(core?.isOutdated).toBe(true);
-    expect(core?.isDuplicate).toBe(true);
-    expect(server?.isOutdated).toBe(false);
-    expect(server?.isDuplicate).toBe(false);
+    testMatch.same(core?.copies.map((c) => c.version).sort(), ['4.1.20', '4.1.33']);
+    assert.equal(core?.latest, '5.0.1');
+    assert.equal(core.isOutdated, true);
+    assert.equal(core.isDuplicate, true);
+    assert.equal(server?.isOutdated, false);
+    assert.equal(server.isDuplicate, false);
     // Not in the registry and named only as a link: nothing to raise.
-    expect(types?.latest).toBeUndefined();
-    expect(types?.isOutdated).toBe(false);
+    assert.equal(types?.latest, undefined);
+    assert.equal(types?.isOutdated, false);
   });
 
-  it('[6.1.2] info: the scope and the registry are passed on; own packages are not asked', () => {
+  test('[6.1.2] info: the scope and the registry are passed on; own packages are not asked', () => {
     const root = makeRepo();
     const shell = new RegistryShell({ '@acme/base': '9.9.9' });
     const infos = dependencyInfo(shell, root, { scope: '@acme', registry: 'http://r' });
-    expect(infos.map((i) => [i.name, i.isOwn])).toEqual([['@acme/base', true]]);
-    expect(shell.asked).toEqual([]);
+    testMatch.same(
+      infos.map((i) => [i.name, i.isOwn]),
+      [['@acme/base', true]],
+    );
+    testMatch.same(shell.asked, []);
     dependencyInfo(shell, root, { registry: 'http://r' });
-    expect(shell.asked[0]).toEqual([
+    testMatch.same(shell.asked[0], [
       'view',
       '@leyyo/core',
       'version',
@@ -90,51 +98,57 @@ describe('[6.1] dependencies', () => {
     ]);
   });
 
-  it('[6.1.3] update raises old ranges, keeps links, writes and installs', () => {
+  test('[6.1.3] update raises old ranges, keeps links, writes and installs', () => {
     const root = makeRepo();
     const shell = new RegistryShell(LATEST);
     const file = path.join(root, 'workspaces/base/package.json');
     const before = fs.readFileSync(file, 'utf8');
     const planned = updateDependencies(shell, root, { isDryRun: true });
-    expect(planned.map((c) => `${c.kind} ${c.name} ${c.range} → ${c.next}`)).toEqual([
-      'peerDependencies @leyyo/core ^4.1.33 → ^5.0.1',
-      'devDependencies @leyyo/core ^4.1.33 → ^5.0.1',
-    ]);
-    expect(fs.readFileSync(file, 'utf8')).toBe(before);
-    expect(shell.commands).toEqual([]);
+    testMatch.same(
+      planned.map((c) => `${c.kind} ${c.name} ${c.range} → ${c.next}`),
+      [
+        'peerDependencies @leyyo/core ^4.1.33 → ^5.0.1',
+        'devDependencies @leyyo/core ^4.1.33 → ^5.0.1',
+      ],
+    );
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    testMatch.same(shell.commands, []);
     updateDependencies(shell, root);
     const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<
       string,
       Record<string, string>
     >;
-    expect(json['peerDependencies']).toEqual({
+    testMatch.same(json['peerDependencies'], {
       '@leyyo/core': '^5.0.1',
       '@leyyo/server': '^4.1.21',
     });
-    expect(json['devDependencies']).toEqual({ '@leyyo/core': '^5.0.1', '@leyyo/types': '*' });
-    expect(shell.commands).toEqual(['npm install']);
-    expect(updateDependencies(shell, root)).toEqual([]);
-    expect(shell.commands).toEqual(['npm install']);
+    testMatch.same(json['devDependencies'], { '@leyyo/core': '^5.0.1', '@leyyo/types': '*' });
+    testMatch.same(shell.commands, ['npm install']);
+    testMatch.same(updateDependencies(shell, root), []);
+    testMatch.same(shell.commands, ['npm install']);
   });
 
-  it('[6.1.4] leyyo info and leyyo update run as commands', async () => {
+  test('[6.1.4] leyyo info and leyyo update run as commands', async () => {
     const root = makeRepo();
     const shell = new RegistryShell(LATEST);
     await cli.one(['info'], root, shell);
     await cli.one(['update', '--no-install'], root, shell);
-    expect(shell.commands).toEqual([]);
-    expect(fs.readFileSync(path.join(root, 'workspaces/base/package.json'), 'utf8')).toContain(
-      '"@leyyo/core": "^5.0.1"',
+    testMatch.same(shell.commands, []);
+    assert.ok(
+      fs
+        .readFileSync(path.join(root, 'workspaces/base/package.json'), 'utf8')
+        .includes('"@leyyo/core": "^5.0.1"'),
     );
-    await expect(cli.one(['info', '--registry', 'nope'], root, shell)).rejects.toThrow('nope');
+    await assert.rejects(cli.one(['info', '--registry', 'nope'], root, shell), { message: /nope/ });
   });
 
-  it('[6.1.5] a newer version inside a range is not outdated: nothing to raise', () => {
+  test('[6.1.5] a newer version inside a range is not outdated: nothing to raise', () => {
     const root = makeRepo();
     const shell = new RegistryShell({ '@leyyo/core': '4.1.44', '@leyyo/server': '4.1.21' });
-    expect(dependencyInfo(shell, root).find((i) => i.name === '@leyyo/core')?.isOutdated).toBe(
+    assert.equal(
+      dependencyInfo(shell, root).find((i) => i.name === '@leyyo/core')?.isOutdated,
       false,
     );
-    expect(updateDependencies(shell, root, { isDryRun: true })).toEqual([]);
+    testMatch.same(updateDependencies(shell, root, { isDryRun: true }), []);
   });
 });

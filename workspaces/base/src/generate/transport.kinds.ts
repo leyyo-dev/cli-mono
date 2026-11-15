@@ -97,7 +97,7 @@ function emitHost(
     file,
     cls,
     [`import { stereotypes } from '@leyyo/core';`, `import { ${cls} } from '<self>';`],
-    [[`is a ${kind}`, [`expect(stereotypes.of(${cls})?.kind).toBe('${kind}');`]]],
+    [[`is a ${kind}`, [`assert.equal(stereotypes.of(${cls})?.kind, '${kind}');`]]],
   );
 }
 

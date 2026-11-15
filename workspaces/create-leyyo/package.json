@@ -1,6 +1,6 @@
 {
   "name": "create-leyyo",
-  "version": "4.1.57",
+  "version": "4.1.58",
   "description": "npm create leyyo <name>: the same as npm create @leyyo <name>, a new Leyyo monorepo",
   "keywords": [
     "leyyo",
@@ -60,7 +60,7 @@
     "@leyyo/create": "^4.1.51"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.220",
+    "@leyyo/core": "^4.1.223",
     "@leyyo/create": "*"
   },
   "bin": {

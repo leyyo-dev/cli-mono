@@ -2,10 +2,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import type { BaseError, DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import {
   bannerOf,
@@ -75,33 +76,35 @@ function makeRepo(version = '1.2.3'): string {
 }
 
 describe('[3.1] versions', () => {
-  it('[3.1.1] the next version by step', () => {
-    expect(nextVersion('1.2.3')).toBe('1.2.4');
-    expect(nextVersion('1.2.0-beta.1')).toBe('1.2.0-beta.2');
-    expect(nextVersion('1.2.0-beta')).toBe('1.2.0-beta.1');
-    expect(nextVersion('1.2.3', 'patch')).toBe('1.2.4');
-    expect(nextVersion('1.2.3-rc.1', 'patch')).toBe('1.2.3');
-    expect(nextVersion('1.2.3', 'minor')).toBe('1.3.0');
-    expect(nextVersion('1.2.3', 'major')).toBe('2.0.0');
-    expect(nextVersion('1.2.3', 'beta')).toBe('1.2.4-beta.1');
-    expect(nextVersion('1.2.4-beta.1', 'beta')).toBe('1.2.4-beta.2');
-    expect(nextVersion('1.2.3', '4.0.0')).toBe('4.0.0');
-    expect((testTool.errorOf(() => nextVersion('1.2', 'build')) as DeveloperError).code).toBe(
+  test('[3.1.1] the next version by step', () => {
+    assert.equal(nextVersion('1.2.3'), '1.2.4');
+    assert.equal(nextVersion('1.2.0-beta.1'), '1.2.0-beta.2');
+    assert.equal(nextVersion('1.2.0-beta'), '1.2.0-beta.1');
+    assert.equal(nextVersion('1.2.3', 'patch'), '1.2.4');
+    assert.equal(nextVersion('1.2.3-rc.1', 'patch'), '1.2.3');
+    assert.equal(nextVersion('1.2.3', 'minor'), '1.3.0');
+    assert.equal(nextVersion('1.2.3', 'major'), '2.0.0');
+    assert.equal(nextVersion('1.2.3', 'beta'), '1.2.4-beta.1');
+    assert.equal(nextVersion('1.2.4-beta.1', 'beta'), '1.2.4-beta.2');
+    assert.equal(nextVersion('1.2.3', '4.0.0'), '4.0.0');
+    assert.equal(
+      (testTool.errorOf(() => nextVersion('1.2', 'build')) as DeveloperError).code,
       'leyyo.cli.version.invalid',
     );
-    expect((testTool.errorOf(() => nextVersion('1.2.3', 'huge')) as DeveloperError).code).toBe(
+    assert.equal(
+      (testTool.errorOf(() => nextVersion('1.2.3', 'huge')) as DeveloperError).code,
       'leyyo.cli.version.invalid',
     );
   });
 
-  it('[3.1.2] bump raises each package from its own version; the lock follows', () => {
+  test('[3.1.2] bump raises each package from its own version; the lock follows', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/b/package.json'), {
       name: '@leyyo/demo-b',
       version: '1.2.9',
     });
-    expect(versionFiles(root)).toEqual(['workspaces/a/package.json', 'workspaces/b/package.json']);
-    expect(bump(root)).toEqual({
+    testMatch.same(versionFiles(root), ['workspaces/a/package.json', 'workspaces/b/package.json']);
+    testMatch.same(bump(root), {
       raised: [
         { file: 'workspaces/a/package.json', name: '@leyyo/demo-a', from: '1.2.3', to: '1.2.4' },
         { file: 'workspaces/b/package.json', name: '@leyyo/demo-b', from: '1.2.9', to: '1.2.10' },
@@ -111,40 +114,42 @@ describe('[3.1] versions', () => {
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')) as {
       packages: Record<string, { version?: string }>;
     };
-    expect(lock.packages['workspaces/b']?.version).toBe('1.2.10');
-    expect(bump(root, 'minor', ['workspaces/a/package.json']).raised.map((r) => r.to)).toEqual([
-      '1.3.0',
-    ]);
-    expect(read(path.join(root, 'workspaces/b/package.json')).version).toBe('1.2.10');
+    assert.equal(lock.packages['workspaces/b']?.version, '1.2.10');
+    testMatch.same(
+      bump(root, 'minor', ['workspaces/a/package.json']).raised.map((r) => r.to),
+      ['1.3.0'],
+    );
+    assert.equal(read(path.join(root, 'workspaces/b/package.json')).version, '1.2.10');
     const single = testKit.tempFolder({}).path;
     write(path.join(single, 'package.json'), { name: '@leyyo/x', version: '0.1.0' });
-    expect(bump(single).raised[0]?.to).toBe('0.1.1');
+    assert.equal(bump(single).raised[0]?.to, '0.1.1');
     const none = testKit.tempFolder({}).path;
     write(path.join(none, 'package.json'), { name: 'x' });
-    expect((testTool.errorOf(() => bump(none)) as DeveloperError).code).toBe(
+    assert.equal(
+      (testTool.errorOf(() => bump(none)) as DeveloperError).code,
       'leyyo.cli.version.none',
     );
   });
 
-  it('[3.1.3] a range holds a version as npm reads it', () => {
-    expect(satisfies('4.1.9', '^4.1.2')).toBe(true);
-    expect(satisfies('5.0.0', '^4.1.2')).toBe(false);
-    expect(satisfies('4.1.1', '^4.1.2')).toBe(false);
-    expect(satisfies('0.2.5', '^0.2.1')).toBe(true);
-    expect(satisfies('0.3.0', '^0.2.1')).toBe(false);
-    expect(satisfies('0.0.4', '^0.0.3')).toBe(false);
-    expect(satisfies('1.2.9', '~1.2.0')).toBe(true);
-    expect(satisfies('1.3.0', '~1.2.0')).toBe(false);
-    expect(satisfies('9.0.0', '>=1.0.0')).toBe(true);
-    expect(satisfies('1.2.3', '1.2.3')).toBe(true);
-    expect(satisfies('1.2.4', '1.2.3')).toBe(false);
-    expect(satisfies('1.2.4', '*')).toBe(true);
-    expect(satisfies('1.3.0-beta.1', '^1.2.0')).toBe(false);
-    expect(satisfies('1.3.0-beta.2', '^1.3.0-beta.1')).toBe(true);
-    expect(satisfies('1.2.3', 'latest')).toBe(false);
+  test('[3.1.3] a range holds a version as npm reads it', () => {
+    assert.equal(satisfies('4.1.9', '^4.1.2'), true);
+    assert.equal(satisfies('5.0.0', '^4.1.2'), false);
+    assert.equal(satisfies('4.1.1', '^4.1.2'), false);
+    assert.equal(satisfies('0.2.5', '^0.2.1'), true);
+    assert.equal(satisfies('0.3.0', '^0.2.1'), false);
+    assert.equal(satisfies('0.0.4', '^0.0.3'), false);
+    assert.equal(satisfies('1.2.9', '~1.2.0'), true);
+    assert.equal(satisfies('1.3.0', '~1.2.0'), false);
+    assert.equal(satisfies('9.0.0', '>=1.0.0'), true);
+    assert.equal(satisfies('1.2.3', '1.2.3'), true);
+    assert.equal(satisfies('1.2.4', '1.2.3'), false);
+    assert.equal(satisfies('1.2.4', '*'), true);
+    assert.equal(satisfies('1.3.0-beta.1', '^1.2.0'), false);
+    assert.equal(satisfies('1.3.0-beta.2', '^1.3.0-beta.1'), true);
+    assert.equal(satisfies('1.2.3', 'latest'), false);
   });
 
-  it('[3.1.4] the packages a change touches; a range left moves and raises its package', () => {
+  test('[3.1.4] the packages a change touches; a range left moves and raises its package', () => {
     const files = [
       'workspaces/a/package.json',
       'workspaces/ng/projects/x/package.json',
@@ -152,15 +157,16 @@ describe('[3.1] versions', () => {
     ];
     const versionOnly = (f: string): boolean => f === 'workspaces/a/package.json';
     const changed = (list: string[]): string[] => changedPackages('/', list, versionOnly, files);
-    expect(changed(['workspaces/a/src/x.ts'])).toEqual(['workspaces/a/package.json']);
-    expect(changed(['workspaces/a/package.json', 'package-lock.json', 'README.md'])).toEqual([]);
-    expect(changed(['workspaces/ng/projects/x/src/x.ts'])).toEqual([
+    testMatch.same(changed(['workspaces/a/src/x.ts']), ['workspaces/a/package.json']);
+    testMatch.same(changed(['workspaces/a/package.json', 'package-lock.json', 'README.md']), []);
+    testMatch.same(changed(['workspaces/ng/projects/x/src/x.ts']), [
       'workspaces/ng/projects/x/package.json',
     ]);
-    expect(changed(['workspaces/ng/angular.json'])).toEqual(files.slice(1));
-    expect(changedPackages('/', ['src/x.ts'], () => false, ['package.json'])).toEqual([
-      'package.json',
-    ]);
+    testMatch.same(changed(['workspaces/ng/angular.json']), files.slice(1));
+    testMatch.same(
+      changedPackages('/', ['src/x.ts'], () => false, ['package.json']),
+      ['package.json'],
+    );
     const root = makeRepo('0.1.0');
     write(path.join(root, 'workspaces/b/package.json'), {
       name: '@leyyo/demo-b',
@@ -169,9 +175,9 @@ describe('[3.1] versions', () => {
       devDependencies: { '@leyyo/demo-a': '*' },
     });
     // A build number stays in ^0.1.0: b keeps its version.
-    expect(bump(root, 'build', ['workspaces/a/package.json']).raised).toHaveLength(1);
+    assert.equal(bump(root, 'build', ['workspaces/a/package.json']).raised.length, 1);
     // A minor on 0.x leaves it: b gets ^0.2.0 and its build number.
-    expect(bump(root, 'minor', ['workspaces/a/package.json']).raised).toEqual([
+    testMatch.same(bump(root, 'minor', ['workspaces/a/package.json']).raised, [
       { file: 'workspaces/a/package.json', name: '@leyyo/demo-a', from: '0.1.1', to: '0.2.0' },
       { file: 'workspaces/b/package.json', name: '@leyyo/demo-b', from: '0.1.0', to: '0.1.1' },
     ]);
@@ -179,62 +185,62 @@ describe('[3.1] versions', () => {
       peerDependencies: Record<string, string>;
       devDependencies: Record<string, string>;
     };
-    expect(b.peerDependencies['@leyyo/demo-a']).toBe('^0.2.0');
-    expect(b.devDependencies['@leyyo/demo-a']).toBe('*');
+    assert.equal(b.peerDependencies['@leyyo/demo-a'], '^0.2.0');
+    assert.equal(b.devDependencies['@leyyo/demo-a'], '*');
   });
-  it('[3.1.5] a pre-release is released or moved on as npm raises it', () => {
+  test('[3.1.5] a pre-release is released or moved on as npm raises it', () => {
     // A step whose pre-release this is releases it; npm version gives the same.
-    expect(nextVersion('2.0.0-beta.3', 'major')).toBe('2.0.0');
-    expect(nextVersion('2.1.0-beta.3', 'major')).toBe('3.0.0');
-    expect(nextVersion('1.3.0-beta.1', 'minor')).toBe('1.3.0');
-    expect(nextVersion('1.3.1-beta.1', 'minor')).toBe('1.4.0');
-    expect(nextVersion('1.3.0-beta.1', 'patch')).toBe('1.3.0');
+    assert.equal(nextVersion('2.0.0-beta.3', 'major'), '2.0.0');
+    assert.equal(nextVersion('2.1.0-beta.3', 'major'), '3.0.0');
+    assert.equal(nextVersion('1.3.0-beta.1', 'minor'), '1.3.0');
+    assert.equal(nextVersion('1.3.1-beta.1', 'minor'), '1.4.0');
+    assert.equal(nextVersion('1.3.0-beta.1', 'patch'), '1.3.0');
     // beta to rc of the same version; back to beta only above it.
-    expect(nextVersion('1.3.0-beta.2', 'rc')).toBe('1.3.0-rc.1');
-    expect(nextVersion('1.3.0-rc.1', 'rc')).toBe('1.3.0-rc.2');
-    expect(nextVersion('1.3.0-rc.2', 'beta')).toBe('1.3.1-beta.1');
-    expect(nextVersion('1.3.0', 'rc')).toBe('1.3.1-rc.1');
+    assert.equal(nextVersion('1.3.0-beta.2', 'rc'), '1.3.0-rc.1');
+    assert.equal(nextVersion('1.3.0-rc.1', 'rc'), '1.3.0-rc.2');
+    assert.equal(nextVersion('1.3.0-rc.2', 'beta'), '1.3.1-beta.1');
+    assert.equal(nextVersion('1.3.0', 'rc'), '1.3.1-rc.1');
   });
 
-  it('[3.1.6] partial versions, x-ranges, comparator sets, hyphens and || are ranges', () => {
-    expect(satisfies('4.3.0', '^4.1')).toBe(true);
-    expect(satisfies('5.0.0', '^4.1')).toBe(false);
-    expect(satisfies('4.0.9', '^4.1')).toBe(false);
-    expect(satisfies('0.3.1', '^0.3')).toBe(true);
-    expect(satisfies('0.4.0', '^0.3')).toBe(false);
-    expect(satisfies('1.9.0', '1.x')).toBe(true);
-    expect(satisfies('2.0.0', '1.x')).toBe(false);
-    expect(satisfies('1.2.7', '1.2')).toBe(true);
-    expect(satisfies('1.3.0', '~1.2')).toBe(false);
-    expect(satisfies('1.5.0', '>=1 <2')).toBe(true);
-    expect(satisfies('2.0.0', '>=1 <2')).toBe(false);
-    expect(satisfies('1.5.0', '>= 1.2.0 < 2')).toBe(true);
-    expect(satisfies('2.3.9', '1.2 - 2.3')).toBe(true);
-    expect(satisfies('2.4.0', '1.2 - 2.3')).toBe(false);
-    expect(satisfies('3.1.0', '^1.0.0 || ^3.0.0')).toBe(true);
-    expect(satisfies('2.1.0', '^1.0.0 || ^3.0.0')).toBe(false);
-    expect(satisfies('2.0.0', '>1')).toBe(true);
-    expect(satisfies('1.9.9', '>1')).toBe(false);
-    expect(satisfies('1.9.9', '<=1')).toBe(true);
-    expect(satisfies('2.0.0-beta.1', '<2')).toBe(false);
-    expect(satisfies('2.0.0', 'v2.0.0')).toBe(true);
+  test('[3.1.6] partial versions, x-ranges, comparator sets, hyphens and || are ranges', () => {
+    assert.equal(satisfies('4.3.0', '^4.1'), true);
+    assert.equal(satisfies('5.0.0', '^4.1'), false);
+    assert.equal(satisfies('4.0.9', '^4.1'), false);
+    assert.equal(satisfies('0.3.1', '^0.3'), true);
+    assert.equal(satisfies('0.4.0', '^0.3'), false);
+    assert.equal(satisfies('1.9.0', '1.x'), true);
+    assert.equal(satisfies('2.0.0', '1.x'), false);
+    assert.equal(satisfies('1.2.7', '1.2'), true);
+    assert.equal(satisfies('1.3.0', '~1.2'), false);
+    assert.equal(satisfies('1.5.0', '>=1 <2'), true);
+    assert.equal(satisfies('2.0.0', '>=1 <2'), false);
+    assert.equal(satisfies('1.5.0', '>= 1.2.0 < 2'), true);
+    assert.equal(satisfies('2.3.9', '1.2 - 2.3'), true);
+    assert.equal(satisfies('2.4.0', '1.2 - 2.3'), false);
+    assert.equal(satisfies('3.1.0', '^1.0.0 || ^3.0.0'), true);
+    assert.equal(satisfies('2.1.0', '^1.0.0 || ^3.0.0'), false);
+    assert.equal(satisfies('2.0.0', '>1'), true);
+    assert.equal(satisfies('1.9.9', '>1'), false);
+    assert.equal(satisfies('1.9.9', '<=1'), true);
+    assert.equal(satisfies('2.0.0-beta.1', '<2'), false);
+    assert.equal(satisfies('2.0.0', 'v2.0.0'), true);
     for (const range of ['^4.1', '1.x', '>=1 <2', '*', '~1', '1.2 - 2', '<2 || >3']) {
-      expect(isVersionRange(range), range).toBe(true);
+      assert.equal(isVersionRange(range), true, range);
     }
     for (const range of ['workspace:*', 'file:../core', 'link:../x', 'latest', 'npm:x@^1']) {
-      expect(isVersionRange(range), range).toBe(false);
+      assert.equal(isVersionRange(range), false, range);
     }
   });
 
-  it('[3.1.7] only version ranges are left; links, paths and tags stay', () => {
-    expect(leaves('5.0.0', '^4.1')).toBe(true);
-    expect(leaves('4.3.0', '^4.1')).toBe(false);
-    expect(leaves('2.0.0', '>=1 <2')).toBe(true);
+  test('[3.1.7] only version ranges are left; links, paths and tags stay', () => {
+    assert.equal(leaves('5.0.0', '^4.1'), true);
+    assert.equal(leaves('4.3.0', '^4.1'), false);
+    assert.equal(leaves('2.0.0', '>=1 <2'), true);
     for (const range of ['*', 'workspace:*', 'workspace:^1.0.0', 'file:../core-1.0.0.tgz']) {
-      expect(leaves('5.0.0', range), range).toBe(false);
+      assert.equal(leaves('5.0.0', range), false, range);
     }
     for (const range of ['link:../core', 'git+https://github.com/x/y.git', 'latest']) {
-      expect(leaves('5.0.0', range), range).toBe(false);
+      assert.equal(leaves('5.0.0', range), false, range);
     }
     // A cluster project keeps those specifiers and a partial range that still holds.
     const { pwd } = makeCluster({ 'app-mono': [{ name: 'app', version: '1.0.0' }] });
@@ -258,17 +264,17 @@ describe('[3.1] versions', () => {
       ['@leyyo/e', '1.9.0'],
       ['@leyyo/f', '5.0.0'],
     ]);
-    expect(project.leftBy(versions)).toEqual(['@leyyo/f@5.0.0']);
+    testMatch.same(project.leftBy(versions), ['@leyyo/f@5.0.0']);
     project.useVersions(versions);
     const after = JSON.parse(fs.readFileSync(file, 'utf8')) as {
       peerDependencies: Record<string, string>;
     };
-    expect(after.peerDependencies).toEqual({ ...ranges, '@leyyo/f': '^5.0.0' });
+    testMatch.same(after.peerDependencies, { ...ranges, '@leyyo/f': '^5.0.0' });
   });
 });
 
 describe('[3.2] commit and guard', () => {
-  it('[3.2.1] the guard wants the changed packages raised and the others untouched', () => {
+  test('[3.2.1] the guard wants the changed packages raised and the others untouched', () => {
     const root = makeRepo();
     const problemsOf = (): unknown =>
       (
@@ -279,19 +285,19 @@ describe('[3.2] commit and guard', () => {
     // A file of the monorepo's root changes no package.
     write(path.join(root, 'notes.txt'), 'x');
     git(root, 'add', '-A');
-    expect(() => {
+    assert.doesNotThrow(() => {
       guard(nodeShell, root);
-    }).not.toThrow();
+    });
     write(path.join(root, 'workspaces/a/src.txt'), 'x');
     git(root, 'add', '-A');
-    expect(problemsOf()).toEqual([
-      expect.stringContaining('workspaces/a/package.json: its package changed'),
+    testMatch.same(problemsOf(), [
+      testMatch.text('workspaces/a/package.json: its package changed'),
     ]);
     bump(root, 'build', ['workspaces/a/package.json']);
     git(root, 'add', '-A');
-    expect(() => {
+    assert.doesNotThrow(() => {
       guard(nodeShell, root);
-    }).not.toThrow();
+    });
     // b did not change, so its version stays.
     write(path.join(root, 'workspaces/b/package.json'), {
       name: '@leyyo/demo-b',
@@ -299,93 +305,102 @@ describe('[3.2] commit and guard', () => {
       keywords: ['x-be-component', 'x-mr-child'],
     });
     git(root, 'add', '-A');
-    expect(problemsOf()).toEqual([
-      expect.stringContaining('workspaces/b/package.json: nothing of its package changed'),
+    testMatch.same(problemsOf(), [
+      testMatch.text('workspaces/b/package.json: nothing of its package changed'),
     ]);
-    expect(guardProblems(nodeShell, root, true).map((p) => p.kind)).toEqual(['stray']);
+    testMatch.same(
+      guardProblems(nodeShell, root, true).map((p) => p.kind),
+      ['stray'],
+    );
   });
 
-  it('[3.2.2] commit commits what is staged, raises the build number and leaves the rest', () => {
+  test('[3.2.2] commit commits what is staged, raises the build number and leaves the rest', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/a/new.txt'), 'hello');
     write(path.join(root, 'other.txt'), 'not mine');
     git(root, 'add', 'workspaces/a/new.txt');
     const result = commit(nodeShell, root, 'add a file');
-    expect(result).toEqual({ raised: ['@leyyo/demo-a@1.2.4'], left: ['other.txt'] });
-    expect(git(root, 'log', '-1', '--format=%s')).toBe('add a file');
-    expect(git(root, 'status', '--porcelain')).toBe('?? other.txt');
-    expect(git(root, 'show', 'HEAD:workspaces/a/package.json')).toContain('1.2.4');
+    testMatch.same(result, { raised: ['@leyyo/demo-a@1.2.4'], left: ['other.txt'] });
+    assert.equal(git(root, 'log', '-1', '--format=%s'), 'add a file');
+    assert.equal(git(root, 'status', '--porcelain'), '?? other.txt');
+    assert.ok(git(root, 'show', 'HEAD:workspaces/a/package.json').includes('1.2.4'));
     // Packages version on their own: b did not change.
-    expect(git(root, 'show', 'HEAD:workspaces/b/package.json')).toContain('1.2.3');
-    expect(git(root, 'show', 'HEAD:package-lock.json')).toContain('1.2.4');
-    expect((testTool.errorOf(() => commit(nodeShell, root, 'again')) as DeveloperError).code).toBe(
+    assert.ok(git(root, 'show', 'HEAD:workspaces/b/package.json').includes('1.2.3'));
+    assert.ok(git(root, 'show', 'HEAD:package-lock.json').includes('1.2.4'));
+    assert.equal(
+      (testTool.errorOf(() => commit(nodeShell, root, 'again')) as DeveloperError).code,
       'leyyo.cli.commit.nothing',
     );
-    expect((testTool.errorOf(() => commit(nodeShell, root, ' ')) as DeveloperError).code).toBe(
+    assert.equal(
+      (testTool.errorOf(() => commit(nodeShell, root, ' ')) as DeveloperError).code,
       'leyyo.cli.commit.no-message',
     );
     // A version raised by leyyo bump (not staged) is staged with the commit, and kept.
     write(path.join(root, 'workspaces/a/more.txt'), 'more');
     git(root, 'add', 'workspaces/a/more.txt');
     bump(root, 'minor', ['workspaces/a/package.json']);
-    expect(commit(nodeShell, root, 'minor step')).toEqual({ raised: [], left: ['other.txt'] });
-    expect(git(root, 'show', 'HEAD:workspaces/a/package.json')).toContain('1.3.0');
+    testMatch.same(commit(nodeShell, root, 'minor step'), { raised: [], left: ['other.txt'] });
+    assert.ok(git(root, 'show', 'HEAD:workspaces/a/package.json').includes('1.3.0'));
     // Raising a package that did not change is refused.
     write(path.join(root, 'workspaces/a/last.txt'), 'last');
     git(root, 'add', 'workspaces/a/last.txt');
     bump(root, 'build', ['workspaces/b/package.json']);
-    expect((testTool.errorOf(() => commit(nodeShell, root, 'stray')) as DeveloperError).code).toBe(
+    assert.equal(
+      (testTool.errorOf(() => commit(nodeShell, root, 'stray')) as DeveloperError).code,
       'leyyo.cli.commit.versions',
     );
   });
 
-  it('[3.2.3] the hook is installed; a tree that is not pushed is not clean', () => {
+  test('[3.2.3] the hook is installed; a tree that is not pushed is not clean', () => {
     const root = makeRepo();
-    expect(installGuard(nodeShell, root)).toBe(true);
-    expect(fs.readFileSync(path.join(root, '.githooks/pre-commit'), 'utf8')).toBe(PRE_COMMIT);
-    expect(git(root, 'config', 'core.hooksPath')).toBe('.githooks');
-    expect(installGuard(nodeShell, root)).toBe(false);
-    expect(installGuard(nodeShell, os.tmpdir())).toBe(false);
+    assert.equal(installGuard(nodeShell, root), true);
+    assert.equal(fs.readFileSync(path.join(root, '.githooks/pre-commit'), 'utf8'), PRE_COMMIT);
+    assert.equal(git(root, 'config', 'core.hooksPath'), '.githooks');
+    assert.equal(installGuard(nodeShell, root), false);
+    assert.equal(installGuard(nodeShell, os.tmpdir()), false);
     // The hook runs the global leyyo, which tests do not have.
     git(root, 'config', '--unset', 'core.hooksPath');
-    expect(
+    assert.equal(
       (
         testTool.errorOf(() => {
           cleanCheck(nodeShell, root);
         }) as DeveloperError
       ).code,
-    ).toBe('leyyo.cli.clean.changes');
+      'leyyo.cli.clean.changes',
+    );
     git(root, 'add', '-A');
     bump(root);
     git(root, 'commit', '-q', '-am', 'hook');
-    expect(
+    assert.equal(
       (
         testTool.errorOf(() => {
           cleanCheck(nodeShell, root);
         }) as DeveloperError
       ).code,
-    ).toBe('leyyo.cli.clean.no-upstream');
+      'leyyo.cli.clean.no-upstream',
+    );
     const remote = testKit.tempFolder({}).path;
     git(remote, 'init', '-q', '--bare');
     git(root, 'remote', 'add', 'origin', remote);
     git(root, 'push', '-q', '-u', 'origin', 'main');
-    expect(() => {
+    assert.doesNotThrow(() => {
       cleanCheck(nodeShell, root);
-    }).not.toThrow();
+    });
     write(path.join(root, 'c.txt'), 'c');
     git(root, 'add', '-A');
     bump(root);
     git(root, 'commit', '-q', '-am', 'later');
-    expect(
+    assert.equal(
       (
         testTool.errorOf(() => {
           cleanCheck(nodeShell, root);
         }) as DeveloperError
       ).code,
-    ).toBe('leyyo.cli.clean.not-pushed');
+      'leyyo.cli.clean.not-pushed',
+    );
   });
 
-  it('[3.2.4] a version file with a change nobody staged stops the commit; a failed commit restores', () => {
+  test('[3.2.4] a version file with a change nobody staged stops the commit; a failed commit restores', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/a/x.txt'), 'x');
     git(root, 'add', 'workspaces/a/x.txt');
@@ -393,86 +408,92 @@ describe('[3.2] commit and guard', () => {
     const theirsFile = path.join(root, 'workspaces/b/package.json');
     const theirs = { name: '@leyyo/demo-b', version: '1.2.3', dependencies: { lodash: '^4' } };
     write(theirsFile, theirs);
-    expect((testTool.errorOf(() => commit(nodeShell, root, 'mine')) as DeveloperError).code).toBe(
+    assert.equal(
+      (testTool.errorOf(() => commit(nodeShell, root, 'mine')) as DeveloperError).code,
       'leyyo.cli.commit.unstaged',
     );
-    expect(read(theirsFile)).toEqual(theirs);
-    expect(git(root, 'log', '-1', '--format=%s')).toBe('first');
+    testMatch.same(read(theirsFile), theirs);
+    assert.equal(git(root, 'log', '-1', '--format=%s'), 'first');
     git(root, 'checkout', '--', 'workspaces/b/package.json');
     const file = path.join(root, 'workspaces/a/package.json');
     // A hook that refuses the commit: the versions and the index are as they were.
     write(path.join(root, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n');
     fs.chmodSync(path.join(root, '.git/hooks/pre-commit'), 0o755);
-    expect(() => commit(nodeShell, root, 'refused')).toThrow();
-    expect(read(file).version).toBe('1.2.3');
-    expect(git(root, 'diff', '--cached', '--name-only')).toBe('workspaces/a/x.txt');
+    assert.throws(() => commit(nodeShell, root, 'refused'));
+    assert.equal(read(file).version, '1.2.3');
+    assert.equal(git(root, 'diff', '--cached', '--name-only'), 'workspaces/a/x.txt');
   });
-  it('[3.2.5] a moved file changes both packages; paths with other letters are read as they are', () => {
+  test('[3.2.5] a moved file changes both packages; paths with other letters are read as they are', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/a/moved.txt'), 'moved');
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', 'add');
     git(root, 'mv', 'workspaces/a/moved.txt', 'workspaces/b/moved.txt');
-    expect(changedVersionFiles(nodeShell, root, true).sort()).toEqual([
+    testMatch.same(changedVersionFiles(nodeShell, root, true).sort(), [
       'workspaces/a/package.json',
       'workspaces/b/package.json',
     ]);
-    expect(changedVersionFiles(nodeShell, root, false).sort()).toEqual([
+    testMatch.same(changedVersionFiles(nodeShell, root, false).sort(), [
       'workspaces/a/package.json',
       'workspaces/b/package.json',
     ]);
     git(root, 'commit', '-q', '-m', 'move');
     write(path.join(root, 'workspaces/b/çiçek ağacı.txt'), 'flower');
-    expect(changedVersionFiles(nodeShell, root, false)).toEqual(['workspaces/b/package.json']);
+    testMatch.same(changedVersionFiles(nodeShell, root, false), ['workspaces/b/package.json']);
     git(root, 'add', '-A');
-    expect(changedVersionFiles(nodeShell, root, true)).toEqual(['workspaces/b/package.json']);
-    expect(guardProblems(nodeShell, root, true).map((p) => p.file)).toEqual([
-      'workspaces/b/package.json',
-    ]);
+    testMatch.same(changedVersionFiles(nodeShell, root, true), ['workspaces/b/package.json']);
+    testMatch.same(
+      guardProblems(nodeShell, root, true).map((p) => p.file),
+      ['workspaces/b/package.json'],
+    );
   });
 
-  it('[3.2.6] a captured output above 1 MiB is read; above the limit it fails with its cause', () => {
+  test('[3.2.6] a captured output above 1 MiB is read; above the limit it fails with its cause', () => {
     const root = testKit.tempFolder({}).path;
     const print = (bytes: number): string => `process.stdout.write('x'.repeat(${String(bytes)}))`;
-    expect(nodeShell.capture(process.execPath, ['-e', print(3 * 1024 * 1024)], root)).toHaveLength(
+    assert.equal(
+      nodeShell.capture(process.execPath, ['-e', print(3 * 1024 * 1024)], root).length,
       3 * 1024 * 1024,
     );
     const error = testTool.errorOf(() =>
       nodeShell.capture(process.execPath, ['-e', print(CAPTURE_MAX_BYTES + 1024)], root),
     ) as BaseError;
-    expect(error.name).toBe('CliCommandError');
-    expect(error.message).toContain('MiB of output');
-    expect(error.params).toMatchObject({ maxBytes: CAPTURE_MAX_BYTES });
+    assert.equal(error.name, 'CliCommandError');
+    assert.ok(error.message.includes('MiB of output'));
+    testMatch.like(error.params, { maxBytes: CAPTURE_MAX_BYTES });
   });
 });
 
 describe('[3.3] files', () => {
-  it('[3.3.1] assets are copied fresh; an empty folder keeps a .gitkeep', () => {
+  test('[3.3.1] assets are copied fresh; an empty folder keeps a .gitkeep', () => {
     const root = makeRepo();
     fs.mkdirSync(path.join(root, 'workspaces/a/src'), { recursive: true });
     write(path.join(root, 'workspaces/a/src/assets/mail.html'), '<p/>');
     write(path.join(root, 'workspaces/a/dist/assets/old.html'), 'old');
     fs.mkdirSync(path.join(root, 'workspaces/b/src'), { recursive: true });
-    expect(copyAssets(root).map((d) => path.basename(d))).toEqual(['a', 'b']);
-    expect(fs.readdirSync(path.join(root, 'workspaces/a/dist/assets'))).toEqual(['mail.html']);
-    expect(fs.readdirSync(path.join(root, 'workspaces/b/src/assets'))).toEqual(['.gitkeep']);
-    expect(fs.readdirSync(path.join(root, 'workspaces/b/dist/assets'))).toEqual(['.gitkeep']);
+    testMatch.same(
+      copyAssets(root).map((d) => path.basename(d)),
+      ['a', 'b'],
+    );
+    testMatch.same(fs.readdirSync(path.join(root, 'workspaces/a/dist/assets')), ['mail.html']);
+    testMatch.same(fs.readdirSync(path.join(root, 'workspaces/b/src/assets')), ['.gitkeep']);
+    testMatch.same(fs.readdirSync(path.join(root, 'workspaces/b/dist/assets')), ['.gitkeep']);
   });
 
-  it('[3.3.2] banners are added once, then kept; long names split at dashes', () => {
+  test('[3.3.2] banners are added once, then kept; long names split at dashes', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/a/README.md'), '# @leyyo/demo-a\n');
     const changed = writeBanners(root).map((f) => path.relative(root, f));
-    expect(changed).toEqual(['README.md', 'workspaces/a/README.md', 'workspaces/b/README.md']);
+    testMatch.same(changed, ['README.md', 'workspaces/a/README.md', 'workspaces/b/README.md']);
     const readme = fs.readFileSync(path.join(root, 'workspaces/a/README.md'), 'utf8');
-    expect(readme.startsWith('<!-- prettier-ignore-start -->\n<!-- banner:start -->')).toBe(true);
-    expect(writeBanners(root)).toEqual([]);
-    expect(
-      bannerOf({ name: '@leyyo/a-very-long-package-name-for-a-banner' }).split('\n\n').length,
-    ).toBeGreaterThan(1);
+    assert.equal(readme.startsWith('<!-- prettier-ignore-start -->\n<!-- banner:start -->'), true);
+    testMatch.same(writeBanners(root), []);
+    assert.ok(
+      bannerOf({ name: '@leyyo/a-very-long-package-name-for-a-banner' }).split('\n\n').length > 1,
+    );
   });
 
-  it('[3.3.3] minify keeps class and function names and writes a source map', async () => {
+  test('[3.3.3] minify keeps class and function names and writes a source map', async () => {
     const root = makeRepo();
     const file = path.join(root, 'workspaces/a/dist/index.js');
     write(
@@ -481,19 +502,20 @@ describe('[3.3] files', () => {
     );
     write(path.join(root, 'workspaces/a/dist/assets/raw.js'), 'const  keep = 1;');
     const [result] = await minify(root);
-    expect(result?.after).toBeLessThan(result?.before ?? 0);
+    assert.ok((result?.after ?? NaN) < (result?.before ?? NaN));
     const code = fs.readFileSync(file, 'utf8');
-    expect(code).toContain('class OrderService');
-    expect(code).toContain('sourceMappingURL=index.js.map');
-    expect(fs.existsSync(`${file}.map`)).toBe(true);
-    expect(fs.readFileSync(path.join(root, 'workspaces/a/dist/assets/raw.js'), 'utf8')).toBe(
+    assert.ok(code.includes('class OrderService'));
+    assert.ok(code.includes('sourceMappingURL=index.js.map'));
+    assert.equal(fs.existsSync(`${file}.map`), true);
+    assert.equal(
+      fs.readFileSync(path.join(root, 'workspaces/a/dist/assets/raw.js'), 'utf8'),
       'const  keep = 1;',
     );
   });
 });
 
 describe('[3.4] publish', () => {
-  it('[3.4.1] commits with a message, pushes, tests, builds and publishes what is missing', async () => {
+  test('[3.4.1] commits with a message, pushes, tests, builds and publishes what is missing', async () => {
     const { pwd } = makeCluster({
       'demo-mono': [
         { name: 'demo', version: '2.0.0' },
@@ -504,45 +526,57 @@ describe('[3.4] publish', () => {
     const shell = new FakeShell();
     shell.published['@leyyo/demo-old@1.0.0'] = '1.0.0';
     shell.dirty['demo-mono'] = 1;
-    await expect(publish(shell, root)).rejects.toMatchObject({ code: 'leyyo.cli.publish.changes' });
-    expect(await publish(shell, root, { isDryRun: true })).toEqual([
+    await assert.rejects(
+      publish(shell, root),
+      testMatch.error({ code: 'leyyo.cli.publish.changes' }),
+    );
+    testMatch.same(await publish(shell, root, { isDryRun: true }), [
       { label: '@leyyo/demo@2.0.0', dir: path.join(root, 'workspaces/demo') },
     ]);
     const done = await publish(shell, root, { message: 'release', registry: 'npm' });
     // Packages version on their own: only demo changed, so only demo is raised and published.
-    expect(done.map((p) => p.label)).toEqual(['@leyyo/demo@2.0.1']);
-    expect(shell.runs.slice(-4)).toEqual([
+    testMatch.same(
+      done.map((p) => p.label),
+      ['@leyyo/demo@2.0.1'],
+    );
+    testMatch.same(shell.runs.slice(-4), [
       'demo-mono: git push',
       'demo-mono: npm test',
       'demo-mono: npm run build',
       'demo-mono: npm publish ./workspaces/demo --registry https://registry.npmjs.org',
     ]);
     shell.published['@leyyo/demo@2.0.1'] = '2.0.1';
-    expect(await publish(shell, root)).toEqual([]);
-    await expect(publish(shell, root, { registry: 'nowhere' })).rejects.toMatchObject({
-      code: 'leyyo.cli.publish.unknown-registry',
-    });
+    testMatch.same(await publish(shell, root), []);
+    await assert.rejects(
+      publish(shell, root, { registry: 'nowhere' }),
+      testMatch.error({
+        code: 'leyyo.cli.publish.unknown-registry',
+      }),
+    );
   });
 
-  it('[3.4.2] the local commands run through leyyo', async () => {
+  test('[3.4.2] the local commands run through leyyo', async () => {
     const root = makeRepo();
     const lines = logger.$testCapture();
-    await expect(cli.one(['bump'], root)).rejects.toMatchObject({
-      code: 'leyyo.cli.version.unchanged',
-    });
+    await assert.rejects(
+      cli.one(['bump'], root),
+      testMatch.error({
+        code: 'leyyo.cli.version.unchanged',
+      }),
+    );
     await cli.one(['bump', 'patch', '-w', 'b'], root);
-    expect(lines.at(-1)?.fields).toMatchObject({ package: '@leyyo/demo-b', to: '1.2.4' });
+    testMatch.like(lines.at(-1)?.fields, { package: '@leyyo/demo-b', to: '1.2.4' });
     git(root, 'checkout', '--', 'workspaces/b/package.json', 'package-lock.json');
     write(path.join(root, 'workspaces/a/x.txt'), 'x');
     git(root, 'add', 'workspaces/a/x.txt');
     await cli.one(['bump', 'minor'], root);
-    expect(lines.at(-1)?.fields).toMatchObject({
+    testMatch.like(lines.at(-1)?.fields, {
       package: '@leyyo/demo-a',
       from: '1.2.3',
       to: '1.3.0',
     });
     await cli.one(['commit', '-m', 'minor step'], root);
-    expect(git(root, 'log', '-1', '--format=%s')).toBe('minor step');
+    assert.equal(git(root, 'log', '-1', '--format=%s'), 'minor step');
     fs.mkdirSync(path.join(root, 'workspaces/a/src'), { recursive: true });
     await cli.one(['assets'], path.join(root, 'workspaces/a'));
     await cli.one(['banner'], root);
@@ -550,7 +584,7 @@ describe('[3.4] publish', () => {
     write(path.join(root, '.git/leyyo-staged'), 'from stage\n');
     git(root, 'add', '-A');
     await cli.one(['commit'], root);
-    expect(git(root, 'log', '-1', '--format=%s')).toBe('from stage');
+    assert.equal(git(root, 'log', '-1', '--format=%s'), 'from stage');
     write(path.join(root, 'workspaces/a/y.txt'), 'y');
     bump(root, 'build', ['workspaces/a/package.json']);
     git(root, 'add', '-A');
@@ -558,15 +592,21 @@ describe('[3.4] publish', () => {
     git(root, 'commit', '-q', '-m', 'guarded');
     await cli.one(['guard', 'install'], root);
     git(root, 'config', '--unset', 'core.hooksPath');
-    await expect(cli.one(['clean-check'], root)).rejects.toMatchObject({
-      code: 'leyyo.cli.clean.changes',
-    });
+    await assert.rejects(
+      cli.one(['clean-check'], root),
+      testMatch.error({
+        code: 'leyyo.cli.clean.changes',
+      }),
+    );
     bump(root);
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', 'hook');
-    await expect(cli.one(['clean-check'], root)).rejects.toMatchObject({
-      code: 'leyyo.cli.clean.no-upstream',
-    });
+    await assert.rejects(
+      cli.one(['clean-check'], root),
+      testMatch.error({
+        code: 'leyyo.cli.clean.no-upstream',
+      }),
+    );
     // A dry run builds and loads every package too: a build that writes the main of each one.
     const rootPackage = JSON.parse(
       fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
@@ -582,11 +622,11 @@ describe('[3.4] publish', () => {
       }),
     );
     await cli.one(['publish', '--dry-run'], root);
-    expect(lines.at(-1)).toMatchObject({ message: 'would publish' });
-    expect(lines.filter((l) => l.message === 'loads')).toHaveLength(2);
+    testMatch.like(lines.at(-1), { message: 'would publish' });
+    assert.equal(lines.filter((l) => l.message === 'loads').length, 2);
   });
 
-  it('[3.4.3] a build that does not load in Node.js stops the publish before anything goes out', async () => {
+  test('[3.4.3] a build that does not load in Node.js stops the publish before anything goes out', async () => {
     const { pwd } = makeCluster({
       'store-mono': [
         { name: 'good', version: '1.0.0' },
@@ -627,14 +667,20 @@ describe('[3.4] publish', () => {
       code: 'leyyo.cli.publish.load-failed',
       params: { package: '@leyyo/store@1.0.0' },
     };
-    await expect(publish(shell, root, { isDryRun: true })).rejects.toMatchObject(failure);
-    await expect(publish(shell, root, { message: 'release' })).rejects.toMatchObject({
-      code: 'leyyo.cli.publish.load-failed',
-      params: { package: '@leyyo/store@1.0.1' },
-    });
+    await assert.rejects(publish(shell, root, { isDryRun: true }), testMatch.error(failure));
+    await assert.rejects(
+      publish(shell, root, { message: 'release' }),
+      testMatch.error({
+        code: 'leyyo.cli.publish.load-failed',
+        params: { package: '@leyyo/store@1.0.1' },
+      }),
+    );
     const error = await testTool.rejectionOf(publish(shell, root, { message: 'release' }));
-    expect((error as DeveloperError).message).toContain("Named export 'GrpcStatus' not found");
-    expect(shell.runs.filter((r) => r.includes('npm publish'))).toEqual([]);
-    expect(shell.runs).toContain('store-mono: npm run build');
+    assert.ok((error as DeveloperError).message.includes("Named export 'GrpcStatus' not found"));
+    testMatch.same(
+      shell.runs.filter((r) => r.includes('npm publish')),
+      [],
+    );
+    assert.ok(shell.runs.includes('store-mono: npm run build'));
   });
 });

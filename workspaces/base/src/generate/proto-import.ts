@@ -235,7 +235,7 @@ class ProtoWriter {
       [
         [
           'stands for the generated service',
-          [`expect(grpcContract.viewOf(${cls}).service).toBe(${service.name});`],
+          [`assert.equal(grpcContract.viewOf(${cls}).service, ${service.name});`],
         ],
       ],
     );

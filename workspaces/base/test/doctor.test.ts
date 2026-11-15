@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
 import { cli, doctor, newProject, type Shell } from '@leyyo/cli';
@@ -29,11 +31,11 @@ function healthy(): string {
 }
 
 describe('[7.1] doctor', () => {
-  it('[7.1.1] a project of leyyo new is healthy', () => {
-    expect(doctor(healthy())).toEqual({ problems: [], fixed: [] });
+  test('[7.1.1] a project of leyyo new is healthy', () => {
+    testMatch.same(doctor(healthy()), { problems: [], fixed: [] });
   });
 
-  it('[7.1.2] finds broken package.json files, root files and sources', () => {
+  test('[7.1.2] finds broken package.json files, root files and sources', () => {
     const root = healthy();
     const base = path.join(root, 'workspaces/base');
     const json = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')) as Record<
@@ -60,7 +62,8 @@ describe('[7.1] doctor', () => {
     fs.mkdirSync(path.join(root, 'commands'));
     fs.rmSync(path.join(root, 'README.md'));
     const { problems } = doctor(root);
-    expect(problems.map((p) => `${p.rule} ${p.file}`).sort()).toEqual(
+    testMatch.same(
+      problems.map((p) => `${p.rule} ${p.file}`).sort(),
       [
         'g:git.3.1 .gitignore',
         'g:git.3.4 .gitignore',
@@ -76,10 +79,10 @@ describe('[7.1] doctor', () => {
         'txt.1.7 workspaces/base/src/guard.ts',
       ].sort(),
     );
-    expect(problems.find((p) => p.rule === 'cli.1.1')?.isFixable).toBe(false);
+    assert.equal(problems.find((p) => p.rule === 'cli.1.1')?.isFixable, false);
   });
 
-  it('[7.1.3] --fix fixes what it can and leaves the rest', () => {
+  test('[7.1.3] --fix fixes what it can and leaves the rest', () => {
     const root = healthy();
     const base = path.join(root, 'workspaces/base');
     write(
@@ -92,19 +95,25 @@ describe('[7.1] doctor', () => {
     fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
     fs.mkdirSync(path.join(root, 'commands'));
     const result = doctor(root, { isFix: true });
-    expect(result.fixed.map((p) => p.rule).sort()).toEqual(['cli.3.4', 'g:git.3.1', 'txt.1.7']);
-    expect(result.problems.map((p) => p.rule)).toEqual(['cli.1.1']);
-    expect(fs.readFileSync(path.join(base, 'src/guard.ts'), 'utf8')).toContain(
-      "packageGuard.register('@leyyo/sales', import.meta.url)",
+    testMatch.same(result.fixed.map((p) => p.rule).sort(), ['cli.3.4', 'g:git.3.1', 'txt.1.7']);
+    testMatch.same(
+      result.problems.map((p) => p.rule),
+      ['cli.1.1'],
     );
-    expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')).toBe(
+    assert.ok(
+      fs
+        .readFileSync(path.join(base, 'src/guard.ts'), 'utf8')
+        .includes("packageGuard.register('@leyyo/sales', import.meta.url)"),
+    );
+    assert.equal(
+      fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
       'node_modules/\n.claude/\n.TODO.md\n/_backup/\ncoverage/\n',
     );
     fs.rmdirSync(path.join(root, 'commands'));
-    expect(doctor(root).problems).toEqual([]);
+    testMatch.same(doctor(root).problems, []);
   });
 
-  it('[7.1.4] guards, types and the ESM build of an x-js-component', () => {
+  test('[7.1.4] guards, types and the ESM build of an x-js-component', () => {
     const root = healthy();
     const base = path.join(root, 'workspaces/base');
     fs.writeFileSync(path.join(base, 'src/guard.ts'), '');
@@ -116,40 +125,45 @@ describe('[7.1] doctor', () => {
       ...json,
       keywords: ['typescript', 'x-js-component', 'x-foo', 'x-mr-child'],
     });
-    expect(
+    testMatch.same(
       doctor(root)
         .problems.map((p) => p.rule)
         .sort(),
-    ).toEqual(['g:key.2.5.1', 'one.1.2.1'].sort());
+      ['g:key.2.5.1', 'one.1.2.1'].sort(),
+    );
     // Only a CommonJS x-js-component needs the extra ESM build.
     write(path.join(base, 'package.json'), {
       ...json,
       type: 'commonjs',
       keywords: ['typescript', 'x-js-component', 'x-mr-child'],
     });
-    expect(
+    testMatch.same(
       doctor(root)
         .problems.map((p) => p.rule)
         .sort(),
-    ).toEqual(['cli.3.1', 'one.1.2.1']);
+      ['cli.3.1', 'one.1.2.1'],
+    );
     write(path.join(base, 'package.json'), {
       ...json,
       name: '@leyyo/sales-types',
       keywords: ['x-be-component', 'x-mr-child'],
     });
-    expect(doctor(root).problems.map((p) => p.rule)).toEqual(['g:key.3.2.1']);
+    testMatch.same(
+      doctor(root).problems.map((p) => p.rule),
+      ['g:key.3.2.1'],
+    );
   });
 
-  it('[7.1.5] leyyo doctor fails while problems remain', async () => {
+  test('[7.1.5] leyyo doctor fails while problems remain', async () => {
     const root = healthy();
     await cli.one(['doctor'], root, quiet);
     fs.rmSync(path.join(root, '.nvmrc'));
-    await expect(cli.one(['doctor'], root, quiet)).rejects.toThrow('1 problems');
+    await assert.rejects(cli.one(['doctor'], root, quiet), { message: /1 problems/ });
     await cli.one(['doctor', '--fix'], root, quiet);
-    expect(fs.readFileSync(path.join(root, '.nvmrc'), 'utf8')).toBe('26\n');
+    assert.equal(fs.readFileSync(path.join(root, '.nvmrc'), 'utf8'), '26\n');
   });
 
-  it('[7.1.6] the root keywords, an Angular workspace, the build tool and a single package', () => {
+  test('[7.1.6] the root keywords, an Angular workspace, the build tool and a single package', () => {
     const root = healthy();
     const json = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as Record<
       string,
@@ -167,7 +181,8 @@ describe('[7.1] doctor', () => {
     const base = JSON.parse(fs.readFileSync(ng, 'utf8')) as Record<string, unknown>;
     write(ng, { ...base, keywords: ['angular', 'x-ng-component', 'x-mr-child'], scripts: {} });
     const { problems } = doctor(root);
-    expect(problems.map((p) => `${p.rule} ${p.file}`).sort()).toEqual(
+    testMatch.same(
+      problems.map((p) => `${p.rule} ${p.file}`).sort(),
       ['cli.3.5 package.json', 'g:key.2.4.2 package.json', 'g:key.3.2.1 package.json'].sort(),
     );
     doctor(root, { isFix: true });
@@ -175,8 +190,8 @@ describe('[7.1] doctor', () => {
       string,
       Record<string, string>
     >;
-    expect(fixed['devDependencies']?.['@leyyo/build']).toMatch(/^\^\d+\.\d+\.\d+/);
-    expect(fixed['keywords']).toEqual(['x-monorepo']);
+    assert.match(fixed['devDependencies']?.['@leyyo/build'] ?? '', /^\^\d+\.\d+\.\d+/);
+    testMatch.same(fixed['keywords'], ['x-monorepo']);
 
     const single = testKit.tempFolder({}).path;
     write(path.join(single, 'package.json'), {
@@ -187,12 +202,12 @@ describe('[7.1] doctor', () => {
       author: { name: 'x' },
     });
     const rules = doctor(single).problems.map((p) => p.rule);
-    expect(rules).toContain('cli.3.4');
-    expect(rules).toContain('cli.3.5');
-    expect(rules).toContain('cli.3');
+    assert.ok(rules.includes('cli.3.4'));
+    assert.ok(rules.includes('cli.3.5'));
+    assert.ok(rules.includes('cli.3'));
   });
 
-  it('[7.1.7] a literal or an enum without a registration (lit.1.1, lit.1.5)', () => {
+  test('[7.1.7] a literal or an enum without a registration (lit.1.1, lit.1.5)', () => {
     const root = healthy();
     const src = path.join(root, 'workspaces/base/src');
     write(
@@ -213,9 +228,12 @@ describe('[7.1] doctor', () => {
     );
     write(path.join(src, 'gen', 'wire.ts'), 'export enum Wire {\n  A = 1,\n}\n');
     const rules = doctor(root).problems.map((p) => `${p.rule} ${p.file}`);
-    expect(rules).toContain('lit.1.1 workspaces/base/src/order-status.ts');
-    expect(rules).toContain('lit.1.5 workspaces/base/src/payment-method.ts');
-    expect(rules.some((r) => r.includes('gen/wire.ts'))).toBe(false);
+    assert.ok(rules.includes('lit.1.1 workspaces/base/src/order-status.ts'));
+    assert.ok(rules.includes('lit.1.5 workspaces/base/src/payment-method.ts'));
+    assert.equal(
+      rules.some((r) => r.includes('gen/wire.ts')),
+      false,
+    );
     write(
       path.join(src, 'literals.ts'),
       "import { defineLiteral } from '@leyyo/core';\nimport { OrderStatusItems } from './order-status.ts';\n\ndefineLiteral(OrderStatusItems, 'leyyo.sales.OrderStatus');\n",
@@ -225,7 +243,7 @@ describe('[7.1] doctor', () => {
       "import { defineEnum } from '@leyyo/core';\n\nexport enum PaymentMethod {\n  CreditCard = 'credit-card',\n}\ndefineEnum(PaymentMethod, 'leyyo.sales.PaymentMethod');\n",
     );
     const after = doctor(root).problems.map((p) => p.rule);
-    expect(after).not.toContain('lit.1.1');
-    expect(after).not.toContain('lit.1.5');
+    assert.ok(!after.includes('lit.1.1'));
+    assert.ok(!after.includes('lit.1.5'));
   });
 });

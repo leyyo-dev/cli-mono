@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Writable } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { runBuild } from '@leyyo/build';
 import { unfilledFields } from '@leyyo/cli-manifest';
@@ -24,7 +26,7 @@ function makePackage(files: Readonly<Record<string, string>>): string {
 }
 
 describe('[9.3] leyyo-build', () => {
-  it('[9.3.1] the manifest is not written while a @Field() is empty', () => {
+  test('[9.3.1] the manifest is not written while a @Field() is empty', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {
@@ -32,7 +34,10 @@ export class A {
 }
 `,
     });
-    expect(unfilledFields(dir).map((p) => p.member)).toEqual(['name']);
+    testMatch.same(
+      unfilledFields(dir).map((p) => p.member),
+      ['name'],
+    );
     let out = '';
     const sink = new Writable({
       write(chunk: Buffer, _encoding, done) {
@@ -40,8 +45,8 @@ export class A {
         done();
       },
     });
-    expect(runBuild(['manifest'], dir, sink)).toBe(1);
-    expect(out).toContain('src/a.ts:3 @Field() of A.name has no type; run leyyo fill');
-    expect(fs.existsSync(path.join(dir, 'dist'))).toBe(false);
+    assert.equal(runBuild(['manifest'], dir, sink), 1);
+    assert.ok(out.includes('src/a.ts:3 @Field() of A.name has no type; run leyyo fill'));
+    assert.equal(fs.existsSync(path.join(dir, 'dist')), false);
   });
 });

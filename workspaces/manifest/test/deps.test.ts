@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import {
   crossProblems,
@@ -60,17 +61,23 @@ function makeRepo(): { readonly root: string; readonly app: string } {
 }
 
 describe('[3.1] dependencies', () => {
-  it('[3.1.1] a link is read from its sources, an installed package from its manifest', () => {
+  test('[3.1.1] a link is read from its sources, an installed package from its manifest', () => {
     const { app } = makeRepo();
     const deps = dependencyManifests(app);
-    expect(deps.map((d) => d.package.name)).toEqual(['@acme/lib', '@acme/remote']);
-    expect(deps[0]?.entries.map((e) => e.fqn)).toEqual(['acme.lib.LockedError']);
+    testMatch.same(
+      deps.map((d) => d.package.name),
+      ['@acme/lib', '@acme/remote'],
+    );
+    testMatch.same(
+      deps[0]?.entries.map((e) => e.fqn),
+      ['acme.lib.LockedError'],
+    );
   });
 
-  it('[3.1.2] an FQN defined twice, here or by a dependency, is a problem', () => {
+  test('[3.1.2] an FQN defined twice, here or by a dependency, is a problem', () => {
     const { app } = makeRepo();
     const manifest = readManifest(app);
-    expect(crossProblems(manifest, dependencyManifests(app))).toEqual([
+    testMatch.same(crossProblems(manifest, dependencyManifests(app)), [
       {
         rule: 'leyyo.core.fqn.duplicated',
         file: 'src/errors.ts',
@@ -84,8 +91,9 @@ describe('[3.1] dependencies', () => {
         { ...manifest.entries[1], name: 'Other' } as Manifest['entries'][number],
       ],
     };
-    expect(crossProblems(twice, []).map((p) => p.message)).toEqual([
-      'Other and OwnError have the same FQN acme.app.OwnError',
-    ]);
+    testMatch.same(
+      crossProblems(twice, []).map((p) => p.message),
+      ['Other and OwnError have the same FQN acme.app.OwnError'],
+    );
   });
 });

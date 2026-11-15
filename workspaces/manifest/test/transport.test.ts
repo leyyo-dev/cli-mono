@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { listOf, manifestProblems, readManifest } from '@leyyo/cli-manifest';
 
@@ -42,58 +44,65 @@ export class OrderSocket {
 };
 
 describe('[7.1] transport hosts', () => {
-  it('[7.1.1] the manifest reads listeners, producers, schedulers, WebSocket and gRPC controllers', () => {
+  test('[7.1.1] the manifest reads listeners, producers, schedulers, WebSocket and gRPC controllers', () => {
     const manifest = readManifest(makePackage(FILES));
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
-    expect(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort()).toEqual([
+    testMatch.same(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort(), [
       'grpc-controller OrderGrpc',
       'listener OrderListener',
       'producer OrderProducer',
       'scheduler InvoiceScheduler',
       'ws-controller OrderSocket',
     ]);
-    expect(byName['OrderListener']?.handlers).toEqual([
+    testMatch.same(byName['OrderListener']?.handlers, [
       { member: 'changed', kind: 'event', name: 'orders.order-created', input: 'OrderDto' },
       { member: 'changed', kind: 'event', name: 'orders.order-paid', input: 'OrderDto' },
     ]);
-    expect(byName['InvoiceScheduler']?.pattern).toBe('0 3 * * *');
-    expect(byName['OrderGrpc']).toMatchObject({
+    assert.equal(byName['InvoiceScheduler']?.pattern, '0 3 * * *');
+    testMatch.like(byName['OrderGrpc'], {
       service: 'OrderService',
       handlers: [{ member: 'getOrder', kind: 'grpc', name: 'getOrder', input: undefined }],
     });
-    expect(byName['OrderSocket']?.handlers?.map((h) => `${h.kind}:${h.name}`)).toEqual([
-      'message:orders.create',
-      'connect:',
-    ]);
+    testMatch.same(
+      byName['OrderSocket']?.handlers?.map((h) => `${h.kind}:${h.name}`),
+      ['message:orders.create', 'connect:'],
+    );
   });
 
-  it('[7.1.2] listings of events, schedulers, sockets and gRPC methods', () => {
+  test('[7.1.2] listings of events, schedulers, sockets and gRPC methods', () => {
     const manifest = readManifest(makePackage(FILES));
-    expect(listOf('events', [manifest])?.rows.map((r) => r.slice(1, 4).join(' '))).toEqual([
-      'listen orders.order-created OrderListener.changed',
-      'listen orders.order-paid OrderListener.changed',
-      'publish orders.order-created OrderProducer.created',
-      'publish Orders_Bad OrderProducer.bad',
-    ]);
-    expect(listOf('schedulers', [manifest])?.rows).toEqual([
+    testMatch.same(
+      listOf('events', [manifest])?.rows.map((r) => r.slice(1, 4).join(' ')),
+      [
+        'listen orders.order-created OrderListener.changed',
+        'listen orders.order-paid OrderListener.changed',
+        'publish orders.order-created OrderProducer.created',
+        'publish Orders_Bad OrderProducer.bad',
+      ],
+    );
+    testMatch.same(listOf('schedulers', [manifest])?.rows, [
       ['@acme/sales', 'InvoiceScheduler', '0 3 * * *', 'src/invoice.scheduler.ts:1'],
     ]);
-    expect(listOf('sockets', [manifest])?.rows.map((r) => r[1])).toEqual(['message', 'connect']);
-    expect(listOf('grpc', [manifest])?.rows).toEqual([
+    testMatch.same(
+      listOf('sockets', [manifest])?.rows.map((r) => r[1]),
+      ['message', 'connect'],
+    );
+    testMatch.same(listOf('grpc', [manifest])?.rows, [
       ['@acme/sales', 'OrderService', 'getOrder', 'OrderGrpc.getOrder'],
     ]);
   });
 
-  it('[7.1.3] topics follow nam.9 and the files their stereotype', () => {
+  test('[7.1.3] topics follow nam.9 and the files their stereotype', () => {
     const dir = makePackage(FILES);
-    expect(
+    testMatch.same(
       manifestProblems(dir, readManifest(dir))
         .map((p) => `${p.rule} ${p.file}`)
         .sort(),
-    ).toEqual(['g:fil.1.1 src/order.ts', 'g:nam.9.1 src/order.producer.ts']);
+      ['g:fil.1.1 src/order.ts', 'g:nam.9.1 src/order.producer.ts'],
+    );
   });
 
-  it('[7.1.4] pub/sub subscribers and publishers are events too; their channels follow nam.9', () => {
+  test('[7.1.4] pub/sub subscribers and publishers are events too; their channels follow nam.9', () => {
     const dir = makePackage({
       'local-cache.subscriber.ts': `
 @Subscriber()
@@ -110,25 +119,27 @@ export class LocalCachePublisher {
 `,
     });
     const manifest = readManifest(dir);
-    expect(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort()).toEqual([
+    testMatch.same(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort(), [
       'publisher LocalCachePublisher',
       'subscriber LocalCacheSubscriber',
     ]);
-    expect(
+    testMatch.same(
       listOf('events', [manifest])
         ?.rows.map((r) => r.slice(1, 4).join(' '))
         .sort(),
-    ).toEqual([
-      'emit caches.entry-changed LocalCachePublisher.changed',
-      'subscribe Caches.Bad LocalCacheSubscriber.bad',
-      'subscribe caches.entry-changed LocalCacheSubscriber.changed',
-      'subscribe settings.* LocalCacheSubscriber.changed',
-    ]);
-    expect(manifestProblems(dir, manifest).map((p) => `${p.rule} ${p.file}`)).toEqual([
-      'g:nam.9.1 src/local-cache.subscriber.ts',
-    ]);
+      [
+        'emit caches.entry-changed LocalCachePublisher.changed',
+        'subscribe Caches.Bad LocalCacheSubscriber.bad',
+        'subscribe caches.entry-changed LocalCacheSubscriber.changed',
+        'subscribe settings.* LocalCacheSubscriber.changed',
+      ],
+    );
+    testMatch.same(
+      manifestProblems(dir, manifest).map((p) => `${p.rule} ${p.file}`),
+      ['g:nam.9.1 src/local-cache.subscriber.ts'],
+    );
   });
-  it('[7.1.5] MQTT subscribers and publishers are events too; their topics follow nam.2.1', () => {
+  test('[7.1.5] MQTT subscribers and publishers are events too; their topics follow nam.2.1', () => {
     const dir = makePackage({
       'telemetry.subscriber.ts': `
 @MqttSubscriber({ mqtt: 'devices' })
@@ -147,30 +158,32 @@ export class CommandPublisher {
 `,
     });
     const manifest = readManifest(dir);
-    expect(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort()).toEqual([
+    testMatch.same(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort(), [
       'mqtt-publisher CommandPublisher',
       'mqtt-subscriber TelemetrySubscriber',
     ]);
-    expect(
+    testMatch.same(
       listOf('events', [manifest])
         ?.rows.map((r) => r.slice(1, 4).join(' '))
         .sort(),
-    ).toEqual([
-      'publish devices/+/x CommandPublisher.bad',
-      'publish devices/{deviceId}/commands CommandPublisher.send',
-      'subscribe alerts/# TelemetrySubscriber.alert',
-      'subscribe devices.bad TelemetrySubscriber.bad',
-      'subscribe devices/+/telemetry TelemetrySubscriber.received',
-      'subscribe meters/+/reading TelemetrySubscriber.alert',
-    ]);
-    expect(
+      [
+        'publish devices/+/x CommandPublisher.bad',
+        'publish devices/{deviceId}/commands CommandPublisher.send',
+        'subscribe alerts/# TelemetrySubscriber.alert',
+        'subscribe devices.bad TelemetrySubscriber.bad',
+        'subscribe devices/+/telemetry TelemetrySubscriber.received',
+        'subscribe meters/+/reading TelemetrySubscriber.alert',
+      ],
+    );
+    testMatch.same(
       manifestProblems(dir, manifest)
         .map((p) => `${p.rule} ${p.file}`)
         .sort(),
-    ).toEqual(['nam.2.1 src/command.publisher.ts', 'nam.2.1 src/telemetry.subscriber.ts']);
+      ['nam.2.1 src/command.publisher.ts', 'nam.2.1 src/telemetry.subscriber.ts'],
+    );
   });
 
-  it('[7.1.6] queue workers and dispatchers are listed as jobs; their queues follow nam.9', () => {
+  test('[7.1.6] queue workers and dispatchers are listed as jobs; their queues follow nam.9', () => {
     const dir = makePackage({
       'welcome-mail.worker.ts': `
 @Worker({ connection: 'jobs' })
@@ -187,27 +200,29 @@ export class MailDispatcher {
 `,
     });
     const manifest = readManifest(dir);
-    expect(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort()).toEqual([
+    testMatch.same(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort(), [
       'dispatcher MailDispatcher',
       'worker WelcomeMailWorker',
     ]);
-    expect(
+    testMatch.same(
       listOf('jobs', [manifest])
         ?.rows.map((r) => r.slice(1).join(' '))
         .sort(),
-    ).toEqual([
-      'enqueue emails.send-welcome MailDispatcher.sendWelcome WelcomeDto',
-      'run Emails_Bad WelcomeMailWorker.bad ',
-      'run emails.send-welcome WelcomeMailWorker.send WelcomeDto',
-    ]);
-    expect(
+      [
+        'enqueue emails.send-welcome MailDispatcher.sendWelcome WelcomeDto',
+        'run Emails_Bad WelcomeMailWorker.bad ',
+        'run emails.send-welcome WelcomeMailWorker.send WelcomeDto',
+      ],
+    );
+    testMatch.same(
       manifestProblems(dir, manifest)
         .map((p) => `${p.rule} ${p.file}`)
         .sort(),
-    ).toEqual(['g:fil.1.1 src/mail.ts', 'g:nam.9.1 src/welcome-mail.worker.ts']);
+      ['g:fil.1.1 src/mail.ts', 'g:nam.9.1 src/welcome-mail.worker.ts'],
+    );
   });
 
-  it('[7.1.7] a decorator counts only when it comes from its leyyo package (prd.4.4)', () => {
+  test('[7.1.7] a decorator counts only when it comes from its leyyo package (prd.4.4)', () => {
     const manifest = readManifest(
       makePackage({
         'other.ts': `
@@ -234,9 +249,9 @@ export class FromProject {
       }),
     );
     const listeners = manifest.entries.filter((e) => e.kind === 'listener').map((e) => e.name);
-    expect(listeners.sort()).toEqual(['FromProject', 'Ours']);
+    testMatch.same(listeners.sort(), ['FromProject', 'Ours']);
     const ours = manifest.entries.find((e) => e.name === 'Ours');
-    expect(ours?.handlers).toEqual([
+    testMatch.same(ours?.handlers, [
       { member: 'changed', kind: 'event', name: 'orders.order-created', input: undefined },
     ]);
   });

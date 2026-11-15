@@ -50,7 +50,7 @@ const resolver: Kind = {
       file,
       cls,
       [`import { stereotypes } from '@leyyo/core';`, `import { ${cls} } from '<self>';`],
-      [['is a resolver', [`expect(stereotypes.of(${cls})?.kind).toBe('resolver');`]]],
+      [['is a resolver', [`assert.equal(stereotypes.of(${cls})?.kind, 'resolver');`]]],
     );
   },
 };

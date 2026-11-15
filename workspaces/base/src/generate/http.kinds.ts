@@ -189,7 +189,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     file,
     cls,
     [`import { stereotypes } from '@leyyo/core';`, `import { ${cls} } from '<self>';`],
-    [['is a contract', [`expect(stereotypes.of(${cls})?.kind).toBe('contract');`]]],
+    [['is a contract', [`assert.equal(stereotypes.of(${cls})?.kind, 'contract');`]]],
   );
 }
 
@@ -314,7 +314,7 @@ const controller: Kind = {
       file,
       cls,
       [`import { stereotypes } from '@leyyo/core';`, `import { ${cls} } from '<self>';`],
-      [['is a controller', [`expect(stereotypes.of(${cls})?.kind).toBe('controller');`]]],
+      [['is a controller', [`assert.equal(stereotypes.of(${cls})?.kind, 'controller');`]]],
     );
   },
 };
@@ -366,7 +366,7 @@ const remote: Kind = {
       file,
       cls,
       [`import { stereotypes } from '@leyyo/core';`, `import { ${cls} } from '<self>';`],
-      [['is a remote', [`expect(stereotypes.of(${cls})?.kind).toBe('remote');`]]],
+      [['is a remote', [`assert.equal(stereotypes.of(${cls})?.kind, 'remote');`]]],
     );
   },
 };

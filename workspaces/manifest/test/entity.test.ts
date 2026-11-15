@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { listOf, readManifest } from '@leyyo/cli-manifest';
 
@@ -79,14 +81,14 @@ export class ProductController extends EntityController(ProductApi, Product) {}
 };
 
 describe('[8.1] entity models', () => {
-  it('[8.1.1] reads the entities with their FQN, pair, portion, relations and search fields', () => {
+  test('[8.1.1] reads the entities with their FQN, pair, portion, relations and search fields', () => {
     const manifest = readManifest(makePackage(FILES));
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
     const product = byName['Product'];
-    expect(product?.kind).toBe('entity');
-    expect(product?.fqn).toBe('com.acme.shop.Product');
-    expect(product?.file).toBe('src/entities/product.ts');
-    expect(product?.model).toEqual({
+    assert.equal(product?.kind, 'entity');
+    assert.equal(product.fqn, 'com.acme.shop.Product');
+    assert.equal(product.file, 'src/entities/product.ts');
+    testMatch.same(product.model, {
       isolation: ['tenant'],
       pair: { name: 'title' },
       portion: ['brand', 'status'],
@@ -102,8 +104,8 @@ describe('[8.1] entity models', () => {
     });
     // The fields of the classes it extends count; the name field fills the pair's name.
     const brand = byName['Brand'];
-    expect(brand?.fqn).toBe('com.acme.shop.Brand');
-    expect(brand?.model).toEqual({
+    assert.equal(brand?.fqn, 'com.acme.shop.Brand');
+    testMatch.same(brand.model, {
       isolation: [],
       pair: { icon: 'logo', name: 'name', color: null },
       portion: [],
@@ -114,16 +116,16 @@ describe('[8.1] entity models', () => {
       sortable: ['name'],
     });
     // A base class without @Entity is no model; with its @Field it stays a DTO.
-    expect(byName['Named']?.kind).toBe('dto');
-    expect(byName['Named']?.model).toBeUndefined();
-    expect(byName['ProductStatus']?.kind).toBe('literal');
-    expect(byName['ProductStatus']?.fqn).toBe('com.acme.shop.ProductStatus');
+    assert.equal(byName['Named']?.kind, 'dto');
+    assert.equal(byName['Named'].model, undefined);
+    assert.equal(byName['ProductStatus']?.kind, 'literal');
+    assert.equal(byName['ProductStatus'].fqn, 'com.acme.shop.ProductStatus');
   });
 
-  it('[8.1.2] leyyo list entities and models', () => {
+  test('[8.1.2] leyyo list entities and models', () => {
     const manifest = readManifest(makePackage(FILES));
     const entities = listOf('entities', [manifest]);
-    expect(entities?.columns).toEqual([
+    testMatch.same(entities?.columns, [
       'package',
       'entity',
       'path',
@@ -132,7 +134,7 @@ describe('[8.1] entity models', () => {
       'search',
       'fqn',
     ]);
-    expect(entities?.rows).toEqual([
+    testMatch.same(entities?.rows, [
       [
         '@acme/shop',
         'Brand',
@@ -152,14 +154,13 @@ describe('[8.1] entity models', () => {
         'com.acme.shop.Product',
       ],
     ]);
-    expect(listOf('models', [manifest])?.rows.map((r) => `${r[1] ?? ''} ${r[2] ?? ''}`)).toEqual([
-      'entity Brand',
-      'entity Product',
-      'literal ProductStatus',
-    ]);
+    testMatch.same(
+      listOf('models', [manifest])?.rows.map((r) => `${r[1] ?? ''} ${r[2] ?? ''}`),
+      ['entity Brand', 'entity Product', 'literal ProductStatus'],
+    );
   });
 
-  it('[8.1.3] an entity is still a DTO for OpenAPI, and keeps its fields', () => {
+  test('[8.1.3] an entity is still a DTO for OpenAPI, and keeps its fields', () => {
     const manifest = readManifest(
       makePackage({
         ...FILES,
@@ -175,13 +176,9 @@ export class ViewApi {
       }),
     );
     const product = manifest.entries.find((e) => e.name === 'Product');
-    expect(product?.fields?.map((f) => f.name)).toEqual([
-      'title',
-      'code',
-      'brand',
-      'tags',
-      'status',
-      'price',
-    ]);
+    testMatch.same(
+      product?.fields?.map((f) => f.name),
+      ['title', 'code', 'brand', 'tags', 'status', 'price'],
+    );
   });
 });

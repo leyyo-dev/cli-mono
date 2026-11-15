@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError, logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
 import { textCatalogFiles, TextFileVersionError } from '@leyyo/i18n';
@@ -54,17 +56,17 @@ function makeRepo(): string {
 const read = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 describe('[11.1] texts export', () => {
-  it('[11.1.1] writes one file { version, name, type, data } per catalog, empty where no text is known', async () => {
+  test('[11.1.1] writes one file { version, name, type, data } per catalog, empty where no text is known', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en,tr', '--out', 'out'], root);
     const out = path.join(root, 'out');
-    expect(fs.readdirSync(out).sort()).toEqual([
+    testMatch.same(fs.readdirSync(out).sort(), [
       'acme.orders#errors.json',
       'acme.orders.Order#meta.json',
       'acme.orders.Order#properties.json',
       'acme.orders.OrderStatus.json',
     ]);
-    expect(read(path.join(out, 'acme.orders#errors.json'))).toEqual({
+    testMatch.same(read(path.join(out, 'acme.orders#errors.json')), {
       version: textCatalogFiles.version,
       name: 'acme.orders#errors',
       type: 'errors',
@@ -74,25 +76,23 @@ describe('[11.1] texts export', () => {
         OrderGoneError: { en: 'Order {{orderId}} is gone', tr: '' },
       },
     });
-    expect(read(path.join(out, 'acme.orders.OrderStatus.json'))).toMatchObject({
+    testMatch.like(read(path.join(out, 'acme.orders.OrderStatus.json')), {
       type: 'enum',
       data: { open: { en: 'Open', tr: 'Açık' }, closed: { en: 'Closed', tr: '' } },
     });
-    expect(read(path.join(out, 'acme.orders.Order#properties.json'))).toMatchObject({
+    testMatch.like(read(path.join(out, 'acme.orders.Order#properties.json')), {
       type: 'properties',
       data: { total: { en: 'Total', tr: '' } },
     });
-    expect(read(path.join(out, 'acme.orders.Order#meta.json'))).toMatchObject({ type: 'entity' });
+    testMatch.like(read(path.join(out, 'acme.orders.Order#meta.json')), { type: 'entity' });
   });
 
-  it('[11.1.2] needs languages; texts takes export or send', async () => {
+  test('[11.1.2] needs languages; texts takes export or send', async () => {
     const root = makeRepo();
-    await expect(cli.one(['texts', 'export'], root)).rejects.toThrow(DeveloperError);
-    await expect(cli.one(['texts', 'export', '--languages', 'EN!'], root)).rejects.toThrow(
-      DeveloperError,
-    );
-    await expect(cli.one(['texts', 'import'], root)).rejects.toThrow(DeveloperError);
-    await expect(cli.one(['texts', 'send', 'out'], root)).rejects.toThrow(DeveloperError);
+    await assert.rejects(cli.one(['texts', 'export'], root), DeveloperError);
+    await assert.rejects(cli.one(['texts', 'export', '--languages', 'EN!'], root), DeveloperError);
+    await assert.rejects(cli.one(['texts', 'import'], root), DeveloperError);
+    await assert.rejects(cli.one(['texts', 'send', 'out'], root), DeveloperError);
   });
 });
 
@@ -134,7 +134,7 @@ describe('[11.2] texts send', () => {
     );
   });
 
-  it('[11.2.1] adds only what the server lacks, never overwriting a text', async () => {
+  test('[11.2.1] adds only what the server lacks, never overwriting a text', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en,tr', '--out', 'out'], root);
     kept.set('acme.orders#errors', {
@@ -144,7 +144,7 @@ describe('[11.2] texts send', () => {
     });
     vi.stubEnv('LEYYO_TEXT_SERVER_TOKEN', 'secret');
     await cli.one(['texts', 'send', 'out', '--url', `${url}/`], root);
-    expect(kept.get('acme.orders#errors')).toEqual({
+    testMatch.same(kept.get('acme.orders#errors'), {
       name: 'acme.orders#errors',
       type: 'errors',
       values: {
@@ -152,18 +152,21 @@ describe('[11.2] texts send', () => {
         OrderGoneError: { en: 'Order {{orderId}} is gone' },
       },
     });
-    expect(kept.get('acme.orders.OrderStatus')).toMatchObject({
+    testMatch.like(kept.get('acme.orders.OrderStatus'), {
       values: { open: { en: 'Open', tr: 'Açık' }, closed: { en: 'Closed' } },
     });
-    expect(auth.every((a) => a === 'Bearer secret')).toBe(true);
+    assert.equal(
+      auth.every((a) => a === 'Bearer secret'),
+      true,
+    );
     // A second send finds everything there and writes nothing.
     const before = auth.length;
     await cli.one(['texts', 'send', path.join(root, 'out'), '--url', url], root);
-    expect(auth.length - before).toBe(4);
+    assert.equal(auth.length - before, 4);
     vi.unstubAllEnvs();
   });
 
-  it('[11.2.2] a file of another version is refused', async () => {
+  test('[11.2.2] a file of another version is refused', async () => {
     const root = makeRepo();
     write(path.join(root, 'old.json'), {
       version: '0.0',
@@ -171,25 +174,27 @@ describe('[11.2] texts send', () => {
       type: 'errors',
       data: {},
     });
-    await expect(cli.one(['texts', 'send', 'old.json', '--url', url], root)).rejects.toThrow(
+    await assert.rejects(
+      cli.one(['texts', 'send', 'old.json', '--url', url], root),
       TextFileVersionError,
     );
   });
 
-  it('[11.2.3] the token goes only over https or to this machine', async () => {
+  test('[11.2.3] the token goes only over https or to this machine', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en', '--out', 'out'], root);
     const before = auth.length;
     for (const target of ['http://texts.example.com', 'ftp://127.0.0.1', 'not a url']) {
-      await expect(
+      await assert.rejects(
         cli.one(['texts', 'send', 'out', '--url', target], root),
+        testMatch.error({ params: { $code: 'leyyo.cli.texts.invalid-url' } }),
         target,
-      ).rejects.toMatchObject({ params: { $code: 'leyyo.cli.texts.invalid-url' } });
+      );
     }
-    expect(auth.length).toBe(before);
+    assert.equal(auth.length, before);
   });
 
-  it('[11.2.4] a server that does not answer ends the call after the timeout', async () => {
+  test('[11.2.4] a server that does not answer ends the call after the timeout', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en', '--out', 'out'], root);
     const silent = http.createServer(() => undefined);
@@ -198,10 +203,11 @@ describe('[11.2] texts send', () => {
     const port = typeof address === 'object' && address !== null ? address.port : 0;
     try {
       const started = Date.now();
-      await expect(
+      await assert.rejects(
         sendTexts([path.join(root, 'out')], `http://127.0.0.1:${String(port)}`, {}, 100),
-      ).rejects.toBeInstanceOf(CliCommandError);
-      expect(Date.now() - started).toBeLessThan(2_000);
+        CliCommandError,
+      );
+      assert.ok(Date.now() - started < 2_000);
     } finally {
       silent.closeAllConnections();
       await new Promise<void>((resolve) =>
@@ -212,11 +218,18 @@ describe('[11.2] texts send', () => {
     }
   });
 
-  it('[11.2.5] a command of the shell that hangs is ended after its timeout', () => {
+  test('[11.2.5] a command of the shell that hangs is ended after its timeout', () => {
     const started = Date.now();
-    expect(() =>
-      nodeShell.capture(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], os.tmpdir(), 200),
-    ).toThrow(CliCommandError);
-    expect(Date.now() - started).toBeLessThan(5_000);
+    assert.throws(
+      () =>
+        nodeShell.capture(
+          process.execPath,
+          ['-e', 'setTimeout(() => {}, 10000)'],
+          os.tmpdir(),
+          200,
+        ),
+      CliCommandError,
+    );
+    assert.ok(Date.now() - started < 5_000);
   });
 });

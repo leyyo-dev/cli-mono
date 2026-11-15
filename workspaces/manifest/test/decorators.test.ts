@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { decoratorProblems, manifestProblems, readManifest } from '@leyyo/cli-manifest';
 
@@ -37,21 +39,21 @@ export const NotEmpty = defineValidator({ fqn: 'acme.lib.NotEmpty', message: 'x'
 });
 
 describe('[4.1] decorators', () => {
-  it('[4.1.1] reads definitions inside builtin, their requiresClass and conflicts', () => {
+  test('[4.1.1] reads definitions inside builtin, their requiresClass and conflicts', () => {
     const lib = readManifest(LIBRARY);
     const byName = Object.fromEntries(lib.entries.map((e) => [e.name, e]));
-    expect(byName['Injectable']).toMatchObject({
+    testMatch.like(byName['Injectable'], {
       kind: 'decorator',
       fqn: 'acme.lib.Injectable',
       targets: ['class'],
       defVar: 'injectableDef',
     });
-    expect(byName['OnReady']?.requiresClass).toEqual(['injectableDef']);
-    expect(byName['Hidden']?.conflicts).toEqual(['shownDef']);
-    expect(byName['Tag']?.repeat).toBe('multiple');
+    testMatch.same(byName['OnReady']?.requiresClass, ['injectableDef']);
+    testMatch.same(byName['Hidden']?.conflicts, ['shownDef']);
+    assert.equal(byName['Tag']?.repeat, 'multiple');
   });
 
-  it('[4.1.2] finds wrong targets, repeats, missing class decorators and conflicts', () => {
+  test('[4.1.2] finds wrong targets, repeats, missing class decorators and conflicts', () => {
     const app = makePackage('@acme/app', {
       'service.ts': `
 import { Hidden, Injectable, NotEmpty, OnReady, Shown, Tag } from '@acme/lib';
@@ -72,9 +74,8 @@ export class Child extends Service {
 `,
     });
     const problems = decoratorProblems(readManifest(app), [readManifest(LIBRARY)]);
-    expect(
+    testMatch.same(
       problems.map((p) => `${p.rule.replace('leyyo.core.decorator.', '')}: ${p.message}`).sort(),
-    ).toEqual(
       [
         'conflict: @Hidden conflicts with acme.lib.Shown on Service.both',
         'invalid-target: @Injectable on the field Service.wrong (line 12); it is for class',
@@ -84,12 +85,12 @@ export class Child extends Service {
     );
   });
 
-  it('[4.1.3] usages of decorators no manifest defines and older manifests are left alone', () => {
+  test('[4.1.3] usages of decorators no manifest defines and older manifests are left alone', () => {
     const app = makePackage('@acme/app', {
       'x.ts': "import { Other } from '@acme/other';\n@Other() export class X {}\n",
     });
     const manifest = readManifest(app);
-    expect(manifest.usages).toEqual([
+    testMatch.same(manifest.usages, [
       {
         decorator: 'Other',
         from: '@acme/other',
@@ -100,15 +101,15 @@ export class Child extends Service {
         line: 2,
       },
     ]);
-    expect(decoratorProblems(manifest, [readManifest(LIBRARY)])).toEqual([]);
+    testMatch.same(decoratorProblems(manifest, [readManifest(LIBRARY)]), []);
     const { usages: _usages, ...older } = manifest;
-    expect(_usages).toHaveLength(1);
-    expect(decoratorProblems(older, [])).toEqual([]);
+    assert.equal(_usages?.length, 1);
+    testMatch.same(decoratorProblems(older, []), []);
   });
 });
 
 describe('[4.2] inheritance and hooks', () => {
-  it('[4.2.1] requiresClass looks at the classes a class extends, unless one is unknown', () => {
+  test('[4.2.1] requiresClass looks at the classes a class extends, unless one is unknown', () => {
     const app = makePackage('@acme/app', {
       'a.ts': `
 import { Injectable, OnReady } from '@acme/lib';
@@ -129,12 +130,13 @@ export class Other extends EntityApi(Product) {
 `,
     });
     const problems = decoratorProblems(readManifest(app), [readManifest(LIBRARY)]);
-    expect(problems.map((p) => p.message)).toEqual([
-      '@OnReady on Bad.ready needs the class to carry acme.lib.Injectable',
-    ]);
+    testMatch.same(
+      problems.map((p) => p.message),
+      ['@OnReady on Bad.ready needs the class to carry acme.lib.Injectable'],
+    );
   });
 
-  it('[4.2.2] an import() of a hook that nothing waits for is a problem', () => {
+  test('[4.2.2] an import() of a hook that nothing waits for is a problem', () => {
     const app = makePackage('@acme/app', {
       'service.ts': `
 @Injectable()
@@ -149,23 +151,24 @@ export class Loader {
 `,
     });
     const manifest = readManifest(app);
-    expect(manifest.hookImports?.map((h) => `${h.member}:${String(h.line)}`)).toEqual([
-      'd:7',
-      'e:8',
-    ]);
-    expect(
+    testMatch.same(
+      manifest.hookImports?.map((h) => `${h.member}:${String(h.line)}`),
+      ['d:7', 'e:8'],
+    );
+    testMatch.same(
       manifestProblems(app, manifest)
         .filter((p) => p.rule === 'lifecycle.defer')
         .map((p) => p.message),
-    ).toEqual([
-      'import() in the hook Loader.d (line 7) is neither awaited nor in lifecycle.defer(...); the start does not see it fail',
-      'import() in the hook Loader.e (line 8) is neither awaited nor in lifecycle.defer(...); the start does not see it fail',
-    ]);
+      [
+        'import() in the hook Loader.d (line 7) is neither awaited nor in lifecycle.defer(...); the start does not see it fail',
+        'import() in the hook Loader.e (line 8) is neither awaited nor in lifecycle.defer(...); the start does not see it fail',
+      ],
+    );
   });
 });
 
 describe('[4.3] hosts, endpoints and aliases', () => {
-  it('[4.3.1] aliases take the targets and repeat of their original; hosts are for classes', () => {
+  test('[4.3.1] aliases take the targets and repeat of their original; hosts are for classes', () => {
     const lib = makePackage('@acme/http', {
       'route.ts': `
 const routeDef = builtin('acme.http.Route', () => defineEndpoint({ fqn: 'acme.http.Route', context: 'http', repeat: 'multiple' }));
@@ -177,12 +180,12 @@ export const Controller = controllerDef.factory(() => controllerDef.decorate());
     });
     const manifest = readManifest(lib);
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
-    expect(byName['Get']).toMatchObject({
+    testMatch.like(byName['Get'], {
       fqn: 'acme.http.Get',
       targets: ['method'],
       repeat: 'multiple',
     });
-    expect(byName['Controller']).toMatchObject({ fqn: 'acme.http.Controller', targets: ['class'] });
+    testMatch.like(byName['Controller'], { fqn: 'acme.http.Controller', targets: ['class'] });
     const app = makePackage('@acme/app', {
       'api.ts': `
 import { Controller, Get } from '@acme/http';
@@ -194,13 +197,14 @@ export class Api {
 }
 `,
     });
-    expect(
+    testMatch.same(
       decoratorProblems(readManifest(app), [manifest])
         .map((p) => p.message)
         .sort(),
-    ).toEqual([
-      '@Controller on the method Api.wrong (line 7); it is for class',
-      '@Get on the field Api.field (line 6); it is for method',
-    ]);
+      [
+        '@Controller on the method Api.wrong (line 7); it is for class',
+        '@Get on the field Api.field (line 6); it is for method',
+      ],
+    );
   });
 });
