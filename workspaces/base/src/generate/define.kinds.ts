@@ -345,10 +345,10 @@ const preset: Kind = {
     input.draft.create(
       file,
       [
-        `import { ${['preset', ...names].sort().join(', ')} } from '@leyyo/core';`,
+        `import { ${['Preset', ...names].sort().join(', ')} } from '@leyyo/core';`,
         '',
         `/** ${docOf(input, words).replace(/\.$/, '')}: \`@${name}\` puts ${parts.join(', ')}. */`,
-        `export const ${name} = preset(${parts.join(', ')});`,
+        `export const ${name} = Preset(${parts.join(', ')});`,
         '',
       ].join('\n'),
     );

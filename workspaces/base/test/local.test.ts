@@ -3,13 +3,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DeveloperError } from '@leyyo/core';
+import type { BaseError, DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import {
   bannerOf,
   bump,
+  CAPTURE_MAX_BYTES,
+  changedVersionFiles,
   cleanCheck,
   cli,
   commit,
@@ -18,10 +20,13 @@ import {
   guard,
   guardProblems,
   installGuard,
+  isVersionRange,
+  leaves,
   minify,
   nextVersion,
   nodeShell,
   PRE_COMMIT,
+  Project,
   publish,
   satisfies,
   versionFiles,
@@ -177,6 +182,89 @@ describe('[3.1] versions', () => {
     expect(b.peerDependencies['@leyyo/demo-a']).toBe('^0.2.0');
     expect(b.devDependencies['@leyyo/demo-a']).toBe('*');
   });
+  it('[3.1.5] a pre-release is released or moved on as npm raises it', () => {
+    // A step whose pre-release this is releases it; npm version gives the same.
+    expect(nextVersion('2.0.0-beta.3', 'major')).toBe('2.0.0');
+    expect(nextVersion('2.1.0-beta.3', 'major')).toBe('3.0.0');
+    expect(nextVersion('1.3.0-beta.1', 'minor')).toBe('1.3.0');
+    expect(nextVersion('1.3.1-beta.1', 'minor')).toBe('1.4.0');
+    expect(nextVersion('1.3.0-beta.1', 'patch')).toBe('1.3.0');
+    // beta to rc of the same version; back to beta only above it.
+    expect(nextVersion('1.3.0-beta.2', 'rc')).toBe('1.3.0-rc.1');
+    expect(nextVersion('1.3.0-rc.1', 'rc')).toBe('1.3.0-rc.2');
+    expect(nextVersion('1.3.0-rc.2', 'beta')).toBe('1.3.1-beta.1');
+    expect(nextVersion('1.3.0', 'rc')).toBe('1.3.1-rc.1');
+  });
+
+  it('[3.1.6] partial versions, x-ranges, comparator sets, hyphens and || are ranges', () => {
+    expect(satisfies('4.3.0', '^4.1')).toBe(true);
+    expect(satisfies('5.0.0', '^4.1')).toBe(false);
+    expect(satisfies('4.0.9', '^4.1')).toBe(false);
+    expect(satisfies('0.3.1', '^0.3')).toBe(true);
+    expect(satisfies('0.4.0', '^0.3')).toBe(false);
+    expect(satisfies('1.9.0', '1.x')).toBe(true);
+    expect(satisfies('2.0.0', '1.x')).toBe(false);
+    expect(satisfies('1.2.7', '1.2')).toBe(true);
+    expect(satisfies('1.3.0', '~1.2')).toBe(false);
+    expect(satisfies('1.5.0', '>=1 <2')).toBe(true);
+    expect(satisfies('2.0.0', '>=1 <2')).toBe(false);
+    expect(satisfies('1.5.0', '>= 1.2.0 < 2')).toBe(true);
+    expect(satisfies('2.3.9', '1.2 - 2.3')).toBe(true);
+    expect(satisfies('2.4.0', '1.2 - 2.3')).toBe(false);
+    expect(satisfies('3.1.0', '^1.0.0 || ^3.0.0')).toBe(true);
+    expect(satisfies('2.1.0', '^1.0.0 || ^3.0.0')).toBe(false);
+    expect(satisfies('2.0.0', '>1')).toBe(true);
+    expect(satisfies('1.9.9', '>1')).toBe(false);
+    expect(satisfies('1.9.9', '<=1')).toBe(true);
+    expect(satisfies('2.0.0-beta.1', '<2')).toBe(false);
+    expect(satisfies('2.0.0', 'v2.0.0')).toBe(true);
+    for (const range of ['^4.1', '1.x', '>=1 <2', '*', '~1', '1.2 - 2', '<2 || >3']) {
+      expect(isVersionRange(range), range).toBe(true);
+    }
+    for (const range of ['workspace:*', 'file:../core', 'link:../x', 'latest', 'npm:x@^1']) {
+      expect(isVersionRange(range), range).toBe(false);
+    }
+  });
+
+  it('[3.1.7] only version ranges are left; links, paths and tags stay', () => {
+    expect(leaves('5.0.0', '^4.1')).toBe(true);
+    expect(leaves('4.3.0', '^4.1')).toBe(false);
+    expect(leaves('2.0.0', '>=1 <2')).toBe(true);
+    for (const range of ['*', 'workspace:*', 'workspace:^1.0.0', 'file:../core-1.0.0.tgz']) {
+      expect(leaves('5.0.0', range), range).toBe(false);
+    }
+    for (const range of ['link:../core', 'git+https://github.com/x/y.git', 'latest']) {
+      expect(leaves('5.0.0', range), range).toBe(false);
+    }
+    // A cluster project keeps those specifiers and a partial range that still holds.
+    const { pwd } = makeCluster({ 'app-mono': [{ name: 'app', version: '1.0.0' }] });
+    const file = path.join(pwd('app-mono'), 'workspaces/app/package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const ranges = {
+      '@leyyo/a': '^4.1',
+      '@leyyo/b': '1.x',
+      '@leyyo/c': 'workspace:*',
+      '@leyyo/d': 'file:../d',
+      '@leyyo/e': '>=1 <2',
+      '@leyyo/f': '^4.1',
+    };
+    fs.writeFileSync(file, JSON.stringify({ ...json, peerDependencies: ranges }));
+    const project = new Project(pwd('app-mono'));
+    const versions = new Map([
+      ['@leyyo/a', '4.2.0'],
+      ['@leyyo/b', '1.4.0'],
+      ['@leyyo/c', '9.0.0'],
+      ['@leyyo/d', '9.0.0'],
+      ['@leyyo/e', '1.9.0'],
+      ['@leyyo/f', '5.0.0'],
+    ]);
+    expect(project.leftBy(versions)).toEqual(['@leyyo/f@5.0.0']);
+    project.useVersions(versions);
+    const after = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      peerDependencies: Record<string, string>;
+    };
+    expect(after.peerDependencies).toEqual({ ...ranges, '@leyyo/f': '^5.0.0' });
+  });
 });
 
 describe('[3.2] commit and guard', () => {
@@ -318,6 +406,43 @@ describe('[3.2] commit and guard', () => {
     expect(() => commit(nodeShell, root, 'refused')).toThrow();
     expect(read(file).version).toBe('1.2.3');
     expect(git(root, 'diff', '--cached', '--name-only')).toBe('workspaces/a/x.txt');
+  });
+  it('[3.2.5] a moved file changes both packages; paths with other letters are read as they are', () => {
+    const root = makeRepo();
+    write(path.join(root, 'workspaces/a/moved.txt'), 'moved');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'add');
+    git(root, 'mv', 'workspaces/a/moved.txt', 'workspaces/b/moved.txt');
+    expect(changedVersionFiles(nodeShell, root, true).sort()).toEqual([
+      'workspaces/a/package.json',
+      'workspaces/b/package.json',
+    ]);
+    expect(changedVersionFiles(nodeShell, root, false).sort()).toEqual([
+      'workspaces/a/package.json',
+      'workspaces/b/package.json',
+    ]);
+    git(root, 'commit', '-q', '-m', 'move');
+    write(path.join(root, 'workspaces/b/çiçek ağacı.txt'), 'flower');
+    expect(changedVersionFiles(nodeShell, root, false)).toEqual(['workspaces/b/package.json']);
+    git(root, 'add', '-A');
+    expect(changedVersionFiles(nodeShell, root, true)).toEqual(['workspaces/b/package.json']);
+    expect(guardProblems(nodeShell, root, true).map((p) => p.file)).toEqual([
+      'workspaces/b/package.json',
+    ]);
+  });
+
+  it('[3.2.6] a captured output above 1 MiB is read; above the limit it fails with its cause', () => {
+    const root = testKit.tempFolder({}).path;
+    const print = (bytes: number): string => `process.stdout.write('x'.repeat(${String(bytes)}))`;
+    expect(nodeShell.capture(process.execPath, ['-e', print(3 * 1024 * 1024)], root)).toHaveLength(
+      3 * 1024 * 1024,
+    );
+    const error = testTool.errorOf(() =>
+      nodeShell.capture(process.execPath, ['-e', print(CAPTURE_MAX_BYTES + 1024)], root),
+    ) as BaseError;
+    expect(error.name).toBe('CliCommandError');
+    expect(error.message).toContain('MiB of output');
+    expect(error.params).toMatchObject({ maxBytes: CAPTURE_MAX_BYTES });
   });
 });
 

@@ -1,9 +1,9 @@
 import fs from 'node:fs';
-import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { readManifest } from '@leyyo/cli-manifest';
-import type { Shell } from '../shell.ts';
+import { NO_TIMEOUT, type Shell } from '../shell.ts';
 
 /**
  * A command a package of the project brings to the CLI (the leyyo rule `prd.4.2`), declared in
@@ -125,7 +125,8 @@ export interface ContributionRun {
  * Runs the entry of a contribution in a process of its own in the project's folder, so the
  * project's own packages (one `@leyyo/core`) run it. It gets the command, its arguments, the
  * definitions read from the sources and the project's name, version and description in a JSON
- * file named by `LEYYO_CLI_REQUEST` (`apiDocCli.request()` of `@leyyo/doc` reads it).
+ * file named by `LEYYO_CLI_REQUEST` (`apiDocCli.request()` of `@leyyo/doc` reads it), in the
+ * project's `node_modules/.cache/leyyo/`.
  */
 export function runContribution(
   shell: Shell,
@@ -144,18 +145,45 @@ export function runContribution(
       .filter((k) => typeof own[k] === 'string')
       .map((k) => [k, own[k]]),
   );
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-cli-'));
-  const file = path.join(folder, 'request.json');
+  const file = requestFile(run.root);
   fs.writeFileSync(
     file,
     JSON.stringify({ command: contribution.command, args: run.args, definitions, project }),
   );
   try {
-    shell.run(process.execPath, [contribution.entry], run.root, {
-      ...process.env,
-      LEYYO_CLI_REQUEST: file,
-    });
+    // A contributed command (a doc server, a watcher) runs as long as it needs.
+    shell.run(
+      process.execPath,
+      [contribution.entry],
+      run.root,
+      { ...process.env, LEYYO_CLI_REQUEST: file },
+      NO_TIMEOUT,
+    );
   } finally {
-    fs.rmSync(folder, { recursive: true, force: true });
+    fs.rmSync(file, { force: true });
   }
+}
+
+/** How long a request file stays before the next run counts it as left behind: a day. */
+const REQUEST_STALE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A new request file in the project's `node_modules/.cache/leyyo/`, not in the temp folder of the
+ * machine: when Ctrl-C kills the CLI while the entry runs, its `finally` never runs, and the file
+ * it leaves stays in the project (`leyyo clear-nm` takes it). The files of runs a day ago or
+ * earlier are removed first, so they never pile up.
+ */
+function requestFile(root: string): string {
+  const folder = path.join(root, 'node_modules', '.cache', 'leyyo');
+  fs.mkdirSync(folder, { recursive: true });
+  const now = Date.now();
+  for (const name of fs.readdirSync(folder)) {
+    const old = path.join(folder, name);
+    // A file another run removes at the same time has no stat; it is gone either way.
+    const mtimeMs = fs.statSync(old, { throwIfNoEntry: false })?.mtimeMs ?? now;
+    if (name.startsWith('cli-request-') && now - mtimeMs >= REQUEST_STALE_MS) {
+      fs.rmSync(old, { force: true });
+    }
+  }
+  return path.join(folder, `cli-request-${String(process.pid)}-${randomUUID()}.json`);
 }

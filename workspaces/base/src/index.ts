@@ -13,8 +13,14 @@ export {
 export type { GeneratedFile } from './generate/draft.ts';
 export { newProject, type NewProjectOptions, type NewProjectResult } from './new/new-project.ts';
 export { compareVersions, Project, type GitState, type PackageInfo } from './project.ts';
-export { nodeShell, type Shell } from './shell.ts';
+export { CAPTURE_MAX_BYTES, nodeShell, NO_TIMEOUT, type Shell } from './shell.ts';
 export { addPackage, type AddedDependency, type AddOptions, type AddResult } from './local/add.ts';
+export {
+  cacheTool,
+  type CacheEntry,
+  type CacheScanOptions,
+  type CacheTool,
+} from './local/cache.ts';
 export {
   dependencyInfo,
   updateDependencies,
@@ -53,6 +59,8 @@ export {
   bump,
   changedPackages,
   compareSemver,
+  isVersionRange,
+  leaves,
   nextVersion,
   parseSemver,
   satisfies,

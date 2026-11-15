@@ -72,6 +72,17 @@ describe('[8.1] start', () => {
     );
     expect(keyOf(() => start(shell, two, { workspace: 'nope' }))).toBe('leyyo.cli.start.no-app');
   });
+  it('[8.1.3] the app runs without a time limit; only its build has one', () => {
+    const root = makeRepo({ api: { dev: 'tsx watch src/main.ts', build: 'tsc', start: 'node .' } });
+    const shell = new RegistryShell();
+    start(shell, root);
+    start(shell, root, { isProd: true });
+    expect(shell.timeouts).toEqual({
+      'npm run dev': 0,
+      'npm run build': undefined,
+      'npm run start': 0,
+    });
+  });
 });
 
 describe('[8.2] add', () => {
@@ -170,5 +181,40 @@ describe('[8.3] run', () => {
     expect(keyOf(() => runTask(shell, root, 'entity.schema', []))).toBe('leyyo.cli.run.not-built');
     const bare = makeRepo({ api: { dev: 'x' } });
     expect(keyOf(() => runTask(shell, bare, 'entity.schema', []))).toBe('leyyo.cli.run.no-script');
+  });
+
+  it('[8.3.3] the arguments after the task go to it as given, the task without a time limit', async () => {
+    const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
+    fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
+    const shell = new RegistryShell();
+    await cli.one(
+      [
+        'run',
+        '-w',
+        'api',
+        'orders.import',
+        '--count',
+        '5',
+        'all',
+        '-m',
+        'note',
+        '--registry',
+        'x',
+        '--dry-run',
+        '--build',
+        '--',
+        '--build',
+        '-w',
+      ],
+      root,
+      shell,
+    );
+    expect(shell.tasks).toEqual([
+      'orders.import ["--count","5","all","-m","note","--registry","x","--dry-run","--build","-w"]',
+    ]);
+    expect(shell.timeouts).toEqual({ 'npm run build': undefined, 'npm run start': 0 });
+    // --help after the task is the task's; before it, the CLI's.
+    await cli.one(['run', 'orders.import', '--help'], root, shell);
+    expect(shell.tasks.at(-1)).toBe('orders.import ["--help"]');
   });
 });

@@ -168,4 +168,35 @@ describe('[10.1] listings', () => {
       'error OrderLockedError',
     );
   });
+
+  it('[10.1.7] the request lives in node_modules/.cache/leyyo of the project, gone after the run; requests left a day ago are swept', async () => {
+    const root = makeRepo();
+    const pkg = path.join(root, 'node_modules', '@acme', 'doc-tool');
+    write(path.join(pkg, 'package.json'), {
+      name: '@acme/doc-tool',
+      leyyo: { cli: { entry: './cli.mjs', commands: { 'doc-tool': { description: 'x' } } } },
+    });
+    write(
+      path.join(pkg, 'cli.mjs'),
+      "import fs from 'node:fs';\nfs.writeFileSync('request-path.txt', process.env.LEYYO_CLI_REQUEST);\n",
+    );
+    write(path.join(root, 'package.json'), {
+      name: 'acme-mono',
+      private: true,
+      workspaces: ['workspaces/orders', 'workspaces/docs'],
+      devDependencies: { '@acme/doc-tool': '*' },
+    });
+    const cache = path.join(root, 'node_modules', '.cache', 'leyyo');
+    const old = path.join(cache, 'cli-request-1-old.json');
+    const fresh = path.join(cache, 'cli-request-2-new.json');
+    write(old, '{}');
+    write(fresh, '{}');
+    const twoDaysAgo = Date.now() / 1000 - 2 * 24 * 60 * 60;
+    fs.utimesSync(old, twoDaysAgo, twoDaysAgo);
+    await cli.one(['doc-tool'], root);
+    const request = fs.readFileSync(path.join(root, 'request-path.txt'), 'utf8');
+    expect(path.dirname(request)).toBe(cache);
+    expect(path.basename(request)).toMatch(/^cli-request-\d+-[\w-]+\.json$/);
+    expect([request, old, fresh].map((f) => fs.existsSync(f))).toEqual([false, false, true]);
+  });
 });

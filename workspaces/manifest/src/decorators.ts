@@ -120,14 +120,14 @@ export function decoratorProblems(
   // Classes by name, over the package and its dependencies: their class decorators and parent.
   const classes = new Map<
     string,
-    { readonly fqns: Set<string>; parent: string | undefined; known: boolean }
+    { readonly fqns: Set<string>; parent: string | undefined; isKnown: boolean }
   >();
   for (const owner of manifests.values()) {
     for (const usage of owner.usages ?? []) {
       const info = classes.get(usage.class) ?? {
         fqns: new Set<string>(),
         parent: undefined,
-        known: true,
+        isKnown: true,
       };
       info.parent = usage.parent;
       if (usage.target === 'class') {

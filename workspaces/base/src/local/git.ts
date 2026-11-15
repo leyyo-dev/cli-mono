@@ -44,18 +44,38 @@ export function linesOf(text: string): string[] {
 }
 
 /**
- * The version files whose package changed against HEAD (`changedPackages`): in the index when
- * `staged`, otherwise in the working tree (new files included).
+ * The paths of a git answer given with `-z`: NUL-separated and never quoted, so a path with
+ * non-ASCII letters or spaces comes as it is (`core.quotePath` quotes them otherwise).
  */
-export function changedVersionFiles(shell: Shell, root: string, staged: boolean): string[] {
-  const files = staged
-    ? linesOf(shell.capture('git', ['diff', '--cached', '--name-only'], root))
+function pathsOf(text: string): string[] {
+  return text.split('\0').filter((p) => p !== '');
+}
+
+/**
+ * The files `git diff` names, with its arguments: every path as it is (`-z`), and a moved file
+ * under both its old and its new path (`--no-renames`), so the package it left counts too.
+ */
+export function diffPaths(shell: Shell, root: string, ...args: string[]): string[] {
+  return pathsOf(
+    shell.capture('git', ['diff', '--name-only', '--no-renames', '-z', ...args], root),
+  );
+}
+
+/**
+ * The version files whose package changed against HEAD (`changedPackages`): in the index when
+ * `isStaged`, otherwise in the working tree (new files included).
+ */
+export function changedVersionFiles(shell: Shell, root: string, isStaged: boolean): string[] {
+  const files = isStaged
+    ? diffPaths(shell, root, '--cached')
     : [
-        ...linesOf(shell.capture('git', ['diff', 'HEAD', '--name-only'], root)),
-        ...linesOf(shell.capture('git', ['ls-files', '--others', '--exclude-standard'], root)),
+        ...diffPaths(shell, root, 'HEAD'),
+        ...pathsOf(
+          shell.capture('git', ['ls-files', '-z', '--others', '--exclude-standard'], root),
+        ),
       ];
   const head = packageAt(shell, root, 'HEAD');
-  const current = staged
+  const current = isStaged
     ? packageAt(shell, root, '')
     : (file: string): PackageFile | undefined => readPackage(path.join(root, file));
   const isVersionOnly = (file: string): boolean => {
@@ -73,10 +93,10 @@ export function changedVersionFiles(shell: Shell, root: string, staged: boolean)
  * The problems of the versions about to be committed (leyyo rule `ver`): a package that changed
  * keeps a version not greater than in HEAD (`not-raised`), a package that did not change has
  * another version (`stray`), a version is no semver (`invalid`). Packages version on their own.
- * `staged` reads the index, otherwise the working tree. Nothing is checked for the first commit,
+ * `isStaged` reads the index, otherwise the working tree. Nothing is checked for the first commit,
  * a merge or a version file that is new.
  */
-export function guardProblems(shell: Shell, root: string, staged: boolean): GuardProblem[] {
+export function guardProblems(shell: Shell, root: string, isStaged: boolean): GuardProblem[] {
   if (tryGit(shell, root, 'rev-parse', '--verify', '--quiet', 'HEAD') === undefined) {
     return [];
   }
@@ -84,10 +104,10 @@ export function guardProblems(shell: Shell, root: string, staged: boolean): Guar
     return [];
   }
   const head = packageAt(shell, root, 'HEAD');
-  const current = staged
+  const current = isStaged
     ? packageAt(shell, root, '')
     : (file: string): PackageFile | undefined => readPackage(path.join(root, file));
-  const changed = new Set(changedVersionFiles(shell, root, staged));
+  const changed = new Set(changedVersionFiles(shell, root, isStaged));
   const problems: GuardProblem[] = [];
   for (const file of versionFiles(root, current)) {
     const version = current(file)?.version;

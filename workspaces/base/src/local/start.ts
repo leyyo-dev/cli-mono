@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
-import type { Shell } from '../shell.ts';
+import { NO_TIMEOUT, type Shell } from '../shell.ts';
 import { packageDirs } from './files.ts';
 
 /** The package types that are applications started by `leyyo start`. */
@@ -105,7 +105,14 @@ export function start(
     );
   }
   for (const script of scripts) {
-    shell.run('npm', ['run', script], app.dir);
+    // The application runs until the developer stops it; only the build has a time limit.
+    shell.run(
+      'npm',
+      ['run', script],
+      app.dir,
+      undefined,
+      script === 'build' ? undefined : NO_TIMEOUT,
+    );
   }
   return app.json.name ?? app.dir;
 }

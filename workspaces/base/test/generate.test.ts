@@ -455,8 +455,8 @@ describe('[4.1] generate', () => {
     );
     generate(dir, 'preset', 'Title', { flags: { parts: "Field('text'),Pii()" } });
     const title = read(dir, 'src/presets/title.ts');
-    expect(title).toContain("import { Field, Pii, preset } from '@leyyo/core';");
-    expect(title).toContain("export const Title = preset(Field('text'), Pii());");
+    expect(title).toContain("import { Field, Pii, Preset } from '@leyyo/core';");
+    expect(title).toContain("export const Title = Preset(Field('text'), Pii());");
   });
 
   it('[4.1.18] middleware of each kind', () => {

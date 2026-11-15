@@ -3,14 +3,21 @@ import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
 import { parseClusterFile, type ClusterFileDto } from './cluster-file.ts';
 import { Project } from './project.ts';
+import { CliCommandError } from './cli-command.error.ts';
 import {
   assertStaged,
   commit as commitProject,
+  isPublished,
   publish as publishProject,
+  publishTargets,
+  type PublishTarget,
 } from './local/release.ts';
 import { nodeShell, type Shell } from './shell.ts';
 
 const log = logger.named('leyyo.cli.Cluster');
+
+/** How long one question to the registry may take while finding the pending projects. */
+const REGISTRY_TIMEOUT_MS = 30_000;
 
 /** The file a cluster is defined in, found in the current folder or a parent. */
 export const CLUSTER_FILE = 'cluster.yaml';
@@ -33,6 +40,8 @@ export interface PublishSummary {
   readonly skipped: readonly string[];
   /** Not published: they use a published project, but its new versions stay in their ranges. */
   readonly current: readonly string[];
+  /** Committed and pushed, but nothing published: the registry had every version already. */
+  readonly upToDate: readonly string[];
 }
 
 /**
@@ -143,14 +152,23 @@ export class Cluster {
     return url;
   }
 
-  /** Reads what git says about every project, and which ones the changed ones affect. */
-  readState(): void {
+  /**
+   * Reads what git says about every project, and which ones the changed ones affect. With the
+   * URL of a registry (a publish) it also marks the pending projects, committed but not
+   * published (`isPending`), which affect the projects using them the same way.
+   * @throws {CliCommandError} when the registry does not answer.
+   */
+  readState(registryUrl?: string): void {
     for (const project of this._projects) {
       project.readGit(this.shell);
+      project.isPending = false;
       project.isAffected = false;
       project.affectedBy = [];
     }
-    for (const project of this._projects.filter((p) => p.isChanged)) {
+    if (registryUrl !== undefined) {
+      this._readPending(registryUrl);
+    }
+    for (const project of this._projects.filter((p) => p.isChanged || p.isPending)) {
       this._affect(project, [project]);
     }
   }
@@ -171,21 +189,22 @@ export class Cluster {
   }
 
   /**
-   * Publishes the changed projects and the projects that use them whose ranges the new versions
+   * Publishes the changed projects, the pending ones (committed but not pushed or not in the
+   * registry, `readState`) and the projects that use them whose ranges the new versions
    * leave (a major, a minor on 0.x), in dependency order: those ranges become `^<version>`, then `npm install`, `npm run check`,
    * the package.json files and the lock are staged (a project where they hold a change nobody
    * staged fails), and `leyyo commit` commits what is staged with the staged message (or the
    * projects that made it publish; the build number is raised) and `leyyo publish` (push, test, build, publish what the registry lacks).
-   * A project that fails stops the projects that use it; the others go on.
+   * A project that fails stops the projects that use it; the others go on. Only a project whose
+   * publish put a package into the registry counts as published; the others are `upToDate`.
    * @throws {DeveloperError} `leyyo.cli.publish.not-staged` when a changed project has no
    * staged message: every changed project gives its own.
    */
   async publish(options: PublishOptions = {}): Promise<PublishSummary> {
     const registry = options.registry ?? this.file.registry.default;
-    this.registryUrl(registry);
-    this.readState();
+    this.readState(this.registryUrl(registry));
     const only = options.only;
-    let targets = this._projects.filter((p) => p.isChanged || p.isAffected);
+    let targets = this._projects.filter((p) => p.isChanged || p.isPending || p.isAffected);
     if (only !== undefined) {
       const wanted = new Set(only);
       targets = targets.filter(
@@ -209,6 +228,7 @@ export class Cluster {
     const failed: { project: string; error: unknown }[] = [];
     const skipped: string[] = [];
     const current: string[] = [];
+    const upToDate: string[] = [];
     const broken = new Set<Project>();
     for (const project of targets) {
       if (project.ancestors.some((a) => broken.has(a))) {
@@ -218,32 +238,82 @@ export class Cluster {
         continue;
       }
       try {
-        if (!project.isChanged && project.leftBy(versions).length === 0) {
+        if (!project.isChanged && !project.isPending && project.leftBy(versions).length === 0) {
           current.push(project.name);
           log.info('in range, not published', { project: project.name });
           continue;
         }
-        await this._publishOne(project, registry, versions);
+        const done = await this._publishOne(project, registry, versions);
         const version = project.version ?? '';
         for (const pkg of project.packages) {
           versions.set(pkg.name, pkg.version);
         }
-        published.push({ project: project.name, version });
-        log.info('published', { project: project.name, version });
+        if (done.length === 0) {
+          upToDate.push(project.name);
+          log.info('nothing published, the registry has every version', {
+            project: project.name,
+            version,
+          });
+        } else {
+          published.push({ project: project.name, version });
+          log.info('published', { project: project.name, packages: done.map((p) => p.label) });
+        }
       } catch (e) {
         broken.add(project);
         failed.push({ project: project.name, error: e });
         log.error('publish failed', e, { project: project.name });
       }
     }
-    return { published, failed, skipped, current };
+    return { published, failed, skipped, current, upToDate };
   }
 
+  /**
+   * Marks the projects that are committed but not published: commits not pushed, or a version
+   * of a published package the registry lacks. One `npm ping` first, so a registry that does not
+   * answer stops the publish instead of making every project pending; then at most one
+   * `npm view` per package, each bounded by `REGISTRY_TIMEOUT_MS`.
+   * @throws {CliCommandError} when the registry does not answer.
+   */
+  private _readPending(url: string): void {
+    try {
+      this.shell.capture(
+        'npm',
+        ['ping', '--registry', url, '--loglevel', 'error'],
+        this.dir,
+        REGISTRY_TIMEOUT_MS,
+      );
+    } catch (e) {
+      throw CliCommandError.from(e, `The registry ${url} does not answer`, {
+        command: `npm ping --registry ${url}`,
+        project: this.dir,
+      });
+    }
+    for (const project of this._projects) {
+      if (project.isChanged) {
+        continue;
+      }
+      if ((project.git?.ahead ?? 0) > 0) {
+        project.isPending = true;
+        log.info('committed, not pushed', { project: project.name, ahead: project.git?.ahead });
+        continue;
+      }
+      const missing = publishTargets(project.pwd)
+        .filter((t) => !t.isPrivate)
+        .map((t) => `${t.name}@${t.version}`)
+        .find((label) => !isPublished(this.shell, project.pwd, label, url, REGISTRY_TIMEOUT_MS));
+      if (missing !== undefined) {
+        project.isPending = true;
+        log.info('committed, not published', { project: project.name, package: missing });
+      }
+    }
+  }
+
+  /** Publishes one project; answers the packages it published (none when the registry had all). */
   private async _publishOne(
     project: Project,
     registry: string,
     versions: Map<string, string>,
-  ): Promise<void> {
+  ): Promise<PublishTarget[]> {
     const { shell } = this;
     const pwd = project.pwd;
     // The files the publish writes: the ranges and the lock. They are staged after writing, so
@@ -264,8 +334,12 @@ export class Cluster {
       commitProject(shell, pwd, message);
     }
     project.stage(undefined);
-    await publishProject(shell, pwd, { registry, registries: this.file.registry.available });
+    const done = await publishProject(shell, pwd, {
+      registry,
+      registries: this.file.registry.available,
+    });
     project.reload();
+    return done;
   }
 
   /**
@@ -283,7 +357,7 @@ export class Cluster {
 
   private _affect(source: Project, chain: Project[]): void {
     for (const user of source.descendants) {
-      if (!user.isAffected && !user.isChanged) {
+      if (!user.isAffected && !user.isChanged && !user.isPending) {
         user.isAffected = true;
         user.affectedBy = chain;
         this._affect(user, [...chain, user]);

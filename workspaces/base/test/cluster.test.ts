@@ -13,19 +13,23 @@ afterEach(() => {
 
 /** core ← http, server; http ← app; and a legacy folder that is skipped. */
 const standard = () =>
-  makeCluster({
-    'core-mono': [{ name: 'core', version: '4.1.30' }],
-    'http-mono': [{ name: 'http', version: '4.1.3', peers: { '@leyyo/core': '^4.1.29' } }],
-    'server-mono': [{ name: 'server', version: '4.1.13', peers: { '@leyyo/core': '^4.1.20' } }],
-    'app-mono': [
-      {
-        name: 'app-bulk',
-        version: '4.1.5',
-        peers: { '@leyyo/core': '^4.1.20', '@leyyo/http': '^4.1.2' },
-      },
-    ],
-    'zz-old': [{ name: 'old', version: '1.0.0' }],
-  });
+  makeCluster(
+    {
+      'core-mono': [{ name: 'core', version: '4.1.30' }],
+      'http-mono': [{ name: 'http', version: '4.1.3', peers: { '@leyyo/core': '^4.1.29' } }],
+      'server-mono': [{ name: 'server', version: '4.1.13', peers: { '@leyyo/core': '^4.1.20' } }],
+      'app-mono': [
+        {
+          name: 'app-bulk',
+          version: '4.1.5',
+          peers: { '@leyyo/core': '^4.1.20', '@leyyo/http': '^4.1.2' },
+        },
+      ],
+      'zz-old': [{ name: 'old', version: '1.0.0' }],
+    },
+    undefined,
+    { isReleased: true },
+  );
 
 /** Sets the version of a workspace by hand, e.g. a major that leaves the ranges of its users. */
 const setVersion = (pwd: string, workspace: string, version: string): void => {
@@ -101,6 +105,7 @@ describe('[1.2] state', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['http-mono'] = 2;
+    shell.ahead['http-mono'] = 2;
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('server-mono')).stage('fix the router');
     cluster.readState();
@@ -221,6 +226,69 @@ describe('[1.3] publish', () => {
       fs.readFileSync(path.join(pwd('http-mono'), 'workspaces/http/package.json'), 'utf8'),
     ) as { peerDependencies: Record<string, string> };
     expect(http.peerDependencies['@leyyo/core']).toBe('^4.1.29');
+  });
+  it('[1.3.6] a project committed but not in the registry publishes; its users follow', async () => {
+    const { pwd } = standard();
+    const shell = new FakeShell();
+    // leyyo commit raised core to a major and committed it: clean, nothing staged, pushed.
+    setVersion(pwd('core-mono'), 'core', '5.0.0');
+    shell.run('git', ['commit', '-m', 'call language'], pwd('core-mono'));
+    const cluster = Cluster.find(pwd('core-mono'), shell);
+    const summary = await cluster.publish();
+    expect(summary.published.map((p) => p.project)).toEqual([
+      '@leyyo/core-mono',
+      '@leyyo/http-mono',
+      '@leyyo/app-mono',
+      '@leyyo/server-mono',
+    ]);
+    expect(shell.runs).toContain(
+      'core-mono: npm publish ./workspaces/core --registry http://localhost:4873',
+    );
+    expect(cluster.projectOf(pwd('http-mono')).affectedBy.map((p) => p.name)).toEqual([
+      '@leyyo/core-mono',
+    ]);
+    // Published now: nothing is pending any more.
+    const again = await cluster.publish();
+    expect(again).toMatchObject({ published: [], current: [], upToDate: [] });
+  });
+
+  it('[1.3.7] commits not pushed make a project pending too', async () => {
+    const { pwd } = standard();
+    const shell = new FakeShell();
+    shell.ahead['server-mono'] = 1;
+    const cluster = Cluster.find(pwd('core-mono'), shell);
+    const summary = await cluster.publish();
+    // The registry has its version already: it is pushed, but nothing is published.
+    expect(shell.runs).toContain('server-mono: git push');
+    expect(summary.published).toEqual([]);
+    expect(summary.upToDate).toEqual(['@leyyo/server-mono']);
+  });
+
+  it('[1.3.8] a project whose publish puts nothing into the registry is not reported published', async () => {
+    const { pwd } = standard();
+    const shell = new FakeShell();
+    shell.dirty['http-mono'] = 1;
+    // Only files outside the packages changed in the eyes of commit: the version stays.
+    shell.published['@leyyo/http@4.1.4'] = '4.1.4';
+    const cluster = Cluster.find(pwd('core-mono'), shell);
+    cluster.projectOf(pwd('http-mono')).stage('docs');
+    const lines = logger.$testCapture();
+    const summary = await cluster.publish();
+    expect(summary.published).toEqual([]);
+    expect(summary.upToDate).toEqual(['@leyyo/http-mono']);
+    expect(shell.runs.filter((r) => r.includes('npm publish'))).toEqual([]);
+    expect(lines.map((l) => l.message)).toContain(
+      'nothing published, the registry has every version',
+    );
+  });
+
+  it('[1.3.9] a registry that does not answer stops the publish before anything runs', async () => {
+    const { pwd } = standard();
+    const shell = new FakeShell();
+    shell.isRegistryDown = true;
+    const cluster = Cluster.find(pwd('core-mono'), shell);
+    await expect(cluster.publish()).rejects.toMatchObject({ name: 'CliCommandError' });
+    expect(shell.runs).toEqual([]);
   });
 });
 

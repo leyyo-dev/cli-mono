@@ -17,6 +17,7 @@ import { Workspace } from './generate/workspace.ts';
 import { addPackage } from './local/add.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { doctor } from './local/doctor.ts';
+import { cacheTool } from './local/cache.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
 import { newProject } from './new/new-project.ts';
@@ -44,6 +45,8 @@ const log = logger.named('leyyo.cli');
 /** The parts of a command line: the command, its words and its flags. */
 interface Parsed {
   readonly command: string;
+  /** The command line as it was given. */
+  readonly args: readonly string[];
   readonly words: readonly string[];
   readonly registry: string | undefined;
   readonly message: string | undefined;
@@ -185,7 +188,7 @@ export interface Cli {
   /**
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
-   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `generate` (`g`), `new`, `info`, `update`,
+   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `generate` (`g`), `new`, `info`, `update`,
    * `doctor`, `fill`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
@@ -420,18 +423,20 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   run: {
     description:
-      'Runs a task of the application (tasks of @leyyo/core) with its config and connections, then exits; without a task it lists them: run [<task> [args]] [--build] [-w <workspace>]',
+      'Runs a task of the application (tasks of @leyyo/core) with its config and connections, then exits; without a task it lists them: run [<task> [args]] [--build] [-w <workspace>]; the args go to the task as given, all of them after --',
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
-      const [task, ...words] = parsed.words;
-      // Everything else on the line belongs to the task: its words, then its flags.
-      const flags = Object.entries(parsed.flags)
-        .filter(([key]) => key !== 'workspace' && key !== 'build')
-        .map(([key, value]) => (value === 'true' ? `--${key}` : `--${key}=${value ?? ''}`));
-      const app = runTask(ctx.shell, ctx.root, task, [...words, ...flags], {
-        isBuild: parsed.flags['build'] === 'true',
-        ...(workspace === undefined ? {} : { workspace }),
-      });
+      const [task] = parsed.words;
+      const app = runTask(
+        ctx.shell,
+        ctx.root,
+        task,
+        taskArgsOf(parsed.args, parsed.command, task),
+        {
+          isBuild: parsed.flags['build'] === 'true',
+          ...(workspace === undefined ? {} : { workspace }),
+        },
+      );
       log.info('task run', { app, task: task ?? 'list' });
     },
   },
@@ -712,6 +717,40 @@ const ONE: Readonly<Record<string, Command>> = {
       ctx.shell.run('npx', remove(['node_modules', 'workspaces/*/node_modules']), ctx.root);
     },
   },
+  caches: {
+    description:
+      "Shows the caches the tools grow on this machine (Node's compile cache, leyyo-* temp folders); --apply removes the stale ones (another Node.js version, or a day untouched); never npm's cache",
+    run: (_ctx, parsed) => {
+      const entries = cacheTool.scan();
+      for (const entry of entries.filter((e) => e.kind === 'compile-cache')) {
+        log.info('compile cache', {
+          path: entry.path,
+          size: cacheTool.formatSize(entry.bytes),
+          stale: entry.isStale,
+        });
+      }
+      const temps = entries.filter((e) => e.kind === 'temp');
+      const staleTemps = temps.filter((e) => e.isStale);
+      log.info('leyyo temp folders', {
+        count: temps.length,
+        size: cacheTool.formatSize(temps.reduce((sum, e) => sum + e.bytes, 0)),
+        stale: staleTemps.length,
+        staleSize: cacheTool.formatSize(staleTemps.reduce((sum, e) => sum + e.bytes, 0)),
+      });
+      if (parsed.flags['apply'] === 'true') {
+        const removed = cacheTool.clear(entries);
+        log.info('removed', {
+          count: removed.length,
+          size: cacheTool.formatSize(removed.reduce((sum, e) => sum + e.bytes, 0)),
+        });
+      } else {
+        log.info('next', { step: 'leyyo caches --apply removes the stale ones' });
+      }
+      log.info('npm cache', {
+        step: 'npm never trims ~/.npm/_cacache; npm cache verify removes what no package needs',
+      });
+    },
+  },
 };
 
 /** Short names of commands: `leyyo g error X` is `leyyo generate error X`. */
@@ -795,7 +834,9 @@ class CliImpl implements Cli {
     const contributed =
       command === undefined ? contributions.find((c) => c.command === parsed.command) : undefined;
     // `--help` and `-h` only print; they never run the command (a publish once ran on `--help`).
-    if (args.includes('--help') || args.includes('-h')) {
+    // After the task of `leyyo run` they belong to the task.
+    const own = command === ONE['run'] ? cliPartOf(args, parsed.command, parsed.words[0]) : args;
+    if (own.includes('--help') || own.includes('-h')) {
       const shown =
         command !== undefined
           ? [`${parsed.command}  ${command.description}`]
@@ -883,6 +924,11 @@ class CliImpl implements Cli {
     const values: Record<string, string | undefined> = {};
     for (let index = 0; index < args.length; index++) {
       const arg = args[index] ?? '';
+      if (arg === '--') {
+        // What follows `--` is no flag of the CLI (`leyyo run <task> -- -w x`).
+        words.push(...args.slice(index + 1));
+        break;
+      }
       const flag =
         arg === '-w' ? 'workspace' : arg.startsWith('--') ? (arg.slice(2).split('=')[0] ?? '') : '';
       if (VALUE_FLAGS.has(flag)) {
@@ -909,6 +955,7 @@ class CliImpl implements Cli {
     const [command = fallback, ...rest] = words;
     return {
       command,
+      args,
       words: rest,
       registry,
       message,
@@ -939,12 +986,12 @@ function packageDirsOf(ctx: Context, parsed: Parsed): string[] {
 }
 
 /** The manifests of package folders, one per package, with their dependencies' when asked. */
-function manifestsOf(dirs: readonly string[], withDeps: boolean): Manifest[] {
+function manifestsOf(dirs: readonly string[], shouldIncludeDeps: boolean): Manifest[] {
   const byName = new Map<string, Manifest>();
   for (const manifest of dirs.map((d) => readManifest(d))) {
     byName.set(manifest.package.name, manifest);
   }
-  if (withDeps) {
+  if (shouldIncludeDeps) {
     for (const dep of dirs.flatMap((d) => dependencyManifests(d))) {
       if (!byName.has(dep.package.name)) {
         byName.set(dep.package.name, dep);
@@ -1046,6 +1093,40 @@ function versionFilesOf(root: string, workspace: string): string[] {
   });
 }
 
+/** The part of a command line up to the task of `leyyo run` (all of it without a task). */
+function cliPartOf(args: readonly string[], command: string, task: string | undefined): string[] {
+  const at = args.indexOf(command);
+  const taskAt = task === undefined || at === -1 ? -1 : args.indexOf(task, at + 1);
+  return taskAt === -1 ? [...args] : args.slice(0, taskAt);
+}
+
+/**
+ * The arguments of the task of `leyyo run`: everything after the task, as it was given (`--count
+ * 5`, `-m x`, `--registry y` are the task's). Only the flags of `leyyo run` itself are taken out
+ * (`--build`, `-w <workspace>`, `--workspace[=<workspace>]`); after `--` nothing is.
+ */
+function taskArgsOf(args: readonly string[], command: string, task: string | undefined): string[] {
+  const before = cliPartOf(args, command, task);
+  if (task === undefined || before.length === args.length) {
+    return [];
+  }
+  const out: string[] = [];
+  const after = args.slice(before.length + 1);
+  for (let at = 0; at < after.length; at++) {
+    const arg = after[at] ?? '';
+    if (arg === '--') {
+      out.push(...after.slice(at + 1));
+      break;
+    }
+    if (arg === '-w' || arg === '--workspace') {
+      at++;
+    } else if (arg !== '--build' && !arg.startsWith('--workspace=')) {
+      out.push(arg);
+    }
+  }
+  return out;
+}
+
 /** The message staged in `.git/leyyo-staged`, if any. */
 function stagedMessage(root: string): string | undefined {
   const file = path.join(root, '.git', 'leyyo-staged');
@@ -1085,6 +1166,7 @@ function report(summary: Awaited<ReturnType<Cluster['publish']>>): void {
     failed: summary.failed.map((f) => f.project),
     skipped: summary.skipped,
     current: summary.current,
+    upToDate: summary.upToDate,
   });
   const notDone = [...summary.failed.map((f) => f.project), ...summary.skipped];
   if (notDone.length > 0) {

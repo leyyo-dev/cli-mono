@@ -64,9 +64,13 @@ export function compareSemver(a: string, b: string): number {
 }
 
 /**
- * The next version: `build` raises the last number (`1.2.3` → `1.2.4`, `1.2.0-beta.1` →
- * `1.2.0-beta.2`, `1.2.0-beta` → `1.2.0-beta.1`); `patch`, `minor`, `major` the semver step;
- * `beta` / `rc` start or raise that pre-release of the next patch; a version is taken as it is.
+ * The next version, as `npm version` / semver `inc` raise it: `build` raises the last number
+ * (`1.2.3` → `1.2.4`, `1.2.0-beta.1` → `1.2.0-beta.2`, `1.2.0-beta` → `1.2.0-beta.1`); `patch`,
+ * `minor`, `major` the semver step, where a pre-release of that step is released as it is
+ * (`1.3.0-beta.1` + `minor` → `1.3.0`, `2.0.0-beta.3` + `major` → `2.0.0`); `beta` / `rc` start
+ * or raise that pre-release: of the same version when it is a pre-release whose new one is
+ * greater (`1.3.0-beta.2` + `rc` → `1.3.0-rc.1`), else of the next patch (`1.2.3` + `beta` →
+ * `1.2.4-beta.1`); a version is taken as it is.
  * @throws {DeveloperError} `leyyo.cli.version.invalid` for a version or step that is no semver.
  */
 export function nextVersion(version: string, step: BumpStep = 'build'): string {
@@ -76,10 +80,12 @@ export function nextVersion(version: string, step: BumpStep = 'build'): string {
   }
   const [major, minor, patch] = parsed.numbers;
   const pre = parsed.pre;
+  const isPre = pre.length > 0;
+  const of = (x: number, y: number, z: number): string => `${String(x)}.${String(y)}.${String(z)}`;
   switch (step) {
     case 'build': {
-      if (pre.length === 0) {
-        return `${String(major)}.${String(minor)}.${String(patch + 1)}`;
+      if (!isPre) {
+        return of(major, minor, patch + 1);
       }
       const parts = [...pre];
       const last = parts.at(-1) ?? '';
@@ -88,21 +94,24 @@ export function nextVersion(version: string, step: BumpStep = 'build'): string {
       } else {
         parts.push('1');
       }
-      return `${String(major)}.${String(minor)}.${String(patch)}-${parts.join('.')}`;
+      return `${of(major, minor, patch)}-${parts.join('.')}`;
     }
     case 'patch':
-      return pre.length > 0
-        ? `${String(major)}.${String(minor)}.${String(patch)}`
-        : `${String(major)}.${String(minor)}.${String(patch + 1)}`;
+      return isPre ? of(major, minor, patch) : of(major, minor, patch + 1);
     case 'minor':
-      return `${String(major)}.${String(minor + 1)}.0`;
+      return isPre && patch === 0 ? of(major, minor, 0) : of(major, minor + 1, 0);
     case 'major':
-      return `${String(major + 1)}.0.0`;
+      return isPre && minor === 0 && patch === 0 ? of(major, 0, 0) : of(major + 1, 0, 0);
     case 'beta':
-    case 'rc':
-      return pre[0] === step
-        ? nextVersion(version, 'build')
-        : `${String(major)}.${String(minor)}.${String(patch + 1)}-${step}.1`;
+    case 'rc': {
+      if (pre[0] === step) {
+        return nextVersion(version, 'build');
+      }
+      const same = `${of(major, minor, patch)}-${step}.1`;
+      return isPre && compareSemver(same, version) > 0
+        ? same
+        : `${of(major, minor, patch + 1)}-${step}.1`;
+    }
     default:
       if (parseSemver(step) === undefined) {
         throw invalid(step);
@@ -269,12 +278,7 @@ export function bump(root: string, step: BumpStep = 'build', only?: readonly str
       for (const kind of RANGE_KINDS) {
         const ranges = json[kind] as Record<string, string> | undefined;
         const range = ranges?.[source.name];
-        if (
-          ranges === undefined ||
-          range === undefined ||
-          range === '*' ||
-          satisfies(source.to, range)
-        ) {
+        if (ranges === undefined || range === undefined || !leaves(source.to, range)) {
           continue;
         }
         ranges[source.name] = `^${source.to}`;
@@ -318,48 +322,159 @@ export function bump(root: string, step: BumpStep = 'build', only?: readonly str
   return { raised, files };
 }
 
+/** A comparator of a range: an operator and a full version. */
+type Comparator = readonly ['<' | '<=' | '>' | '>=' | '=', string];
+
+/** A partial version of a range: `1`, `1.2`, `1.2.3-beta.1`, with `x`, `X` or `*` as wildcards. */
+const PARTIAL =
+  /^v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+
 /**
- * Whether `version` is in `range`: `*` (or empty, `x`), an exact version, `^`, `~` and `>=`
- * ranges, as npm reads them (a pre-release only within its own `x.y.z`). Other ranges (tags,
- * `||`, hyphens) never are, so they are raised.
+ * The comparators of one part of a range (`^1.2`, `>=1 <2`, `1.x`, `~1.2.3`), as npm desugars
+ * them; `undefined` when it is no version range.
+ */
+function comparatorsOf(text: string): Comparator[] | undefined {
+  const hyphen = /^(\S+)\s+-\s+(\S+)$/.exec(text);
+  if (hyphen !== null) {
+    const [from, to] = [
+      comparatorsOf(`>=${hyphen[1] ?? ''}`),
+      comparatorsOf(`<=${hyphen[2] ?? ''}`),
+    ];
+    return from === undefined || to === undefined ? undefined : [...from, ...to];
+  }
+  const tokens = text
+    .replace(/(\^|~|>=|<=|>|<|=)\s+/g, '$1')
+    .split(/\s+/)
+    .filter((t) => t !== '');
+  const out: Comparator[] = [];
+  for (const token of tokens) {
+    const match = /^(\^|~>?|>=|<=|>|<|=)?(.*)$/.exec(token);
+    const op = match?.[1] ?? '';
+    const partial = PARTIAL.exec(match?.[2] ?? '');
+    if (partial === null) {
+      return undefined;
+    }
+    const parts = [partial[1], partial[2], partial[3]].map((p) =>
+      p === undefined || /^[xX*]$/.test(p) ? undefined : Number(p),
+    );
+    // A number after a wildcard is no version (`1.x.3`).
+    const known = parts.findIndex((p) => p === undefined);
+    if (known !== -1 && parts.slice(known).some((p) => p !== undefined)) {
+      return undefined;
+    }
+    const [x, y, z] = parts;
+    const pre = partial[4] === undefined ? '' : `-${partial[4]}`;
+    const full = (a: number, b: number, c: number, tail = ''): string =>
+      `${String(a)}.${String(b)}.${String(c)}${tail}`;
+    if (x === undefined) {
+      // `*`, `x`: every version; `<*`, `>*`: none.
+      out.push(op === '<' || op === '>' ? ['<', '0.0.0-0'] : ['>=', '0.0.0']);
+      continue;
+    }
+    // The first version above a partial one: `1` → `2.0.0-0`, `1.2` → `1.3.0-0`.
+    const above = y === undefined ? full(x + 1, 0, 0, '-0') : full(x, y + 1, 0, '-0');
+    const low = full(x, y ?? 0, z ?? 0, pre);
+    switch (op) {
+      case '^': {
+        const upper =
+          x > 0 || y === undefined
+            ? full(x + 1, 0, 0, '-0')
+            : y > 0 || z === undefined
+              ? full(0, y + 1, 0, '-0')
+              : full(0, 0, z + 1, '-0');
+        out.push(['>=', low], ['<', upper]);
+        break;
+      }
+      case '~':
+      case '~>':
+        out.push(['>=', low], ['<', above]);
+        break;
+      case '>':
+        out.push(z === undefined ? ['>=', above.replace(/-0$/, '')] : ['>', low]);
+        break;
+      case '>=':
+        out.push(['>=', low]);
+        break;
+      case '<':
+        out.push(['<', z === undefined ? full(x, y ?? 0, 0, '-0') : low]);
+        break;
+      case '<=':
+        out.push(z === undefined ? ['<', above] : ['<=', low]);
+        break;
+      default:
+        out.push(
+          ...(z === undefined
+            ? ([
+                ['>=', low],
+                ['<', above],
+              ] as Comparator[])
+            : [['=', low] as Comparator]),
+        );
+    }
+  }
+  return out.length === 0 ? [['>=', '0.0.0']] : out;
+}
+
+/** The sets of a range joined by `||`; `undefined` when it is no version range (a tag, a path). */
+function rangeOf(range: string): Comparator[][] | undefined {
+  const sets = range.split('||').map((part) => comparatorsOf(part.trim()));
+  return sets.some((s) => s === undefined) ? undefined : (sets as Comparator[][]);
+}
+
+/**
+ * Whether `range` is a version range npm compares versions with (`^4.1`, `1.x`, `>=1 <2`, `*`);
+ * `workspace:`, `file:`, `link:`, `npm:` aliases, git and URL specifiers and tags are not.
+ */
+export function isVersionRange(range: string): boolean {
+  return rangeOf(range.trim()) !== undefined;
+}
+
+/**
+ * Whether `version` is in `range`, as npm reads it: partial versions (`^4.1`, `1`), x-ranges
+ * (`1.x`, `*`), `^`, `~`, comparators (`>=1 <2`), hyphens (`1 - 2`) and `||`; a pre-release only
+ * when a comparator of the same `x.y.z` carries one. A specifier that is no version range is
+ * never satisfied; `leaves` keeps those as they are.
  */
 export function satisfies(version: string, range: string): boolean {
+  const v = parseSemver(version);
+  const sets = rangeOf(range.trim());
+  if (v === undefined || sets === undefined) {
+    return false;
+  }
+  return sets.some((set) => {
+    const isIn = set.every(([op, bound]) => {
+      const d = compareSemver(version, bound);
+      return op === '<'
+        ? d < 0
+        : op === '<='
+          ? d <= 0
+          : op === '>'
+            ? d > 0
+            : op === '>='
+              ? d >= 0
+              : d === 0;
+    });
+    if (!isIn || v.pre.length === 0) {
+      return isIn;
+    }
+    return set.some(([, bound]) => {
+      const b = parseSemver(bound);
+      return b !== undefined && b.pre.length > 0 && b.numbers.join('.') === v.numbers.join('.');
+    });
+  });
+}
+
+/**
+ * Whether a new `version` leaves `range`, so the range has to become `^<version>`: only a version
+ * range can be left; `*` (every version, a link inside a monorepo), `workspace:`, `file:`,
+ * `link:`, git and URL specifiers and tags stay as they are.
+ */
+export function leaves(version: string, range: string): boolean {
   const text = range.trim();
-  if (text === '*' || text === '' || text === 'x') {
-    return true;
-  }
-  const match = /^(\^|~|>=)?\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(text);
-  const [v, floor] = [parseSemver(version), parseSemver(match?.[2] ?? '')];
-  if (match === null || v === undefined || floor === undefined) {
+  if (text === '' || text === '*' || text === 'x' || text === 'X' || !isVersionRange(text)) {
     return false;
   }
-  const base = match[2] ?? '';
-  if (compareSemver(version, base) < 0) {
-    return false;
-  }
-  const [major, minor, patch] = floor.numbers;
-  if (
-    v.pre.length > 0 &&
-    (floor.pre.length === 0 || v.numbers.join('.') !== floor.numbers.join('.'))
-  ) {
-    return false;
-  }
-  switch (match[1]) {
-    case undefined:
-      return compareSemver(version, base) === 0;
-    case '>=':
-      return true;
-    case '~':
-      return v.numbers[0] === major && v.numbers[1] === minor;
-    default:
-      if (major > 0) {
-        return v.numbers[0] === major;
-      }
-      if (minor > 0) {
-        return v.numbers[0] === 0 && v.numbers[1] === minor;
-      }
-      return v.numbers[0] === 0 && v.numbers[1] === 0 && v.numbers[2] === patch;
-  }
+  return !satisfies(version, text);
 }
 
 /** A package.json or package-lock.json without its versions: `version` and `packages.*.version`. */

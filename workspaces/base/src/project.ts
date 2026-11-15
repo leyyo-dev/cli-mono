@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { compareSemver, satisfies } from './local/version.ts';
+import { compareSemver, leaves } from './local/version.ts';
 import type { Shell } from './shell.ts';
 
 /** One published package of a project: a workspace, or a library inside an Angular workspace. */
@@ -47,6 +47,11 @@ export class Project {
   descendants: Project[] = [];
   /** Changed by the developer: uncommitted files or a staged message. */
   isChanged = false;
+  /**
+   * Committed but not published: commits not pushed, or a version of its packages the registry
+   * lacks (`leyyo commit` without `leyyo publish`); read by the cluster's publish.
+   */
+  isPending = false;
   /** Uses a project that will be published; it publishes too when a new version leaves its ranges. */
   isAffected = false;
   /** The projects whose publish makes this one publish. */
@@ -138,15 +143,15 @@ export class Project {
   }
 
   /**
-   * The ranges of the project that the given versions leave, as `name@version` (links inside a
-   * monorepo, `*`, never do).
+   * The ranges of the project that the given versions leave, as `name@version` (`*`,
+   * `workspace:`, `file:` and other specifiers that are no version range never do, `leaves`).
    */
   leftBy(versions: ReadonlyMap<string, string>): string[] {
     const left = new Set<string>();
     for (const pkg of this._packages) {
       for (const [name, version] of versions) {
         const range = pkg.ranges[name];
-        if (range !== undefined && range !== '*' && !satisfies(version, range)) {
+        if (range !== undefined && leaves(version, range)) {
           left.add(`${name}@${version}`);
         }
       }
@@ -156,29 +161,25 @@ export class Project {
 
   /**
    * Sets the range `^<version>` in every package.json of the project whose range the version
-   * leaves, e.g. after it was published; a range that holds it and links (`*`) stay.
+   * leaves, e.g. after it was published; a range that holds it and specifiers that are no
+   * version range (`*`, `workspace:`, `file:`) stay.
    */
   useVersions(versions: ReadonlyMap<string, string>): void {
     for (const pkg of this._packages) {
       const file = path.join(pkg.dir, 'package.json');
       const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-      let changed = false;
+      let isChanged = false;
       for (const kind of KINDS) {
         const ranges = json[kind] as Record<string, string> | undefined;
         for (const [name, version] of versions) {
           const current = ranges?.[name];
-          if (
-            ranges !== undefined &&
-            current !== undefined &&
-            current !== '*' &&
-            !satisfies(version, current)
-          ) {
+          if (ranges !== undefined && current !== undefined && leaves(version, current)) {
             ranges[name] = `^${version}`;
-            changed ||= current !== ranges[name];
+            isChanged ||= current !== ranges[name];
           }
         }
       }
-      if (changed) {
+      if (isChanged) {
         fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
       }
     }

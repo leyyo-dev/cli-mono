@@ -85,7 +85,9 @@ registry:
   (`tasks` of `@leyyo/core`, e.g. `entity.schema`): its `start` script with `LEYYO_TASK` and
   `LEYYO_TASK_ARGS`, so the application opens its connections, runs the task and exits; without a
   task it lists them. It is `leyyo run [<task> [args]] [--build] [-w <workspace>]`; the words and
-  flags after the task are the task's (`leyyo run entity.schema --dry-run`).
+  flags after the task go to it as given (`leyyo run orders.import --count 5 -m note`), only
+  `--build` and `-w` are the CLI's, and after `--` everything is the task's. The task, like the
+  application of `leyyo start`, runs without a time limit; builds keep theirs.
 
 ## Manifest
 

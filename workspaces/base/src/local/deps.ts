@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Shell } from '../shell.ts';
 import { packageDirs } from './files.ts';
-import { satisfies } from './version.ts';
+import { leaves } from './version.ts';
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
 type DependencyKind = (typeof KINDS)[number];
@@ -74,11 +74,6 @@ function readJson(file: string): Json | undefined {
 function packageFiles(root: string): string[] {
   const dirs = new Set([root, ...packageDirs(root)]);
   return [...dirs].map((d) => path.join(d, 'package.json')).filter((f) => fs.existsSync(f));
-}
-
-/** The lowest version a range allows: `^4.1.33` → `4.1.33`; `undefined` for `*` and tags. */
-function minimumOf(range: string): string | undefined {
-  return /(\d+\.\d+\.\d+(?:-[\w.]+)?)/.exec(range)?.[1];
 }
 
 /** Every copy of the scope's packages in the `node_modules` folders of the project. */
@@ -171,7 +166,7 @@ export function dependencyInfo(
     const isOutdated =
       latest !== undefined &&
       named.some((u) => {
-        return minimumOf(u.range) !== undefined && !satisfies(latest, u.range);
+        return leaves(latest, u.range);
       });
     const found = copies.get(name) ?? [];
     return {
@@ -202,7 +197,7 @@ export function updateDependencies(
       continue;
     }
     for (const use of info.uses) {
-      if (minimumOf(use.range) !== undefined && !satisfies(info.latest, use.range)) {
+      if (leaves(info.latest, use.range)) {
         changes.push({ ...use, name: info.name, next: `^${info.latest}` });
       }
     }

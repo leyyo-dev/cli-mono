@@ -11,6 +11,25 @@ export interface FixturePackage {
 }
 
 const HEAD = 'head';
+/** The fake registry of a fixture project: the `name@version` labels it has, one per line. */
+const REGISTRY = 'fake-registry';
+
+/** The labels the fake registry of a project has. */
+function registryOf(pwd: string): string[] {
+  const file = path.join(pwd, '.git', REGISTRY);
+  return fs.existsSync(file)
+    ? fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((l) => l !== '')
+    : [];
+}
+
+/** Adds a label to the fake registry of a project. */
+function release(pwd: string, label: string): void {
+  fs.mkdirSync(path.join(pwd, '.git'), { recursive: true });
+  fs.appendFileSync(path.join(pwd, '.git', REGISTRY), `${label}\n`);
+}
 
 /** Copies the package.json files of a project to its fake HEAD. */
 function snapshot(pwd: string): void {
@@ -58,10 +77,15 @@ function dirtyFiles(pwd: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => path.posix.join(dir, `f${String(i)}`));
 }
 
-/** Writes a cluster of monorepos under a temp folder and answers its paths. */
+/**
+ * Writes a cluster of monorepos under a temp folder and answers its paths. With `isReleased`
+ * the fake registry of `FakeShell` has the versions written (`npm view <name>@<version>`
+ * answers them), as for projects published before.
+ */
 export function makeCluster(
   projects: Record<string, readonly FixturePackage[]>,
   clusterYaml = 'name: test\nroot: .\nfolders: [repos]\nprefixes: [zz-]\n',
+  options: { readonly isReleased?: boolean } = {},
 ): { readonly dir: string; readonly pwd: (name: string) => string } {
   const dir = testKit.tempFolder({}).path;
   fs.writeFileSync(path.join(dir, 'cluster.yaml'), clusterYaml);
@@ -92,6 +116,11 @@ export function makeCluster(
       );
     }
     snapshot(pwd);
+    if (options.isReleased === true) {
+      packages.forEach((p) => {
+        release(pwd, `@leyyo/${p.name}@${p.version}`);
+      });
+    }
   }
   return { dir, pwd: (name) => path.join(dir, 'repos', name) };
 }
@@ -107,6 +136,10 @@ export class FakeShell implements Shell {
   failingEvery = new Set<string>();
   /** Answers of `npm view <name>` and `npm view <name>@<version>`. */
   published: Record<string, string> = {};
+  /** Commits not pushed, by project folder name (none by default). */
+  ahead: Record<string, number> = {};
+  /** Whether `npm ping` fails. */
+  isRegistryDown = false;
 
   capture(command: string, args: readonly string[], cwd: string): string {
     const name = path.basename(cwd);
@@ -122,10 +155,12 @@ export class FakeShell implements Shell {
           if (!rest.includes('--cached')) {
             return '';
           }
-          return [...dirtyFiles(cwd, this.dirty[name] ?? 0), ...changedFiles(cwd)].join('\n');
+          return [...dirtyFiles(cwd, this.dirty[name] ?? 0), ...changedFiles(cwd)].join(
+            rest.includes('-z') ? '\0' : '\n',
+          );
         }
         case 'rev-list':
-          return rest.includes('--left-right') ? '0\t2' : '0';
+          return rest.includes('--left-right') ? `0\t${String(this.ahead[name] ?? 0)}` : '0';
         case 'show': {
           const spec = rest[0] ?? '';
           const [rev, file] = spec.split(':') as [string, string];
@@ -150,8 +185,14 @@ export class FakeShell implements Shell {
           return '';
       }
     }
+    if (command === 'npm' && first === 'ping' && this.isRegistryDown) {
+      throw new RangeError('ECONNREFUSED');
+    }
     if (command === 'npm' && first === 'view') {
-      const value = this.published[rest[0] ?? ''];
+      const label = rest[0] ?? '';
+      const value =
+        this.published[label] ??
+        (registryOf(cwd).includes(label) ? label.slice(label.lastIndexOf('@') + 1) : undefined);
       if (value === undefined) {
         throw new RangeError('not published');
       }
@@ -173,6 +214,12 @@ export class FakeShell implements Shell {
       this.dirty[name] = 0;
       snapshot(cwd);
     }
+    if (command === 'npm' && args[0] === 'publish') {
+      const json = JSON.parse(
+        fs.readFileSync(path.join(cwd, args[1] ?? '.', 'package.json'), 'utf8'),
+      ) as { name: string; version: string };
+      release(cwd, `${json.name}@${json.version}`);
+    }
   }
 }
 
@@ -187,6 +234,8 @@ export class RegistryShell implements Shell {
   readonly commands: string[] = [];
   readonly asked: string[][] = [];
   readonly tasks: string[] = [];
+  /** The timeout each run was given, by command line (`undefined`: the default). */
+  readonly timeouts: Record<string, number | undefined> = {};
 
   constructor(
     private readonly _latest: Readonly<Record<string, string>> = {},
@@ -202,8 +251,15 @@ export class RegistryShell implements Shell {
     return version;
   }
 
-  run(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): void {
+  run(
+    command: string,
+    args: readonly string[],
+    cwd: string,
+    env?: NodeJS.ProcessEnv,
+    timeoutMs?: number,
+  ): void {
     const line = [command, ...args].join(' ');
+    this.timeouts[line] = timeoutMs;
     this.runs.push(`${path.basename(cwd)}: ${line}`);
     this.commands.push(line);
     if (env?.['LEYYO_TASK'] !== undefined) {

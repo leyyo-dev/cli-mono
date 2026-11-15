@@ -27,6 +27,11 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 - Test projects are written with `testKit.tempFolder` of `@leyyo/test` (inside the temp folder of
   each test file, `vitest.setup.ts`), the guard tests use `guardSuite` of `@leyyo/test/vitest` and
   the errors a call throws are read with `testTool` of `@leyyo/core/testing`.
+- Each test file runs in a temp folder of its own (`leyyo-test-cli-mono-XXXXXX`, made by
+  `vitest.setup.ts` with `testTemp` of `vitest.temp.ts`, set as `TMPDIR`), removed with everything
+  in it when the file ends. A run cut short (Ctrl-C, a crashed worker) leaves its folder behind; the
+  next run removes the folders of this repository nothing changed for a day. Nothing else of the
+  machine's temp folder is touched.
 
 ## Before committing
 

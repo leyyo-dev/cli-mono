@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
-import type { Shell } from '../shell.ts';
+import { NO_TIMEOUT, type Shell } from '../shell.ts';
 import { pickApp } from './start.ts';
 
 /** What `leyyo run` was given besides the task. */
@@ -54,10 +54,17 @@ export function runTask(
   if (options.isBuild === true) {
     shell.run('npm', ['run', 'build'], app.dir);
   }
-  shell.run('npm', ['run', 'start'], app.dir, {
-    ...process.env,
-    LEYYO_TASK: task ?? 'list',
-    LEYYO_TASK_ARGS: JSON.stringify(args),
-  });
+  // A task (a migration, an import) runs as long as it needs; only the build has a time limit.
+  shell.run(
+    'npm',
+    ['run', 'start'],
+    app.dir,
+    {
+      ...process.env,
+      LEYYO_TASK: task ?? 'list',
+      LEYYO_TASK_ARGS: JSON.stringify(args),
+    },
+    NO_TIMEOUT,
+  );
   return name;
 }

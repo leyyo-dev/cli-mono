@@ -3,7 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DeveloperError, logger } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
-import { cleanCheck, guardProblems, linesOf, tryGit } from './git.ts';
+import { cleanCheck, diffPaths, guardProblems, linesOf, tryGit } from './git.ts';
 import { minify } from './minify.ts';
 import { bump, readPackage, versionFiles, withoutVersions } from './version.ts';
 
@@ -31,12 +31,12 @@ function unstagedOf(shell: Shell, root: string, files: readonly string[]): strin
   if (files.length === 0) {
     return [];
   }
-  return linesOf(shell.capture('git', ['diff', '--name-only', '--', ...files], root));
+  return diffPaths(shell, root, '--', ...files);
 }
 
 /** The staged files of `root`. */
 function stagedOf(shell: Shell, root: string): string[] {
-  return linesOf(shell.capture('git', ['diff', '--cached', '--name-only'], root));
+  return diffPaths(shell, root, '--cached');
 }
 
 /**
@@ -382,13 +382,24 @@ function loadCheck(shell: Shell, targets: readonly PublishTarget[]): void {
   }
 }
 
-function isPublished(shell: Shell, root: string, label: string, url: string): boolean {
+/**
+ * Whether the registry at `url` has the package version `label` (`name@version`); a failure
+ * (`E404`) counts as missing. `timeoutMs` bounds the question (the default of `capture`).
+ */
+export function isPublished(
+  shell: Shell,
+  root: string,
+  label: string,
+  url: string,
+  timeoutMs?: number,
+): boolean {
   try {
     return (
       shell.capture(
         'npm',
         ['view', label, 'version', '--registry', url, '--loglevel', 'error'],
         root,
+        timeoutMs,
       ) !== ''
     );
   } catch {
