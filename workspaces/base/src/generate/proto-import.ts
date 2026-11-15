@@ -3,7 +3,10 @@ import { addTest, fqnImport, needs, type KindInput } from './kind.ts';
 import { camelOf, kebabOf, pascalOf, wordsOf } from './names.ts';
 import { valueKinds } from './value.kinds.ts';
 
-/** A field of a message, as `buf build` writes it (JSON of `FieldDescriptorProto`). */
+/**
+ * A field of a message, as `buf build` writes it (JSON of `FieldDescriptorProto`).
+ * @see Protocol Buffers (proto3)
+ */
 interface FieldJson {
   readonly name: string;
   readonly jsonName?: string;
