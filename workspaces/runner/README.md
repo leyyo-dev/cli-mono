@@ -75,7 +75,10 @@ compile cache, which keeps one folder per Node.js version and never removes anyt
 temp folder of the machine it grew by a copy of every tool of every project. With one folder it
 grows in one place, which `leyyo caches` shows and `leyyo caches --apply` trims. A command run
 without the CLI (`npm run check` in a terminal) still uses Node's default,
-`$TMPDIR/node-compile-cache`; `leyyo caches` covers it too.
+`$TMPDIR/node-compile-cache`; `leyyo caches` covers it too. Only folders named as Node.js names
+them (`v26.12.1-arm64-310b2ce3-501`) are counted, so a `NODE_COMPILE_CACHE` that points at a
+folder other tools share loses nothing of theirs; a `leyyo-*` temp folder is stale only when
+nothing in it changed for a day, so one a running process writes into stays.
 
 ## Commands of the packages
 

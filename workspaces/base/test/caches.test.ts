@@ -18,12 +18,14 @@ afterEach(() => {
 
 const TWO_DAYS_AGO = Date.now() / 1000 - 2 * 24 * 60 * 60;
 
-/** Makes `folder` with a file of `bytes` bytes; `isOld` dates it two days back. */
+/** Makes `folder` with a file of `bytes` bytes; `isOld` dates it and all in it two days back. */
 function folderOf(folder: string, bytes: number, isOld: boolean): string {
   fs.mkdirSync(path.join(folder, 'inner'), { recursive: true });
   fs.writeFileSync(path.join(folder, 'inner', 'data'), Buffer.alloc(bytes));
   if (isOld) {
-    fs.utimesSync(folder, TWO_DAYS_AGO, TWO_DAYS_AGO);
+    for (const item of [path.join(folder, 'inner', 'data'), path.join(folder, 'inner'), folder]) {
+      fs.utimesSync(item, TWO_DAYS_AGO, TWO_DAYS_AGO);
+    }
   }
   return folder;
 }
@@ -198,6 +200,35 @@ describe('[13.3] leyyo caches', () => {
         cacheTool.formatSize(b),
       ),
       ['0 B', '512 B', '1.0 KB', '3.4 MB', '1.6 GB', '2048.0 TB'],
+    );
+  });
+  test('[13.3.4] a shared NODE_COMPILE_CACHE loses only the folders Node named; a temp folder written into stays', () => {
+    const { tmp, home } = machine();
+    // The developer points the compile cache at a folder other tools use too.
+    const shared = path.join(home, 'shared');
+    const nodeOld = folderOf(path.join(shared, 'v24.1.0-x64-0f1e2d3c-1000'), 4, true);
+    const otherTools = ['pip', 'yarn', 'v24-notes', 'v24.1.0-x64-zz-1000'].map((name) =>
+      folderOf(path.join(shared, name), 1, true),
+    );
+    // Its folder is two days old, but a running process wrote into it a moment ago.
+    const busy = folderOf(path.join(tmp, 'leyyo-busy'), 1, true);
+    fs.writeFileSync(path.join(busy, 'inner', 'now'), 'x');
+    const entries = cacheTool.scan({
+      tmp,
+      env: { XDG_CACHE_HOME: home, NODE_COMPILE_CACHE: shared },
+      nodeVersion: 'v26.1.0',
+    });
+    testMatch.same(
+      entries.map((e) => [e.path, e.isStale]),
+      [
+        [nodeOld, true],
+        [busy, false],
+      ],
+    );
+    cacheTool.clear(entries);
+    testMatch.same(
+      [nodeOld, busy, ...otherTools].map((p) => fs.existsSync(p)),
+      [false, true, true, true, true, true],
     );
   });
 });

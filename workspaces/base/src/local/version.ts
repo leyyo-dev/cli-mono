@@ -175,10 +175,47 @@ function ngProjectFiles(root: string, dir: string): string[] {
     .filter((file) => fs.existsSync(path.join(root, file)));
 }
 
+/** The characters that make a workspace entry a glob (`packages/*`). */
+const GLOB = /[*?[\]{}]/;
+
+/**
+ * The folders of the workspaces of a root package.json, relative to the root: an entry as it is,
+ * or a glob (`packages/*`, as npm allows) expanded to the folders under it with a package.json,
+ * in name order.
+ * @throws {DeveloperError} `leyyo.cli.version.workspace-negation` for an entry that starts with
+ * `!`, which npm does not take either.
+ */
+function workspaceDirs(root: string, workspaces: readonly string[]): string[] {
+  return workspaces.flatMap((workspace) => {
+    if (workspace.startsWith('!')) {
+      throw new DeveloperError(
+        'leyyo.cli.version.workspace-negation',
+        `The workspace entry ${workspace} of ${root} excludes; the CLI reads only folders and globs`,
+        {
+          root,
+          workspace,
+          hint: 'npm takes folders and globs in "workspaces"; an entry that excludes others has no meaning there, so the versions of the project could not be told.',
+          fix: 'List the workspaces by their folders or by a glob that matches only them ("packages/*").',
+        },
+      );
+    }
+    const dir = workspace.replace(/\/+$/, '');
+    if (!GLOB.test(dir)) {
+      return [dir];
+    }
+    return fs
+      .globSync(path.posix.join(dir, 'package.json'), { cwd: root })
+      .map((file) => path.posix.dirname(file.split(path.sep).join('/')))
+      .sort();
+  });
+}
+
 /**
  * The files that hold the version of a project (leyyo rule `ver.2.3`), relative to its root:
  * every workspace of a monorepo (the projects of an Angular workspace in it), the projects of an
- * Angular library, or the root package.json.
+ * Angular library, or the root package.json. A workspace given as a glob (`packages/*`) counts
+ * with every folder under it that has a package.json.
+ * @throws {DeveloperError} `leyyo.cli.version.workspace-negation`, see `workspaceDirs`.
  */
 export function versionFiles(
   root: string,
@@ -186,7 +223,7 @@ export function versionFiles(
 ): string[] {
   const rootPackage = read('package.json');
   if (has(rootPackage, 'x-monorepo') || rootPackage?.workspaces !== undefined) {
-    return (rootPackage?.workspaces ?? []).flatMap((workspace) => {
+    return workspaceDirs(root, rootPackage?.workspaces ?? []).flatMap((workspace) => {
       const file = path.posix.join(workspace, 'package.json');
       return has(read(file), 'x-ng-component') ? ngProjectFiles(root, workspace) : [file];
     });
@@ -362,8 +399,9 @@ export interface ResetResult {
  * versioning on its own (leyyo rule `mon.8.1`): a fresh start of every package at one version,
  * which the pre-commit hook takes only from `leyyo reset`.
  * @throws {DeveloperError} `leyyo.cli.version.invalid` for a version that is no semver,
- * `leyyo.cli.version.none` without a version file, `leyyo.cli.version.broken-lock` for a
- * package-lock.json that is no JSON.
+ * `leyyo.cli.version.none` without a version file, `leyyo.cli.version.unreadable` for a version
+ * file that is missing or no JSON, `leyyo.cli.version.broken-lock` for a package-lock.json that is
+ * no JSON.
  */
 export function reset(root: string, version: string): ResetResult {
   if (parseSemver(version) === undefined) {
@@ -376,7 +414,20 @@ export function reset(root: string, version: string): ResetResult {
   const jsons = new Map<string, Record<string, unknown>>();
   for (const file of versionFiles(root)) {
     const json = readPackage(path.join(root, file)) as Record<string, unknown> | undefined;
-    if (json !== undefined && typeof json['version'] === 'string') {
+    if (json === undefined) {
+      // Skipped, its package would stay at its old version without a word.
+      throw new DeveloperError(
+        'leyyo.cli.version.unreadable',
+        `The version file ${file} of ${root} is missing or no JSON`,
+        {
+          root,
+          file,
+          hint: 'A reset moves every package of the project to one version; a version file it cannot read would keep its old version unseen.',
+          fix: `Fix ${file} (a merge conflict, a stray character), or take its workspace out of "workspaces" of the root package.json, then run the reset again.`,
+        },
+      );
+    }
+    if (typeof json['version'] === 'string') {
       jsons.set(file, json);
     }
   }

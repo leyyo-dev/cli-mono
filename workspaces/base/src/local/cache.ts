@@ -8,6 +8,12 @@ const STALE_MS = 24 * 60 * 60 * 1000;
 const TEMP_COMPILE_CACHE = 'node-compile-cache';
 /** The start of the name of the temp folders the leyyo tools and their tests make. */
 const TEMP_PREFIX = 'leyyo-';
+/**
+ * The name Node.js gives a folder of its compile cache, `<version>-<arch>-<hash>-<uid>`
+ * (`v26.12.1-arm64-310b2ce3-501`). Only such folders are counted, so a `NODE_COMPILE_CACHE` that
+ * names a folder other tools share (`~/.cache`) never loses their folders.
+ */
+const COMPILE_CACHE_NAME = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?-[a-z0-9_]+-[0-9a-f]+-\d+$/;
 
 /** A folder `leyyo caches` found. */
 export interface CacheEntry {
@@ -16,7 +22,7 @@ export interface CacheEntry {
   readonly path: string;
   readonly bytes: number;
   /**
-   * Whether `--apply` removes it: nothing changed it for a day, and, for the compile cache, it
+   * Whether `--apply` removes it: nothing in it changed for a day, and, for the compile cache, it
    * belongs to another Node.js version than the one running.
    */
   readonly isStale: boolean;
@@ -48,7 +54,10 @@ export interface CacheTool {
    * project grows in one place instead of the temp folder; a value the developer set stays.
    */
   envOf(env: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv;
-  /** The folders of the compile cache (the CLI's and the temp folder's) and the `leyyo-*` temp folders, with their sizes. */
+  /**
+   * The folders of the compile cache (the CLI's, `NODE_COMPILE_CACHE`'s and the temp folder's),
+   * only those named as Node.js names them, and the `leyyo-*` temp folders, with their sizes.
+   */
   scan(options?: CacheScanOptions): CacheEntry[];
   /** Removes the stale entries, only them; answers what it removed. */
   clear(entries: readonly CacheEntry[]): CacheEntry[];
@@ -85,8 +94,9 @@ class CacheToolImpl implements CacheTool {
     ]);
     const entries: CacheEntry[] = [];
     for (const root of roots) {
-      // Node names a folder of its compile cache `<version>-<arch>-<hash>-<uid>`.
-      for (const folder of this._folders(root, () => true)) {
+      // Node names a folder of its compile cache `<version>-<arch>-<hash>-<uid>`; anything else
+      // in the folder belongs to someone else.
+      for (const folder of this._folders(root, (name) => COMPILE_CACHE_NAME.test(name))) {
         const isOld = !path.basename(folder).startsWith(`${version}-`);
         entries.push(this._entry('compile-cache', folder, isOld, now));
       }
@@ -129,52 +139,68 @@ class CacheToolImpl implements CacheTool {
       .map((i) => path.join(dir, i.name));
   }
 
-  /** The entry of `folder`; stale when `canGo` and nothing changed it for a day. */
+  /**
+   * The entry of `folder`; stale when `canGo` and nothing in it changed for a day: the newest time
+   * of the folder and of everything below it, so a temp folder a running process still writes
+   * into is never removed under it.
+   */
   private _entry(
     kind: CacheEntry['kind'],
     folder: string,
     canGo: boolean,
     now: number,
   ): CacheEntry {
-    let mtimeMs = now;
-    try {
-      mtimeMs = fs.lstatSync(folder).mtimeMs;
-    } catch {
-      // Gone while scanning; it counts as fresh, so nothing removes it.
-    }
+    const { bytes, newestMs } = this._walk(folder, now);
     return {
       kind,
       path: folder,
-      bytes: this._size(folder),
-      isStale: canGo && now - mtimeMs >= STALE_MS,
+      bytes,
+      isStale: canGo && now - newestMs >= STALE_MS,
     };
   }
 
-  /** The bytes of the files in `folder` and below; links are not followed. */
-  private _size(folder: string): number {
+  /**
+   * The bytes of the files in `folder` and below, and the newest change time of the folder and
+   * of everything below it; links are not followed. What cannot be read counts as changed now,
+   * so nothing removes it.
+   */
+  private _walk(folder: string, now: number): { bytes: number; newestMs: number } {
     let bytes = 0;
+    let newestMs = this._mtimeOf(folder, now);
     const stack = [folder];
     for (let dir = stack.pop(); dir !== undefined; dir = stack.pop()) {
       let items: fs.Dirent[];
       try {
         items = fs.readdirSync(dir, { withFileTypes: true });
       } catch {
+        newestMs = now;
         continue;
       }
       for (const item of items) {
         const file = path.join(dir, item.name);
-        if (item.isDirectory()) {
-          stack.push(file);
-        } else {
-          try {
-            bytes += fs.lstatSync(file).size;
-          } catch {
-            // Gone while scanning.
+        try {
+          const stat = fs.lstatSync(file);
+          newestMs = Math.max(newestMs, stat.mtimeMs);
+          if (item.isDirectory()) {
+            stack.push(file);
+          } else {
+            bytes += stat.size;
           }
+        } catch {
+          // Gone while scanning.
         }
       }
     }
-    return bytes;
+    return { bytes, newestMs };
+  }
+
+  /** The change time of a path; `now` when it is gone. */
+  private _mtimeOf(file: string, now: number): number {
+    try {
+      return fs.lstatSync(file).mtimeMs;
+    } catch {
+      return now;
+    }
   }
 }
 

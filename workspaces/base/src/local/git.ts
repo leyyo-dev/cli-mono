@@ -1,5 +1,6 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, logger } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 import {
   changedPackages,
@@ -30,6 +31,59 @@ export type GuardProblemKind = 'not-raised' | 'stray' | 'invalid' | 'reset';
 
 /** The environment variable `leyyo reset` sets for its commit: the version it set. */
 export const RESET_ENV = 'LEYYO_RESET';
+
+/**
+ * The file in the git folder where `leyyo reset` leaves the version of its commit, for that one
+ * commit: the guard counts `LEYYO_RESET` only when this file holds the same version, and removes
+ * it as it reads it. So a `LEYYO_RESET` left exported in a shell never makes a later commit a
+ * reset.
+ */
+export const RESET_FILE = 'leyyo-reset';
+
+const log = logger.named('leyyo.cli.Guard');
+
+/** The path of `RESET_FILE` in the git folder of `root`; `undefined` outside a repository. */
+export function resetFileOf(shell: Shell, root: string): string | undefined {
+  const dir = tryGit(shell, root, 'rev-parse', '--git-dir');
+  return dir === undefined || dir.trim() === ''
+    ? undefined
+    : path.resolve(root, dir.trim(), RESET_FILE);
+}
+
+/**
+ * The reset of the commit being made: the version of `LEYYO_RESET` when `leyyo reset` left the
+ * same version in `RESET_FILE`, `undefined` otherwise. The file is removed as it is read, so it
+ * serves one commit; a `LEYYO_RESET` without it is ignored with a warning.
+ */
+export function takeReset(
+  shell: Shell,
+  root: string,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
+): string | undefined {
+  const given = env[RESET_ENV] ?? '';
+  const file = resetFileOf(shell, root);
+  let token = '';
+  if (file !== undefined) {
+    try {
+      token = fs.readFileSync(file, 'utf8').trim();
+      fs.rmSync(file, { force: true });
+    } catch {
+      // No reset is running.
+    }
+  }
+  if (given === '') {
+    return undefined;
+  }
+  if (token !== given) {
+    log.warn(`${RESET_ENV} is set, but no leyyo reset makes this commit; it is ignored`, {
+      reset: given,
+      hint: `Only leyyo reset sets ${RESET_ENV}, for its own commit; one left in the shell would let any commit pass as a reset.`,
+      fix: `unset ${RESET_ENV}`,
+    });
+    return undefined;
+  }
+  return given;
+}
 
 /** A version file whose version does not fit what changed. */
 export interface GuardProblem {
@@ -209,14 +263,14 @@ function packageAt(
 
 /**
  * Stops a commit whose versions do not fit what changed; the pre-commit hook runs it. `reset`
- * (`LEYYO_RESET`, set by `leyyo reset` for its own commit) takes a fresh start of every package
- * at one version instead.
+ * (`takeReset`: `LEYYO_RESET` with the token `leyyo reset` leaves for its own commit) takes a
+ * fresh start of every package at one version instead.
  * @throws {DeveloperError} `leyyo.cli.guard.version` with the problems.
  */
 export function guard(
   shell: Shell,
   root: string,
-  reset: string | undefined = process.env[RESET_ENV],
+  reset: string | undefined = takeReset(shell, root),
 ): void {
   const problems = guardProblems(shell, root, true, reset);
   if (problems.length > 0) {

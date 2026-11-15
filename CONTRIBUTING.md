@@ -57,4 +57,7 @@ each package it changes and leaves the others as they are. Stage the files (`git
 pre-commit hook (`leyyo guard`) refuses a commit that leaves a changed package at its version in
 `HEAD` or moves the version of a package that did not change. The one exception is `leyyo reset <x.y.z>`: a
 fresh start of every package at one version, which commits only the versions and ranges it sets
-and which the hook takes through `LEYYO_RESET`.
+and which the hook takes through `LEYYO_RESET`, only together with the one-shot token
+`.git/leyyo-reset` that `leyyo reset` writes for its own commit (the hook removes it as it reads
+it), so a `LEYYO_RESET` left exported in a shell never makes a later commit a reset. Workspaces
+may be listed as globs (`packages/*`); an excluding entry (`!packages/x`) is refused.

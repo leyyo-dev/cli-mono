@@ -3,7 +3,15 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DeveloperError, logger } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
-import { cleanCheck, diffPaths, guardProblems, linesOf, RESET_ENV, tryGit } from './git.ts';
+import {
+  cleanCheck,
+  diffPaths,
+  guardProblems,
+  linesOf,
+  RESET_ENV,
+  resetFileOf,
+  tryGit,
+} from './git.ts';
 import { minify } from './minify.ts';
 import {
   bump,
@@ -275,7 +283,18 @@ export function resetCommit(
     }
     const files = hasLock ? [...new Set([...result.files, 'package-lock.json'])] : result.files;
     shell.run('git', ['add', '--', ...files], root);
-    shell.run('git', ['commit', '-m', message], root, { ...process.env, [RESET_ENV]: version });
+    // The token of this one commit: the guard takes LEYYO_RESET only with it, and removes it.
+    const token = resetFileOf(shell, root);
+    if (token !== undefined) {
+      fs.writeFileSync(token, version);
+    }
+    try {
+      shell.run('git', ['commit', '-m', message], root, { ...process.env, [RESET_ENV]: version });
+    } finally {
+      if (token !== undefined) {
+        fs.rmSync(token, { force: true });
+      }
+    }
   });
   return { moved };
 }

@@ -31,7 +31,9 @@ import {
   publish,
   reset,
   resetCommit,
+  resetFileOf,
   satisfies,
+  takeReset,
   versionFiles,
   writeBanners,
   type Shell,
@@ -658,6 +660,87 @@ describe('[3.2] commit and guard', () => {
     assert.equal(lockless.code, 'leyyo.cli.reset.lock');
     assert.equal(read(path.join(root, 'workspaces/a/package.json')).version, '2.0.0');
     assert.equal(git(root, 'status', '--porcelain'), '');
+  });
+  test('[3.2.10] LEYYO_RESET counts only with the token of a running reset, once; one left in the shell is ignored', () => {
+    const root = makeRepo('4.1.7');
+    const token = resetFileOf(nodeShell, root);
+    assert.equal(token, path.join(root, '.git', 'leyyo-reset'));
+    const lines = logger.$testCapture();
+    // Exported once in the shell: ignored, with a warning.
+    assert.equal(takeReset(nodeShell, root, { LEYYO_RESET: '2.0.0' }), undefined);
+    assert.ok(lines.some((l) => l.level === 'warn' && l.message.startsWith('LEYYO_RESET is set')));
+    reset(root, '2.0.0');
+    git(root, 'add', '-A');
+    const problemsOf = (): unknown =>
+      (
+        testTool.errorOf(() => {
+          guard(nodeShell, root, takeReset(nodeShell, root, { LEYYO_RESET: '2.0.0' }));
+        }) as DeveloperError | undefined
+      )?.params['problems'];
+    assert.notEqual(problemsOf(), undefined);
+    // The token of leyyo reset: taken once, then gone.
+    write(token, '2.0.0');
+    assert.equal(problemsOf(), undefined);
+    assert.equal(fs.existsSync(token), false);
+    assert.notEqual(problemsOf(), undefined);
+    // Another version than the token's is no reset either.
+    write(token, '2.0.1');
+    assert.equal(takeReset(nodeShell, root, { LEYYO_RESET: '2.0.0' }), undefined);
+    assert.equal(takeReset(nodeShell, root, {}), undefined);
+    git(root, 'reset', '-q', '--hard');
+    // resetCommit leaves the token for its own commit only: the hook sees it, nothing stays.
+    const hook = path.join(root, '.git/hooks/pre-commit');
+    write(hook, '#!/bin/sh\ncat .git/leyyo-reset > .git/seen\n');
+    fs.chmodSync(hook, 0o755);
+    resetCommit(npmFake(), root, '2.0.0');
+    assert.equal(fs.readFileSync(path.join(root, '.git/seen'), 'utf8'), '2.0.0');
+    assert.equal(fs.existsSync(token), false);
+  });
+
+  test('[3.2.11] workspaces given as a glob are expanded; an excluding entry is refused', () => {
+    const root = testKit.tempFolder({}).path;
+    write(path.join(root, 'package.json'), {
+      name: '@leyyo/glob-mono',
+      private: true,
+      keywords: ['x-monorepo'],
+      workspaces: ['packages/*', 'tools/cli/'],
+    });
+    for (const dir of ['packages/b', 'packages/a', 'tools/cli']) {
+      write(path.join(root, dir, 'package.json'), {
+        name: `@leyyo/${path.basename(dir)}`,
+        version: '1.0.0',
+      });
+    }
+    fs.mkdirSync(path.join(root, 'packages/no-package'));
+    testMatch.same(versionFiles(root), [
+      'packages/a/package.json',
+      'packages/b/package.json',
+      'tools/cli/package.json',
+    ]);
+    testMatch.same(
+      reset(root, '2.0.0').moved.map((m) => m.file),
+      ['packages/a/package.json', 'packages/b/package.json', 'tools/cli/package.json'],
+    );
+    write(path.join(root, 'package.json'), {
+      name: '@leyyo/glob-mono',
+      keywords: ['x-monorepo'],
+      workspaces: ['packages/*', '!packages/b'],
+    });
+    assert.equal(
+      testTool.codeOf(() => versionFiles(root)),
+      'leyyo.cli.version.workspace-negation',
+    );
+  });
+
+  test('[3.2.12] a reset refuses a version file it cannot read instead of leaving its package behind', () => {
+    const root = makeRepo('4.1.7');
+    write(path.join(root, 'workspaces/b/package.json'), '{ "name": "@leyyo/demo-b", <<<<<<< HEAD');
+    assert.equal(
+      testTool.codeOf(() => reset(root, '2.0.0')),
+      'leyyo.cli.version.unreadable',
+    );
+    // Nothing was written.
+    assert.equal(read(path.join(root, 'workspaces/a/package.json')).version, '4.1.7');
   });
 });
 

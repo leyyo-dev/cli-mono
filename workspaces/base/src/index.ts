@@ -40,6 +40,9 @@ export {
   guard,
   guardProblems,
   RESET_ENV,
+  RESET_FILE,
+  resetFileOf,
+  takeReset,
   type GuardProblem,
   type GuardProblemKind,
 } from './local/git.ts';
