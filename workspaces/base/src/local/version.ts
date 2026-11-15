@@ -224,7 +224,8 @@ const RANGE_KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as c
  * whose range a raised version leaves gets the range `^<new>` and is raised too (the build
  * number; a major of a peer gives a major), and so on. package-lock.json follows.
  * @throws {DeveloperError} `leyyo.cli.version.none` without a version,
- * `leyyo.cli.version.invalid` for one that is no semver.
+ * `leyyo.cli.version.invalid` for one that is no semver, `leyyo.cli.version.broken-lock` for a
+ * package-lock.json that is no JSON.
  */
 export function bump(root: string, step: BumpStep = 'build', only?: readonly string[]): BumpResult {
   const all = versionFiles(root);
@@ -296,6 +297,7 @@ export function bump(root: string, step: BumpStep = 'build', only?: readonly str
 /**
  * Writes the versions and ranges of the given package.json files into the entries of
  * package-lock.json, when it exists; answers the files with package-lock.json added.
+ * @throws {DeveloperError} `leyyo.cli.version.broken-lock` for a lock that is no JSON.
  */
 function syncLock(
   root: string,
@@ -306,9 +308,20 @@ function syncLock(
   if (files.length === 0 || !fs.existsSync(lockFile)) {
     return [...files];
   }
-  const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as {
-    packages?: Record<string, Record<string, unknown>>;
-  };
+  let lock: { packages?: Record<string, Record<string, unknown>> };
+  try {
+    lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as typeof lock;
+  } catch (e) {
+    throw new DeveloperError(
+      'leyyo.cli.version.broken-lock',
+      `package-lock.json of ${root} cannot be read: ${e instanceof Error ? e.message : String(e)}`,
+      {
+        root,
+        hint: 'The versions and ranges are written into package-lock.json too, so the lock must be JSON; a merge left conflict markers in it, or it was cut off.',
+        fix: 'Resolve the conflict of package-lock.json or write it again (npm install --package-lock-only), then run the command again.',
+      },
+    );
+  }
   for (const file of files) {
     const dir = path.posix.dirname(file);
     const entry = lock.packages?.[dir === '.' ? '' : dir];
@@ -349,7 +362,8 @@ export interface ResetResult {
  * versioning on its own (leyyo rule `mon.8.1`): a fresh start of every package at one version,
  * which the pre-commit hook takes only from `leyyo reset`.
  * @throws {DeveloperError} `leyyo.cli.version.invalid` for a version that is no semver,
- * `leyyo.cli.version.none` without a version file.
+ * `leyyo.cli.version.none` without a version file, `leyyo.cli.version.broken-lock` for a
+ * package-lock.json that is no JSON.
  */
 export function reset(root: string, version: string): ResetResult {
   if (parseSemver(version) === undefined) {

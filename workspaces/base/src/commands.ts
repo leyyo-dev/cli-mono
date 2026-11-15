@@ -336,10 +336,13 @@ const ONE: Readonly<Record<string, Command>> = {
     run: (ctx, parsed) => {
       const version = parsed.words[0] ?? '';
       const message = parsed.message?.trim();
-      const result =
-        message === undefined || message === ''
-          ? resetCommit(ctx.shell, ctx.root, version)
-          : resetCommit(ctx.shell, ctx.root, version, message);
+      const result = resetCommit(
+        ctx.shell,
+        ctx.root,
+        version,
+        message === undefined || message === '' ? undefined : message,
+        ctx.registries,
+      );
       log.info('versions reset', {
         version,
         moved: result.moved.map((r) => `${r.name ?? r.file}@${r.from}`),

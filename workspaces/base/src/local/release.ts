@@ -7,6 +7,8 @@ import { cleanCheck, diffPaths, guardProblems, linesOf, RESET_ENV, tryGit } from
 import { minify } from './minify.ts';
 import {
   bump,
+  compareSemver,
+  parseSemver,
   readPackage,
   reset,
   versionFiles,
@@ -21,6 +23,9 @@ export const DEFAULT_REGISTRIES: Readonly<Record<string, string>> = {
   verdaccio: 'http://localhost:4873',
   npm: 'https://registry.npmjs.org',
 };
+
+/** How long a registry may take to tell the versions of a package before a reset: 30 seconds. */
+const REGISTRY_TIMEOUT_MS = 30_000;
 
 /** The keywords of the published component types (leyyo rule `key`). */
 const COMPONENT_TYPES = ['x-be-component', 'x-nj-component', 'x-ng-component', 'x-js-component'];
@@ -72,11 +77,14 @@ export function assertStaged(shell: Shell, root: string, files: readonly string[
  * (`leyyo bump`, or raised by hand) is staged with it. Packages version on their own: a package
  * whose staged changes leave its version not above HEAD gets its build number raised (and the
  * packages of the project whose ranges that leaves, `bump`), staged with package-lock.json,
- * unless a version file has another unstaged change. A failed commit (the hook) restores the
- * files it wrote. The files left out are answered.
+ * unless a version file has another unstaged change. Raising, staging and committing are one
+ * step: when any of them fails (a lock that is no JSON, a file that cannot be written, a held
+ * `index.lock`, the hook), the files it wrote and the index are put back as they were. The files
+ * left out are answered.
  * @throws {DeveloperError} `leyyo.cli.commit.nothing`, `leyyo.cli.commit.no-message`,
  * `leyyo.cli.commit.unstaged`, `leyyo.cli.commit.versions` (an unchanged package with another
- * version, a version that is no semver).
+ * version, a version that is no semver), `leyyo.cli.version.broken-lock`,
+ * `leyyo.cli.commit.failed` (the cause in `$causes`).
  */
 export function commit(shell: Shell, root: string, message: string): CommitResult {
   if (message.trim() === '') {
@@ -112,32 +120,93 @@ export function commit(shell: Shell, root: string, message: string): CommitResul
     );
   }
   let raised: string[] = [];
-  const written = new Map<string, string>();
   const toRaise = problems.map((p) => p.file);
   if (toRaise.length > 0) {
     assertStaged(shell, root, versioned);
-    for (const file of versioned) {
-      written.set(file, fs.readFileSync(path.join(root, file), 'utf8'));
+  }
+  // The version files were staged as they are on disk (`assertStaged`), so writing them back and
+  // staging them again restores the index too.
+  inStep(shell, root, toRaise.length > 0 ? versioned : [], 'commit', () => {
+    if (toRaise.length > 0) {
+      const result = bump(root, 'build', toRaise);
+      raised = result.raised.map((r) => `${r.name ?? r.file}@${r.to}`);
+      shell.run('git', ['add', '--', ...result.files], root);
+      log.info('version raised', { raised });
     }
-    const result = bump(root, 'build', toRaise);
-    raised = result.raised.map((r) => `${r.name ?? r.file}@${r.to}`);
-    shell.run('git', ['add', '--', ...result.files], root);
-    log.info('version raised', { raised });
+    shell.run('git', ['commit', '-m', message], root);
+  });
+  return { raised, left: changedOf(shell, root) };
+}
+
+/**
+ * Runs the writing part of `commit` or `reset` as one step: `work` writes `files`, stages and
+ * commits them. When it fails, every one of `files` is written back as it was before and staged
+ * again, which puts the index back too (the callers make sure the index held them as they were
+ * on disk). A `DeveloperError` of `work` is thrown as it is; any other failure as
+ * `leyyo.cli.{command}.failed` with its cause, so the developer reads a hint, not a stack.
+ * @throws {DeveloperError} what `work` throws, `leyyo.cli.commit.failed`, `leyyo.cli.reset.failed`.
+ */
+function inStep(
+  shell: Shell,
+  root: string,
+  files: readonly string[],
+  command: 'commit' | 'reset',
+  work: () => void,
+): void {
+  const before = new Map<string, string>();
+  for (const file of files) {
+    before.set(file, fs.readFileSync(path.join(root, file), 'utf8'));
   }
   try {
-    shell.run('git', ['commit', '-m', message], root);
+    work();
   } catch (e) {
-    // The files were staged as they were on disk, so writing them back and staging them again
-    // restores the index too.
-    for (const [file, text] of written) {
-      fs.writeFileSync(path.join(root, file), text);
+    const isRestored = restore(shell, root, before);
+    if (e instanceof DeveloperError) {
+      throw e;
     }
-    if (written.size > 0) {
-      shell.run('git', ['add', '--', ...written.keys()], root);
+    const cause = e instanceof Error ? e.message : String(e);
+    const failed = new DeveloperError(
+      `leyyo.cli.${command}.failed`,
+      `leyyo ${command} failed; nothing was committed: ${cause}`,
+      {
+        root,
+        cause,
+        isRestored,
+        hint: isRestored
+          ? `leyyo ${command} writes the versions, stages them and commits them as one step; a step failed, so the files it wrote and the index were put back as they were.`
+          : `leyyo ${command} failed, and the files it wrote were written back, but the index could not be put back (see the log).`,
+        fix: isRestored
+          ? 'Read the cause: a held .git/index.lock (another git, an IDE; remove the lock once nothing runs), a pre-commit hook that refused (its output is above), a file that cannot be written. Fix it and run the command again.'
+          : `Put the index back by hand (git reset -q -- ${[...before.keys()].join(' ')}), fix the cause and run the command again.`,
+      },
+    );
+    if (e instanceof Error) {
+      failed.$causes.push(e);
     }
-    throw e;
+    throw failed;
   }
-  return { raised, left: changedOf(shell, root) };
+}
+
+/**
+ * Writes the files back as they were and stages them again; answers whether the index was put
+ * back too. A failure to stage is logged, never thrown, so the first failure stays the one told.
+ */
+function restore(shell: Shell, root: string, before: ReadonlyMap<string, string>): boolean {
+  for (const [file, text] of before) {
+    fs.writeFileSync(path.join(root, file), text);
+  }
+  if (before.size === 0) {
+    return true;
+  }
+  try {
+    shell.run('git', ['add', '--', ...before.keys()], root);
+    return true;
+  } catch (e) {
+    log.error('the files were written back, but the index could not be put back', e, {
+      files: [...before.keys()],
+    });
+    return false;
+  }
 }
 
 /** What `resetCommit` did. */
@@ -150,15 +219,26 @@ export interface ResetCommitResult {
  * Sets every package of the project to `version` (`reset` of the versions) and commits only that,
  * with `LEYYO_RESET` in the environment of git, so the pre-commit hook takes this one commit as a
  * fresh start; nothing may be staged before and no package.json or package-lock.json may have a
- * change. A failed commit restores the files it wrote.
+ * change.
+ *
+ * A registry that has a version of a package of the project at or above `version` in its major
+ * refuses the reset: `^<version>` would resolve to that old build, and `leyyo publish` would skip
+ * `<version>` as published (`registries`, the defaults when left out; a registry that does not
+ * answer is not checked). With package-lock.json, `npm install --package-lock-only` writes the
+ * lock again after the versions, so every entry (also the packages of the scope from the
+ * registry) fits the new ranges and `npm ci` takes the commit; the registry must have the
+ * packages of the scope at `version` then. Writing, the lock, staging and committing are one
+ * step: when any of them fails, the files and the index are put back as they were.
  * @throws {DeveloperError} `leyyo.cli.reset.dirty`, `leyyo.cli.version.invalid`,
- * `leyyo.cli.version.none`.
+ * `leyyo.cli.version.none`, `leyyo.cli.version.broken-lock`, `leyyo.cli.reset.published`,
+ * `leyyo.cli.reset.lock`, `leyyo.cli.reset.failed` (the cause in `$causes`).
  */
 export function resetCommit(
   shell: Shell,
   root: string,
   version: string,
   message = `Reset every version to ${version}`,
+  registries: Readonly<Record<string, string>> = DEFAULT_REGISTRIES,
 ): ResetCommitResult {
   const versioned = ['package.json', ...versionFiles(root)];
   if (fs.existsSync(path.join(root, 'package-lock.json'))) {
@@ -177,25 +257,131 @@ export function resetCommit(
       },
     );
   }
-  const written = new Map<string, string>();
-  for (const file of versioned) {
-    written.set(file, fs.readFileSync(path.join(root, file), 'utf8'));
+  if (parseSemver(version) !== undefined) {
+    refusePublished(shell, root, version, registries);
   }
-  const result = reset(root, version);
-  if (result.files.length === 0) {
-    return { moved: [] };
-  }
-  shell.run('git', ['add', '--', ...result.files], root);
-  try {
-    shell.run('git', ['commit', '-m', message], root, { ...process.env, [RESET_ENV]: version });
-  } catch (e) {
-    for (const [file, text] of written) {
-      fs.writeFileSync(path.join(root, file), text);
+  const hasLock = versioned.includes('package-lock.json');
+  let moved: readonly RaisedVersion[] = [];
+  // Nothing was staged and the files equal HEAD (`dirty` above), so staging them as they were
+  // puts the index back.
+  inStep(shell, root, versioned, 'reset', () => {
+    const result = reset(root, version);
+    moved = result.moved;
+    if (result.files.length === 0) {
+      return;
     }
-    shell.run('git', ['reset', '-q', '--', ...written.keys()], root);
-    throw e;
+    if (hasLock) {
+      refreshLock(shell, root, version);
+    }
+    const files = hasLock ? [...new Set([...result.files, 'package-lock.json'])] : result.files;
+    shell.run('git', ['add', '--', ...files], root);
+    shell.run('git', ['commit', '-m', message], root, { ...process.env, [RESET_ENV]: version });
+  });
+  return { moved };
+}
+
+/**
+ * Writes package-lock.json again from the reset package.json files, without installing: the
+ * entries of the packages of the scope from the registry move to the new ranges too.
+ * @throws {DeveloperError} `leyyo.cli.reset.lock`.
+ */
+function refreshLock(shell: Shell, root: string, version: string): void {
+  try {
+    shell.run(
+      'npm',
+      ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'],
+      root,
+    );
+  } catch (e) {
+    const failed = new DeveloperError(
+      'leyyo.cli.reset.lock',
+      `package-lock.json of ${root} could not follow the reset to ${version}`,
+      {
+        root,
+        version,
+        cause: e instanceof Error ? e.message : String(e),
+        hint: `A reset commits the lock with the versions, so npm ci takes the commit; npm install --package-lock-only resolves every ^${version} range of the scope, so the registry must answer and have those packages at ${version}. Nothing was changed.`,
+        fix: `Publish the repositories this one depends on at ${version} first (leyyo publish there, in the order of their dependencies), make sure the registry of .npmrc answers, then run leyyo reset ${version} again.`,
+      },
+    );
+    if (e instanceof Error) {
+      failed.$causes.push(e);
+    }
+    throw failed;
   }
-  return { moved: result.moved };
+}
+
+/**
+ * Refuses a reset to `version` when a registry has a version of a package of the project at or
+ * above it in the same major: `^<version>` would resolve to that build, and `leyyo publish` would
+ * take `<version>` as published if it is there. A registry that does not answer (or does not know
+ * the package) is not counted. Only the project's own packages are asked: the packages of the
+ * scope from other repositories rightly have newer builds once they were reset and published.
+ * @throws {DeveloperError} `leyyo.cli.reset.published`.
+ */
+function refusePublished(
+  shell: Shell,
+  root: string,
+  version: string,
+  registries: Readonly<Record<string, string>>,
+): void {
+  const major = parseSemver(version)?.numbers[0];
+  const names = new Set<string>();
+  for (const file of versionFiles(root)) {
+    const name = readPackage(path.join(root, file))?.name;
+    if (name !== undefined) {
+      names.add(name);
+    }
+  }
+  const found: string[] = [];
+  for (const name of names) {
+    for (const [key, url] of Object.entries(registries)) {
+      for (const published of versionsOf(shell, root, name, url)) {
+        if (
+          parseSemver(published)?.numbers[0] === major &&
+          compareSemver(published, version) >= 0
+        ) {
+          found.push(`${name}@${published} (${key})`);
+        }
+      }
+    }
+  }
+  if (found.length > 0) {
+    throw new DeveloperError(
+      'leyyo.cli.reset.published',
+      `The registry already has these versions at or above ${version}: ${found.join(', ')}`,
+      {
+        root,
+        version,
+        found,
+        hint: `After a reset to ${version} the ranges are ^${version}; npm would resolve them to these older builds, and leyyo publish would skip ${version} where it is published already. Nothing was changed.`,
+        fix: `Reset to a version above every one of that major on the registries (e.g. the next minor or major), or remove those versions from the registry first (npm unpublish <name>@<version> on Verdaccio).`,
+      },
+    );
+  }
+}
+
+/** The versions of a package on a registry; none when it does not answer or know the package. */
+function versionsOf(shell: Shell, root: string, name: string, url: string): string[] {
+  let output: string;
+  try {
+    output = shell.capture(
+      'npm',
+      ['view', name, 'versions', '--json', '--registry', url, '--loglevel', 'error'],
+      root,
+      REGISTRY_TIMEOUT_MS,
+    );
+  } catch {
+    return [];
+  }
+  try {
+    const versions: unknown = JSON.parse(output === '' ? '[]' : output);
+    // One version comes as a string, several as an array.
+    const list: unknown[] = Array.isArray(versions) ? versions : [versions];
+    return list.filter((v): v is string => typeof v === 'string');
+  } catch {
+    return [];
+  }
 }
 
 /** Whether the only unstaged change of a version file is its version (and the lock's entries). */

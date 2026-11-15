@@ -34,6 +34,7 @@ import {
   satisfies,
   versionFiles,
   writeBanners,
+  type Shell,
 } from '@leyyo/cli';
 import { FakeShell, makeCluster } from './fixture.ts';
 
@@ -75,6 +76,40 @@ function makeRepo(version = '1.2.3'): string {
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'first');
   return root;
+}
+
+/**
+ * The shell of the process for git; npm is answered here, never run: `npm view <name> versions`
+ * from `views` (by name; a missing name is not known to the registry) and `npm install` by
+ * `onInstall`. Every npm command is kept in `npm`.
+ */
+function npmFake(
+  views: Readonly<Record<string, readonly string[]>> = {},
+  onInstall: (cwd: string) => void = () => undefined,
+): Shell & { readonly npm: string[] } {
+  const npm: string[] = [];
+  return {
+    npm,
+    capture(command, args, cwd, timeoutMs) {
+      if (command !== 'npm') {
+        return nodeShell.capture(command, args, cwd, timeoutMs);
+      }
+      npm.push(args.join(' '));
+      const versions = args[0] === 'view' ? views[args[1] ?? ''] : undefined;
+      if (versions === undefined) {
+        throw new RangeError('E404');
+      }
+      return JSON.stringify(versions);
+    },
+    run(command, args, cwd, env, timeoutMs) {
+      if (command !== 'npm') {
+        nodeShell.run(command, args, cwd, env, timeoutMs);
+        return;
+      }
+      npm.push(args.join(' '));
+      onInstall(cwd);
+    },
+  };
 }
 
 describe('[3.1] versions', () => {
@@ -506,7 +541,7 @@ describe('[3.2] commit and guard', () => {
       'leyyo.cli.reset.dirty',
     );
     git(root, 'reset', '-q', '--', 'workspaces/a/x.txt');
-    const result = resetCommit(nodeShell, root, '2.0.0');
+    const result = resetCommit(npmFake(), root, '2.0.0');
     testMatch.same(
       result.moved.map((m) => `${m.name ?? m.file}@${m.from}>${m.to}`),
       ['@leyyo/demo-a@4.1.7>2.0.0', '@leyyo/demo-b@4.1.7>2.0.0'],
@@ -522,9 +557,107 @@ describe('[3.2] commit and guard', () => {
       packages: { 'workspaces/a': { version: '2.0.0' }, 'workspaces/b': { version: '2.0.0' } },
     });
     assert.equal(
-      (testTool.errorOf(() => resetCommit(nodeShell, root, 'two')) as DeveloperError).code,
+      (testTool.errorOf(() => resetCommit(npmFake(), root, 'two')) as DeveloperError).code,
       'leyyo.cli.version.invalid',
     );
+  });
+
+  test('[3.2.8] a reset or a commit that fails midway puts the files and the index back and fails as a DeveloperError', () => {
+    const root = makeRepo('4.1.7');
+    const aFile = path.join(root, 'workspaces/a/package.json');
+    const lockFile = path.join(root, 'package-lock.json');
+    const lockText = fs.readFileSync(lockFile, 'utf8');
+    // A git add that fails (another git holds the index) after the versions were written.
+    fs.writeFileSync(path.join(root, '.git/index.lock'), '');
+    const failed = testTool.errorOf(() => resetCommit(npmFake(), root, '2.0.0')) as DeveloperError;
+    assert.equal(failed.code, 'leyyo.cli.reset.failed');
+    assert.equal(typeof failed.params['hint'], 'string');
+    assert.equal(failed.$causes[0]?.name, 'CliCommandError');
+    fs.rmSync(path.join(root, '.git/index.lock'));
+    assert.equal(read(aFile).version, '4.1.7');
+    assert.equal(fs.readFileSync(lockFile, 'utf8'), lockText);
+    assert.equal(git(root, 'status', '--porcelain'), '');
+    // A lock that is no JSON (a merge left its markers) stops the reset before anything is kept.
+    fs.writeFileSync(lockFile, '<<<<<<< HEAD\n{}\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'conflict');
+    assert.equal(
+      (testTool.errorOf(() => resetCommit(npmFake(), root, '2.0.0')) as DeveloperError).code,
+      'leyyo.cli.version.broken-lock',
+    );
+    assert.equal(read(aFile).version, '4.1.7');
+    assert.equal(git(root, 'status', '--porcelain'), '');
+    // commit: a change that needs its version raised, and a lock that is no JSON.
+    write(path.join(root, 'workspaces/a/x.txt'), 'x');
+    git(root, 'add', 'workspaces/a/x.txt');
+    assert.equal(
+      (testTool.errorOf(() => commit(nodeShell, root, 'mine')) as DeveloperError).code,
+      'leyyo.cli.version.broken-lock',
+    );
+    assert.equal(read(aFile).version, '4.1.7');
+    assert.equal(git(root, 'diff', '--cached', '--name-only'), 'workspaces/a/x.txt');
+    assert.equal(git(root, 'diff', '--name-only'), '');
+    // commit: the hook refuses after the version was raised and staged.
+    write(lockFile, { packages: { '': {}, 'workspaces/a': { version: '4.1.7' } } });
+    git(root, 'add', 'package-lock.json');
+    write(path.join(root, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n');
+    fs.chmodSync(path.join(root, '.git/hooks/pre-commit'), 0o755);
+    const refused = testTool.errorOf(() => commit(nodeShell, root, 'refused')) as DeveloperError;
+    assert.equal(refused.code, 'leyyo.cli.commit.failed');
+    assert.equal(read(aFile).version, '4.1.7');
+    assert.equal(
+      git(root, 'diff', '--cached', '--name-only'),
+      'package-lock.json\nworkspaces/a/x.txt',
+    );
+    assert.equal(git(root, 'log', '-1', '--format=%s'), 'conflict');
+  });
+
+  test('[3.2.9] a reset refuses a version a registry has at or above; it writes the lock again and commits it', () => {
+    const root = makeRepo('4.1.7');
+    const registries = { verdaccio: 'http://verdaccio.test', npm: 'http://npm.test' };
+    // An old 2.x line on one registry: ^2.0.0 would resolve to it.
+    const old = npmFake({ '@leyyo/demo-b': ['1.0.0', '2.0.0-beta.1', '2.3.1', '4.1.7'] });
+    const refused = testTool.errorOf(() =>
+      resetCommit(old, root, '2.0.0', undefined, registries),
+    ) as DeveloperError;
+    assert.equal(refused.code, 'leyyo.cli.reset.published');
+    testMatch.same(refused.params['found'], [
+      '@leyyo/demo-b@2.3.1 (verdaccio)',
+      '@leyyo/demo-b@2.3.1 (npm)',
+    ]);
+    assert.equal(git(root, 'status', '--porcelain'), '');
+    assert.ok(old.npm.every((c) => c.startsWith('view ')));
+    // Below the target, or in another major, is fine; the lock is written again and committed.
+    const lockFile = path.join(root, 'package-lock.json');
+    const fine = npmFake({ '@leyyo/demo-a': ['1.9.0', '3.0.0'] }, () => {
+      const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as Record<string, unknown>;
+      write(lockFile, { ...lock, lockfileVersion: 3 });
+    });
+    resetCommit(fine, root, '2.0.0', undefined, registries);
+    assert.ok(
+      fine.npm.includes('install --package-lock-only --ignore-scripts --no-audit --no-fund'),
+    );
+    testMatch.like(JSON.parse(git(root, 'show', 'HEAD:package-lock.json')), {
+      lockfileVersion: 3,
+      packages: { 'workspaces/a': { version: '2.0.0' } },
+    });
+    assert.equal(git(root, 'status', '--porcelain'), '');
+    // A lock that cannot follow (the registry lacks the scope at the version) changes nothing.
+    const failing: Shell = {
+      capture: (command, args, cwd, timeoutMs) => fine.capture(command, args, cwd, timeoutMs),
+      run: (command, args, cwd, env, timeoutMs) => {
+        if (command === 'npm') {
+          throw new RangeError('ETARGET');
+        }
+        nodeShell.run(command, args, cwd, env, timeoutMs);
+      },
+    };
+    const lockless = testTool.errorOf(() =>
+      resetCommit(failing, root, '2.1.0', undefined, registries),
+    ) as DeveloperError;
+    assert.equal(lockless.code, 'leyyo.cli.reset.lock');
+    assert.equal(read(path.join(root, 'workspaces/a/package.json')).version, '2.0.0');
+    assert.equal(git(root, 'status', '--porcelain'), '');
   });
 });
 
