@@ -3,9 +3,16 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DeveloperError, logger } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
-import { cleanCheck, diffPaths, guardProblems, linesOf, tryGit } from './git.ts';
+import { cleanCheck, diffPaths, guardProblems, linesOf, RESET_ENV, tryGit } from './git.ts';
 import { minify } from './minify.ts';
-import { bump, readPackage, versionFiles, withoutVersions } from './version.ts';
+import {
+  bump,
+  readPackage,
+  reset,
+  versionFiles,
+  withoutVersions,
+  type RaisedVersion,
+} from './version.ts';
 
 const log = logger.named('leyyo.cli.Release');
 
@@ -131,6 +138,64 @@ export function commit(shell: Shell, root: string, message: string): CommitResul
     throw e;
   }
   return { raised, left: changedOf(shell, root) };
+}
+
+/** What `resetCommit` did. */
+export interface ResetCommitResult {
+  /** The versions moved. */
+  readonly moved: readonly RaisedVersion[];
+}
+
+/**
+ * Sets every package of the project to `version` (`reset` of the versions) and commits only that,
+ * with `LEYYO_RESET` in the environment of git, so the pre-commit hook takes this one commit as a
+ * fresh start; nothing may be staged before and no package.json or package-lock.json may have a
+ * change. A failed commit restores the files it wrote.
+ * @throws {DeveloperError} `leyyo.cli.reset.dirty`, `leyyo.cli.version.invalid`,
+ * `leyyo.cli.version.none`.
+ */
+export function resetCommit(
+  shell: Shell,
+  root: string,
+  version: string,
+  message = `Reset every version to ${version}`,
+): ResetCommitResult {
+  const versioned = ['package.json', ...versionFiles(root)];
+  if (fs.existsSync(path.join(root, 'package-lock.json'))) {
+    versioned.push('package-lock.json');
+  }
+  const dirty = [...stagedOf(shell, root), ...unstagedOf(shell, root, versioned)];
+  if (dirty.length > 0) {
+    throw new DeveloperError(
+      'leyyo.cli.reset.dirty',
+      `Commit or set aside these files before a reset: ${dirty.join(', ')}`,
+      {
+        root,
+        files: dirty,
+        hint: 'A reset commits only the versions and ranges it writes; a staged file or a change of a package.json would go into that commit, maybe the work of another session.',
+        fix: 'Commit the change first (leyyo commit "<message>") or set it aside (git stash push <file>), then run leyyo reset again.',
+      },
+    );
+  }
+  const written = new Map<string, string>();
+  for (const file of versioned) {
+    written.set(file, fs.readFileSync(path.join(root, file), 'utf8'));
+  }
+  const result = reset(root, version);
+  if (result.files.length === 0) {
+    return { moved: [] };
+  }
+  shell.run('git', ['add', '--', ...result.files], root);
+  try {
+    shell.run('git', ['commit', '-m', message], root, { ...process.env, [RESET_ENV]: version });
+  } catch (e) {
+    for (const [file, text] of written) {
+      fs.writeFileSync(path.join(root, file), text);
+    }
+    shell.run('git', ['reset', '-q', '--', ...written.keys()], root);
+    throw e;
+  }
+  return { moved: result.moved };
 }
 
 /** Whether the only unstaged change of a version file is its version (and the lock's entries). */

@@ -55,4 +55,6 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 each package it changes and leaves the others as they are. Stage the files (`git add`), then
 `leyyo commit "<message>"` raises the build number of the changed packages when needed. The
 pre-commit hook (`leyyo guard`) refuses a commit that leaves a changed package at its version in
-`HEAD` or moves the version of a package that did not change.
+`HEAD` or moves the version of a package that did not change. The one exception is `leyyo reset <x.y.z>`: a
+fresh start of every package at one version, which commits only the versions and ranges it sets
+and which the hook takes through `LEYYO_RESET`.

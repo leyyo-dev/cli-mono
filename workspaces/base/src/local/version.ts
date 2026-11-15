@@ -290,36 +290,126 @@ export function bump(root: string, step: BumpStep = 'build', only?: readonly str
   for (const file of written) {
     writeJson(path.join(root, file), jsons.get(file));
   }
-  const files = [...written];
+  return { raised, files: syncLock(root, [...written], jsons) };
+}
+
+/**
+ * Writes the versions and ranges of the given package.json files into the entries of
+ * package-lock.json, when it exists; answers the files with package-lock.json added.
+ */
+function syncLock(
+  root: string,
+  files: readonly string[],
+  jsons: ReadonlyMap<string, Record<string, unknown>>,
+): string[] {
   const lockFile = path.join(root, 'package-lock.json');
-  if (files.length > 0 && fs.existsSync(lockFile)) {
-    const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as {
-      packages?: Record<string, Record<string, unknown>>;
-    };
-    for (const file of files) {
-      const dir = path.posix.dirname(file);
-      const entry = lock.packages?.[dir === '.' ? '' : dir];
-      const json = jsons.get(file);
-      if (entry === undefined || json === undefined) {
-        continue;
-      }
-      if (typeof entry['version'] === 'string') {
-        entry['version'] = json['version'];
-      }
-      for (const kind of RANGE_KINDS) {
-        const ranges = entry[kind] as Record<string, string> | undefined;
-        for (const name of Object.keys(ranges ?? {})) {
-          const next = (json[kind] as Record<string, string> | undefined)?.[name];
-          if (ranges !== undefined && next !== undefined) {
-            ranges[name] = next;
-          }
+  if (files.length === 0 || !fs.existsSync(lockFile)) {
+    return [...files];
+  }
+  const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as {
+    packages?: Record<string, Record<string, unknown>>;
+  };
+  for (const file of files) {
+    const dir = path.posix.dirname(file);
+    const entry = lock.packages?.[dir === '.' ? '' : dir];
+    const json = jsons.get(file);
+    if (entry === undefined || json === undefined) {
+      continue;
+    }
+    if (typeof entry['version'] === 'string' && typeof json['version'] === 'string') {
+      entry['version'] = json['version'];
+    }
+    for (const kind of RANGE_KINDS) {
+      const ranges = entry[kind] as Record<string, string> | undefined;
+      for (const name of Object.keys(ranges ?? {})) {
+        const next = (json[kind] as Record<string, string> | undefined)?.[name];
+        if (ranges !== undefined && next !== undefined) {
+          ranges[name] = next;
         }
       }
     }
-    writeJson(lockFile, lock);
-    files.push('package-lock.json');
   }
-  return { raised, files };
+  writeJson(lockFile, lock);
+  return [...files, 'package-lock.json'];
+}
+
+/** What `reset` wrote. */
+export interface ResetResult {
+  /** The versions moved (`name`, `from`, `to`). */
+  readonly moved: readonly RaisedVersion[];
+  /** Every file written, package-lock.json included. */
+  readonly files: readonly string[];
+}
+
+/**
+ * Sets every package of the project to `version` and every range on a package of its scope (the
+ * scope of the root package's name, `@leyyo`) to `^<version>`, also in the root package.json; a
+ * range that links a package of the repository (`*`, `workspace:`, `file:`, `link:`) stays.
+ * package-lock.json follows; `npm install` resolves the new ranges later. The one exception to
+ * versioning on its own (leyyo rule `mon.8.1`): a fresh start of every package at one version,
+ * which the pre-commit hook takes only from `leyyo reset`.
+ * @throws {DeveloperError} `leyyo.cli.version.invalid` for a version that is no semver,
+ * `leyyo.cli.version.none` without a version file.
+ */
+export function reset(root: string, version: string): ResetResult {
+  if (parseSemver(version) === undefined) {
+    throw invalid(version);
+  }
+  const rootJson = readPackage(path.join(root, 'package.json')) as
+    Record<string, unknown> | undefined;
+  const rootName = typeof rootJson?.['name'] === 'string' ? rootJson['name'] : '';
+  const scope = rootName.startsWith('@') ? `${rootName.split('/')[0] ?? ''}/` : undefined;
+  const jsons = new Map<string, Record<string, unknown>>();
+  for (const file of versionFiles(root)) {
+    const json = readPackage(path.join(root, file)) as Record<string, unknown> | undefined;
+    if (json !== undefined && typeof json['version'] === 'string') {
+      jsons.set(file, json);
+    }
+  }
+  if (jsons.size === 0) {
+    throw new DeveloperError('leyyo.cli.version.none', `No version file in ${root}`, {
+      root,
+      hint: 'The version lives in the root package.json, in every workspace of a monorepo, or in the projects of an Angular library.',
+      fix: 'Add "version": "0.1.0" to those package.json files (in a monorepo, list the workspaces in the root package.json).',
+    });
+  }
+  if (rootJson !== undefined && !jsons.has('package.json')) {
+    jsons.set('package.json', rootJson);
+  }
+  const moved: RaisedVersion[] = [];
+  const written = new Set<string>();
+  for (const [file, json] of jsons) {
+    const from = json['version'];
+    if (typeof from === 'string' && from !== version) {
+      json['version'] = version;
+      written.add(file);
+      const name = typeof json['name'] === 'string' ? json['name'] : undefined;
+      moved.push({ file, name, from, to: version });
+    }
+    if (scope === undefined) {
+      continue;
+    }
+    for (const kind of RANGE_KINDS) {
+      const ranges = json[kind] as Record<string, string> | undefined;
+      for (const [name, range] of Object.entries(ranges ?? {})) {
+        if (
+          ranges === undefined ||
+          !name.startsWith(scope) ||
+          range === '*' ||
+          /^(?:workspace|file|link):/.test(range) ||
+          range === `^${version}`
+        ) {
+          continue;
+        }
+        ranges[name] = `^${version}`;
+        written.add(file);
+      }
+    }
+  }
+  for (const file of written) {
+    writeJson(path.join(root, file), jsons.get(file));
+  }
+  return { moved, files: syncLock(root, [...written], jsons) };
 }
 
 /** A comparator of a range: an operator and a full version. */

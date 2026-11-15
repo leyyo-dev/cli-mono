@@ -26,7 +26,10 @@ export function gitRoot(shell: Shell, pwd: string): string | undefined {
 }
 
 /** What is wrong with a version file about to be committed. */
-export type GuardProblemKind = 'not-raised' | 'stray' | 'invalid';
+export type GuardProblemKind = 'not-raised' | 'stray' | 'invalid' | 'reset';
+
+/** The environment variable `leyyo reset` sets for its commit: the version it set. */
+export const RESET_ENV = 'LEYYO_RESET';
 
 /** A version file whose version does not fit what changed. */
 export interface GuardProblem {
@@ -94,9 +97,16 @@ export function changedVersionFiles(shell: Shell, root: string, isStaged: boolea
  * keeps a version not greater than in HEAD (`not-raised`), a package that did not change has
  * another version (`stray`), a version is no semver (`invalid`). Packages version on their own.
  * `isStaged` reads the index, otherwise the working tree. Nothing is checked for the first commit,
- * a merge or a version file that is new.
+ * a merge or a version file that is new. With `reset` (the version `leyyo reset` set, from
+ * `LEYYO_RESET`) the commit is a fresh start: it is taken when every package is at that version
+ * and only package.json and package-lock.json files are staged, a `reset` problem otherwise.
  */
-export function guardProblems(shell: Shell, root: string, isStaged: boolean): GuardProblem[] {
+export function guardProblems(
+  shell: Shell,
+  root: string,
+  isStaged: boolean,
+  reset?: string,
+): GuardProblem[] {
   if (tryGit(shell, root, 'rev-parse', '--verify', '--quiet', 'HEAD') === undefined) {
     return [];
   }
@@ -107,6 +117,9 @@ export function guardProblems(shell: Shell, root: string, isStaged: boolean): Gu
   const current = isStaged
     ? packageAt(shell, root, '')
     : (file: string): PackageFile | undefined => readPackage(path.join(root, file));
+  if (reset !== undefined && reset !== '') {
+    return resetProblems(shell, root, isStaged, reset, current);
+  }
   const changed = new Set(changedVersionFiles(shell, root, isStaged));
   const problems: GuardProblem[] = [];
   for (const file of versionFiles(root, current)) {
@@ -139,6 +152,45 @@ export function guardProblems(shell: Shell, root: string, isStaged: boolean): Gu
   return problems;
 }
 
+/**
+ * The problems of a reset commit: a version that is not `reset`, a file other than a package.json
+ * or package-lock.json; never a version below HEAD, which is what a reset is for.
+ */
+function resetProblems(
+  shell: Shell,
+  root: string,
+  isStaged: boolean,
+  reset: string,
+  current: (file: string) => PackageFile | undefined,
+): GuardProblem[] {
+  if (parseSemver(reset) === undefined) {
+    return [{ file: RESET_ENV, kind: 'invalid', message: `"${reset}" is not a semver version` }];
+  }
+  const problems: GuardProblem[] = [];
+  for (const file of versionFiles(root, current)) {
+    const version = current(file)?.version;
+    if (typeof version === 'string' && version !== reset) {
+      problems.push({
+        file,
+        kind: 'reset',
+        message: `a reset to ${reset} leaves its version at ${version}`,
+      });
+    }
+  }
+  const files = isStaged ? diffPaths(shell, root, '--cached') : diffPaths(shell, root, 'HEAD');
+  for (const file of files) {
+    const base = path.posix.basename(file);
+    if (base !== 'package.json' && base !== 'package-lock.json') {
+      problems.push({
+        file,
+        kind: 'reset',
+        message: 'a reset commits only package.json and package-lock.json files',
+      });
+    }
+  }
+  return problems;
+}
+
 /** Reads a package.json at a revision (`HEAD`, or `''` for the index). */
 function packageAt(
   shell: Shell,
@@ -156,11 +208,17 @@ function packageAt(
 }
 
 /**
- * Stops a commit whose versions do not fit what changed; the pre-commit hook runs it.
+ * Stops a commit whose versions do not fit what changed; the pre-commit hook runs it. `reset`
+ * (`LEYYO_RESET`, set by `leyyo reset` for its own commit) takes a fresh start of every package
+ * at one version instead.
  * @throws {DeveloperError} `leyyo.cli.guard.version` with the problems.
  */
-export function guard(shell: Shell, root: string): void {
-  const problems = guardProblems(shell, root, true);
+export function guard(
+  shell: Shell,
+  root: string,
+  reset: string | undefined = process.env[RESET_ENV],
+): void {
+  const problems = guardProblems(shell, root, true, reset);
   if (problems.length > 0) {
     throw new DeveloperError(
       'leyyo.cli.guard.version',

@@ -29,6 +29,8 @@ import {
   PRE_COMMIT,
   Project,
   publish,
+  reset,
+  resetCommit,
   satisfies,
   versionFiles,
   writeBanners,
@@ -461,6 +463,68 @@ describe('[3.2] commit and guard', () => {
     assert.equal(error.name, 'CliCommandError');
     assert.ok(error.message.includes('MiB of output'));
     testMatch.like(error.params, { maxBytes: CAPTURE_MAX_BYTES });
+  });
+
+  test('[3.2.7] a reset moves every package and the ranges of its scope to one version; the guard takes it only as a reset', () => {
+    const root = makeRepo('4.1.7');
+    const bFile = path.join(root, 'workspaces/b/package.json');
+    write(bFile, {
+      name: '@leyyo/demo-b',
+      version: '4.1.7',
+      keywords: ['x-be-component', 'x-mr-child'],
+      dependencies: { '@leyyo/demo-a': '*', '@leyyo/core': '^4.1.0', lodash: '^4.0.0' },
+      peerDependencies: { '@leyyo/http': '^4.1.2' },
+    });
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'deps');
+    // The guard: a lowered version is a reset only with LEYYO_RESET at that version, and only
+    // package.json and package-lock.json files.
+    reset(root, '2.0.0');
+    git(root, 'add', '-A');
+    testMatch.same(
+      guardProblems(nodeShell, root, true).map((p) => p.kind),
+      ['stray', 'not-raised'],
+    );
+    testMatch.same(guardProblems(nodeShell, root, true, '2.0.0'), []);
+    testMatch.same(
+      guardProblems(nodeShell, root, true, '2.0.1').map((p) => p.kind),
+      ['reset', 'reset'],
+    );
+    write(path.join(root, 'notes.txt'), 'x');
+    git(root, 'add', '-A');
+    testMatch.same(
+      guardProblems(nodeShell, root, true, '2.0.0').map((p) => p.file),
+      ['notes.txt'],
+    );
+    // A staged new file is gone with a hard reset.
+    git(root, 'reset', '-q', '--hard');
+    // Nothing may be staged before a reset.
+    write(path.join(root, 'workspaces/a/x.txt'), 'x');
+    git(root, 'add', 'workspaces/a/x.txt');
+    assert.equal(
+      (testTool.errorOf(() => resetCommit(nodeShell, root, '2.0.0')) as DeveloperError).code,
+      'leyyo.cli.reset.dirty',
+    );
+    git(root, 'reset', '-q', '--', 'workspaces/a/x.txt');
+    const result = resetCommit(nodeShell, root, '2.0.0');
+    testMatch.same(
+      result.moved.map((m) => `${m.name ?? m.file}@${m.from}>${m.to}`),
+      ['@leyyo/demo-a@4.1.7>2.0.0', '@leyyo/demo-b@4.1.7>2.0.0'],
+    );
+    assert.equal(git(root, 'log', '-1', '--format=%s'), 'Reset every version to 2.0.0');
+    assert.equal(git(root, 'status', '--porcelain'), '?? workspaces/a/x.txt');
+    testMatch.like(JSON.parse(git(root, 'show', 'HEAD:workspaces/b/package.json')), {
+      version: '2.0.0',
+      dependencies: { '@leyyo/demo-a': '*', '@leyyo/core': '^2.0.0', lodash: '^4.0.0' },
+      peerDependencies: { '@leyyo/http': '^2.0.0' },
+    });
+    testMatch.like(JSON.parse(git(root, 'show', 'HEAD:package-lock.json')), {
+      packages: { 'workspaces/a': { version: '2.0.0' }, 'workspaces/b': { version: '2.0.0' } },
+    });
+    assert.equal(
+      (testTool.errorOf(() => resetCommit(nodeShell, root, 'two')) as DeveloperError).code,
+      'leyyo.cli.version.invalid',
+    );
   });
 });
 

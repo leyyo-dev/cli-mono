@@ -39,6 +39,7 @@ export {
   gitRoot,
   guard,
   guardProblems,
+  RESET_ENV,
   type GuardProblem,
   type GuardProblemKind,
 } from './local/git.ts';
@@ -51,9 +52,11 @@ export {
   DEFAULT_REGISTRIES,
   publish,
   publishTargets,
+  resetCommit,
   type CommitResult,
   type PublishLocalOptions,
   type PublishTarget,
+  type ResetCommitResult,
 } from './local/release.ts';
 export {
   bump,
@@ -63,9 +66,11 @@ export {
   leaves,
   nextVersion,
   parseSemver,
+  reset,
   satisfies,
   versionFiles,
   type BumpResult,
   type BumpStep,
   type RaisedVersion,
+  type ResetResult,
 } from './local/version.ts';

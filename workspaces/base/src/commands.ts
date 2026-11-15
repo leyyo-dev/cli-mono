@@ -35,7 +35,7 @@ import {
   type Contribution,
 } from './local/contributions.ts';
 import { start } from './local/start.ts';
-import { commit, DEFAULT_REGISTRIES, publish } from './local/release.ts';
+import { commit, DEFAULT_REGISTRIES, publish, resetCommit } from './local/release.ts';
 import { bump, readPackage, versionFiles } from './local/version.ts';
 import type { Project } from './project.ts';
 import { nodeShell, type Shell } from './shell.ts';
@@ -187,7 +187,7 @@ interface Command {
 export interface Cli {
   /**
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
-   * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `publish`, `minify`,
+   * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `generate` (`g`), `new`, `info`, `update`,
    * `doctor`, `fill`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
@@ -328,6 +328,22 @@ const ONE: Readonly<Record<string, Command>> = {
       if (result.left.length > 0) {
         log.info('not staged, left out', { files: result.left });
       }
+    },
+  },
+  reset: {
+    description:
+      'Sets every package of the project to one version and every range on the packages of its scope to ^<version>, and commits only that; the pre-commit hook takes this one commit: leyyo reset <x.y.z> [-m "<message>"]',
+    run: (ctx, parsed) => {
+      const version = parsed.words[0] ?? '';
+      const message = parsed.message?.trim();
+      const result =
+        message === undefined || message === ''
+          ? resetCommit(ctx.shell, ctx.root, version)
+          : resetCommit(ctx.shell, ctx.root, version, message);
+      log.info('versions reset', {
+        version,
+        moved: result.moved.map((r) => `${r.name ?? r.file}@${r.from}`),
+      });
     },
   },
   publish: {
