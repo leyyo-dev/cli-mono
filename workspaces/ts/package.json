@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-ts",
-  "version": "4.1.58",
+  "version": "2.0.0",
   "description": "TypeScript language service plugin: Leyyo completions, diagnostics and quick fixes in VS Code and IntelliJ, on the engine of @leyyo/cli",
   "keywords": [
     "leyyo",
@@ -52,9 +52,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.220"
+    "@leyyo/core": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.223"
+    "@leyyo/core": "^2.0.0"
   }
 }

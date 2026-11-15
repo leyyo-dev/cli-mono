@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-eslint",
-  "version": "4.1.58",
+  "version": "2.0.0",
   "description": "ESLint plugin of the Leyyo rules, on the checks of @leyyo/cli; the same findings in the editor, in leyyo doctor and in CI",
   "keywords": [
     "leyyo",
@@ -52,9 +52,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.220"
+    "@leyyo/core": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.223"
+    "@leyyo/core": "^2.0.0"
   }
 }
