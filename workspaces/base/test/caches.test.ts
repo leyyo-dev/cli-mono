@@ -6,7 +6,10 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { cacheTool, cli, nodeShell } from '@leyyo/cli';
-import { testTemp } from '../../../vitest.temp.ts';
+import { testKit } from '@leyyo/test';
+
+/** The temp folders of this repository's tests (`vitestKit.useTempRoot` in `vitest.setup.ts`). */
+const testTemp = testKit.tempRoot('cli-mono');
 
 afterEach(() => {
   logger.$testReset();
