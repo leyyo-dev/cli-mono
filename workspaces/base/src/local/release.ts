@@ -7,6 +7,7 @@ import {
   cleanCheck,
   diffPaths,
   guardProblems,
+  headVersions,
   linesOf,
   RESET_ENV,
   resetFileOf,
@@ -136,7 +137,7 @@ export function commit(shell: Shell, root: string, message: string): CommitResul
   // staging them again restores the index too.
   inStep(shell, root, toRaise.length > 0 ? versioned : [], 'commit', () => {
     if (toRaise.length > 0) {
-      const result = bump(root, 'build', toRaise);
+      const result = bump(root, 'build', toRaise, headVersions(shell, root));
       raised = result.raised.map((r) => `${r.name ?? r.file}@${r.to}`);
       shell.run('git', ['add', '--', ...result.files], root);
       log.info('version raised', { raised });

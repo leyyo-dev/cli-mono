@@ -1,9 +1,11 @@
 import './guard.ts';
 import { logger } from '@leyyo/core';
 import { cli } from '@leyyo/cli';
+import { FetchProvider } from '@leyyo/http-fetch';
 
 const log = logger.named('leyyo.cli');
 let isFormatSet = false;
+let isHttpAttached = false;
 
 /**
  * Runs `leyyo` (`one`, the project of the current folder) or `leyyo-all` (`all`, every project
@@ -18,6 +20,12 @@ export async function run(
     // A command line is read by a person: text lines, set once per process.
     logger.setFormat('text');
     isFormatSet = true;
+  }
+  if (!isHttpAttached) {
+    // The engine calls HTTP services (the text server) through HttpClient of @leyyo/http; as the
+    // application, the bin picks its provider: the fetch of Node.js, without a library.
+    FetchProvider.create().attach();
+    isHttpAttached = true;
   }
   const [first] = args;
   if (first === 'help' || first === '--help' || first === '-h') {

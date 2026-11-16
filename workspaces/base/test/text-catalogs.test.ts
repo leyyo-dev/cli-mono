@@ -9,6 +9,7 @@ import { DeveloperError, logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
 import { textCatalogFiles, TextFileVersionError } from '@leyyo/i18n';
 import { cli, CliCommandError, nodeShell } from '@leyyo/cli';
+import { FetchProvider } from '@leyyo/http-fetch';
 import { sendTexts } from '../src/local/texts.ts';
 
 afterEach(() => {
@@ -103,6 +104,8 @@ describe('[11.2] texts send', () => {
   let url = '';
 
   beforeAll(async () => {
+    // As the leyyo bin does: the engine calls the server through HttpClient of @leyyo/http.
+    FetchProvider.create().attach();
     server = http.createServer((req, res) => {
       auth.push(req.headers.authorization);
       const name = decodeURIComponent((req.url ?? '').replace('/leyyo/text-catalogs/', ''));
@@ -231,5 +234,30 @@ describe('[11.2] texts send', () => {
       CliCommandError,
     );
     assert.ok(Date.now() - started < 5_000);
+  });
+
+  test('[11.2.6] an error answer of the server fails the send with its status', async () => {
+    const root = makeRepo();
+    await cli.one(['texts', 'export', '--languages', 'en', '--out', 'out'], root);
+    const broken = http.createServer((_req, res) => {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    await new Promise<void>((resolve) => broken.listen(0, '127.0.0.1', resolve));
+    const address = broken.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    try {
+      await assert.rejects(
+        sendTexts([path.join(root, 'out')], `http://127.0.0.1:${String(port)}`, {}, 2_000),
+        (e: unknown) =>
+          e instanceof CliCommandError && String(e.params['command']).endsWith('(500)'),
+      );
+    } finally {
+      await new Promise<void>((resolve) =>
+        broken.close(() => {
+          resolve();
+        }),
+      );
+    }
   });
 });

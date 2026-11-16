@@ -148,6 +148,7 @@ describe('[3.1] versions', () => {
         { file: 'workspaces/a/package.json', name: '@leyyo/demo-a', from: '1.2.3', to: '1.2.4' },
         { file: 'workspaces/b/package.json', name: '@leyyo/demo-b', from: '1.2.9', to: '1.2.10' },
       ],
+      kept: [],
       files: [...versionFiles(root), 'package-lock.json'],
     });
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')) as {
@@ -309,6 +310,44 @@ describe('[3.1] versions', () => {
       peerDependencies: Record<string, string>;
     };
     testMatch.same(after.peerDependencies, { ...ranges, '@leyyo/f': '^5.0.0' });
+  });
+
+  test('[3.1.8] bump raises a change once, from HEAD, and never lowers a version', async () => {
+    const root = makeRepo('2.0.0');
+    const a = path.join(root, 'workspaces/a/package.json');
+    write(path.join(root, 'workspaces/a/x.txt'), 'x');
+    await cli.one(['bump'], root);
+    assert.equal(read(a).version, '2.0.1');
+    // A second run for the same change raises nothing.
+    await cli.one(['bump'], root);
+    assert.equal(read(a).version, '2.0.1');
+    // A bigger step is taken from HEAD, then kept by a smaller one.
+    await cli.one(['bump', 'minor'], root);
+    assert.equal(read(a).version, '2.1.0');
+    await cli.one(['bump'], root);
+    assert.equal(read(a).version, '2.1.0');
+    // A version below the one in the file is refused, and nothing is written.
+    await assert.rejects(
+      cli.one(['bump', '2.0.0'], root),
+      testMatch.error({ code: 'leyyo.cli.version.lower', params: { version: '2.1.0' } }),
+    );
+    assert.equal(read(a).version, '2.1.0');
+    await cli.one(['bump', '3.0.0'], root);
+    assert.equal(read(a).version, '3.0.0');
+    assert.equal(read(path.join(root, 'workspaces/b/package.json')).version, '2.0.0');
+    // Without HEAD versions a step is taken from the file; a lower version is refused too.
+    testMatch.same(bump(root, 'build', ['workspaces/a/package.json']).raised[0]?.to, '3.0.1');
+    assert.equal(
+      (testTool.errorOf(() => bump(root, '1.0.0')) as DeveloperError).code,
+      'leyyo.cli.version.lower',
+    );
+    testMatch.same(bump(root, '3.0.1', ['workspaces/a/package.json']), {
+      raised: [],
+      kept: [
+        { file: 'workspaces/a/package.json', name: '@leyyo/demo-a', from: '3.0.1', to: '3.0.1' },
+      ],
+      files: [],
+    });
   });
 });
 

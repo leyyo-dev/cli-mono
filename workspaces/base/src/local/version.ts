@@ -248,6 +248,11 @@ export interface RaisedVersion {
 export interface BumpResult {
   /** The versions raised: the ones asked for, then the packages whose ranges they left. */
   readonly raised: readonly RaisedVersion[];
+  /**
+   * The versions asked for that were kept: already at or above the one the step gives (raised by
+   * an earlier run for the same change, or by hand); `to` is the version kept.
+   */
+  readonly kept: readonly RaisedVersion[];
   /** Every file written, package-lock.json included. */
   readonly files: readonly string[];
 }
@@ -256,15 +261,24 @@ export interface BumpResult {
 const RANGE_KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
 
 /**
- * Raises the versions of the given version files (all of them without a list), each from its own
- * version by `step`; packages version on their own (leyyo rule `ver`). A package of the project
- * whose range a raised version leaves gets the range `^<new>` and is raised too (the build
- * number; a major of a peer gives a major), and so on. package-lock.json follows.
+ * Raises the versions of the given version files (all of them without a list) by `step`; packages
+ * version on their own (leyyo rule `ver`). The step is taken from the version in `baseOf` (the
+ * version in HEAD, `headVersions`) when it is given, else from the version in the file, so a
+ * second run for the same change raises nothing: a version already at or above the one the step
+ * gives is kept (`kept`), never lowered. A package of the project whose range a raised version
+ * leaves gets the range `^<new>` and is raised too (the build number; a major of a peer gives a
+ * major), and so on. package-lock.json follows.
  * @throws {DeveloperError} `leyyo.cli.version.none` without a version,
- * `leyyo.cli.version.invalid` for one that is no semver, `leyyo.cli.version.broken-lock` for a
+ * `leyyo.cli.version.invalid` for one that is no semver, `leyyo.cli.version.lower` for a version
+ * given as the step that is below the one in a file, `leyyo.cli.version.broken-lock` for a
  * package-lock.json that is no JSON.
  */
-export function bump(root: string, step: BumpStep = 'build', only?: readonly string[]): BumpResult {
+export function bump(
+  root: string,
+  step: BumpStep = 'build',
+  only?: readonly string[],
+  baseOf?: (file: string) => string | undefined,
+): BumpResult {
   const all = versionFiles(root);
   const jsons = new Map<string, Record<string, unknown>>();
   for (const file of all) {
@@ -281,25 +295,41 @@ export function bump(root: string, step: BumpStep = 'build', only?: readonly str
     });
   }
   const raised: RaisedVersion[] = [];
+  const kept: RaisedVersion[] = [];
   const written = new Set<string>();
   const raise = (file: string, by: BumpStep): void => {
     const json = jsons.get(file);
-    if (json === undefined || raised.some((r) => r.file === file)) {
+    if (json === undefined || [...raised, ...kept].some((r) => r.file === file)) {
       return;
     }
     const from = json['version'] as string;
     if (parseSemver(from) === undefined) {
       throw invalid(from);
     }
-    const to = nextVersion(from, by);
+    const base = baseOf?.(file);
+    const to = nextVersion(base !== undefined && parseSemver(base) !== undefined ? base : from, by);
+    const name = typeof json['name'] === 'string' ? json['name'] : undefined;
+    if (compareSemver(to, from) <= 0) {
+      if (compareSemver(to, from) < 0 && parseSemver(by) !== undefined) {
+        throw new DeveloperError(
+          'leyyo.cli.version.lower',
+          `${by} is below ${from}, the version of ${name ?? file}`,
+          {
+            file,
+            version: from,
+            step: by,
+            hint: 'leyyo bump never lowers a version; a fresh start of every package at one version is leyyo reset.',
+            fix: `Give a version above ${from}, or a step (build, patch, minor, major, beta, rc).`,
+          },
+        );
+      }
+      // Raised already, by an earlier bump of the same change or by hand.
+      kept.push({ file, name, from, to: from });
+      return;
+    }
     json['version'] = to;
     written.add(file);
-    raised.push({
-      file,
-      name: typeof json['name'] === 'string' ? json['name'] : undefined,
-      from,
-      to,
-    });
+    raised.push({ file, name, from, to });
   };
   for (const file of only ?? [...jsons.keys()]) {
     raise(file, step);
@@ -328,7 +358,7 @@ export function bump(root: string, step: BumpStep = 'build', only?: readonly str
   for (const file of written) {
     writeJson(path.join(root, file), jsons.get(file));
   }
-  return { raised, files: syncLock(root, [...written], jsons) };
+  return { raised, kept, files: syncLock(root, [...written], jsons) };
 }
 
 /**

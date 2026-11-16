@@ -204,6 +204,138 @@ export class A {
       ['unknown'],
     );
   });
+
+  test('[9.1.9] optional members of a tuple are its lengths; a lone rest member is its array', () => {
+    const dir = makePackage({
+      'a.ts': `import { Field } from '@leyyo/core';
+export class A {
+  @Field() named!: [x: string, y?: number];
+  @Field() unnamed!: [string, number?];
+  @Field() list!: [...rest: string[]];
+  @Field() none?: [x?: string];
+  @Field() mixed!: [x: string, ...rest: number[]];
+  @Field() spread!: [string, ...number[]];
+}
+`,
+    });
+    const result = fillTypes(dir, [], { isWrite: true });
+    testMatch.same(
+      result.changes.map((c) => `${String(c.member)}: ${c.after}`),
+      [
+        'named: [string] | [string, number]',
+        'unnamed: [string] | [string, number]',
+        'list: string[]',
+        'none: [] | [string] | undefined',
+      ],
+    );
+    testMatch.same(
+      result.problems.map((p) => p.member),
+      ['mixed', 'spread'],
+    );
+    assert.ok(result.problems[0]?.message.includes('a rest member of a tuple with other members'));
+    assert.ok(read(dir, 'a.ts').includes('@Field() mixed!'));
+    // The type written back is read as the same tuple.
+    const named = parseType('[string] | [string, number]');
+    assert.ok(narrowsType(named, named));
+  });
+
+  test('[9.1.10] a name not imported is only the one declared in its file', () => {
+    const dir = makePackage({
+      'status.ts': `export const StatusItems = ['open', 'closed'] as const;
+export type Status = (typeof StatusItems)[number];
+`,
+      'literals.ts': `import { defineLiteral } from '@leyyo/core';
+import { FQN } from './fqn.ts';
+import { StatusItems } from './status.ts';
+defineLiteral(StatusItems, FQN.of('Status'));
+`,
+      'line.ts': `import { Field, Fqn } from '@leyyo/core';
+import { FQN } from './fqn.ts';
+@Fqn(FQN)
+export class Line {
+  @Field('text') sku!: string;
+  @Field() next?: Line;
+}
+`,
+      'local.ts': `import { Field } from '@leyyo/core';
+type Status = 'draft' | 'sent';
+export class Local {
+  @Field() status!: Status;
+}
+`,
+      'imported.ts': `import { Field } from '@leyyo/core';
+import { Status } from './status.ts';
+export class Imported {
+  @Field() status!: Status;
+}
+`,
+      'missing.ts': `import { Field } from '@leyyo/core';
+export class Missing {
+  @Field() line!: Line;
+}
+`,
+    });
+    const result = fillTypes(dir, []);
+    testMatch.same(result.changes.map((c) => `${c.class}.${String(c.member)}: ${c.after}`).sort(), [
+      'Imported.status: com.acme.sales.Status',
+      'Line.next: com.acme.sales.Line | undefined',
+    ]);
+    testMatch.same(result.problems.map((p) => `${p.class}.${String(p.member)}`).sort(), [
+      'Local.status',
+      'Missing.line',
+    ]);
+    const messages = result.problems.map((p) => p.message).join('\n');
+    assert.ok(messages.includes('Status has no FQN in @acme/sales'));
+    assert.ok(messages.includes('Line is neither imported nor declared in missing.ts'));
+  });
+
+  test('[9.1.11] @Input and @Output get the types of their method', () => {
+    const dir = makePackage({
+      'line.ts': `import { Field, Fqn } from '@leyyo/core';
+import { FQN } from './fqn.ts';
+@Fqn(FQN)
+export class Line {
+  @Field('text') sku!: string;
+}
+`,
+      'c.ts': `import { Input, Output as Out } from '@leyyo/core';
+import { Line } from './line.ts';
+export class C {
+  @Input() @Out() async one(input: Line, ctx: unknown): Promise<Line[]> { return [input]; }
+  @Input('text') @Out('integer') size(input: string): number { return input.length; }
+  @Input('number') @Out('string') bad(input: string): Promise<boolean> { return Promise.resolve(input === ''); }
+  @Input(Line) @Out() none(input: Line) { return input; }
+  @Input() maybe(input?: string): void {}
+}
+`,
+    });
+    const result = fillTypes(dir, [], { isWrite: true });
+    testMatch.same(
+      result.changes.map((c) => `${c.decorator} ${String(c.member)}: ${c.after}`),
+      [
+        'Input one: com.acme.sales.Line',
+        'Output one: com.acme.sales.Line[]',
+        'Input maybe: string | undefined',
+      ],
+    );
+    testMatch.same(
+      result.mismatches.map(
+        (m) => `${m.decorator} ${String(m.member)}: ${String(m.before)} -> ${m.after}`,
+      ),
+      ['Input bad: number -> string', 'Output bad: string -> boolean'],
+    );
+    testMatch.same(
+      result.problems.map((p) => `${String(p.member)}: ${p.message}`),
+      ['none: none has no return type, the output @Output describes; write it'],
+    );
+    const text = read(dir, 'c.ts');
+    assert.ok(
+      text.includes("@Input('com.acme.sales.Line') @Out('com.acme.sales.Line[]') async one"),
+    );
+    assert.ok(text.includes("@Input('number') @Out('string') bad"));
+    fillTypes(dir, [], { isWrite: true, isUpdate: true });
+    assert.ok(read(dir, 'c.ts').includes("@Input('string') @Out('boolean') bad"));
+  });
 });
 
 describe('[9.2] narrowsType', () => {

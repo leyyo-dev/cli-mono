@@ -17,7 +17,7 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   depends only on `@leyyo/core` and `ts-morph`, and both the base and `@leyyo/build` (the
   `leyyo-build` bin, every project's dev dependency) depend on it as a peer, linked with `"*"`.
   So `@leyyo/build` never depends on `@leyyo/cli` and a project does not install the engine of
-  the CLI (`@leyyo/common-http`, `@leyyo/i18n`, figlet, js-yaml, terser) to build. The base
+  the CLI (`@leyyo/common-http`, `@leyyo/http`, `@leyyo/i18n`, figlet, js-yaml, terser) to build. The base
   depends on no other workspace; it imports the reader from `@leyyo/cli-manifest` and does not
   re-export it. The tests of the reader live in `workspaces/manifest/test` (their ids kept);
   `@leyyo/build` keeps only `runBuild` and `writeManifest` and their tests.

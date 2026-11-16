@@ -43,4 +43,20 @@ describe('[12.1] fill', () => {
     const dir = makePackage('  @Field() run!: () => void;');
     await assert.rejects(cli.one(['fill'], dir), testMatch.error({ code: 'leyyo.cli.fill.open' }));
   });
+
+  test('[12.1.3] --check fails on a written type that does not fit; fill only warns', async () => {
+    const dir = makePackage("  @Field('text') total!: number;");
+    await assert.rejects(
+      cli.one(['fill', '--check'], dir),
+      testMatch.error({ code: 'leyyo.cli.fill.open', params: { count: 0, mismatches: 1 } }),
+    );
+    await cli.one(['fill'], dir);
+    await cli.one(['fill', '--update'], dir);
+    assert.ok(
+      fs
+        .readFileSync(path.join(dir, 'src/order.dto.ts'), 'utf8')
+        .includes("@Field('number') total"),
+    );
+    await cli.one(['fill', '--check'], dir);
+  });
 });

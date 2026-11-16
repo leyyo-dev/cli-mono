@@ -21,7 +21,7 @@ import { cacheTool } from './local/cache.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
 import { newProject } from './new/new-project.ts';
-import { changedVersionFiles, cleanCheck, gitRoot, guard } from './local/git.ts';
+import { changedVersionFiles, cleanCheck, gitRoot, guard, headVersions } from './local/git.ts';
 import { installGuard } from './local/hook.ts';
 import { minify } from './local/minify.ts';
 import { protoTool } from './local/proto.ts';
@@ -310,9 +310,17 @@ const ONE: Readonly<Record<string, Command>> = {
           },
         );
       }
-      const result = bump(ctx.root, parsed.words[0] ?? 'build', files);
+      const result = bump(
+        ctx.root,
+        parsed.words[0] ?? 'build',
+        files,
+        headVersions(ctx.shell, ctx.root),
+      );
       for (const r of result.raised) {
         log.info('version raised', { package: r.name ?? r.file, from: r.from, to: r.to });
+      }
+      for (const k of result.kept) {
+        log.info('version kept, raised already', { package: k.name ?? k.file, version: k.to });
       }
     },
   },
@@ -483,7 +491,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   fill: {
     description:
-      'Fills an empty @Field() from the TypeScript type of its field (names as their FQNs) and @Dto() of a generic DTO with its params; written types that do not fit are reported [--check] [--dry-run] [--update] [-w <workspace>]',
+      'Fills an empty @Field() from the TypeScript type of its field, an empty @Input() / @Output() from its method (names as their FQNs) and @Dto() of a generic DTO with its params; written types that do not fit are reported, and fail --check [--check] [--dry-run] [--update] [-w <workspace>]',
     run: (ctx, parsed) => {
       const isCheck = parsed.flags['check'] === 'true';
       const isWrite = !isCheck && !parsed.isDryRun;
@@ -494,6 +502,7 @@ const ONE: Readonly<Record<string, Command>> = {
         ctx.shell,
       );
       let open = 0;
+      let mismatched = 0;
       for (const { workspace, result } of reports) {
         for (const c of result.changes) {
           log.info(isWrite ? 'filled' : 'would fill', {
@@ -509,6 +518,7 @@ const ONE: Readonly<Record<string, Command>> = {
             workspace,
             file: `${m.file}:${String(m.line)}`,
             member: `${m.class}.${String(m.member)}`,
+            decorator: m.decorator,
             written: m.before,
             typescript: m.after,
           };
@@ -529,15 +539,22 @@ const ONE: Readonly<Record<string, Command>> = {
           });
         }
         open += result.problems.length + (isWrite ? 0 : result.changes.length);
+        // A check fails on a written type that does not fit, too; a run leaves it with a warning.
+        mismatched += isCheck ? result.mismatches.length : 0;
       }
-      if (open > 0 && !parsed.isDryRun) {
-        throw new DeveloperError('leyyo.cli.fill.open', `${String(open)} types are not filled`, {
-          count: open,
-          hint: 'A @Field() without a type fails when its class is loaded, and leyyo-build manifest refuses to build it.',
-          fix: isCheck
-            ? 'Run leyyo fill to write them; write the types it reports as problems by hand.'
-            : "Write the types reported above by hand (@Field('...')), or give the named types an FQN, then run leyyo fill again.",
-        });
+      if ((open > 0 || mismatched > 0) && !parsed.isDryRun) {
+        throw new DeveloperError(
+          'leyyo.cli.fill.open',
+          `${String(open)} types are not filled, ${String(mismatched)} do not fit`,
+          {
+            count: open,
+            mismatches: mismatched,
+            hint: 'A @Field() without a type fails when its class is loaded, and leyyo-build manifest refuses to build it; a written type that does not fit the TypeScript type casts the values to another type.',
+            fix: isCheck
+              ? 'Run leyyo fill to write the empty ones and leyyo fill --update to replace the ones that do not fit; write the types it reports as problems by hand.'
+              : "Write the types reported above by hand (@Field('...')), or give the named types an FQN, then run leyyo fill again.",
+          },
+        );
       }
     },
   },

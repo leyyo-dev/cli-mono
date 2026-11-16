@@ -1,14 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, NotFoundError } from '@leyyo/core';
+import { HttpClient } from '@leyyo/http';
 import type { Manifest } from '@leyyo/cli-manifest';
-import {
-  textCatalogFiles,
-  textCheck,
-  type TextCatalog,
-  type TextCatalogType,
-  type TextValue,
-} from '@leyyo/i18n';
+import { textCatalogFiles, textCheck, type TextCatalogType, type TextValue } from '@leyyo/i18n';
 import { CliCommandError } from '../cli-command.error.ts';
 
 /** A language code: `en`, `tr`, `pt-BR`. */
@@ -203,38 +198,24 @@ export async function sendTexts(
       : [s],
   );
   const token = env[TEXT_SERVER_TOKEN];
-  const headers: Record<string, string> = {
-    accept: 'application/json',
-    ...(token === undefined || token === '' ? {} : { authorization: `Bearer ${token}` }),
-  };
-  const base = url.replace(/\/+$/, '');
+  const client = new HttpClient({
+    baseUrl: url.replace(/\/+$/, ''),
+    timeoutMs,
+    tokenProvider: () => (token === undefined || token === '' ? undefined : token),
+  });
   const sent: TextsSent[] = [];
   for (const file of files) {
     const incoming = textCatalogFiles.read(JSON.parse(fs.readFileSync(file, 'utf8')) as unknown);
-    const address = `${base}/leyyo/text-catalogs/${encodeURIComponent(incoming.name)}`;
-    const read = await call(address, 'GET', { headers }, timeoutMs);
-    let current: TextCatalog | undefined;
-    if (read.status !== 404) {
-      check(read, 'GET', address);
-      current = textCheck.catalog(await read.json());
-    }
+    const at = `/leyyo/text-catalogs/${encodeURIComponent(incoming.name)}`;
+    const read = await call(client, 'GET', at);
+    const current = read === undefined ? undefined : textCheck.catalog(read);
     const merged = textCatalogFiles.merge(current, incoming);
     if (merged.added.length > 0) {
-      const write = await call(
-        address,
-        'PUT',
-        {
-          method: 'PUT',
-          headers: { ...headers, 'content-type': 'application/json' },
-          body: JSON.stringify({
-            type: merged.catalog.type,
-            values: merged.catalog.values,
-            by: 'leyyo texts send',
-          }),
-        },
-        timeoutMs,
-      );
-      check(write, 'PUT', address);
+      await call(client, 'PUT', at, {
+        type: merged.catalog.type,
+        values: merged.catalog.values,
+        by: 'leyyo texts send',
+      });
     }
     sent.push({ name: incoming.name, added: merged.added, isNew: current === undefined });
   }
@@ -272,30 +253,33 @@ function checkServerUrl(url: string): void {
 }
 
 /**
- * A call of the text server that ends after `timeoutMs`.
- * @throws {CliCommandError} when it cannot be made or does not end in time.
+ * A call of the text server through `HttpClient` of `@leyyo/http` (the provider is the
+ * application's: the `leyyo` bin attaches `@leyyo/http-fetch`); answers the body, `undefined`
+ * for a 404.
+ * @throws {CliCommandError} when it cannot be made, does not end in time, or answers another error.
  */
 async function call(
-  address: string,
-  method: string,
-  init: RequestInit,
-  timeoutMs: number,
-): Promise<Response> {
+  client: HttpClient,
+  method: 'GET' | 'PUT',
+  at: string,
+  body?: unknown,
+): Promise<unknown> {
   try {
-    return await fetch(address, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    const answer = method === 'GET' ? await client.get(at) : await client.put(at, body);
+    return answer.body;
   } catch (e) {
+    if (
+      method === 'GET' &&
+      (e instanceof NotFoundError || (e instanceof BaseError && e.params['status'] === 404))
+    ) {
+      return undefined;
+    }
+    if (e instanceof DeveloperError) {
+      throw e;
+    }
+    const status = e instanceof BaseError ? e.params['status'] : undefined;
     throw CliCommandError.from(e, {
-      command: `${method} ${address}`,
-      project: 'the text server',
-    });
-  }
-}
-
-/** Fails on an answer that is not a success. */
-function check(answer: Response, method: string, address: string): void {
-  if (!answer.ok) {
-    throw new CliCommandError({
-      command: `${method} ${address} (${String(answer.status)})`,
+      command: `${method} ${client.baseUrl}${at}${typeof status === 'number' ? ` (${String(status)})` : ''}`,
       project: 'the text server',
     });
   }

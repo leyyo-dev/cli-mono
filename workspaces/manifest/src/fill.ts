@@ -29,9 +29,9 @@ export interface FillChange {
   readonly file: string;
   readonly line: number;
   readonly class: string;
-  /** The field; `undefined` for a class decorator (`@Dto`). */
+  /** The field or the method; `undefined` for a class decorator (`@Dto`). */
   readonly member: string | undefined;
-  /** `Field` or `Dto`. */
+  /** `Field`, `Input`, `Output` or `Dto`. */
   readonly decorator: string;
   /** The argument as written; `undefined` when it was empty. */
   readonly before: string | undefined;
@@ -104,6 +104,8 @@ const NARROWS: Readonly<Record<string, string>> = {
 interface Imported {
   readonly name: string;
   readonly from: string;
+  /** The file of the package a relative import names, when it is found. */
+  readonly target?: SourceFile;
 }
 
 /** Where a type is converted: its file and the type parameters of its class. */
@@ -121,10 +123,14 @@ class TypeWriter {
   private readonly _own: Manifest;
   private readonly _deps: readonly Manifest[];
   private readonly _imports = new Map<SourceFile, ReadonlyMap<string, Imported>>();
+  private readonly _project: Project;
+  private readonly _dir: string;
 
-  constructor(own: Manifest, deps: readonly Manifest[]) {
+  constructor(own: Manifest, deps: readonly Manifest[], project: Project, dir: string) {
     this._own = own;
     this._deps = deps;
+    this._project = project;
+    this._dir = dir;
   }
 
   /** The type node of a TypeScript type; `undefined` with a problem in the scope. */
@@ -152,16 +158,7 @@ class TypeWriter {
           : intersectionType(...items);
     }
     if (Node.isTupleTypeNode(node)) {
-      const elements = node.getElements();
-      if (elements.some((e) => !Node.isNamedTupleMember(e) && isRestOrOptional(e))) {
-        this._fail(node, scope, 'optional and rest elements of a tuple');
-        return undefined;
-      }
-      const items = this._all(
-        elements.map((e) => (Node.isNamedTupleMember(e) ? e.getTypeNode() : e)),
-        scope,
-      );
-      return items === undefined ? undefined : tupleType(...items);
+      return this._tuple(node, scope);
     }
     if (Node.isLiteralTypeNode(node)) {
       return this._literal(node, scope);
@@ -198,6 +195,42 @@ class TypeWriter {
   private _all(nodes: readonly TsTypeNode[], scope: Scope): TypeNode[] | undefined {
     const items = nodes.map((n) => this.convert(n, scope));
     return items.every((i) => i !== undefined) ? items : undefined;
+  }
+
+  /**
+   * A tuple, named members (`[a: string, b?: number]`) as unnamed ones. A type expression has
+   * fixed-length tuples only, so optional members become a union of the lengths they allow
+   * (`[string] | [string, number]`; with `exactOptionalPropertyTypes`, as leyyo builds, an
+   * optional member holds no `undefined`) and a tuple of one rest member (`[...rest: T[]]`) its
+   * array; a rest member next to others has no type expression.
+   */
+  private _tuple(node: TsTypeNode, scope: Scope): TypeNode | undefined {
+    const elements = node.asKindOrThrow(SyntaxKind.TupleType).getElements();
+    const members = elements.map((e) => tupleMemberOf(e));
+    const rest = members.find((m) => m.isRest);
+    if (rest !== undefined) {
+      if (members.length === 1) {
+        return this.convert(rest.type, scope);
+      }
+      this._fail(node, scope, 'a rest member of a tuple with other members');
+      return undefined;
+    }
+    const items = this._all(
+      members.map((m) => m.type),
+      scope,
+    );
+    if (items === undefined) {
+      return undefined;
+    }
+    const required = members.filter((m) => !m.isOptional).length;
+    if (required === items.length) {
+      return tupleType(...items);
+    }
+    const lengths: TypeNode[] = [];
+    for (let length = required; length <= items.length; length++) {
+      lengths.push(tupleType(...items.slice(0, length)));
+    }
+    return unionType(...lengths);
   }
 
   private _literal(node: TsTypeNode, scope: Scope): TypeNode | undefined {
@@ -263,13 +296,22 @@ class TypeWriter {
       return undefined;
     }
     const original = imported?.name ?? name;
-    const fqns = [
-      ...new Set(
-        manifest.entries
-          .filter((e) => e.name === original && e.fqn !== undefined)
-          .map((e) => e.fqn),
-      ),
-    ];
+    let entries = manifest.entries.filter((e) => e.name === original && e.fqn !== undefined);
+    if (imported === undefined) {
+      // Not imported: the name is declared in this file, never another one of the package.
+      if (!isDeclaredIn(scope.file, name)) {
+        scope.problems.push(
+          `${name} is neither imported nor declared in ${path.basename(scope.file.getFilePath())}; import it from the module that declares it`,
+        );
+        return undefined;
+      }
+      entries = entries.filter((e) => this._isOf(e.file, scope.file, name));
+    } else if (imported.target !== undefined && isDeclaredIn(imported.target, original)) {
+      // From a module of the package that declares it: that declaration, not a namesake.
+      const target = imported.target;
+      entries = entries.filter((e) => this._isOf(e.file, target, original));
+    }
+    const fqns = [...new Set(entries.map((e) => e.fqn))];
     const [fqn] = fqns;
     if (fqns.length === 1 && fqn !== undefined) {
       return fqn;
@@ -282,16 +324,44 @@ class TypeWriter {
     return undefined;
   }
 
+  /**
+   * Whether a manifest entry of the package (its file, relative to the package) belongs to the
+   * declaration of `name` in `file`: it is in `file` (`@Fqn` on a class), or its file imports
+   * `name` or `{name}Items` from `file` (`defineLiteral(StatusItems, ...)` in `literals.ts`, with
+   * `StatusItems` from `./status`).
+   */
+  private _isOf(entryFile: string, file: SourceFile, name: string): boolean {
+    const absolute = path.join(this._dir, entryFile);
+    if (path.resolve(absolute) === path.resolve(file.getFilePath())) {
+      return true;
+    }
+    const definer = this._project.getSourceFile(absolute);
+    if (definer === undefined) {
+      return false;
+    }
+    return definer.getImportDeclarations().some((d) => {
+      const target = d.getModuleSpecifierSourceFile() ?? relativeTarget(definer, d);
+      return (
+        target === file &&
+        d.getNamedImports().some((n) => [name, `${name}Items`].includes(n.getName()))
+      );
+    });
+  }
+
   private _importsOf(file: SourceFile): ReadonlyMap<string, Imported> {
     let imports = this._imports.get(file);
     if (imports === undefined) {
       const map = new Map<string, Imported>();
       for (const declaration of file.getImportDeclarations()) {
         const from = declaration.getModuleSpecifierValue();
+        const target = from.startsWith('.')
+          ? (declaration.getModuleSpecifierSourceFile() ?? relativeTarget(file, declaration))
+          : undefined;
         for (const named of declaration.getNamedImports()) {
           map.set(named.getAliasNode()?.getText() ?? named.getName(), {
             name: named.getName(),
             from,
+            ...(target === undefined ? {} : { target }),
           });
         }
       }
@@ -306,8 +376,87 @@ class TypeWriter {
   }
 }
 
-function isRestOrOptional(node: TsTypeNode): boolean {
-  return Node.isRestTypeNode(node) || Node.isOptionalTypeNode(node);
+/** Whether `file` declares a type of that name: a class, an interface, a type alias or an enum. */
+function isDeclaredIn(file: SourceFile, name: string): boolean {
+  return (
+    file.getClass(name) !== undefined ||
+    file.getInterface(name) !== undefined ||
+    file.getTypeAlias(name) !== undefined ||
+    file.getEnum(name) !== undefined
+  );
+}
+
+/**
+ * The file of the package a relative import names (`./status`, `./status.ts`, `./status.js`,
+ * `./orders/index.ts`), when ts-morph did not resolve it.
+ */
+function relativeTarget(
+  file: SourceFile,
+  declaration: ReturnType<SourceFile['getImportDeclarations']>[number],
+): SourceFile | undefined {
+  const specifier = declaration.getModuleSpecifierValue();
+  if (!specifier.startsWith('.')) {
+    return undefined;
+  }
+  const base = path.resolve(path.dirname(file.getFilePath()), specifier);
+  const project = file.getProject();
+  for (const candidate of [
+    base,
+    base.replace(/\.js$/, '.ts'),
+    `${base}.ts`,
+    path.join(base, 'index.ts'),
+  ]) {
+    const found = project.getSourceFile(candidate);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+/** A member of a tuple, named or not: its type, and whether it is optional or a rest. */
+interface TupleMember {
+  readonly type: TsTypeNode;
+  readonly isOptional: boolean;
+  readonly isRest: boolean;
+}
+
+function tupleMemberOf(node: TsTypeNode): TupleMember {
+  if (Node.isNamedTupleMember(node)) {
+    return {
+      type: node.getTypeNode(),
+      isOptional: node.hasQuestionToken(),
+      isRest: node.getDotDotDotToken() !== undefined,
+    };
+  }
+  if (Node.isOptionalTypeNode(node)) {
+    return { type: node.getTypeNode(), isOptional: true, isRest: false };
+  }
+  if (Node.isRestTypeNode(node)) {
+    return { type: node.getTypeNode(), isOptional: false, isRest: true };
+  }
+  return { type: node, isOptional: false, isRest: false };
+}
+
+/** The type with `| undefined`, unless it holds `undefined` already (`unknown` and `any` do). */
+function withUndefined(node: TypeNode): TypeNode {
+  const items = node.kind === 'union' ? node.items : [node];
+  const isOpen = items.some(
+    (i) => i.kind === 'ref' && ['undefined', 'unknown', 'any'].includes(i.name),
+  );
+  return isOpen ? node : unionType(...items, refType('undefined'));
+}
+
+/** The type a `Promise<T>` resolves to (`T`); any other type as it is. */
+function awaitedOf(node: TsTypeNode): TsTypeNode {
+  if (Node.isTypeReference(node)) {
+    const name = node.getTypeName();
+    const [inner] = node.getTypeArguments();
+    if (Node.isIdentifier(name) && name.getText() === 'Promise' && inner !== undefined) {
+      return inner;
+    }
+  }
+  return node;
 }
 
 /** `undefined` and `null`, which a narrower type must keep or leave out as the wider one does. */
@@ -467,26 +616,78 @@ export function unfilledFields(dir: string): FillProblem[] {
 
 /**
  * Fills the decorator arguments of the package in `dir` from its TypeScript types: an empty
- * `@Field()` gets the type of its field (`?` adds `| undefined`), the names of the package and of
- * its dependencies (`deps`, their manifests) replaced by their FQNs; an `@Dto()` of a generic
- * class gets its `params`. A written argument is kept when it fits the type (`narrowsType`);
- * one that does not is reported as a mismatch and replaced only with `isUpdate`. Class
- * arguments (`@Field(AddressDto)`) are never touched.
+ * `@Field()` gets the type of its field (`?` adds `| undefined`), an empty `@Input()` the type of
+ * its method's first parameter, an empty `@Output()` its method's return type (`Promise<T>` as
+ * `T`), the names of the package and of its dependencies (`deps`, their manifests) replaced by
+ * their FQNs; an `@Dto()` of a generic class gets its `params`. A written string argument is
+ * kept when it fits the type (`narrowsType`); one that does not is reported as a mismatch and
+ * replaced only with `isUpdate`. Class and node arguments (`@Field(AddressDto)`,
+ * `@Output(HttpList.type(OrderDto))`) are never touched. A name not imported is looked up only
+ * among the FQNs of its declaration in the same file.
  */
 export function fillTypes(
   dir: string,
   deps: readonly Manifest[],
   options: FillOptions = {},
 ): FillResult {
-  const writer = new TypeWriter(readManifest(dir), deps);
+  const project = projectOf(dir);
+  const writer = new TypeWriter(readManifest(dir), deps, project, dir);
   const changes: FillChange[] = [];
   const mismatches: FillChange[] = [];
   const problems: FillProblem[] = [];
-  const project = projectOf(dir);
   const touched = new Set<SourceFile>();
+  /** Fills or checks the type argument of one decorator against the TypeScript type `wanted`. */
+  const apply = (
+    decorator: Decorator,
+    name: string,
+    place: Omit<FillChange, 'decorator' | 'before' | 'after'>,
+    scope: Scope,
+    wantedOf: () => TypeNode | undefined,
+  ): void => {
+    const [arg] = decorator.getArguments();
+    const before =
+      arg === undefined
+        ? undefined
+        : Node.isStringLiteral(arg) || Node.isNoSubstitutionTemplateLiteral(arg)
+          ? arg.getLiteralText()
+          : null;
+    if (before === null) {
+      return; // a class or a node: written by hand, nothing to compare
+    }
+    const wanted = wantedOf();
+    if (wanted === undefined) {
+      if (before === undefined) {
+        problems.push(...scope.problems.map((message) => ({ ...place, message })));
+      }
+      return;
+    }
+    const after = formatType(wanted);
+    if (before === undefined) {
+      changes.push({ ...place, decorator: name, before, after });
+      if (options.isWrite === true) {
+        decorator.addArgument(quoted(after));
+        touched.add(decorator.getSourceFile());
+      }
+      return;
+    }
+    let given: TypeNode | undefined;
+    try {
+      given = parseType(before);
+    } catch {
+      given = undefined;
+    }
+    if (given === undefined || !narrowsType(given, wanted)) {
+      mismatches.push({ ...place, decorator: name, before, after });
+      if (options.isWrite === true && options.isUpdate === true) {
+        decorator.getArguments()[0]?.replaceWithText(quoted(after));
+        touched.add(decorator.getSourceFile());
+      }
+    }
+  };
   for (const file of project.getSourceFiles()) {
     for (const cls of file.getClasses()) {
       const params = new Set(cls.getTypeParameters().map((t) => t.getName()));
+      const className = cls.getName() ?? '(anonymous)';
       for (const p of cls.getProperties()) {
         const field = decoratorOf(file, p.getDecorators(), 'Field');
         if (field === undefined) {
@@ -496,59 +697,57 @@ export function fillTypes(
         const place = {
           file: relativeOf(dir, file),
           line: p.getStartLineNumber(),
-          class: cls.getName() ?? '(anonymous)',
+          class: className,
           member: p.getName(),
         };
-        const [arg] = field.getArguments();
-        const before =
-          arg === undefined
-            ? undefined
-            : Node.isStringLiteral(arg) || Node.isNoSubstitutionTemplateLiteral(arg)
-              ? arg.getLiteralText()
-              : null;
-        if (before === null) {
-          continue; // a class or a node: written by hand, nothing to compare
+        apply(field, 'Field', place, scope, () => {
+          const typeNode = p.getTypeNode();
+          const wanted =
+            typeNode === undefined ? writer.infer(p, scope) : writer.convert(typeNode, scope);
+          return wanted !== undefined && p.hasQuestionToken() ? withUndefined(wanted) : wanted;
+        });
+      }
+      for (const m of cls.getMethods()) {
+        const scope: Scope = {
+          file,
+          params: new Set([...params, ...m.getTypeParameters().map((t) => t.getName())]),
+          problems: [],
+        };
+        const place = {
+          file: relativeOf(dir, file),
+          line: m.getStartLineNumber(),
+          class: className,
+          member: m.getName(),
+        };
+        const input = decoratorOf(file, m.getDecorators(), 'Input');
+        if (input !== undefined) {
+          apply(input, 'Input', place, scope, () => {
+            const [first] = m.getParameters();
+            const typeNode = first?.getTypeNode();
+            if (first === undefined || typeNode === undefined) {
+              scope.problems.push(
+                `${m.getName()} has no typed first parameter, the input @Input describes; write its type`,
+              );
+              return undefined;
+            }
+            const wanted = writer.convert(typeNode, scope);
+            return wanted !== undefined && first.hasQuestionToken()
+              ? withUndefined(wanted)
+              : wanted;
+          });
         }
-        const typeNode = p.getTypeNode();
-        let wanted =
-          typeNode === undefined ? writer.infer(p, scope) : writer.convert(typeNode, scope);
-        if (wanted !== undefined && p.hasQuestionToken()) {
-          const items = wanted.kind === 'union' ? wanted.items : [wanted];
-          // `unknown` and `any` hold `undefined` already
-          const isOpen = items.some(
-            (i) => i.kind === 'ref' && ['undefined', 'unknown', 'any'].includes(i.name),
-          );
-          if (!isOpen) {
-            wanted = unionType(...items, refType('undefined'));
-          }
-        }
-        if (wanted === undefined) {
-          if (before === undefined) {
-            problems.push(...scope.problems.map((message) => ({ ...place, message })));
-          }
-          continue;
-        }
-        const after = formatType(wanted);
-        if (before === undefined) {
-          changes.push({ ...place, decorator: 'Field', before, after });
-          if (options.isWrite === true) {
-            field.addArgument(quoted(after));
-            touched.add(file);
-          }
-          continue;
-        }
-        let given: TypeNode | undefined;
-        try {
-          given = parseType(before);
-        } catch {
-          given = undefined;
-        }
-        if (given === undefined || !narrowsType(given, wanted)) {
-          mismatches.push({ ...place, decorator: 'Field', before, after });
-          if (options.isWrite === true && options.isUpdate === true) {
-            field.getArguments()[0]?.replaceWithText(quoted(after));
-            touched.add(file);
-          }
+        const output = decoratorOf(file, m.getDecorators(), 'Output');
+        if (output !== undefined) {
+          apply(output, 'Output', place, scope, () => {
+            const typeNode = m.getReturnTypeNode();
+            if (typeNode === undefined) {
+              scope.problems.push(
+                `${m.getName()} has no return type, the output @Output describes; write it`,
+              );
+              return undefined;
+            }
+            return writer.convert(awaitedOf(typeNode), scope);
+          });
         }
       }
       fillParams(dir, file, cls, params, changes, options.isWrite === true ? touched : undefined);

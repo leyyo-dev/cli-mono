@@ -39,6 +39,7 @@ export {
   gitRoot,
   guard,
   guardProblems,
+  headVersions,
   RESET_ENV,
   RESET_FILE,
   resetFileOf,

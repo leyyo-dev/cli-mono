@@ -44,5 +44,5 @@ version.
 | `npm test`          | runs the tests of every workspace                                                |
 | `npm run test:dist` | runs the tests against the built `dist/` output                                  |
 | `npm run fix`       | formats and fixes lint problems                                                  |
-| `leyyo bump`        | raises the version of every workspace (the build number)                         |
+| `leyyo bump`        | raises the version of every changed workspace above HEAD (the build number)      |
 | `leyyo publish`     | tests, builds, checks every package loads, and publishes what the registry lacks |

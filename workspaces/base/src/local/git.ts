@@ -245,6 +245,18 @@ function resetProblems(
   return problems;
 }
 
+/**
+ * The version of a version file in HEAD (`undefined` without HEAD, a file new since it, or no
+ * version there): the base `bump` raises from, so a second run for the same change raises nothing.
+ */
+export function headVersions(shell: Shell, root: string): (file: string) => string | undefined {
+  const head = packageAt(shell, root, 'HEAD');
+  return (file) => {
+    const version = head(file)?.version;
+    return typeof version === 'string' ? version : undefined;
+  };
+}
+
 /** Reads a package.json at a revision (`HEAD`, or `''` for the index). */
 function packageAt(
   shell: Shell,
