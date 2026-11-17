@@ -4,9 +4,9 @@ import yaml from 'js-yaml';
 /** The registries of a cluster: `npm view` reads the default one, `publish:<key>` publishes. */
 export class ClusterRegistryDto {
   /** The key used when a command names none, e.g. `verdaccio`. */
-  @Field('text') default = 'verdaccio';
+  @Field('leyyo.core.PlainText') default = 'verdaccio';
   /** URL of every registry by key: `{ verdaccio: 'http://localhost:4873' }`. */
-  @Field('Record<text, text>') available: Record<string, string> = {
+  @Field('Record<leyyo.core.PlainText, leyyo.core.PlainText>') available: Record<string, string> = {
     verdaccio: 'http://localhost:4873',
   };
 }
@@ -14,13 +14,13 @@ export class ClusterRegistryDto {
 /** `cluster.yaml`: where the projects of a cluster are and how they are published. */
 export class ClusterFileDto {
   /** Shown in the output. */
-  @Field('text') name = 'cluster';
+  @Field('leyyo.core.PlainText') name = 'cluster';
   /** The folder that holds the project folders; relative to `cluster.yaml`. */
-  @Field('text') root = '.';
+  @Field('leyyo.core.PlainText') root = '.';
   /** Sub-folders of `root` to scan, e.g. `['leyyo']`. */
-  @Field('List<text>') folders: string[] = ['.'];
+  @Field('List<leyyo.core.PlainText>') folders: string[] = ['.'];
   /** Project folders starting with one of these are skipped, e.g. `['zz-']`. */
-  @Field('List<text>') prefixes: string[] = [];
+  @Field('List<leyyo.core.PlainText>') prefixes: string[] = [];
   @Field(ClusterRegistryDto) registry: ClusterRegistryDto = new ClusterRegistryDto();
 }
 

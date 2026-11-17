@@ -45,7 +45,7 @@ import { FQN } from '../fqn.ts';
 import { Named } from './named.ts';
 @Entity(FQN.of('Brand'), { pair: { color: (d) => (d.isActive ? 'green' : 'red') } })
 export class Brand extends Named {
-  @Field('text | undefined') @InPair('icon') logo?: string;
+  @Field('leyyo.core.PlainText | undefined') @InPair('icon') logo?: string;
 }
 `,
   'entities/product.ts': `

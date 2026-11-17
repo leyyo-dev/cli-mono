@@ -133,7 +133,7 @@ export class Page<T> {
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {
   @Field('text') name!: string;
-  @Field('List<text> | undefined') keys: string[] | undefined;
+  @Field('List<leyyo.core.PlainText> | undefined') keys: string[] | undefined;
   @Field('integer') count!: number;
   @Field('text') total!: number;
 }
@@ -410,16 +410,19 @@ describe('[9.2] narrowsType', () => {
     assert.equal(narrows('integer', 'number'), true);
     assert.equal(narrows("'a' | 'b'", 'string'), true);
     assert.equal(narrows('OrderObject', 'company.OrderObject'), true);
-    assert.equal(narrows('List<text>', 'string[]'), true);
-    assert.equal(narrows('Record<string, integer>', 'Record<string, Array<number>>'), false);
+    assert.equal(narrows('List<leyyo.core.PlainText>', 'string[]'), true);
+    assert.equal(
+      narrows('Record<string, leyyo.core.Integer>', 'Record<string, Array<number>>'),
+      false,
+    );
     assert.equal(narrows('string', 'text'), false);
     assert.equal(narrows('object', 'unknown'), true);
   });
 
   test('[9.2.2] undefined and null are kept as the TypeScript type has them', () => {
-    assert.equal(narrows('text | undefined', 'string | undefined'), true);
+    assert.equal(narrows('leyyo.core.PlainText | undefined', 'string | undefined'), true);
     assert.equal(narrows('text', 'string | undefined'), false);
-    assert.equal(narrows('text | null', 'string'), false);
+    assert.equal(narrows('leyyo.core.PlainText | null', 'string'), false);
   });
 });
 

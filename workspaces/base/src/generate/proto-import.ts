@@ -349,7 +349,7 @@ class ProtoWriter {
         }
         const inner = this._itemOf(value, owner, prefix);
         return {
-          leyyo: `Map<text, ${inner.leyyo}>`,
+          leyyo: `Map<leyyo.core.PlainText, ${inner.leyyo}>`,
           ts: `Record<string, ${inner.ts}>`,
           imports: inner.imports,
         };
@@ -364,11 +364,11 @@ class ProtoWriter {
   /** The leyyo type of one value of a field. */
   private _itemOf(field: FieldJson, owner: string, prefix: string): FieldType {
     if (INTEGERS.has(field.type)) {
-      return { leyyo: 'integer', ts: 'number', imports: [] };
+      return { leyyo: 'leyyo.core.Integer', ts: 'number', imports: [] };
     }
     switch (field.type) {
       case 'TYPE_STRING':
-        return { leyyo: 'text', ts: 'string', imports: [] };
+        return { leyyo: 'leyyo.core.PlainText', ts: 'string', imports: [] };
       case 'TYPE_BOOL':
         return { leyyo: 'boolean', ts: 'boolean', imports: [] };
       case 'TYPE_DOUBLE':

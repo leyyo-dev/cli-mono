@@ -200,7 +200,7 @@ function packagesOf(rootDir: string, folders: readonly string[]): string[] {
  * `leyyo generate workspace contracts` (or `sales-contracts`) in `sales-mono`.
  */
 const workspaceKind: Kind = {
-  description: `A new workspace {name}-<role> of the monorepo in workspaces/<role>, set up like a sibling: [--type ${TYPES.join('|')}] [--like <workspace>] [--package @scope/name] [--doc "<text>"]`,
+  description: `A new workspace {name}-<role> of the monorepo in workspaces/<role>, set up like a sibling: [--type ${TYPES.join('|')}] [--like <workspace>] [--package @scope/name] [--doc "<leyyo.core.PlainText>"]`,
   isRoot: true,
   /**
    *

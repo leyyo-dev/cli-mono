@@ -33,7 +33,7 @@ import { Config, Field, Secret } from '@leyyo/core';
 export class OrdersConfig {
   @Field('integer') timeoutMs = 3000;
   @Field('text') @Secret() apiKey!: string;
-  @Field('text | undefined') note: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') note: string | undefined;
 }
 `,
   'order-status.ts': `
@@ -94,7 +94,7 @@ export class S3StorageProvider extends StorageProvider { static create() { retur
   'user.view.ts':
     "export const UserView = defineView(true, FQN.of('UserView'), 'public', 'admin');\n",
   'sales.ctx.ts':
-    "export const salesCtx = defineAslRules<SalesCtx>(FQN.of('SalesCtx'), { tenantId: { type: 'text', setOnce: true }, roles: 'text[]' });\n",
+    "export const salesCtx = defineAslRules<SalesCtx>(FQN.of('SalesCtx'), { tenantId: { type: 'leyyo.core.PlainText', setOnce: true }, roles: 'leyyo.core.PlainText[]' });\n",
   'payment.ts':
     "export enum PaymentMethod { Card = 'card', Bank = 'bank' }\ndefineEnum(PaymentMethod, 'com.acme.sales.PaymentMethod');\n",
   'order.ts':
@@ -154,7 +154,7 @@ describe('[1.1] manifest', () => {
       },
       {
         name: 'note',
-        type: 'text | undefined',
+        type: 'leyyo.core.PlainText | undefined',
         initial: undefined,
         isOptional: true,
         isSecret: false,
@@ -197,7 +197,7 @@ describe('[1.1] manifest', () => {
     testMatch.same(byName['UserView']?.values, ['public', 'admin']);
     testMatch.same(
       byName['salesCtx']?.fields?.map((f) => `${f.name}:${f.type ?? ''}`),
-      ['tenantId:text', 'roles:text[]'],
+      ['tenantId:leyyo.core.PlainText', 'roles:leyyo.core.PlainText[]'],
     );
     testMatch.same(
       byName['OrderDto']?.fields?.map((f) => f.name),
@@ -291,7 +291,14 @@ describe('[1.2] listings', () => {
     testMatch.same(config?.rows, [
       ['@acme/sales', 'ORDERS_TIMEOUT_MS', 'integer', '3000', '', 'OrdersConfig'],
       ['@acme/sales', 'ORDERS_API_KEY', 'text', '(required)', 'secret', 'OrdersConfig'],
-      ['@acme/sales', 'ORDERS_NOTE', 'text | undefined', '(optional)', '', 'OrdersConfig'],
+      [
+        '@acme/sales',
+        'ORDERS_NOTE',
+        'leyyo.core.PlainText | undefined',
+        '(optional)',
+        '',
+        'OrdersConfig',
+      ],
     ]);
     const routes = listOf('routes', [manifest]);
     testMatch.same(

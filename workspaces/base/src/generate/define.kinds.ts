@@ -324,7 +324,10 @@ const rule: Kind = {
   },
 };
 
-/** A preset of field decorators: `leyyo generate preset Title --parts "Field('text'),Trim()"`. */
+/**
+ * A preset of field decorators:
+ * `leyyo generate preset Title --parts "Field('leyyo.core.PlainText'),Trim()"`.
+ */
 const preset: Kind = {
   description:
     'A preset of decorators (preset) in src/presets: [--parts "Field(\'text\'),Pii()"]; the parts are imported from @leyyo/core, others are added by hand',
@@ -334,7 +337,7 @@ const preset: Kind = {
   run: (input) => {
     const words = wordsOf(input.name);
     const name = pascalOf(words);
-    const parts = (input.options['parts'] ?? "Field('text')")
+    const parts = (input.options['parts'] ?? "Field('leyyo.core.PlainText')")
       .split(/,(?![^(]*\))/)
       .map((p) => p.trim())
       .filter((p) => p !== '');

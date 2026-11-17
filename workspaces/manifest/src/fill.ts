@@ -1125,7 +1125,8 @@ export function narrowsType(given: TypeNode, wanted: TypeNode): boolean {
     return (
       e.kind === 'ref' &&
       e.args.length === 0 &&
-      (e.name === primitive || (primitive === 'number' && e.name === 'integer'))
+      (e.name === primitive ||
+        (primitive === 'number' && (e.name === 'integer' || e.name === 'leyyo.core.Integer')))
     );
   }
   if (s.kind === 'ref' && e.kind === 'ref') {

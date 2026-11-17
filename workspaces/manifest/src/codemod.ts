@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { formatType, parseType, type TypeNode } from '@leyyo/core';
-import { Node, SyntaxKind, type SourceFile } from 'ts-morph';
-import { projectOf } from './fill.ts';
+import { Node, Project, SyntaxKind, type SourceFile } from 'ts-morph';
 
 /** One type expression a codemod changes, or would change. */
 export interface CodemodChange {
@@ -24,6 +23,21 @@ const FORMATS: Readonly<Record<string, string>> = {
   text: 'leyyo.core.PlainText',
   integer: 'leyyo.core.Integer',
 };
+
+/** The source and test files of a package; a codemod rewrites both. */
+function filesOf(dir: string): readonly SourceFile[] {
+  const project = new Project({
+    skipAddingFilesFromTsConfig: true,
+    skipFileDependencyResolution: true,
+  });
+  project.addSourceFilesAtPaths([
+    `${dir}/src/**/*.ts`,
+    `${dir}/test/**/*.ts`,
+    `!${dir}/**/*.d.ts`,
+    `!${dir}/src/assets/**`,
+  ]);
+  return project.getSourceFiles();
+}
 
 /** The decorators whose first argument is a type expression. */
 const TYPE_DECORATORS: ReadonlySet<string> = new Set(['Field', 'Input', 'Output']);
@@ -54,8 +68,8 @@ function quoted(expression: string): string {
 /**
  * The `formats` codemod (leyyo/cli-mono [15]): writes the built-ins `text` and `integer` of the
  * type expressions of `@Field`, `@Input` and `@Output` as the formats `leyyo.core.PlainText` and
- * `leyyo.core.Integer` (`'List<text>'` → `'List<leyyo.core.PlainText>'`), which cast the same way.
- * Other places that name them (`cast(x, 'integer')`) are left for the developer.
+ * `leyyo.core.Integer` (`'List<leyyo.core.PlainText>'` → `'List<leyyo.core.PlainText>'`), which cast the same way,
+ * in the sources and the tests of the package. Other places that name them (`cast(x, 'leyyo.core.Integer')`) are left for the developer.
  */
 export function rewriteFormats(
   dir: string,
@@ -63,7 +77,7 @@ export function rewriteFormats(
 ): CodemodResult {
   const changes: CodemodChange[] = [];
   const touched = new Set<SourceFile>();
-  for (const file of projectOf(dir).getSourceFiles()) {
+  for (const file of filesOf(dir)) {
     for (const decorator of file.getDescendantsOfKind(SyntaxKind.Decorator)) {
       if (!TYPE_DECORATORS.has(decorator.getName())) {
         continue;

@@ -102,9 +102,11 @@ describe('[4.1] generate', () => {
     const config = read(dir, 'src/config/orders.config.ts');
     assert.ok(config.includes("@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })"));
     assert.ok(config.includes('/** `ORDERS_TIMEOUT_MS`. */'));
-    assert.ok(config.includes("@Field('text') @Url() baseUrl!: string;"));
-    assert.ok(config.includes("@Field('integer') timeoutMs: number = 3000;"));
-    assert.ok(config.includes("@Field('text | undefined') @Secret() token?: string;"));
+    assert.ok(config.includes("@Field('leyyo.core.PlainText') @Url() baseUrl!: string;"));
+    assert.ok(config.includes("@Field('leyyo.core.Integer') timeoutMs: number = 3000;"));
+    assert.ok(
+      config.includes("@Field('leyyo.core.PlainText | undefined') @Secret() token?: string;"),
+    );
     assert.ok(read(dir, 'test/orders.config.test.ts').includes("describe('[2.1] OrdersConfig'"));
   });
 
@@ -115,7 +117,11 @@ describe('[4.1] generate', () => {
     generate(dir, 'dto', 'NameOnly', { flags: { from: 'create-user', pick: 'name,age' } });
     generate(dir, 'dto', 'Public', { flags: { from: 'CreateUserDto', omit: 'age' } });
     generate(dir, 'dto', 'Page', { flags: { generic: 'T', fields: 'items:T[]' } });
-    assert.ok(read(dir, 'src/create-user.dto.ts').includes("@Field('integer') age: number = 18;"));
+    assert.ok(
+      read(dir, 'src/create-user.dto.ts').includes(
+        "@Field('leyyo.core.Integer') age: number = 18;",
+      ),
+    );
     const update = read(dir, 'src/update-user.dto.ts');
     assert.ok(update.includes("import { Dto, Fqn, PartialType } from '@leyyo/core';"));
     assert.ok(update.includes("import { CreateUserDto } from './create-user.dto.ts';"));
@@ -164,7 +170,9 @@ describe('[4.1] generate', () => {
     assert.ok(api.includes("@Get('/:orderId')"));
     assert.ok(api.includes('/** Removes an order. */'));
     assert.ok(!api.includes('NewOrderDto'));
-    assert.ok(read(dir, 'src/order.dto.ts').includes("@Field('text') id!: string;"));
+    assert.ok(
+      read(dir, 'src/order.dto.ts').includes("@Field('leyyo.core.PlainText') id!: string;"),
+    );
     assert.ok(
       read(dir, 'src/index.ts').includes(
         "export { OrderApi, OrderIdDto, OrderQuery } from './order.api.ts';",
@@ -432,10 +440,14 @@ describe('[4.1] generate', () => {
     assert.ok(
       code.includes("export const salesCtx = defineAslRules<SalesCtx>(FQN.of('SalesCtx'), {"),
     );
-    assert.ok(code.includes("  tenantId: { type: 'text', setOnce: true },"));
-    assert.ok(code.includes("  userId: { type: 'text', setOnce: true, pii: true },"));
-    assert.ok(code.includes("  locale: { type: 'text', default: 'tr', propagate: true },"));
-    assert.ok(code.includes("  roles: 'text[]',"));
+    assert.ok(code.includes("  tenantId: { type: 'leyyo.core.PlainText', setOnce: true },"));
+    assert.ok(
+      code.includes("  userId: { type: 'leyyo.core.PlainText', setOnce: true, pii: true },"),
+    );
+    assert.ok(
+      code.includes("  locale: { type: 'leyyo.core.PlainText', default: 'tr', propagate: true },"),
+    );
+    assert.ok(code.includes("  roles: 'leyyo.core.PlainText[]',"));
     assert.ok(
       read(dir, 'src/index.ts').includes(
         "export { salesCtx, type SalesCtx } from './sales.ctx.ts';",
@@ -482,7 +494,7 @@ describe('[4.1] generate', () => {
   test('[4.1.17] decorator, pipe, rule and preset', () => {
     const dir = makePackage();
     generate(dir, 'decorator', 'Tag', {
-      flags: { targets: 'method,field', option: 'text', repeat: 'multiple' },
+      flags: { targets: 'method,field', option: 'leyyo.core.PlainText', repeat: 'multiple' },
     });
     const tag = read(dir, 'src/decorators/tag.ts');
     assert.ok(
@@ -500,7 +512,9 @@ describe('[4.1] generate', () => {
         "assert.equal(stereotypes.of(registry.get(Tag))?.kind, 'decorator');",
       ),
     );
-    generate(dir, 'pipe', 'Half', { flags: { mode: 'afterValidate', option: 'integer' } });
+    generate(dir, 'pipe', 'Half', {
+      flags: { mode: 'afterValidate', option: 'leyyo.core.Integer' },
+    });
     assert.ok(read(dir, 'src/pipes/half.ts').includes('export const Half = definePipe<number>({'));
     assert.equal(
       keyOf(testTool.errorOf(() => generate(dir, 'pipe', 'P', { flags: { mode: 'later' } }))),
@@ -510,10 +524,10 @@ describe('[4.1] generate', () => {
     assert.ok(
       read(dir, 'src/rules/timestamped.ts').includes('class TimestampedBase extends Base {}'),
     );
-    generate(dir, 'preset', 'Title', { flags: { parts: "Field('text'),Pii()" } });
+    generate(dir, 'preset', 'Title', { flags: { parts: "Field('leyyo.core.PlainText'),Pii()" } });
     const title = read(dir, 'src/presets/title.ts');
     assert.ok(title.includes("import { Field, Pii, Preset } from '@leyyo/core';"));
-    assert.ok(title.includes("export const Title = Preset(Field('text'), Pii());"));
+    assert.ok(title.includes("export const Title = Preset(Field('leyyo.core.PlainText'), Pii());"));
   });
 
   test('[4.1.18] middleware of each kind', () => {
@@ -527,7 +541,9 @@ describe('[4.1] generate', () => {
     assert.ok(check.includes("import { defineCheck, ForbiddenError } from '@leyyo/core';"));
     assert.ok(check.includes("contexts: ['http', 'event'],"));
     assert.ok(check.includes('failure: ForbiddenError,'));
-    generate(dir, 'middleware', 'Trace', { flags: { kind: 'interceptor', option: 'text' } });
+    generate(dir, 'middleware', 'Trace', {
+      flags: { kind: 'interceptor', option: 'leyyo.core.PlainText' },
+    });
     assert.ok(
       read(dir, 'src/middleware/trace.ts').includes(
         'callback: (_ctx: HandlerContext, _options: string, call: () => Promise<unknown>) => call(),',
@@ -1119,13 +1135,17 @@ describe('[4.1] generate', () => {
     assert.ok(api.includes("  @Rpc({ stream: 'server' })"));
     assert.ok(api.includes('  watchLines(input: GetOrderRequestDto): AsyncIterable<LineDto> {'));
     const order = read(dir, 'src/shop/order.dto.ts');
-    assert.ok(order.includes("@Field('integer') id!: number;"));
+    assert.ok(order.includes("@Field('leyyo.core.Integer') id!: number;"));
     assert.ok(order.includes("@Field('com.acme.sales.OrderStatus') status!: OrderStatus;"));
     assert.ok(order.includes("@Field('List<com.acme.sales.LineDto>') lines!: LineDto[];"));
-    assert.ok(order.includes("@Field('Map<text, text>') labels!: Record<string, string>;"));
+    assert.ok(
+      order.includes(
+        "@Field('Map<leyyo.core.PlainText, leyyo.core.PlainText>') labels!: Record<string, string>;",
+      ),
+    );
     assert.ok(order.includes("@Field('date') createdAt!: Date;"));
-    assert.ok(order.includes("@Field('text | undefined') card?: string;"));
-    assert.ok(order.includes("@Field('text | undefined') note?: string;"));
+    assert.ok(order.includes("@Field('leyyo.core.PlainText | undefined') card?: string;"));
+    assert.ok(order.includes("@Field('leyyo.core.PlainText | undefined') note?: string;"));
     assert.ok(order.includes("import type { OrderStatus } from './order-status.ts';"));
     assert.ok(
       read(dir, 'src/shop/order-status.ts').includes("const ITEMS = ['open', 'on-hold'] as const;"),

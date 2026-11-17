@@ -66,7 +66,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     inputs.push(
       `/** The id of ${withArticle(words.join(' '))} in the path. */`,
       `export class ${pascal}IdDto {`,
-      `  @Path() @Field('text') ${id}!: string;`,
+      `  @Path() @Field('leyyo.core.PlainText') ${id}!: string;`,
       '}',
       '',
     );
@@ -85,7 +85,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     inputs.push(
       `/** The changed fields of ${withArticle(words.join(' '))} and its id. */`,
       `export class ${pascal}ChangeDto extends New${pascal}Dto {`,
-      `  @Path() @Field('text') ${id}!: string;`,
+      `  @Path() @Field('leyyo.core.PlainText') ${id}!: string;`,
       '}',
       '',
     );

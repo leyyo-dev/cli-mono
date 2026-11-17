@@ -13,8 +13,8 @@ export interface FieldSpec {
 }
 
 const TS_TYPES: Readonly<Record<string, string>> = {
-  text: 'string',
-  integer: 'number',
+  'leyyo.core.PlainText': 'string',
+  'leyyo.core.Integer': 'number',
   number: 'number',
   boolean: 'boolean',
   unknown: 'unknown',
@@ -28,7 +28,21 @@ const SAMPLES: Readonly<Record<string, string>> = {
 
 const SPEC = /^([a-z][A-Za-z0-9]*)(?::([^?=]+))?(\?)?(?:=(.*))?$/;
 
-/** The TypeScript type of a type expression: `text` → `string`, `T[]` → `T[]` for a generic. */
+/** Short names of the formats a `--fields` entry may use: `title:text`, `limit:integer`. */
+const SHORT: Readonly<Record<string, string>> = {
+  text: 'leyyo.core.PlainText',
+  integer: 'leyyo.core.Integer',
+};
+
+/** The type of an entry with its short names written in full: `text[]` → `leyyo.core.PlainText[]`. */
+function fullTypeOf(type: string): string {
+  return type.replace(/(?<![\w.])(text|integer)(?![\w.])/g, (name) => SHORT[name] ?? name);
+}
+
+/**
+ * The TypeScript type of a type expression: `leyyo.core.PlainText` → `string`, `T[]` → `T[]` for a
+ * generic.
+ */
 function tsTypeOf(type: string, generics: readonly string[]): string {
   const list = /^(.+)\[\]$/.exec(type)?.[1];
   if (list !== undefined) {
@@ -38,7 +52,8 @@ function tsTypeOf(type: string, generics: readonly string[]): string {
 }
 
 /**
- * Reads `name:type?=default,...`; the type is `text` when left out.
+ * Reads `name:type?=default,...`; the type is `leyyo.core.PlainText` when left out, and the short
+ * names `text` and `integer` stand for the formats `leyyo.core.PlainText` and `leyyo.core.Integer`.
  * @throws {DeveloperError} `leyyo.cli.generate.invalid-field` for a malformed entry.
  */
 export function parseFields(
@@ -61,7 +76,8 @@ export function parseFields(
         },
       );
     }
-    const [, name = '', type = 'text', optional, initial] = match;
+    const [, name = '', written = 'text', optional, initial] = match;
+    const type = fullTypeOf(written);
     const tsType = tsTypeOf(type, generics);
     const initializer =
       initial === undefined ? undefined : tsType === 'string' ? `'${initial}'` : initial;
@@ -69,7 +85,7 @@ export function parseFields(
   });
 }
 
-/** The declaration of a field in a DTO: `@Field('text | undefined') note?: string;`. */
+/** The declaration of a field in a DTO: `@Field('leyyo.core.PlainText | undefined') note?: string;`. */
 export function fieldLine(field: FieldSpec, decorators = ''): string {
   const type = field.isOptional ? `${field.type} | undefined` : field.type;
   const head = `@Field('${type}')${decorators === '' ? '' : ` ${decorators}`}`;
