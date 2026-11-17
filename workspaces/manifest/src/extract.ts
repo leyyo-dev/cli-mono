@@ -93,7 +93,8 @@ const CLASS_KINDS: Readonly<Record<string, string>> = {
   Infer: 'dto',
   Entity: 'entity',
 };
-const VERBS: Readonly<Record<string, string>> = {
+/** The route decorators and the HTTP method each stands for. */
+export const VERBS: Readonly<Record<string, string>> = {
   Get: 'GET',
   Post: 'POST',
   Put: 'PUT',
@@ -102,7 +103,7 @@ const VERBS: Readonly<Record<string, string>> = {
 };
 const HOOKS = ['OnBootstrap', 'OnReady', 'OnDrain', 'OnShutdown'];
 /** The method decorators of the transport hosts, by the kind of handler they make. */
-const HANDLER_KINDS: Readonly<Record<string, string>> = {
+export const HANDLER_KINDS: Readonly<Record<string, string>> = {
   OnEvent: 'event',
   Publish: 'publish',
   OnChannel: 'channel',
@@ -1178,7 +1179,14 @@ class Extractor {
 /** The FQN prefix of a package (`src/fqn.ts`); `undefined` without it. */
 function prefixOf(dir: string): string | undefined {
   const file = path.join(dir, 'src', 'fqn.ts');
-  return fs.existsSync(file) ? FQN_SCOPE.exec(fs.readFileSync(file, 'utf8'))?.[1] : undefined;
+  if (fs.existsSync(file)) {
+    return FQN_SCOPE.exec(fs.readFileSync(file, 'utf8'))?.[1];
+  }
+  // A types-only package has no core and no src/fqn.ts; its package.json names the prefix.
+  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+    leyyo?: { fqn?: unknown };
+  };
+  return typeof json.leyyo?.fqn === 'string' ? json.leyyo.fqn : undefined;
 }
 
 /**

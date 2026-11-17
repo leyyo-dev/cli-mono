@@ -1,8 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { formatType } from '@leyyo/core';
-import { Scope as TsScope, type ClassDeclaration, type SourceFile } from 'ts-morph';
-import { readManifest } from './extract.ts';
+import { formatType, unionType, type TypeNode } from '@leyyo/core';
+import {
+  Node,
+  Scope as TsScope,
+  type ClassDeclaration,
+  type InterfaceDeclaration,
+  type MethodDeclaration,
+  type PropertySignature,
+  type SourceFile,
+  type TypeAliasDeclaration,
+  type TypeElementTypes,
+} from 'ts-morph';
+import { HANDLER_KINDS, readManifest, VERBS } from './extract.ts';
 import {
   decoratorOf,
   projectOf,
@@ -10,6 +20,8 @@ import {
   TypeWriter,
   withUndefined,
   type FillProblem,
+  isShapeAlias,
+  type FieldReading,
   type Scope,
 } from './fill.ts';
 import type { Manifest } from './manifest.ts';
@@ -37,7 +49,21 @@ export interface TypeField {
 export interface TypeRecord {
   readonly params?: readonly string[];
   readonly extends?: readonly string[];
-  readonly fields: Readonly<Record<string, TypeField>>;
+  /** A type alias of a union: its type expression; a record of an alias has no fields. */
+  readonly alias?: string;
+  /** The field whose literal tells the members of a union apart (`kind`). */
+  readonly discriminant?: string;
+  readonly fields?: Readonly<Record<string, TypeField>>;
+  /** What it does with undeclared input fields (`leyyo.Strict`, `leyyo.AllowExtraProperties`). */
+  readonly extra?: 'allow' | 'reject';
+  /** Class-level rules of a marker interface (`leyyo.RequiresAny<['email', 'phone']>`). */
+  readonly rules?: readonly { readonly fqn: string; readonly options?: unknown }[];
+}
+
+/** The signature of a handler: the type expressions of its input and its output. */
+export interface HandlerRecord {
+  readonly input?: string;
+  readonly output?: string;
 }
 
 /** The content of `types.json`. */
@@ -47,6 +73,8 @@ export interface TypesFile {
   /** The package of each FQN scope the records refer to (`leyyo/cli-mono` [17]). */
   readonly packages: Readonly<Record<string, string>>;
   readonly types: Readonly<Record<string, TypeRecord>>;
+  /** The signatures of the handlers, by `{class FQN}.{method}`. */
+  readonly handlers: Readonly<Record<string, HandlerRecord>>;
 }
 
 /** What `generateTypes` found, and whether the file is out of date. */
@@ -90,8 +118,18 @@ export function generateTypes(
   const problems: FillProblem[] = [];
   const warnings: FillProblem[] = [];
   const types: Record<string, TypeRecord> = {};
+  const handlers: Record<string, HandlerRecord> = {};
+  const shapes = shapesOf(dir, project, own, problems);
+  writer.useShapes(new Map([...shapes].map(([name, s]) => [name, s.fqn])));
+  for (const [, shape] of shapes) {
+    const record = shapeRecordOf(dir, shape, writer, problems, warnings);
+    if (record !== undefined) {
+      types[shape.fqn] = record;
+    }
+  }
   for (const file of project.getSourceFiles()) {
     for (const cls of file.getClasses()) {
+      Object.assign(handlers, handlersOf(dir, file, cls, own, writer, problems));
       if (decoratorOf(file, cls.getDecorators(), 'Infer') === undefined) {
         continue;
       }
@@ -106,6 +144,7 @@ export function generateTypes(
     package: { name: own.package.name, version: own.package.version },
     packages: {},
     types: Object.fromEntries(Object.entries(types).sort(([a], [b]) => a.localeCompare(b))),
+    handlers: Object.fromEntries(Object.entries(handlers).sort(([a], [b]) => a.localeCompare(b))),
   };
   const target = path.join(dir, TYPES_FILE);
   const text = typesText(generated);
@@ -165,18 +204,12 @@ function recordOf(
         ? { type: writer.infer(p, scope), rules: [], serverSet: false, secret: false }
         : writer.convertField(typeNode, scope);
     warnings.push(...(scope.warnings ?? []).map((message) => ({ ...memberPlace, message })));
-    if (reading.type === undefined) {
+    const field = fieldOf(reading, p.hasQuestionToken());
+    if (field === undefined) {
       problems.push(...scope.problems.map((message) => ({ ...memberPlace, message })));
       continue;
     }
-    const type = p.hasQuestionToken() ? withUndefined(reading.type) : reading.type;
-    fields[p.getName()] = {
-      type: formatType(type),
-      ...('options' in reading ? { options: reading.options } : {}),
-      ...(reading.rules.length === 0 ? {} : { rules: reading.rules }),
-      ...(reading.serverSet ? { serverSet: true } : {}),
-      ...(reading.secret ? { secret: true } : {}),
-    };
+    fields[p.getName()] = field;
   }
   const parent = cls.getExtends();
   const parentFqn =
@@ -191,4 +224,368 @@ function recordOf(
       fields,
     },
   };
+}
+
+/** The field of a record from what the type writer read; `undefined` without a type. */
+function fieldOf(reading: FieldReading, isOptional: boolean): TypeField | undefined {
+  if (reading.type === undefined) {
+    return undefined;
+  }
+  const type = isOptional ? withUndefined(reading.type) : reading.type;
+  return {
+    type: formatType(type),
+    ...('options' in reading ? { options: reading.options } : {}),
+    ...(reading.rules.length === 0 ? {} : { rules: reading.rules }),
+    ...(reading.serverSet ? { serverSet: true } : {}),
+    ...(reading.secret ? { secret: true } : {}),
+  };
+}
+
+/** A shape of the package: an exported interface (all its declarations) or type alias. */
+interface Shape {
+  readonly name: string;
+  readonly fqn: string;
+  readonly interfaces: readonly InterfaceDeclaration[];
+  readonly alias: TypeAliasDeclaration | undefined;
+}
+
+/**
+ * The shapes of the package, by name: its exported interfaces and its exported type aliases of an
+ * object type, an intersection or a union of them, each under the package's prefix and its name.
+ * Format aliases and aliases of primitives or functions are no shapes.
+ */
+function shapesOf(
+  dir: string,
+  project: ReturnType<typeof projectOf>,
+  own: Manifest,
+  problems: FillProblem[],
+): Map<string, Shape> {
+  const shapes = new Map<string, Shape>();
+  const prefix = own.fqnPrefix;
+  for (const file of project.getSourceFiles()) {
+    const interfaces = file.getInterfaces().filter((i) => i.isExported());
+    const aliases = file.getTypeAliases().filter((a) => a.isExported() && isShapeAlias(a));
+    if ((interfaces.length > 0 || aliases.length > 0) && prefix === undefined) {
+      problems.push({
+        file: relativeOf(dir, file),
+        line: 1,
+        class: '(shapes)',
+        member: undefined,
+        message:
+          'the package has no FQN prefix for its interfaces; write src/fqn.ts, or "leyyo": { "fqn": "..." } in a types-only package.json',
+      });
+      return shapes;
+    }
+    for (const declaration of interfaces) {
+      const name = declaration.getName();
+      const known = shapes.get(name);
+      shapes.set(name, {
+        name,
+        fqn: `${String(prefix)}.${name}`,
+        interfaces: [...(known?.interfaces ?? []), declaration],
+        alias: known?.alias,
+      });
+    }
+    for (const alias of aliases) {
+      const name = alias.getName();
+      shapes.set(name, {
+        name,
+        fqn: `${String(prefix)}.${name}`,
+        interfaces: shapes.get(name)?.interfaces ?? [],
+        alias,
+      });
+    }
+  }
+  return shapes;
+}
+
+/** The record of a shape: the fields of its members, its parents and its markers. */
+function shapeRecordOf(
+  dir: string,
+  shape: Shape,
+  writer: TypeWriter,
+  problems: FillProblem[],
+  warnings: FillProblem[],
+): TypeRecord | undefined {
+  const fields: Record<string, TypeField> = {};
+  const parents: string[] = [];
+  const rules: { fqn: string; options?: unknown }[] = [];
+  let extra: 'allow' | 'reject' | undefined;
+  const members: TypeElementTypes[] = [];
+  const declaration = shape.interfaces[0] ?? shape.alias;
+  if (declaration === undefined) {
+    return undefined;
+  }
+  const file = declaration.getSourceFile();
+  const params = [...new Set(declaration.getTypeParameters().map((t) => t.getName()))];
+  const place = {
+    file: relativeOf(dir, file),
+    line: declaration.getStartLineNumber(),
+    class: shape.name,
+    member: undefined,
+  };
+  const scopeOf = (): Scope => ({ file, params: new Set(params), problems: [], warnings: [] });
+  // An interface: its parents (tags as rules and markers, other types as parents) and members.
+  for (const iface of shape.interfaces) {
+    for (const heritage of iface.getExtends()) {
+      const scope = scopeOf();
+      const tag = writer.heritageTag(heritage, scope);
+      if (tag?.fqn === 'leyyo.core.Strict') {
+        extra = 'reject';
+      } else if (tag?.fqn === 'leyyo.core.AllowExtraProperties') {
+        extra = 'allow';
+      } else if (tag !== undefined) {
+        rules.push(tag);
+      } else {
+        const parent = parentOf(
+          heritage.getText(),
+          heritage.getTypeArguments().length,
+          writer,
+          scope,
+        );
+        if (parent === undefined) {
+          problems.push(...scope.problems.map((message) => ({ ...place, message })));
+        } else {
+          parents.push(parent);
+        }
+      }
+      warnings.push(...(scope.warnings ?? []).map((message) => ({ ...place, message })));
+    }
+    members.push(...iface.getMembers());
+  }
+  // A type alias: an object type, an intersection of parents and object types, or a union.
+  const aliasNode = shape.alias?.getTypeNode();
+  if (aliasNode !== undefined && Node.isUnionTypeNode(aliasNode)) {
+    return unionRecordOf(
+      shape,
+      aliasNode.getTypeNodes(),
+      writer,
+      scopeOf(),
+      place,
+      problems,
+      warnings,
+    );
+  }
+  const parts =
+    aliasNode === undefined
+      ? []
+      : Node.isIntersectionTypeNode(aliasNode)
+        ? aliasNode.getTypeNodes()
+        : [aliasNode];
+  for (const part of parts) {
+    if (Node.isTypeLiteral(part)) {
+      members.push(...part.getMembers());
+    } else if (Node.isTypeReference(part)) {
+      const scope = scopeOf();
+      const parent = parentOf(
+        part.getTypeName().getText(),
+        part.getTypeArguments().length,
+        writer,
+        scope,
+      );
+      if (parent === undefined) {
+        problems.push(...scope.problems.map((message) => ({ ...place, message })));
+      } else {
+        parents.push(parent);
+      }
+    }
+  }
+  for (const member of members) {
+    if (Node.isMethodSignature(member)) {
+      warnings.push({
+        ...place,
+        member: member.getName(),
+        message: 'a method is no data; left out',
+      });
+      continue;
+    }
+    if (!Node.isPropertySignature(member)) {
+      continue;
+    }
+    const field = shapeFieldOf(member, writer, scopeOf(), place, problems, warnings);
+    if (field !== undefined) {
+      // A field declared again wins over an earlier one (a merged declaration, a narrower type).
+      fields[member.getName()] = field;
+    }
+  }
+  return {
+    ...(params.length === 0 ? {} : { params }),
+    ...(parents.length === 0 ? {} : { extends: parents }),
+    ...(extra === undefined ? {} : { extra }),
+    ...(rules.length === 0 ? {} : { rules }),
+    fields,
+  };
+}
+
+/** The field of a property of a shape; a function type is no data and is left out. */
+function shapeFieldOf(
+  member: PropertySignature,
+  writer: TypeWriter,
+  scope: Scope,
+  place: Omit<FillProblem, 'message'>,
+  problems: FillProblem[],
+  warnings: FillProblem[],
+): TypeField | undefined {
+  const memberPlace = { ...place, line: member.getStartLineNumber(), member: member.getName() };
+  const typeNode = member.getTypeNode();
+  if (typeNode === undefined) {
+    problems.push({ ...memberPlace, message: `${member.getName()} has no type` });
+    return undefined;
+  }
+  if (Node.isFunctionTypeNode(typeNode)) {
+    warnings.push({ ...memberPlace, message: 'a field of a function type is no data; left out' });
+    return undefined;
+  }
+  const reading = writer.convertField(typeNode, scope);
+  warnings.push(...(scope.warnings ?? []).map((message) => ({ ...memberPlace, message })));
+  const field = fieldOf(reading, member.hasQuestionToken());
+  if (field === undefined) {
+    problems.push(...scope.problems.map((message) => ({ ...memberPlace, message })));
+  }
+  return field;
+}
+
+/** The FQN of a parent named by `text`; a generic parent is not recorded yet. */
+function parentOf(
+  text: string,
+  argCount: number,
+  writer: TypeWriter,
+  scope: Scope,
+): string | undefined {
+  if (argCount > 0) {
+    scope.problems.push(
+      `${text}: a parent with type arguments is not recorded yet; repeat its fields or drop the arguments`,
+    );
+    return undefined;
+  }
+  return writer.fqnOfName(text, scope);
+}
+
+/**
+ * The record of a type alias of a union: its type expression, and the field whose literal tells
+ * the members apart when every member has one; without it a note, since no rule is implied.
+ */
+function unionRecordOf(
+  shape: Shape,
+  parts: readonly ReturnType<TypeAliasDeclaration['getTypeNodeOrThrow']>[],
+  writer: TypeWriter,
+  scope: Scope,
+  place: Omit<FillProblem, 'message'>,
+  problems: FillProblem[],
+  warnings: FillProblem[],
+): TypeRecord | undefined {
+  const items = parts.map((part) => writer.convert(part, scope));
+  if (!items.every((i): i is TypeNode => i !== undefined)) {
+    problems.push(...scope.problems.map((message) => ({ ...place, message })));
+    return undefined;
+  }
+  const discriminant = discriminantOf(parts, scope);
+  if (discriminant === undefined) {
+    warnings.push({
+      ...place,
+      message: `the members of ${shape.name} have no field with a literal of its own (a discriminant such as kind); no rule tells them apart`,
+    });
+  }
+  return {
+    alias: formatType(unionType(...items)),
+    ...(discriminant === undefined ? {} : { discriminant }),
+  };
+}
+
+/** A field every member of a union has with a literal type, a different one each. */
+function discriminantOf(
+  parts: readonly ReturnType<TypeAliasDeclaration['getTypeNodeOrThrow']>[],
+  scope: Scope,
+): string | undefined {
+  const membersOf = (part: (typeof parts)[number]): readonly TypeElementTypes[] => {
+    if (Node.isTypeLiteral(part)) {
+      return part.getMembers();
+    }
+    if (Node.isTypeReference(part)) {
+      const name = part.getTypeName().getText();
+      const local =
+        scope.file.getInterface(name)?.getMembers() ??
+        (() => {
+          const node = scope.file.getTypeAlias(name)?.getTypeNode();
+          return node !== undefined && Node.isTypeLiteral(node) ? node.getMembers() : undefined;
+        })();
+      return local ?? [];
+    }
+    return [];
+  };
+  const literals = parts.map((part) => {
+    const map = new Map<string, string>();
+    for (const member of membersOf(part)) {
+      const typeNode = Node.isPropertySignature(member) ? member.getTypeNode() : undefined;
+      if (typeNode !== undefined && Node.isLiteralTypeNode(typeNode)) {
+        map.set((member as PropertySignature).getName(), typeNode.getText());
+      }
+    }
+    return map;
+  });
+  const [first] = literals;
+  for (const key of first?.keys() ?? []) {
+    const values = literals.map((m) => m.get(key));
+    if (values.every((v) => v !== undefined) && new Set(values).size === values.length) {
+      return key;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The signatures of the handlers of a class (routes and transport handlers), by
+ * `{class FQN}.{method}`: the type of the first parameter as the input, the return type
+ * (`Promise<T>` as `T`) as the output.
+ */
+function handlersOf(
+  dir: string,
+  file: SourceFile,
+  cls: ClassDeclaration,
+  own: Manifest,
+  writer: TypeWriter,
+  problems: FillProblem[],
+): Record<string, HandlerRecord> {
+  const name = cls.getName();
+  const relative = relativeOf(dir, file);
+  const fqn = own.entries.find((e) => e.name === name && e.file === relative)?.fqn;
+  const out: Record<string, HandlerRecord> = {};
+  if (fqn === undefined) {
+    return out;
+  }
+  const params = new Set(cls.getTypeParameters().map((t) => t.getName()));
+  for (const method of cls.getMethods()) {
+    if (!isHandler(method)) {
+      continue;
+    }
+    const scope: Scope = { file, params, problems: [], warnings: [] };
+    const [first] = method.getParameters();
+    const inputNode = first?.getTypeNode();
+    const outputNode = method.getReturnTypeNode();
+    const input = inputNode === undefined ? undefined : writer.convert(inputNode, scope);
+    const output = outputNode === undefined ? undefined : writer.convert(outputNode, scope);
+    problems.push(
+      ...scope.problems.map((message) => ({
+        file: relative,
+        line: method.getStartLineNumber(),
+        class: name ?? '(anonymous)',
+        member: method.getName(),
+        message,
+      })),
+    );
+    if (input !== undefined || output !== undefined) {
+      out[`${fqn}.${method.getName()}`] = {
+        ...(input === undefined ? {} : { input: formatType(input) }),
+        ...(output === undefined ? {} : { output: formatType(output) }),
+      };
+    }
+  }
+  return out;
+}
+
+/** Whether a method is a route (`@Get`, `@Post`, ...) or a handler of a transport. */
+function isHandler(method: MethodDeclaration): boolean {
+  return method
+    .getDecorators()
+    .some((d) => VERBS[d.getName()] !== undefined || HANDLER_KINDS[d.getName()] !== undefined);
 }

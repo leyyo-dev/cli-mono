@@ -46,11 +46,6 @@
   class expression (`defineRule(fqn, (params, Base) => class extends Base { ... })`) filled with its
   type parameters; `leyyo fill` reads only class declarations today, and how a rule's parameters
   reach its class is to be decided.
-- [14][hot] Type reflection, step C: `leyyo gen` records the signatures of handlers by FQN (input,
-  output; also events, gRPC and GraphQL), the shapes of plain interfaces and type aliases (also in
-  `-types` packages; `extends` as references, unions with a discriminant), and `leyyo fill` writes
-  the FQN of `defineShape<T>({ ... })`, `leyyo gen` warning on one that is not derived from `T`; a
-  union of object types without a discriminant implies no rule and gets a warning.
 - [15][hot] Type reflection, step D: a codemod changing `@Field('text')` (940 uses) and
   `@Field('integer')` (463 uses, 2026-11-15) to `leyyo.core.PlainText` and `leyyo.core.Integer` in
   every repository, with leyyo/common-mono [105].

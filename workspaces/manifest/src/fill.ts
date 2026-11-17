@@ -14,6 +14,7 @@ import {
 import {
   type ClassDeclaration,
   type Decorator,
+  type ExpressionWithTypeArguments,
   ModuleKind,
   ModuleResolutionKind,
   Node,
@@ -177,6 +178,8 @@ const FORMAT_GENERICS: ReadonlySet<string> = new Set(['Format', 'Constrained']);
  */
 export class TypeWriter {
   private readonly _own: Manifest;
+  /** The shapes of the package (exported interfaces and type aliases), by name, with their FQN. */
+  private _shapes: ReadonlyMap<string, string> = new Map();
   /** The declaration files of packages, to read their format types; with module resolution. */
   private _types: Project | undefined;
   private readonly _packageFiles = new Map<string, SourceFile | undefined>();
@@ -190,6 +193,16 @@ export class TypeWriter {
     this._deps = deps;
     this._project = project;
     this._dir = dir;
+  }
+
+  /** The FQN a bare type name stands for in a file (a class, a literal, a shape). */
+  fqnOfName(name: string, scope: Scope): string | undefined {
+    return this._fqnOf(name, scope);
+  }
+
+  /** Names the shapes of the package, so a type that refers to one writes its FQN. */
+  useShapes(shapes: ReadonlyMap<string, string>): void {
+    this._shapes = shapes;
   }
 
   /** The type node of a TypeScript type; `undefined` with a problem in the scope. */
@@ -349,7 +362,41 @@ export class TypeWriter {
     if (!Node.isQualifiedName(typeName)) {
       return undefined;
     }
-    const space = typeName.getLeft().getText();
+    return this._tagByName(
+      typeName.getLeft().getText(),
+      typeName.getRight().getText(),
+      node.getTypeArguments(),
+      node.getText(),
+      scope,
+    );
+  }
+
+  /**
+   * The rule of a tag an interface extends (`interface X extends leyyo.RequiresAny<['a', 'b']>`,
+   * `leyyo.Strict`); `undefined` for any other parent.
+   */
+  heritageTag(node: ExpressionWithTypeArguments, scope: Scope): ReadRule | undefined {
+    const expression = node.getExpression();
+    if (!Node.isPropertyAccessExpression(expression)) {
+      return undefined;
+    }
+    return this._tagByName(
+      expression.getExpression().getText(),
+      expression.getName(),
+      node.getTypeArguments(),
+      node.getText(),
+      scope,
+    );
+  }
+
+  /** The rule a tag `space.name` names, with its type argument read as its options. */
+  private _tagByName(
+    space: string,
+    name: string,
+    typeArgs: readonly TsTypeNode[],
+    text: string,
+    scope: Scope,
+  ): ReadRule | undefined {
     const imported = this._importsOf(scope.file).get(space);
     if (imported === undefined || imported.from.startsWith('.')) {
       return undefined;
@@ -358,17 +405,17 @@ export class TypeWriter {
       ?.getExportDeclarations()
       .find((d) => d.getNamespaceExport()?.getName() === imported.name)
       ?.getModuleSpecifierSourceFile();
-    const fqn = tagFqnOf(target?.getInterface(typeName.getRight().getText()));
+    const fqn = tagFqnOf(target?.getInterface(name));
     if (fqn === undefined) {
       return undefined;
     }
-    const [arg] = node.getTypeArguments();
+    const [arg] = typeArgs;
     if (arg === undefined) {
       return { fqn };
     }
     const options = literalValueOf(arg);
     if (!options.isLiteral) {
-      scope.warnings?.push(`${node.getText()}: the options of a tag are read only as literals`);
+      scope.warnings?.push(`${text}: the options of a tag are read only as literals`);
       return { fqn };
     }
     return { fqn, options: options.value };
@@ -587,6 +634,10 @@ export class TypeWriter {
     const [fqn] = fqns;
     if (fqns.length === 1 && fqn !== undefined) {
       return fqn;
+    }
+    const shape = manifest === this._own ? this._shapes.get(original) : undefined;
+    if (fqns.length === 0 && shape !== undefined) {
+      return shape;
     }
     scope.problems.push(
       fqns.length === 0
@@ -1032,7 +1083,9 @@ export function fillTypes(
   options: FillOptions = {},
 ): FillResult {
   const project = projectOf(dir);
-  const writer = new TypeWriter(readManifest(dir), deps, project, dir);
+  const own = readManifest(dir);
+  const writer = new TypeWriter(own, deps, project, dir);
+  writer.useShapes(shapeNamesOf(project, own.fqnPrefix));
   const changes: FillChange[] = [];
   const mismatches: FillChange[] = [];
   const problems: FillProblem[] = [];
@@ -1178,6 +1231,7 @@ export function fillTypes(
       }
       fillParams(dir, file, cls, params, changes, options.isWrite === true ? touched : undefined);
     }
+    fillShapes(dir, file, writer, { changes, mismatches, problems }, options, touched);
   }
   if (options.isWrite === true) {
     for (const file of touched) {
@@ -1228,4 +1282,97 @@ function fillParams(
       touched.add(file);
     }
   }
+}
+
+/**
+ * Writes the FQN of `defineShape<T>({ ... })` from `T` (a shape of the package), and reports a
+ * written FQN that is not the one `T` names; `isUpdate` replaces it.
+ */
+function fillShapes(
+  dir: string,
+  file: SourceFile,
+  writer: TypeWriter,
+  out: { changes: FillChange[]; mismatches: FillChange[]; problems: FillProblem[] },
+  options: FillOptions,
+  touched: Set<SourceFile>,
+): void {
+  for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    if (call.getExpression().getText() !== 'defineShape') {
+      continue;
+    }
+    const [typeArg] = call.getTypeArguments();
+    const place = {
+      file: relativeOf(dir, file),
+      line: call.getStartLineNumber(),
+      class: typeArg?.getText() ?? '(defineShape)',
+      member: undefined,
+    };
+    if (typeArg === undefined || !Node.isTypeReference(typeArg)) {
+      out.problems.push({
+        ...place,
+        message: 'defineShape needs its type argument: defineShape<T>({ ... })',
+      });
+      continue;
+    }
+    const scope: Scope = { file, params: new Set(), problems: [] };
+    const fqn = writer.fqnOfName(typeArg.getTypeName().getText(), scope);
+    if (fqn === undefined) {
+      out.problems.push(...scope.problems.map((message) => ({ ...place, message })));
+      continue;
+    }
+    const [first] = call.getArguments();
+    const written =
+      first !== undefined &&
+      (Node.isStringLiteral(first) || Node.isNoSubstitutionTemplateLiteral(first))
+        ? first.getLiteralText()
+        : undefined;
+    const change = { ...place, decorator: 'defineShape', before: written, after: fqn };
+    if (written === undefined) {
+      out.changes.push(change);
+      if (options.isWrite === true) {
+        call.insertArgument(0, quoted(fqn));
+        touched.add(file);
+      }
+    } else if (written !== fqn) {
+      out.mismatches.push(change);
+      if (options.isWrite === true && options.isUpdate === true) {
+        first?.replaceWithText(quoted(fqn));
+        touched.add(file);
+      }
+    }
+  }
+}
+
+/** Whether a type alias is a shape: an object type, an intersection or a union of them. */
+export function isShapeAlias(alias: TypeAliasDeclaration): boolean {
+  const node = alias.getTypeNode();
+  if (node === undefined) {
+    return false;
+  }
+  if (Node.isTypeLiteral(node)) {
+    return true;
+  }
+  if (Node.isIntersectionTypeNode(node) || Node.isUnionTypeNode(node)) {
+    return node
+      .getTypeNodes()
+      .every((part) => Node.isTypeLiteral(part) || Node.isTypeReference(part));
+  }
+  return false;
+}
+
+/** The FQNs of the shapes of a package by their names: exported interfaces and shape aliases. */
+function shapeNamesOf(project: Project, prefix: string | undefined): Map<string, string> {
+  const names = new Map<string, string>();
+  if (prefix === undefined) {
+    return names;
+  }
+  for (const file of project.getSourceFiles()) {
+    for (const declaration of [
+      ...file.getInterfaces().filter((i) => i.isExported()),
+      ...file.getTypeAliases().filter((a) => a.isExported() && isShapeAlias(a)),
+    ]) {
+      names.set(declaration.getName(), `${prefix}.${declaration.getName()}`);
+    }
+  }
+  return names;
 }

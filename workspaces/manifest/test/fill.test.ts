@@ -422,3 +422,40 @@ describe('[9.2] narrowsType', () => {
     assert.equal(narrows('text | null', 'string'), false);
   });
 });
+
+describe('[9.3] defineShape', () => {
+  test('[9.3.1] fill writes the FQN of defineShape from its type argument', () => {
+    const dir = makePackage({
+      'account.ts': `import { defineShape, Exclude } from '@leyyo/core';
+export interface Account {
+  name: string;
+  password: string;
+}
+defineShape<Account>({ password: [Exclude()] });
+`,
+    });
+    const shapes = path.join(dir, 'src', 'account.ts');
+    fs.appendFileSync(shapes, '');
+    const result = fillTypes(dir, [], { isWrite: true });
+    testMatch.same(
+      result.changes.map((c) => c.after),
+      ['com.acme.sales.Account'],
+    );
+    assert.ok(read(dir, 'account.ts').includes("defineShape<Account>('com.acme.sales.Account', {"));
+  });
+
+  test('[9.3.2] a written FQN that is not the one of its type is a mismatch', () => {
+    const dir = makePackage({
+      'account.ts': `import { defineShape } from '@leyyo/core';
+export interface Account {
+  name: string;
+}
+defineShape<Account>('com.acme.Other', {});
+`,
+    });
+    testMatch.same(
+      fillTypes(dir, []).mismatches.map((m) => [m.before, m.after]),
+      [['com.acme.Other', 'com.acme.sales.Account']],
+    );
+  });
+});

@@ -69,6 +69,7 @@ describe('[14.1] leyyo gen', () => {
           fields: { sku: { type: 'string' }, quantity: { type: 'number' } },
         },
       },
+      handlers: {},
     });
   });
 
@@ -216,9 +217,124 @@ export class Price {
       result.problems.map((p) => p.member),
       ['names'],
     );
-    testMatch.same(result.file.types['com.acme.sales.Price']?.fields['cents'], {
+    testMatch.same(result.file.types['com.acme.sales.Price']?.fields?.['cents'], {
       type: 'number',
       rules: [{ fqn: 'leyyo.rule.Multiply', options: 100 }],
+    });
+  });
+});
+
+describe('[14.3] shapes and handlers', () => {
+  test('[14.3.1] exported interfaces and object type aliases are records under the prefix', () => {
+    const dir = makePackage({
+      'shapes.ts': `import type { leyyo } from '@leyyo/rule-types';
+export interface Base {
+  id: string;
+}
+export interface Contact extends Base, leyyo.Strict, leyyo.RequiresAny<['email', 'phone']> {
+  email?: string;
+  phone?: string;
+  notify: () => void;
+}
+export type Point = { x: number; y: number };
+export type Labeled = Point & { label: string };
+type Hidden = { a: string };
+export type Id = string;
+`,
+    });
+    addRuleTypes(dir);
+    const tags = path.join(dir, 'node_modules', '@leyyo', 'rule-types', 'dist', 'tags.d.ts');
+    fs.appendFileSync(
+      tags,
+      [
+        "export interface Strict { readonly [ruleTag]?: { readonly fqn: 'leyyo.core.Strict' } }",
+        "export interface RequiresAny<O> { readonly [ruleTag]?: { readonly fqn: 'leyyo.rule.RequiresAny'; readonly options: O } }",
+        '',
+      ].join('\n'),
+    );
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    const types = result.file.types;
+    testMatch.same(Object.keys(types).sort(), [
+      'com.acme.sales.Base',
+      'com.acme.sales.Contact',
+      'com.acme.sales.Labeled',
+      'com.acme.sales.Point',
+    ]);
+    testMatch.same(types['com.acme.sales.Contact'], {
+      extends: ['com.acme.sales.Base'],
+      extra: 'reject',
+      rules: [{ fqn: 'leyyo.rule.RequiresAny', options: ['email', 'phone'] }],
+      fields: { email: { type: 'string | undefined' }, phone: { type: 'string | undefined' } },
+    });
+    testMatch.same(types['com.acme.sales.Labeled'], {
+      extends: ['com.acme.sales.Point'],
+      fields: { label: { type: 'string' } },
+    });
+    assert.ok(result.warnings.some((w) => w.member === 'notify'));
+  });
+
+  test('[14.3.2] a union alias is recorded with its discriminant, or with a note without one', () => {
+    const dir = makePackage({
+      'payment.ts': `export interface Card {
+  kind: 'card';
+  number: string;
+}
+export interface Transfer {
+  kind: 'transfer';
+  iban: string;
+}
+export interface Other {
+  other: string;
+}
+export type Payment = Card | Transfer;
+export type Loose = Card | Other;
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.file.types['com.acme.sales.Payment'], {
+      alias: 'com.acme.sales.Card | com.acme.sales.Transfer',
+      discriminant: 'kind',
+    });
+    assert.ok(result.warnings.some((w) => w.class === 'Loose'));
+  });
+
+  test('[14.3.3] a types-only package takes its prefix from package.json', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/sales-types',
+        leyyo: { fqn: 'com.acme.sales' },
+      }),
+      'src/index.ts': 'export interface Order {\n  id: string;\n}\n',
+    }).path;
+    testMatch.same(Object.keys(generateTypes(dir, []).file.types), ['com.acme.sales.Order']);
+  });
+
+  test('[14.3.4] the signatures of the routes are recorded by class FQN and method', () => {
+    const dir = makePackage({
+      'orders.ts': `import { Controller, Fqn, Post } from '@leyyo/core';
+import { FQN } from './fqn.ts';
+export interface CreateOrder {
+  total: number;
+}
+export interface Order {
+  id: string;
+}
+@Controller({ path: '/orders' })
+@Fqn(FQN.of('OrderController'))
+export class OrderController {
+  @Post('/')
+  async create(input: CreateOrder): Promise<Order> {
+    return { id: String(input.total) };
+  }
+}
+`,
+    });
+    testMatch.same(generateTypes(dir, []).file.handlers, {
+      'com.acme.sales.OrderController.create': {
+        input: 'com.acme.sales.CreateOrder',
+        output: 'com.acme.sales.Order',
+      },
     });
   });
 });
