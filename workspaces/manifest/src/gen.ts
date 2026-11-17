@@ -29,6 +29,7 @@ import {
   type Scope,
 } from './fill.ts';
 import { installedDir } from './deps.ts';
+import { unionProblems, variantRulesOf } from './unions.ts';
 import type { Manifest } from './manifest.ts';
 
 /** The version of the layout of `types.json`; a reader refuses another one. */
@@ -174,6 +175,15 @@ export function generateTypes(
     }
   }
   warnings.push(...unmatchedWarnings(writer));
+  // The unions are resolved as the core resolves them at the start, with the rules of the source.
+  const names = new Map<string, string>([
+    ...own.entries.flatMap((e) => (e.fqn === undefined ? [] : [[e.name, e.fqn] as const])),
+    ...[...shapes].map(([name, shape]) => [name, shape.fqn] as const),
+  ]);
+  const rules = variantRulesOf(dir, project, names, problems);
+  problems.push(
+    ...unionProblems(types, new Map([...packageRecords(dir), ...Object.entries(types)]), rules),
+  );
   const isApp = isApplication(dir);
   if (isApp) {
     Object.assign(types, reachedRecords(dir, types, handlers));

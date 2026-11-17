@@ -376,6 +376,50 @@ export class Garage {
     });
     assert.ok(result.problems.some((p) => p.member === 'bad'));
   });
+
+  test('[14.3.6] unions are checked at build time with the rules read from the source', () => {
+    const dir = makePackage({
+      'garage.ts': `import { Fqn, Infer, variants } from '@leyyo/core';
+import { FQN } from './fqn.ts';
+
+export interface Car {
+  type: 'car';
+  model: string;
+}
+export interface Truck {
+  type: 'car';
+  load: number;
+}
+export interface Bus {
+  passengers: number;
+}
+export interface Van {
+  capacity: number;
+}
+
+enum Kind {
+  Bus = 'bus',
+  Van = 'van',
+}
+
+variants.define('kind', Kind, { bus: Bus });
+variants.defineKeys({ passengers: Bus });
+variants.defineKeys({ passengers: Van });
+
+@Infer()
+@Fqn(FQN.of('Garage'))
+export class Garage {
+  same!: Car | Truck;
+  fine!: Bus | Van;
+}
+`,
+    });
+    const messages = generateTypes(dir, []).problems.map((p) => p.message);
+    assert.ok(messages.some((m) => m.includes('both have type "car"')));
+    assert.ok(messages.some((m) => m.includes('missing van')));
+    assert.ok(messages.some((m) => m.includes('the key passengers is given to')));
+    assert.ok(!messages.some((m) => m.includes('Bus | com.acme.sales.Van')));
+  });
 });
 
 describe('[14.4] settings, notes and JSDoc', () => {
