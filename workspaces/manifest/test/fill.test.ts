@@ -399,6 +399,36 @@ export class A {
     );
     assert.ok(read(dir, 'a.ts').includes("@Field('leyyo.rule.IsIban')"));
   });
+
+  test('[9.1.14] a Discriminated field of a @Field class gets its @Discriminator', () => {
+    const dir = makePackage({
+      'garage.ts': `import { Field } from '@leyyo/core';
+import type { Discriminated } from '@leyyo/rule-types';
+
+export interface Car {
+  model: string;
+}
+export interface Truck {
+  load: number;
+}
+
+export class Garage {
+  @Field() vehicle!: Discriminated<'type', { cr: Car; tr: Truck }>;
+}
+`,
+    });
+    fillTypes(dir, [], { isWrite: true });
+    const text = read(dir, 'garage.ts');
+    assert.match(text, /import \{[^}]*\bDiscriminator\b[^}]*\} from '@leyyo\/core'/);
+    assert.ok(
+      text.includes(
+        "@Discriminator('type', { cr: 'com.acme.sales.Car', tr: 'com.acme.sales.Truck' })",
+      ),
+    );
+    assert.ok(text.includes("@Field('com.acme.sales.Car | com.acme.sales.Truck')"));
+    fillTypes(dir, [], { isWrite: true });
+    assert.equal(read(dir, 'garage.ts').split('@Discriminator(').length, 2);
+  });
 });
 
 describe('[9.2] narrowsType', () => {

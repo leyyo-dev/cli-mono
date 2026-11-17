@@ -1421,6 +1421,7 @@ export function fillTypes(
               `${reading.serverSet ? 'ServerSet' : 'Secret'}<T>: write @${reading.serverSet ? 'ServerSet' : 'Secret'}() on the field, or make the class @Infer`,
             );
           }
+          addDiscriminator(p, reading, options.isWrite === true, touched);
           const wanted = reading.type;
           return wanted !== undefined && p.hasQuestionToken() ? withUndefined(wanted) : wanted;
         });
@@ -1602,6 +1603,51 @@ export function isShapeAlias(alias: TypeAliasDeclaration): boolean {
       .every((part) => Node.isTypeLiteral(part) || Node.isTypeReference(part));
   }
   return false;
+}
+
+/**
+ * Writes the decorator of a `Discriminated<>` / `DiscriminatedKeys<>` field of a `@Field` class
+ * (`@Discriminator('type', { cr: 'com.acme.Car' })`), whose type alone `@Field` cannot carry; a
+ * field that already has one is left as it is.
+ */
+function addDiscriminator(
+  property: PropertyDeclaration,
+  reading: FieldReading,
+  isWrite: boolean,
+  touched: Set<SourceFile>,
+): void {
+  const name =
+    reading.discriminator !== undefined
+      ? 'Discriminator'
+      : reading.discriminatorKeys !== undefined
+        ? 'DiscriminatorKeys'
+        : undefined;
+  if (name === undefined || !isWrite) {
+    return;
+  }
+  const has = property
+    .getDecorators()
+    .some((d) => d.getName() === 'Discriminator' || d.getName() === 'DiscriminatorKeys');
+  if (has) {
+    return;
+  }
+  const mapText = (map: Readonly<Record<string, string>>): string =>
+    `{ ${Object.entries(map)
+      .map(([key, fqn]) => `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : quoted(key)}: ${quoted(fqn)}`)
+      .join(', ')} }`;
+  const args =
+    reading.discriminator !== undefined
+      ? [quoted(reading.discriminator.field), mapText(reading.discriminator.map)]
+      : [mapText(reading.discriminatorKeys ?? {})];
+  property.addDecorator({ name, arguments: args });
+  const file = property.getSourceFile();
+  const core = file.getImportDeclaration('@leyyo/core');
+  if (core === undefined) {
+    file.addImportDeclaration({ moduleSpecifier: '@leyyo/core', namedImports: [name] });
+  } else if (!core.getNamedImports().some((n) => n.getName() === name)) {
+    core.addNamedImport(name);
+  }
+  touched.add(file);
 }
 
 /** `Discriminated<...>` or `DiscriminatedKeys<...>` imported from `@leyyo/rule-types`. */
