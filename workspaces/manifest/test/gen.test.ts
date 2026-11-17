@@ -338,3 +338,67 @@ export class OrderController {
     });
   });
 });
+
+describe('[14.4] settings, notes and JSDoc', () => {
+  test('[14.4.1] leyyo.fill replaces and ignores types; an unused setting is noted', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/sales',
+        leyyo: { fill: { replace: { Decimal: 'string' }, ignore: ['Opaque', 'Never'] } },
+      }),
+      'src/fqn.ts':
+        "import { defineFqnScope } from '@leyyo/core';\nexport const FQN = defineFqnScope('com.acme.sales');\n",
+      'src/price.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Decimal, Opaque } from 'some-lib';
+import { FQN } from './fqn.ts';
+
+@Infer()
+@Fqn(FQN.of('Price'))
+export class Price {
+  amount!: Decimal;
+  secret!: Opaque;
+}
+`,
+    }).path;
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['com.acme.sales.Price']?.fields, {
+      amount: { type: 'string' },
+    });
+    testMatch.same(
+      result.warnings.filter((w) => w.class === '(leyyo.fill)').map((w) => w.message.split(' ')[2]),
+      ['Never'],
+    );
+  });
+
+  test('[14.4.2] JSDoc tags, a union of formats, a redundant tag and a global name are noted', () => {
+    const dir = makePackage({
+      'doc.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Format } from '@leyyo/rule-types';
+import { FQN } from './fqn.ts';
+
+export type Url = Format<'com.acme.IsUrl'>;
+type Code = Format<'com.acme.IsCode'>;
+
+/**
+ * An old one.
+ * @deprecated use Next
+ * @since 2.1.0
+ */
+@Infer()
+@Fqn(FQN.of('Doc'))
+export class Doc {
+  /** @example https://x.y */
+  link!: Url | Code;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    const record = result.file.types['com.acme.sales.Doc'];
+    testMatch.same([record?.deprecated, record?.since], ['use Next', '2.1.0']);
+    testMatch.same(record?.fields?.['link']?.example, 'https://x.y');
+    const notes = result.warnings.map((w) => w.message);
+    assert.ok(notes.some((n) => n.includes('a union of formats')));
+    assert.ok(notes.some((n) => n.startsWith('Url equals a global')));
+  });
+});

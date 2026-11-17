@@ -562,8 +562,11 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   gen: {
     description:
-      'Writes src/assets/leyyo/types.json, the records of the @Infer classes (each field with the type expression of its TypeScript type, names as their FQNs); --check fails when the file is out of date [--check] [--dry-run] [-w <workspace>]',
-    run: (ctx, parsed) => {
+      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs); --check fails when the file is out of date, --watch writes it again on every change of src [--check] [--dry-run] [--watch] [-w <workspace>]',
+    run: (ctx, parsed): void | Promise<void> => {
+      if (parsed.flags['watch'] === 'true') {
+        return watchTypes(packageDirsOf(ctx, parsed), ctx.pwd);
+      }
       const isCheck = parsed.flags['check'] === 'true';
       const isWrite = !isCheck && !parsed.isDryRun;
       let stale = 0;
@@ -603,6 +606,7 @@ const ONE: Readonly<Record<string, Command>> = {
           },
         );
       }
+      return undefined;
     },
   },
   codemod: {
@@ -1290,3 +1294,31 @@ function report(summary: Awaited<ReturnType<Cluster['publish']>>): void {
 
 /** The leyyo command line. */
 export const cli: Cli = new CliImpl();
+
+/**
+ * `leyyo gen --watch`: writes `types.json` of each package now and again after every change of its
+ * `src` (the asset folder excluded), a quarter of a second after the last change; until stopped.
+ */
+function watchTypes(dirs: readonly string[], pwd: string): Promise<void> {
+  const log = logger.named('leyyo.cli.Gen');
+  for (const dir of dirs) {
+    const workspace = path.relative(pwd, dir) || '.';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const write = (): void => {
+      const result = generateTypes(dir, dependencyManifests(dir), { isWrite: true });
+      log.info(result.isWritten ? 'written' : 'up to date', {
+        workspace,
+        problems: result.problems.length,
+      });
+    };
+    write();
+    fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
+      if (file === null || file.startsWith('assets')) {
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(write, 250);
+    });
+  }
+  return new Promise<void>(() => undefined);
+}

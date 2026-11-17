@@ -3,6 +3,7 @@ import path from 'node:path';
 import { formatType, unionType, type TypeNode } from '@leyyo/core';
 import {
   Node,
+  Project,
   Scope as TsScope,
   type ClassDeclaration,
   type InterfaceDeclaration,
@@ -20,7 +21,9 @@ import {
   TypeWriter,
   withUndefined,
   type FillProblem,
+  fillSettingsOf,
   isShapeAlias,
+  unmatchedWarnings,
   type FieldReading,
   type Scope,
 } from './fill.ts';
@@ -32,8 +35,18 @@ export const TYPES_VERSION = 1;
 /** Where `leyyo gen` writes the records of a package, relative to the package. */
 export const TYPES_FILE = 'src/assets/leyyo/types.json';
 
+/** What the JSDoc of a type or a field says for the catalog and the documents. */
+export interface DocTags {
+  /** `@deprecated`, with its text when it has one. */
+  readonly deprecated?: string | true;
+  /** `@example`. */
+  readonly example?: string;
+  /** `@since`: the version that added it. */
+  readonly since?: string;
+}
+
 /** A field of a record: its type expression, as `@Field` takes it. */
-export interface TypeField {
+export interface TypeField extends DocTags {
   readonly type: string;
   /** The options of its format type (`Iban<{ countries: ['TR'] }>`). */
   readonly options?: unknown;
@@ -46,7 +59,7 @@ export interface TypeField {
 }
 
 /** The record of one type: its fields, type parameters and parents. */
-export interface TypeRecord {
+export interface TypeRecord extends DocTags {
   readonly params?: readonly string[];
   readonly extends?: readonly string[];
   /** A type alias of a union: its type expression; a record of an alias has no fields. */
@@ -121,6 +134,8 @@ export function generateTypes(
   const handlers: Record<string, HandlerRecord> = {};
   const shapes = shapesOf(dir, project, own, problems);
   writer.useShapes(new Map([...shapes].map(([name, s]) => [name, s.fqn])));
+  writer.useSettings(fillSettingsOf(dir));
+  warnings.push(...formatNameWarnings(dir, project));
   for (const [, shape] of shapes) {
     const record = shapeRecordOf(dir, shape, writer, problems, warnings);
     if (record !== undefined) {
@@ -139,6 +154,7 @@ export function generateTypes(
       }
     }
   }
+  warnings.push(...unmatchedWarnings(writer));
   const generated: TypesFile = {
     version: TYPES_VERSION,
     package: { name: own.package.name, version: own.package.version },
@@ -204,12 +220,15 @@ function recordOf(
         ? { type: writer.infer(p, scope), rules: [], serverSet: false, secret: false }
         : writer.convertField(typeNode, scope);
     warnings.push(...(scope.warnings ?? []).map((message) => ({ ...memberPlace, message })));
+    if (scope.isIgnored === true) {
+      continue;
+    }
     const field = fieldOf(reading, p.hasQuestionToken());
     if (field === undefined) {
       problems.push(...scope.problems.map((message) => ({ ...memberPlace, message })));
       continue;
     }
-    fields[p.getName()] = field;
+    fields[p.getName()] = { ...field, ...docTagsOf(p) };
   }
   const parent = cls.getExtends();
   const parentFqn =
@@ -219,6 +238,7 @@ function recordOf(
   return {
     fqn,
     record: {
+      ...docTagsOf(cls),
       ...(params.length === 0 ? {} : { params }),
       ...(parentFqn === undefined ? {} : { extends: [parentFqn] }),
       fields,
@@ -409,6 +429,7 @@ function shapeRecordOf(
     }
   }
   return {
+    ...docTagsOf(declaration),
     ...(params.length === 0 ? {} : { params }),
     ...(parents.length === 0 ? {} : { extends: parents }),
     ...(extra === undefined ? {} : { extra }),
@@ -437,12 +458,16 @@ function shapeFieldOf(
     return undefined;
   }
   const reading = writer.convertField(typeNode, scope);
+  if (scope.isIgnored === true) {
+    return undefined;
+  }
   warnings.push(...(scope.warnings ?? []).map((message) => ({ ...memberPlace, message })));
   const field = fieldOf(reading, member.hasQuestionToken());
   if (field === undefined) {
     problems.push(...scope.problems.map((message) => ({ ...memberPlace, message })));
+    return undefined;
   }
-  return field;
+  return { ...field, ...docTagsOf(member) };
 }
 
 /** The FQN of a parent named by `text`; a generic parent is not recorded yet. */
@@ -588,4 +613,80 @@ function isHandler(method: MethodDeclaration): boolean {
   return method
     .getDecorators()
     .some((d) => VERBS[d.getName()] !== undefined || HANDLER_KINDS[d.getName()] !== undefined);
+}
+
+/** The `@deprecated`, `@example` and `@since` of the JSDoc of a declaration. */
+function docTagsOf(node: Node): DocTags {
+  if (!Node.isJSDocable(node)) {
+    return {};
+  }
+  const out: { deprecated?: string | true; example?: string; since?: string } = {};
+  for (const tag of node.getJsDocs().flatMap((d) => d.getTags())) {
+    const text = tag.getCommentText()?.trim();
+    switch (tag.getTagName()) {
+      case 'deprecated':
+        out.deprecated = text === undefined || text === '' ? true : text;
+        break;
+      case 'example':
+        if (text !== undefined && text !== '') {
+          out.example = text;
+        }
+        break;
+      case 'since':
+        if (text !== undefined && text !== '') {
+          out.since = text;
+        }
+        break;
+    }
+  }
+  return out;
+}
+
+let globalNames: ReadonlySet<string> | undefined;
+
+/** The global names of JavaScript, TypeScript and the DOM, in lower case, read once. */
+function globalsOf(): ReadonlySet<string> {
+  if (globalNames === undefined) {
+    const project = new Project({
+      useInMemoryFileSystem: true,
+      compilerOptions: { lib: ['lib.esnext.d.ts', 'lib.dom.d.ts'] },
+    });
+    project.createSourceFile('probe.ts', '');
+    const names = new Set<string>();
+    const declaration =
+      /^(?:declare\s+)?(?:interface|type|var|let|const|function|class|namespace|enum)\s+([A-Za-z_$][\w$]*)/gm;
+    for (const file of project.getProgram().compilerObject.getSourceFiles()) {
+      if (/\/lib\.[^/]*\.d\.ts$/.test(file.fileName)) {
+        for (const m of file.text.matchAll(declaration)) {
+          names.add((m[1] ?? '').toLowerCase());
+        }
+      }
+    }
+    globalNames = names;
+  }
+  return globalNames;
+}
+
+/** A note for each format type of the project named like a global (`Url`, `Text`), ignoring case. */
+function formatNameWarnings(dir: string, project: ReturnType<typeof projectOf>): FillProblem[] {
+  const out: FillProblem[] = [];
+  for (const file of project.getSourceFiles()) {
+    for (const alias of file.getTypeAliases()) {
+      const node = alias.getTypeNode();
+      const isFormat =
+        node !== undefined &&
+        Node.isTypeReference(node) &&
+        ['Format', 'Constrained'].includes(node.getTypeName().getText());
+      if (isFormat && globalsOf().has(alias.getName().toLowerCase())) {
+        out.push({
+          file: relativeOf(dir, file),
+          line: alias.getStartLineNumber(),
+          class: alias.getName(),
+          member: undefined,
+          message: `${alias.getName()} equals a global of JavaScript, TypeScript or the DOM; give it a word that says what it is (WebUrl, PlainText)`,
+        });
+      }
+    }
+  }
+  return out;
 }

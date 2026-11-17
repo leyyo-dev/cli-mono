@@ -46,13 +46,13 @@
   class expression (`defineRule(fqn, (params, Base) => class extends Base { ... })`) filled with its
   type parameters; `leyyo fill` reads only class declarations today, and how a rule's parameters
   reach its class is to be decided.
-- [16][mid] Type reflection, step E: the project's `leyyo.fill` settings (`ignore`, `replace`; names
-  by FQN, `package#Export` or a built-in's name); warnings that never fail (a redundant validator, a
-  redundant pipe only when safe, a mismatch, an unresolved type, a union of formats, a setting that
-  never matched, a project's format type equal to a global of JavaScript, TypeScript or the DOM);
-  `leyyo doctor` offering a class for `@Infer` when its record matches its `@Field`s, and `--fix`
-  removing redundant validators, never pipes; JSDoc `@deprecated`, `@example` and `@since` into the
-  records and the catalog; `leyyo gen --watch`, the tests generating it first.
+- [16][mid] Type reflection, step E, what is left (done 2026-11-17: the `leyyo.fill` settings
+  `ignore` and `replace`, notes on a union of formats, a redundant tag, a format named like a global
+  and a setting that never matched, JSDoc `@deprecated`, `@example` and `@since` in the records,
+  `leyyo gen --watch`): `leyyo doctor` offering a class for `@Infer` when its record matches its
+  `@Field`s, and `--fix` removing redundant validators (never pipes); a note on a redundant pipe
+  only when safe; the JSDoc tags in the catalog; the tests of a project generating `types.json`
+  first (a Vitest global setup the templates of `leyyo new` write).
 - [17][mid] Type reflection, step F: foreign types by FQN with the record's `packages` map,
   libraries without records flattened with a warning, the format version and the package's name and
   version stamped; for an application, one merged `leyyo.types.json` of the records reachable from

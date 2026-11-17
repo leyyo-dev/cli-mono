@@ -127,6 +127,26 @@ export interface Scope {
   readonly problems: string[];
   /** Notes on what was converted but needs a look; they never stop a fill. */
   readonly warnings?: string[];
+  /** The format FQNs the conversion met, to note a union of formats. */
+  formats?: string[];
+  /** Set when a type is ignored by the project's `leyyo.fill` settings: the field is left. */
+  isIgnored?: boolean;
+}
+
+/** The `leyyo.fill` settings of a project's package.json. */
+export interface FillSettings {
+  /** Types left as they are (fields not filled, not recorded): an FQN, `package#Export` or a name. */
+  readonly ignore?: readonly string[];
+  /** Types written as another type expression: `{ "Decimal": "string" }`, by the same keys. */
+  readonly replace?: Readonly<Record<string, string>>;
+}
+
+/** The `leyyo.fill` settings of the package in `dir`; none when it has none. */
+export function fillSettingsOf(dir: string): FillSettings {
+  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+    leyyo?: { fill?: FillSettings };
+  };
+  return json.leyyo?.fill ?? {};
 }
 
 /** A rule read from a tag of a field's type (`leyyo.MaxLength<200>`). */
@@ -200,6 +220,22 @@ export class TypeWriter {
   /** The FQN a bare type name stands for in a file (a class, a literal, a shape). */
   fqnOfName(name: string, scope: Scope): string | undefined {
     return this._fqnOf(name, scope);
+  }
+
+  /** The project's `leyyo.fill` settings and the keys of them that matched a type. */
+  private _settings: FillSettings = {};
+  private readonly _matched = new Set<string>();
+
+  /** Uses the project's `leyyo.fill` settings. */
+  useSettings(settings: FillSettings): void {
+    this._settings = settings;
+  }
+
+  /** The keys of the settings that never matched a type, so far. */
+  unmatchedSettings(): readonly string[] {
+    return [...(this._settings.ignore ?? []), ...Object.keys(this._settings.replace ?? {})].filter(
+      (k) => !this._matched.has(k),
+    );
   }
 
   /** Names the shapes of the package, so a type that refers to one writes its FQN. */
@@ -302,6 +338,14 @@ export class TypeWriter {
         `${node.getText()}: only tags, no type; write the type the tags constrain`,
       );
     }
+    if (type?.kind === 'union' && new Set(scope.formats ?? []).size > 1) {
+      scope.warnings?.push(
+        `${node.getText()}: a union of formats implies none of their rules; check the value yourself`,
+      );
+    }
+    if (type?.kind === 'ref' && rules.some((r) => r.fqn === type.name)) {
+      scope.warnings?.push(`${type.name}: the tag is redundant, the format implies its validator`);
+    }
     return {
       type,
       ...(options === undefined ? {} : { options }),
@@ -337,6 +381,7 @@ export class TypeWriter {
     if (fqn === undefined) {
       return undefined;
     }
+    (scope.formats ??= []).push(fqn);
     const [arg] = node.getTypeArguments();
     if (arg === undefined) {
       return { fqn };
@@ -521,8 +566,17 @@ export class TypeWriter {
       return undefined;
     }
     const name = typeName.getText();
+    const settled = scope.params.has(name) ? undefined : this._setting(name, scope);
+    if (settled === 'ignore') {
+      scope.isIgnored = true;
+      return undefined;
+    }
+    if (settled !== undefined) {
+      return parseType(settled);
+    }
     const format = scope.params.has(name) ? undefined : this._formatOf(name, scope);
     if (format !== undefined) {
+      (scope.formats ??= []).push(format);
       if (reference.getTypeArguments().length > 0) {
         scope.warnings?.push(
           `${reference.getText()}: the options of a format go to its validator's decorator next to @Field; write it yourself`,
@@ -555,6 +609,45 @@ export class TypeWriter {
     }
     const fqn = this._fqnOf(name, scope);
     return fqn === undefined ? undefined : refType(fqn, ...args);
+  }
+
+  /**
+   * What the settings say of a name: `ignore`, the type expression that replaces it, or nothing.
+   * A key is the name as written (`Decimal`), `package#Export` or the FQN of the name.
+   */
+  private _setting(name: string, scope: Scope): string | undefined {
+    const { ignore = [], replace = {} } = this._settings;
+    if (ignore.length === 0 && Object.keys(replace).length === 0) {
+      return undefined;
+    }
+    const imported = this._importsOf(scope.file).get(name);
+    const keys = [name];
+    if (imported !== undefined && !imported.from.startsWith('.')) {
+      keys.push(`${imported.from}#${imported.name}`);
+    }
+    for (const key of keys) {
+      if (ignore.includes(key)) {
+        this._matched.add(key);
+        return 'ignore';
+      }
+      const replacement = replace[key];
+      if (replacement !== undefined) {
+        this._matched.add(key);
+        return replacement;
+      }
+    }
+    // By FQN last: only names with one, read without a problem when there is none.
+    const probe: Scope = { file: scope.file, params: scope.params, problems: [] };
+    const fqn = this._fqnOf(name, probe);
+    if (fqn !== undefined && ignore.includes(fqn)) {
+      this._matched.add(fqn);
+      return 'ignore';
+    }
+    if (fqn !== undefined && replace[fqn] !== undefined) {
+      this._matched.add(fqn);
+      return replace[fqn];
+    }
+    return undefined;
   }
 
   /**
@@ -1088,6 +1181,7 @@ export function fillTypes(
   const own = readManifest(dir);
   const writer = new TypeWriter(own, deps, project, dir);
   writer.useShapes(shapeNamesOf(project, own.fqnPrefix));
+  writer.useSettings(fillSettingsOf(dir));
   const changes: FillChange[] = [];
   const mismatches: FillChange[] = [];
   const problems: FillProblem[] = [];
@@ -1112,6 +1206,9 @@ export function fillTypes(
       return; // a class or a node: written by hand, nothing to compare
     }
     const wanted = wantedOf();
+    if (scope.isIgnored === true) {
+      return; // the project's settings leave this type alone
+    }
     warnings.push(...(scope.warnings ?? []).map((message) => ({ ...place, message })));
     if (wanted === undefined) {
       if (before === undefined) {
@@ -1235,6 +1332,7 @@ export function fillTypes(
     }
     fillShapes(dir, file, writer, { changes, mismatches, problems }, options, touched);
   }
+  warnings.push(...unmatchedWarnings(writer));
   if (options.isWrite === true) {
     for (const file of touched) {
       file.saveSync();
@@ -1377,4 +1475,15 @@ function shapeNamesOf(project: Project, prefix: string | undefined): Map<string,
     }
   }
   return names;
+}
+
+/** A note for every key of the `leyyo.fill` settings that matched no type. */
+export function unmatchedWarnings(writer: TypeWriter): FillProblem[] {
+  return writer.unmatchedSettings().map((key) => ({
+    file: 'package.json',
+    line: 1,
+    class: '(leyyo.fill)',
+    member: undefined,
+    message: `the setting ${key} of leyyo.fill matched no type; drop it or check its name`,
+  }));
 }

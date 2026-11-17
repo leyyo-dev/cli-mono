@@ -12,6 +12,7 @@ export {
   TYPES_FILE,
   TYPES_VERSION,
   type GenOptions,
+  type DocTags,
   type GenResult,
   type HandlerRecord,
   type TypeField,
