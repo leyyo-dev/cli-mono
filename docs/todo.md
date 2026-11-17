@@ -8,7 +8,8 @@
 
 ## `leyyo migrate nest` (user, 2026-11-08)
 
-- [3][low] Write a codemod on ts-morph (already used by the manifest reader `@leyyo/cli-manifest`) that turns a NestJS
+- [3][low] Write a codemod on ts-morph (already used by the manifest reader `@leyyo/cli-manifest`)
+  that turns a NestJS
   project into a Leyyo one. After the refactor of the core, while its APIs stand still. Its first
   user is the move of the NestJS projects to impala-rd: every fix done by hand there becomes a
   rule of the codemod.
@@ -130,3 +131,15 @@ The workspaces `ts` (`@leyyo/cli-ts`), `eslint` (`@leyyo/cli-eslint`) and `schem
   method of a `*Api` contract missing in its controller), ctx (`defineAslRules` fields), env
   (`.env` keys against the `@Config` prefixes), gRPC (`.proto` against its contract). Template is
   template-mono [2].
+
+## From the notes (user, 2026-11-17)
+
+- [10][low] Decide the topic-name check (nam.9) per driver: MQTT topics use `/`, Pub/Sub has
+  topics and subscriptions (`~/.claude/notes/leyyo-cli.md`, transport kinds).
+- [11][mid] **`leyyo commit` and `leyyo bump`**: `commit` stages the version files (`git add`)
+  before the guard runs and does not restore the index when it fails (`base/src/local/release.ts`
+  near 113); `bump` alone writes the package.json files before it parses `package-lock.json`
+  (`version.ts` near 359), so a broken lock leaves them half written; `npx buf` runs without
+  `--no-install` (`local/proto.ts` near 96) (deep audit; audit 3, 4.5).
+- [12][low] An **app template for `leyyo new`** (it makes library monorepos only;
+  `assets/templates/` has `mono/`), with the first real leyyo app (`~/.claude/notes/leyyo-cli.md`).
