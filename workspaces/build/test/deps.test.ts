@@ -4,7 +4,7 @@ import { Writable } from 'node:stream';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testKit } from '@leyyo/test';
-import { runBuild, writeManifest } from '@leyyo/build';
+import { bundleAssets, runBuild, writeManifest } from '@leyyo/build';
 import type { Manifest } from '@leyyo/cli-manifest';
 
 const write = (file: string, data: unknown): void => {
@@ -74,5 +74,32 @@ describe('[3.2] leyyo-build', () => {
     assert.equal(text, `manifest written: ${path.join('dist', 'leyyo.manifest.json')}\n`);
     assert.equal(runBuild([], app, out), 0);
     assert.equal(runBuild(['other'], app, out), 1);
+  });
+});
+
+describe('[3.3] assets next to a bundle', () => {
+  test('[3.3.1] every package gets a folder of its own; the application fills assets itself', () => {
+    const app = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/app', dependencies: { '@acme/a': '^1.0.0' } }),
+      'dist/assets/i18n/en.json': '{"app":true}',
+      'dist/assets/leyyo/types.json': '{"merged":true}',
+      'node_modules/@acme/a/package.json': JSON.stringify({
+        name: '@acme/a',
+        dependencies: { '@acme/b': '^1.0.0', plain: '^1.0.0' },
+      }),
+      'node_modules/@acme/a/dist/assets/i18n/en.json': '{"a":true}',
+      'node_modules/@acme/b/package.json': JSON.stringify({ name: '@acme/b' }),
+      'node_modules/@acme/b/dist/assets/settings/default.json': '{"b":true}',
+      'node_modules/plain/package.json': JSON.stringify({ name: 'plain' }),
+    }).path;
+    const out = path.join(app, 'bundle');
+    const result = bundleAssets.copy(app, out);
+    assert.deepEqual(result, { packages: ['@acme/a', '@acme/b'], isAppCopied: true });
+    const read = (file: string): unknown =>
+      JSON.parse(fs.readFileSync(path.join(out, 'assets', file), 'utf8'));
+    assert.deepEqual(read('@acme/a/i18n/en.json'), { a: true });
+    assert.deepEqual(read('@acme/b/settings/default.json'), { b: true });
+    assert.deepEqual(read('i18n/en.json'), { app: true });
+    assert.deepEqual(read('leyyo/types.json'), { merged: true });
   });
 });

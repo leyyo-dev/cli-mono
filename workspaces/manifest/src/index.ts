@@ -3,7 +3,7 @@ import './guard.ts';
 
 export { manifestProblems, type ManifestProblem } from './checks.ts';
 export { decoratorProblems } from './decorators.ts';
-export { crossProblems, dependencyManifests, MANIFEST_FILE } from './deps.ts';
+export { crossProblems, dependencyManifests, installedDir, MANIFEST_FILE } from './deps.ts';
 export { readManifest } from './extract.ts';
 export { rewriteFormats, type CodemodChange, type CodemodResult } from './codemod.ts';
 export {

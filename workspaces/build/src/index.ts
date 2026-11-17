@@ -2,3 +2,4 @@
 import './guard.ts';
 
 export { runBuild, writeManifest } from './write.ts';
+export { bundleAssets, type BundleAssets, type BundleAssetsResult } from './bundle-assets.ts';

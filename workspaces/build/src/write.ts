@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { MANIFEST_FILE, readManifest, unfilledFields } from '@leyyo/cli-manifest';
+import { bundleAssets } from './bundle-assets.ts';
 
 /** Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`; answers the file. */
 export function writeManifest(dir: string): string {
@@ -13,18 +14,28 @@ export function writeManifest(dir: string): string {
 /**
  * The command line of `leyyo-build`: `leyyo-build manifest [dir]` writes the manifest of the
  * package in `dir` (the current folder by default); it fails, writing nothing, while a `@Field()`
- * of the package is still empty (`leyyo fill`). Answers the exit code.
+ * of the package is still empty (`leyyo fill`). `leyyo-build assets <out> [dir]` puts the assets of
+ * the application in `dir` and of its packages next to a bundle in `<out>` (`bundleAssets`).
+ * Answers the exit code.
  */
 export function runBuild(
   args: readonly string[],
   cwd: string,
   out: NodeJS.WritableStream = process.stdout,
 ): number {
-  const [command, dir] = args;
+  const [command, first, second] = args;
+  if (command === 'assets' && first !== undefined) {
+    const result = bundleAssets.copy(path.resolve(cwd, second ?? '.'), path.resolve(cwd, first));
+    out.write(
+      `assets copied: ${[...result.packages, ...(result.isAppCopied ? ['(application)'] : [])].join(', ') || 'none'}\n`,
+    );
+    return 0;
+  }
   if (command !== 'manifest') {
-    out.write('usage: leyyo-build manifest [dir]\n');
+    out.write('usage: leyyo-build manifest [dir] | leyyo-build assets <out> [dir]\n');
     return command === undefined || command === 'help' ? 0 : 1;
   }
+  const dir = first;
   const root = path.resolve(cwd, dir ?? '.');
   const unfilled = unfilledFields(root);
   if (unfilled.length > 0) {

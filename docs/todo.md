@@ -53,8 +53,9 @@
   write).
 - [17][mid] Type reflection, step F, what is left (done 2026-11-17: shapes of other packages found
   by their `types.json` and put into the `packages` map; an application's merged file with the
-  records it reaches, `merged: true`): the types of libraries without records flattened into the
-  record with a note; the merged file copied next to a bundle by `leyyo build` ([6]).
+  records it reaches, `merged: true`; 2026-11-18 the merged file goes next to a bundle with
+  `leyyo-build assets`): the types of libraries without records flattened into the record with a
+  note.
 
 ## Size limits in `@leyyo/cli-eslint` (user, 2026-11-15)
 
@@ -86,10 +87,6 @@
     ESLint config instead of its constants.
 
 ## Bundles (user, 2026-11-15)
-
-- [6][hot] Make `leyyo build` copy the assets of every package into a folder per package next to a
-  bundle (`assets/@leyyo/core/i18n/en.json`), for `packageAssets` of the core (leyyo/common-mono
-  [64]); the merged `leyyo.types.json` of an application goes beside them.
 
 ## Editor support (user, 2026-11-15)
 

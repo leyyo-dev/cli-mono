@@ -9,7 +9,7 @@ export const MANIFEST_FILE = path.join('dist', 'leyyo.manifest.json');
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'];
 
-/** The folder of an installed package, looked up from `dir` upwards. */
+/** The folder of package `name` as Node.js finds it from `dir`: `node_modules/<name>` there or above. */
 export function installedDir(dir: string, name: string): string | undefined {
   for (let at = path.resolve(dir); ; at = path.dirname(at)) {
     const candidate = path.join(at, 'node_modules', name);
