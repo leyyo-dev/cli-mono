@@ -134,3 +134,17 @@ The workspaces `ts` (`@leyyo/cli-ts`), `eslint` (`@leyyo/cli-eslint`) and `schem
   `--no-install` (`local/proto.ts` near 96) (deep audit; audit 3, 4.5).
 - [12][low] An **app template for `leyyo new`** (it makes library monorepos only;
   `assets/templates/` has `mono/`), with the first real leyyo app (`~/.claude/notes/leyyo-cli.md`).
+
+## Docs out of date (user, 2026-11-17)
+
+Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
+
+- [18][mid] `workspaces/base/README.md` describes the cascade with `npm run version:bump` and `npm
+run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a commit and the
+  publish of `local/release.ts` (with the load check).
+- [19][mid] `workspaces/base/README.md` says `generate` has 28 kinds; the code registers 41.
+- [20][mid] `workspaces/runner/README.md` says `g test` writes `it.todo`; the code writes
+  `test.todo`. Its command table leaves out `leyyo run`.
+- [21][mid] [6] and [17] speak of `leyyo build`, which is not a command: builds run `npm run build`,
+  ending with `leyyo-build manifest`. Name the command that copies the assets (a new `leyyo build`,
+  or `leyyo-build`).
