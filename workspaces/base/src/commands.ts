@@ -5,6 +5,7 @@ import {
   dependencyManifests,
   emptyNoteOf,
   generateTypes,
+  rewriteFormats,
   LIST_WORDS,
   type ListingFormat,
   listOf,
@@ -190,7 +191,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `fill`, `gen`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `fill`, `gen`, `codemod`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -601,6 +602,37 @@ const ONE: Readonly<Record<string, Command>> = {
               : 'Give the classes reported above an FQN (@Fqn(FQN)) and write the types that have no type expression, then run leyyo gen again.',
           },
         );
+      }
+    },
+  },
+  codemod: {
+    description:
+      'Rewrites the code of the packages: codemod formats writes the built-ins text and integer of @Field / @Input / @Output as the formats leyyo.core.PlainText and leyyo.core.Integer [--dry-run] [-w <workspace>]',
+    run: (ctx, parsed) => {
+      const [name] = parsed.args;
+      if (name !== 'formats') {
+        throw new DeveloperError(
+          'leyyo.cli.codemod.unknown',
+          `There is no codemod ${String(name)}`,
+          {
+            codemod: name,
+            hint: 'A codemod is named after what it rewrites.',
+            fix: 'Run leyyo codemod formats.',
+          },
+        );
+      }
+      const isWrite = !parsed.isDryRun;
+      for (const dir of packageDirsOf(ctx, parsed)) {
+        const workspace = path.relative(ctx.pwd, dir) || '.';
+        const result = rewriteFormats(dir, { isWrite });
+        for (const c of result.changes) {
+          log.info(isWrite ? 'rewritten' : 'would rewrite', {
+            workspace,
+            file: `${c.file}:${String(c.line)}`,
+            before: c.before,
+            after: c.after,
+          });
+        }
       }
     },
   },

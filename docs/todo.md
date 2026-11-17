@@ -46,9 +46,6 @@
   class expression (`defineRule(fqn, (params, Base) => class extends Base { ... })`) filled with its
   type parameters; `leyyo fill` reads only class declarations today, and how a rule's parameters
   reach its class is to be decided.
-- [15][hot] Type reflection, step D: a codemod changing `@Field('text')` (940 uses) and
-  `@Field('integer')` (463 uses, 2026-11-15) to `leyyo.core.PlainText` and `leyyo.core.Integer` in
-  every repository, with leyyo/common-mono [105].
 - [16][mid] Type reflection, step E: the project's `leyyo.fill` settings (`ignore`, `replace`; names
   by FQN, `package#Export` or a built-in's name); warnings that never fail (a redundant validator, a
   redundant pipe only when safe, a mismatch, an unresolved type, a union of formats, a setting that

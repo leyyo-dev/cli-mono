@@ -107,6 +107,8 @@ const KEYWORDS: Readonly<Partial<Record<SyntaxKind, string>>> = {
 const NARROWS: Readonly<Record<string, string>> = {
   text: 'string',
   integer: 'number',
+  'leyyo.core.PlainText': 'string',
+  'leyyo.core.Integer': 'number',
   List: 'Array',
 };
 
