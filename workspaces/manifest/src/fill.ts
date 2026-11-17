@@ -24,6 +24,7 @@ import {
   SyntaxKind,
   type TypeAliasDeclaration,
   type TypeNode as TsTypeNode,
+  type TypeReferenceNode,
 } from 'ts-morph';
 import { readManifest } from './extract.ts';
 import type { Manifest } from './manifest.ts';
@@ -291,10 +292,26 @@ export class TypeWriter {
       return this._literal(node, scope);
     }
     if (Node.isTypeReference(node)) {
-      return this._reference(node, scope);
+      return this._enumMember(node) ?? this._reference(node, scope);
     }
     this._fail(node, scope, 'this kind of type');
     return undefined;
+  }
+
+  /**
+   * A member of an enum used as a type (`type: VehicleKind.Car`): the literal of its value, read
+   * with the type checker, so a member of a union names its value of the field.
+   */
+  private _enumMember(node: TypeReferenceNode): TypeNode | undefined {
+    if (!Node.isQualifiedName(node.getTypeName())) {
+      return undefined;
+    }
+    const declaration = node.getType().getSymbol()?.getDeclarations()[0];
+    if (declaration === undefined || !Node.isEnumMember(declaration)) {
+      return undefined;
+    }
+    const value = declaration.getValue();
+    return value === undefined ? undefined : literalType(value);
   }
 
   /**

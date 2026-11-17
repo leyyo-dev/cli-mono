@@ -446,6 +446,28 @@ export type Vehicle = Discriminated<'type', { cr: Car; tr: Truck }>;
       },
     });
   });
+
+  test('[14.3.8] a member of an enum used as a type is its literal, so it names a union member', () => {
+    const dir = makePackage({
+      'fleet.ts': `export enum VehicleKind {
+  Car = 'car',
+  Truck = 'truck',
+}
+export interface Car {
+  type: VehicleKind.Car;
+  model: string;
+}
+export interface Truck {
+  type: VehicleKind.Truck;
+  load: number;
+}
+export type Fleet = Car | Truck;
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['com.acme.sales.Car']?.fields?.['type'], { type: "'car'" });
+  });
 });
 
 describe('[14.4] settings, notes and JSDoc', () => {
