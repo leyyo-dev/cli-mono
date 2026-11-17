@@ -338,6 +338,44 @@ export class OrderController {
       },
     });
   });
+
+  test('[14.3.5] Discriminated and DiscriminatedKeys record the union and its map by FQN', () => {
+    const dir = makePackage({
+      'garage.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Discriminated, DiscriminatedKeys } from '@leyyo/rule-types';
+import { FQN } from './fqn.ts';
+
+export interface Car {
+  model: string;
+}
+export interface Truck {
+  load: number;
+}
+
+@Infer()
+@Fqn(FQN.of('Garage'))
+export class Garage {
+  vehicle!: Discriminated<'type', { cr: Car; tr: Truck }>;
+  other!: DiscriminatedKeys<{ model: Car; load: Truck }>;
+  bad!: Discriminated<'type', { cr: { a: string } }>;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    const fields = result.file.types['com.acme.sales.Garage']?.fields;
+    testMatch.same(fields?.['vehicle'], {
+      type: 'com.acme.sales.Car | com.acme.sales.Truck',
+      discriminator: {
+        field: 'type',
+        map: { cr: 'com.acme.sales.Car', tr: 'com.acme.sales.Truck' },
+      },
+    });
+    testMatch.same(fields?.['other'], {
+      type: 'com.acme.sales.Car | com.acme.sales.Truck',
+      discriminatorKeys: { model: 'com.acme.sales.Car', load: 'com.acme.sales.Truck' },
+    });
+    assert.ok(result.problems.some((p) => p.member === 'bad'));
+  });
 });
 
 describe('[14.4] settings, notes and JSDoc', () => {

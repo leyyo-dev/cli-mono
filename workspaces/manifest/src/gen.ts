@@ -58,6 +58,13 @@ export interface TypeField extends DocTags {
   readonly serverSet?: boolean;
   /** `Secret<T>`: masked in logs and answers. */
   readonly secret?: boolean;
+  /** `Discriminated<field, map>`: the field and the FQN of each value's member. */
+  readonly discriminator?: {
+    readonly field: string;
+    readonly map: Readonly<Record<string, string>>;
+  };
+  /** `DiscriminatedKeys<map>`: the FQN of each key's member. */
+  readonly discriminatorKeys?: Readonly<Record<string, string>>;
 }
 
 /** The record of one type: its fields, type parameters and parents. */
@@ -279,6 +286,10 @@ function fieldOf(reading: FieldReading, isOptional: boolean): TypeField | undefi
     ...(reading.rules.length === 0 ? {} : { rules: reading.rules }),
     ...(reading.serverSet ? { serverSet: true } : {}),
     ...(reading.secret ? { secret: true } : {}),
+    ...(reading.discriminator === undefined ? {} : { discriminator: reading.discriminator }),
+    ...(reading.discriminatorKeys === undefined
+      ? {}
+      : { discriminatorKeys: reading.discriminatorKeys }),
   };
 }
 

@@ -167,6 +167,13 @@ export interface FieldReading {
   readonly serverSet: boolean;
   /** `Secret<T>`: masked in logs and answers. */
   readonly secret: boolean;
+  /** `Discriminated<field, map>`: the field and the FQN of each value's member. */
+  readonly discriminator?: {
+    readonly field: string;
+    readonly map: Readonly<Record<string, string>>;
+  };
+  /** `DiscriminatedKeys<map>`: the FQN of each key's member. */
+  readonly discriminatorKeys?: Readonly<Record<string, string>>;
 }
 
 /** The pipes that are not idempotent: run twice, they change a value twice. */
@@ -313,6 +320,10 @@ export class TypeWriter {
       secret ||= mark === 'Secret';
       current = inner;
     }
+    const discriminated = this._discriminatedOf(current, scope);
+    if (discriminated !== undefined) {
+      return { ...discriminated, rules: [], serverSet, secret };
+    }
     const rules: ReadRule[] = [];
     let typeNodes: readonly TsTypeNode[] = [current];
     if (Node.isIntersectionTypeNode(current)) {
@@ -363,6 +374,62 @@ export class TypeWriter {
       serverSet,
       secret,
     };
+  }
+
+  /**
+   * `Discriminated<'type', { cr: Car; tr: Truck }>` or `DiscriminatedKeys<{ type: Car }>` of
+   * `@leyyo/rule-types`: the union of the members and the map by their FQNs; else `undefined`.
+   */
+  private _discriminatedOf(
+    node: TsTypeNode,
+    scope: Scope,
+  ): Pick<FieldReading, 'type' | 'discriminator' | 'discriminatorKeys'> | undefined {
+    if (!Node.isTypeReference(node)) {
+      return undefined;
+    }
+    const imported = this._importsOf(scope.file).get(node.getTypeName().getText());
+    if (
+      imported?.from !== '@leyyo/rule-types' ||
+      (imported.name !== 'Discriminated' && imported.name !== 'DiscriminatedKeys')
+    ) {
+      return undefined;
+    }
+    const args = node.getTypeArguments();
+    const isKeys = imported.name === 'DiscriminatedKeys';
+    const fieldNode = isKeys ? undefined : args[0];
+    const mapNode = isKeys ? args[0] : args[1];
+    const literal =
+      fieldNode !== undefined && Node.isLiteralTypeNode(fieldNode)
+        ? fieldNode.getLiteral()
+        : undefined;
+    const field =
+      literal !== undefined && Node.isStringLiteral(literal)
+        ? literal.getLiteralValue()
+        : undefined;
+    if ((!isKeys && field === undefined) || mapNode === undefined || !Node.isTypeLiteral(mapNode)) {
+      scope.problems.push(
+        `${node.getText()}: write ${imported.name}<${isKeys ? '' : "'field', "}{ key: Type; ... }> with a literal field name and an object type of named types`,
+      );
+      return { type: undefined };
+    }
+    const map: Record<string, string> = {};
+    const members: TypeNode[] = [];
+    for (const member of mapNode.getMembers()) {
+      const typeNode = Node.isPropertySignature(member) ? member.getTypeNode() : undefined;
+      const converted = typeNode === undefined ? undefined : this.convert(typeNode, scope);
+      if (!Node.isPropertySignature(member) || converted?.kind !== 'ref') {
+        scope.problems.push(
+          `${member.getText()}: each member of ${imported.name} is a named type with an FQN, not an inline object type`,
+        );
+        return { type: undefined };
+      }
+      map[member.getName().replace(/^['"]|['"]$/g, '')] = converted.name;
+      members.push(converted);
+    }
+    const type = unionType(...members);
+    return isKeys
+      ? { type, discriminatorKeys: map }
+      : { type, discriminator: { field: field ?? '', map } };
   }
 
   /** `ServerSet` or `Secret` of `@leyyo/rule-types` with one type argument; else `undefined`. */
