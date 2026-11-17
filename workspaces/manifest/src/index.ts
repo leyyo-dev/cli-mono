@@ -6,6 +6,17 @@ export { decoratorProblems } from './decorators.ts';
 export { crossProblems, dependencyManifests, MANIFEST_FILE } from './deps.ts';
 export { readManifest } from './extract.ts';
 export {
+  generateTypes,
+  typesText,
+  TYPES_FILE,
+  TYPES_VERSION,
+  type GenOptions,
+  type GenResult,
+  type TypeField,
+  type TypeRecord,
+  type TypesFile,
+} from './gen.ts';
+export {
   fillTypes,
   narrowsType,
   unfilledFields,

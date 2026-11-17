@@ -40,32 +40,33 @@
 
 ## Type reflection (user, 2026-11-15)
 
-- [4][hot] Grow `leyyo fill` and add `leyyo gen` on the same converter (`fillTypes` of
-  `@leyyo/cli-manifest`): `leyyo gen` writes `src/assets/leyyo/types.json` for the `@Infer`
-  classes and the shapes they refer to, `leyyo gen --check` in `npm run check`, `--watch`, the
-  tests generating it first; both write formats by their brand's FQN and literals by FQN, keep
-  `Partial`, `Required`, `Pick`, `Omit`, `NonNullable` and `&` (over a DTO as references), unwrap
-  the wrappers (`NoInfer`, `Promise`, `Awaited`, readonly forms), map built-in types, fill the
-  fields of a rule's class expression with its type parameters, and read the project's
-  `leyyo.fill` settings (`ignore`, `replace`; names by FQN, `package#Export` or a built-in's
-  name). Never failing: warnings for a redundant validator, a redundant pipe only when safe, a
-  mismatch, an unresolved type, a union of formats, a setting that never matched; `leyyo doctor`
-  offering a class for `@Infer` when its record matches its `@Field`s, and `--fix` removing
-  redundant validators, never pipes. `leyyo gen` also records the
-  signatures of handlers by FQN and the shapes of plain interfaces (also in `-types` packages),
-  and reads the options of a format type's type argument (`Iban<{ countries: ['TR'] }>`) into the
-  rule's options. JSDoc `@deprecated`, `@example` and `@since` into the
-  records and the catalog. `leyyo gen` writes foreign types by FQN with the
-  record's `packages` map (scope to package), flattens the types of libraries without records
-  with a warning, and stamps the format version and the package's name and version; for an application, `leyyo gen`
-  merges only the records reachable from its handlers, settings and events into one
-  `leyyo.types.json`, the same file in development, tests, servers and bundles. `leyyo fill` writes
-  the FQN of `defineShape<T>({ ... })`, `leyyo gen` warns on one that is not derived from `T`; a
-  union of object types without a discriminant implies no rule and gets a warning. A codemod
-  changing `@Field('text')` (940 uses) and `@Field('integer')` (463 uses, 2026-11-15) to
-  `leyyo.core.PlainText` and `leyyo.core.Integer` in every repository; `leyyo gen` warning when a
-  project's own format type equals a global of JavaScript, TypeScript or the DOM. The design is `docs/type-reflection.md` of
-  leyyo/common-mono ([62] there).
+- [13][hot] Type reflection, step B (step A, `leyyo gen` and format types in `leyyo fill`, done
+  2026-11-17; the steps are [13]-[17]): the tags of `@leyyo/rule-types`
+  (`string & leyyo.MaxLength<200>`) and the options of a format type (`Iban<{ countries: ['TR'] }>`)
+  read into `rules` and `options`, pipe tags in their written order, a warning on the pipes that are
+  not idempotent; literals by FQN; `Partial`, `Required`, `Pick`, `Omit`, `NonNullable` and `&` kept
+  (over a DTO as references); the wrappers unwrapped (`NoInfer`, `Promise`, `Awaited`, readonly
+  forms); the fields of a rule's class expression filled with its type parameters.
+- [14][hot] Type reflection, step C: `leyyo gen` records the signatures of handlers by FQN (input,
+  output; also events, gRPC and GraphQL), the shapes of plain interfaces and type aliases (also in
+  `-types` packages; `extends` as references, unions with a discriminant), and `leyyo fill` writes
+  the FQN of `defineShape<T>({ ... })`, `leyyo gen` warning on one that is not derived from `T`; a
+  union of object types without a discriminant implies no rule and gets a warning.
+- [15][hot] Type reflection, step D: a codemod changing `@Field('text')` (940 uses) and
+  `@Field('integer')` (463 uses, 2026-11-15) to `leyyo.core.PlainText` and `leyyo.core.Integer` in
+  every repository, with leyyo/common-mono [105].
+- [16][mid] Type reflection, step E: the project's `leyyo.fill` settings (`ignore`, `replace`; names
+  by FQN, `package#Export` or a built-in's name); warnings that never fail (a redundant validator, a
+  redundant pipe only when safe, a mismatch, an unresolved type, a union of formats, a setting that
+  never matched, a project's format type equal to a global of JavaScript, TypeScript or the DOM);
+  `leyyo doctor` offering a class for `@Infer` when its record matches its `@Field`s, and `--fix`
+  removing redundant validators, never pipes; JSDoc `@deprecated`, `@example` and `@since` into the
+  records and the catalog; `leyyo gen --watch`, the tests generating it first.
+- [17][mid] Type reflection, step F: foreign types by FQN with the record's `packages` map,
+  libraries without records flattened with a warning, the format version and the package's name and
+  version stamped; for an application, one merged `leyyo.types.json` of the records reachable from
+  its handlers, settings and events, the same file in development, tests, servers and bundles (with
+  [6]).
 
 ## Size limits in `@leyyo/cli-eslint` (user, 2026-11-15)
 

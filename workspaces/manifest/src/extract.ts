@@ -89,6 +89,8 @@ const CLASS_KINDS: Readonly<Record<string, string>> = {
   Settings: 'settings',
   Overrider: 'overrider',
   Dto: 'dto',
+  // `@Infer` implies the `dto` stereotype; its fields come from `types.json` (`leyyo gen`).
+  Infer: 'dto',
   Entity: 'entity',
 };
 const VERBS: Readonly<Record<string, string>> = {

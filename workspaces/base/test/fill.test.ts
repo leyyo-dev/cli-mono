@@ -60,3 +60,30 @@ describe('[12.1] fill', () => {
     await cli.one(['fill', '--check'], dir);
   });
 });
+
+describe('[12.2] gen', () => {
+  test('[12.2.1] --check fails until gen writes types.json; then it passes', async () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/orders', version: '1.0.0' }, null, 2),
+      'src/order.dto.ts': `import { Fqn, Infer } from '@leyyo/core';
+@Infer()
+@Fqn('com.acme.orders.OrderDto')
+export class OrderDto {
+  total!: number;
+}
+`,
+    }).path;
+    await assert.rejects(
+      cli.one(['gen', '--check'], dir),
+      testMatch.error({ code: 'leyyo.cli.gen.open' }),
+    );
+    await cli.one(['gen', '--dry-run'], dir);
+    assert.equal(fs.existsSync(path.join(dir, 'src/assets/leyyo/types.json')), false);
+    await cli.one(['gen'], dir);
+    const written = JSON.parse(
+      fs.readFileSync(path.join(dir, 'src/assets/leyyo/types.json'), 'utf8'),
+    ) as { types: Record<string, unknown> };
+    testMatch.same(Object.keys(written.types), ['com.acme.orders.OrderDto']);
+    await cli.one(['gen', '--check'], dir);
+  });
+});

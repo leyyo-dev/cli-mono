@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   arrayType,
@@ -13,11 +14,14 @@ import {
 import {
   type ClassDeclaration,
   type Decorator,
+  ModuleKind,
+  ModuleResolutionKind,
   Node,
   Project,
   type PropertyDeclaration,
   type SourceFile,
   SyntaxKind,
+  type TypeAliasDeclaration,
   type TypeNode as TsTypeNode,
 } from 'ts-morph';
 import { readManifest } from './extract.ts';
@@ -59,6 +63,11 @@ export interface FillResult {
    */
   readonly mismatches: readonly FillChange[];
   readonly problems: readonly FillProblem[];
+  /**
+   * What was filled but needs a look: a format type with options (`Iban<{ countries: ['TR'] }>`),
+   * whose options `@Field` cannot carry; the validator's decorator takes them.
+   */
+  readonly warnings: readonly FillProblem[];
   /** The files written, absolute; empty without `isWrite`. */
   readonly files: readonly string[];
 }
@@ -109,18 +118,26 @@ interface Imported {
 }
 
 /** Where a type is converted: its file and the type parameters of its class. */
-interface Scope {
+export interface Scope {
   readonly file: SourceFile;
   readonly params: ReadonlySet<string>;
   readonly problems: string[];
+  /** Notes on what was converted but needs a look; they never stop a fill. */
+  readonly warnings?: string[];
 }
+
+/** The generic types whose first type argument is the FQN of a format's validator. */
+const FORMAT_GENERICS: ReadonlySet<string> = new Set(['Format', 'Constrained']);
 
 /**
  * Converts TypeScript types into type expressions of `@leyyo/core`: the type as written, with
  * the names of the package and of its dependencies replaced by their FQNs.
  */
-class TypeWriter {
+export class TypeWriter {
   private readonly _own: Manifest;
+  /** The declaration files of packages, to read their format types; with module resolution. */
+  private _types: Project | undefined;
+  private readonly _packageFiles = new Map<string, SourceFile | undefined>();
   private readonly _deps: readonly Manifest[];
   private readonly _imports = new Map<SourceFile, ReadonlyMap<string, Imported>>();
   private readonly _project: Project;
@@ -262,6 +279,15 @@ class TypeWriter {
       return undefined;
     }
     const name = typeName.getText();
+    const format = scope.params.has(name) ? undefined : this._formatOf(name, scope);
+    if (format !== undefined) {
+      if (reference.getTypeArguments().length > 0) {
+        scope.warnings?.push(
+          `${reference.getText()}: the options of a format go to its validator's decorator next to @Field; write it yourself`,
+        );
+      }
+      return refType(format);
+    }
     const args = this._all(reference.getTypeArguments(), scope);
     if (args === undefined) {
       return undefined;
@@ -281,6 +307,53 @@ class TypeWriter {
     }
     const fqn = this._fqnOf(name, scope);
     return fqn === undefined ? undefined : refType(fqn, ...args);
+  }
+
+  /**
+   * The FQN of the validator of a format type: the name is a type alias of `Format<'F', ...>` or
+   * `Constrained<'F', ...>` (`Iban` of `@leyyo/rule-types`, or one of the project), declared in
+   * the file, imported from a module of the package, or from a package's declaration files.
+   */
+  private _formatOf(name: string, scope: Scope): string | undefined {
+    const imported = this._importsOf(scope.file).get(name);
+    if (imported === undefined) {
+      const alias = scope.file.getTypeAlias(name);
+      return alias === undefined ? undefined : formatFqnOf(alias);
+    }
+    if (imported.from.startsWith('.')) {
+      const alias = imported.target?.getTypeAlias(imported.name);
+      return alias === undefined ? undefined : formatFqnOf(alias);
+    }
+    const declaration = this._packageFile(imported.from)
+      ?.getExportedDeclarations()
+      .get(imported.name)
+      ?.find((d) => Node.isTypeAliasDeclaration(d));
+    return declaration !== undefined && Node.isTypeAliasDeclaration(declaration)
+      ? formatFqnOf(declaration)
+      : undefined;
+  }
+
+  /** The entry declaration file of a package, found from the package's folder up. */
+  private _packageFile(specifier: string): SourceFile | undefined {
+    if (this._packageFiles.has(specifier)) {
+      return this._packageFiles.get(specifier);
+    }
+    const dts = declarationFileOf(this._dir, specifier);
+    let file: SourceFile | undefined;
+    if (dts !== undefined) {
+      this._types ??= new Project({
+        skipAddingFilesFromTsConfig: true,
+        compilerOptions: {
+          module: ModuleKind.NodeNext,
+          moduleResolution: ModuleResolutionKind.NodeNext,
+          allowImportingTsExtensions: true,
+        },
+      });
+      file = this._types.addSourceFileAtPath(dts);
+      this._types.resolveSourceFileDependencies();
+    }
+    this._packageFiles.set(specifier, file);
+    return file;
   }
 
   /** The FQN of a name of a file: from the package's manifest, or the one it is imported from. */
@@ -376,6 +449,57 @@ class TypeWriter {
   }
 }
 
+/**
+ * The FQN of the validator a format alias names (`type Iban<O> = Format<'leyyo.rule.IsIban', O>`),
+ * following an alias of an alias in the same file; `undefined` for any other alias.
+ */
+function formatFqnOf(alias: TypeAliasDeclaration, depth = 0): string | undefined {
+  const node = alias.getTypeNode();
+  if (node === undefined || !Node.isTypeReference(node) || depth > 4) {
+    return undefined;
+  }
+  const typeName = node.getTypeName().getText();
+  const [first] = node.getTypeArguments();
+  if (FORMAT_GENERICS.has(typeName)) {
+    if (first !== undefined && Node.isLiteralTypeNode(first)) {
+      const literal = first.getLiteral();
+      return Node.isStringLiteral(literal) ? literal.getLiteralValue() : undefined;
+    }
+    return undefined;
+  }
+  const next = alias.getSourceFile().getTypeAlias(typeName);
+  return next === undefined ? undefined : formatFqnOf(next, depth + 1);
+}
+
+/**
+ * The declaration file a package exports (`exports['.'].types`, else `types`), found in the
+ * `node_modules` of the folder or of one above it.
+ */
+function declarationFileOf(dir: string, specifier: string): string | undefined {
+  const name = specifier.startsWith('@')
+    ? specifier.split('/').slice(0, 2).join('/')
+    : specifier.split('/')[0];
+  if (name === undefined || name !== specifier) {
+    return undefined; // subpaths of a package are not read
+  }
+  for (let at = path.resolve(dir); ; at = path.dirname(at)) {
+    const folder = path.join(at, 'node_modules', name);
+    const manifest = path.join(folder, 'package.json');
+    if (fs.existsSync(manifest)) {
+      const json = JSON.parse(fs.readFileSync(manifest, 'utf8')) as {
+        types?: string;
+        exports?: Record<string, { types?: string } | string>;
+      };
+      const entry = json.exports?.['.'];
+      const types = (typeof entry === 'object' ? entry.types : undefined) ?? json.types;
+      return types === undefined ? undefined : path.join(folder, types);
+    }
+    if (path.dirname(at) === at) {
+      return undefined;
+    }
+  }
+}
+
 /** Whether `file` declares a type of that name: a class, an interface, a type alias or an enum. */
 function isDeclaredIn(file: SourceFile, name: string): boolean {
   return (
@@ -439,7 +563,7 @@ function tupleMemberOf(node: TsTypeNode): TupleMember {
 }
 
 /** The type with `| undefined`, unless it holds `undefined` already (`unknown` and `any` do). */
-function withUndefined(node: TypeNode): TypeNode {
+export function withUndefined(node: TypeNode): TypeNode {
   const items = node.kind === 'union' ? node.items : [node];
   const isOpen = items.some(
     (i) => i.kind === 'ref' && ['undefined', 'unknown', 'any'].includes(i.name),
@@ -561,7 +685,10 @@ function decoratorName(file: SourceFile, decorator: Decorator): string {
   return used;
 }
 
-function decoratorOf(
+/**
+ *
+ */
+export function decoratorOf(
   file: SourceFile,
   decorators: readonly Decorator[],
   name: string,
@@ -570,7 +697,7 @@ function decoratorOf(
 }
 
 /** The source files of a package, as `readManifest` reads them. */
-function projectOf(dir: string): Project {
+export function projectOf(dir: string): Project {
   const project = new Project({
     skipAddingFilesFromTsConfig: true,
     skipFileDependencyResolution: true,
@@ -585,7 +712,10 @@ function projectOf(dir: string): Project {
   return project;
 }
 
-function relativeOf(dir: string, file: SourceFile): string {
+/**
+ *
+ */
+export function relativeOf(dir: string, file: SourceFile): string {
   return path.relative(dir, file.getFilePath()).split(path.sep).join('/');
 }
 
@@ -635,6 +765,7 @@ export function fillTypes(
   const changes: FillChange[] = [];
   const mismatches: FillChange[] = [];
   const problems: FillProblem[] = [];
+  const warnings: FillProblem[] = [];
   const touched = new Set<SourceFile>();
   /** Fills or checks the type argument of one decorator against the TypeScript type `wanted`. */
   const apply = (
@@ -655,6 +786,7 @@ export function fillTypes(
       return; // a class or a node: written by hand, nothing to compare
     }
     const wanted = wantedOf();
+    warnings.push(...(scope.warnings ?? []).map((message) => ({ ...place, message })));
     if (wanted === undefined) {
       if (before === undefined) {
         problems.push(...scope.problems.map((message) => ({ ...place, message })));
@@ -693,7 +825,7 @@ export function fillTypes(
         if (field === undefined) {
           continue;
         }
-        const scope: Scope = { file, params, problems: [] };
+        const scope: Scope = { file, params, problems: [], warnings: [] };
         const place = {
           file: relativeOf(dir, file),
           line: p.getStartLineNumber(),
@@ -712,6 +844,7 @@ export function fillTypes(
           file,
           params: new Set([...params, ...m.getTypeParameters().map((t) => t.getName())]),
           problems: [],
+          warnings: [],
         };
         const place = {
           file: relativeOf(dir, file),
@@ -762,6 +895,7 @@ export function fillTypes(
     changes,
     mismatches,
     problems,
+    warnings,
     files: [...touched].map((f) => f.getFilePath()),
   };
 }

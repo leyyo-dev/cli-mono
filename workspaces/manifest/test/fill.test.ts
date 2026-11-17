@@ -336,6 +336,69 @@ export class C {
     fillTypes(dir, [], { isWrite: true, isUpdate: true });
     assert.ok(read(dir, 'c.ts').includes("@Input('string') @Out('boolean') bad"));
   });
+  test('[9.1.12] a format type is filled with the FQN of its validator', () => {
+    const dir = makePackage({
+      'a.ts': `import { Field } from '@leyyo/core';
+import type { Constrained, Format } from '@leyyo/rule-types';
+type TaxNumber = Format<'com.acme.IsTaxNumber'>;
+type Short<O = undefined> = Constrained<'com.acme.Short', O>;
+type Tax = TaxNumber;
+export class A {
+  @Field()
+  tax!: TaxNumber;
+  @Field()
+  again?: Tax;
+  @Field()
+  short!: Short<{ max: 3 }>;
+}
+`,
+    });
+    const result = fillTypes(dir, [], { isWrite: true });
+    testMatch.same(
+      result.changes.map((c) => c.after),
+      ['com.acme.IsTaxNumber', 'com.acme.IsTaxNumber | undefined', 'com.acme.Short'],
+    );
+    testMatch.same(result.problems, []);
+    testMatch.same(
+      result.warnings.map((w) => w.member),
+      ['short'],
+    );
+  });
+
+  test('[9.1.13] a format type of a package is read from its declaration files', () => {
+    const dir = makePackage({
+      'a.ts': `import { Field } from '@leyyo/core';
+import type { Iban } from '@leyyo/rule-types';
+export class A {
+  @Field()
+  iban!: Iban;
+}
+`,
+    });
+    const types = path.join(dir, 'node_modules', '@leyyo', 'rule-types');
+    fs.mkdirSync(path.join(types, 'dist'), { recursive: true });
+    fs.writeFileSync(
+      path.join(types, 'package.json'),
+      JSON.stringify({
+        name: '@leyyo/rule-types',
+        exports: { '.': { types: './dist/index.d.ts' } },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(types, 'dist', 'index.d.ts'),
+      "export type * from './formats.ts';\n",
+    );
+    fs.writeFileSync(
+      path.join(types, 'dist', 'formats.d.ts'),
+      "type Format<F extends string, O = undefined> = string & { f?: F; o?: O };\nexport type Iban<O = undefined> = Format<'leyyo.rule.IsIban', O>;\n",
+    );
+    const result = fillTypes(dir, [], { isWrite: true });
+    testMatch.same(
+      result.changes.map((c) => c.after),
+      ['leyyo.rule.IsIban'],
+    );
+    assert.ok(read(dir, 'a.ts').includes("@Field('leyyo.rule.IsIban')"));
+  });
 });
 
 describe('[9.2] narrowsType', () => {

@@ -4,6 +4,7 @@ import { DeveloperError, logger } from '@leyyo/core';
 import {
   dependencyManifests,
   emptyNoteOf,
+  generateTypes,
   LIST_WORDS,
   type ListingFormat,
   listOf,
@@ -189,7 +190,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `fill`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `fill`, `gen`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -531,7 +532,7 @@ const ONE: Readonly<Record<string, Command>> = {
             });
           }
         }
-        for (const p of result.problems) {
+        for (const p of [...result.problems, ...result.warnings]) {
           log.warn(p.message, {
             workspace,
             file: `${p.file}:${String(p.line)}`,
@@ -553,6 +554,51 @@ const ONE: Readonly<Record<string, Command>> = {
             fix: isCheck
               ? 'Run leyyo fill to write the empty ones and leyyo fill --update to replace the ones that do not fit; write the types it reports as problems by hand.'
               : "Write the types reported above by hand (@Field('...')), or give the named types an FQN, then run leyyo fill again.",
+          },
+        );
+      }
+    },
+  },
+  gen: {
+    description:
+      'Writes src/assets/leyyo/types.json, the records of the @Infer classes (each field with the type expression of its TypeScript type, names as their FQNs); --check fails when the file is out of date [--check] [--dry-run] [-w <workspace>]',
+    run: (ctx, parsed) => {
+      const isCheck = parsed.flags['check'] === 'true';
+      const isWrite = !isCheck && !parsed.isDryRun;
+      let stale = 0;
+      let problems = 0;
+      for (const dir of packageDirsOf(ctx, parsed)) {
+        const workspace = path.relative(ctx.pwd, dir) || '.';
+        const result = generateTypes(dir, dependencyManifests(dir), { isWrite });
+        for (const p of [...result.problems, ...result.warnings]) {
+          log.warn(p.message, {
+            workspace,
+            file: `${p.file}:${String(p.line)}`,
+            member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
+          });
+        }
+        if (result.isWritten) {
+          log.info('written', { workspace, file: path.relative(ctx.pwd, result.path) });
+        } else if (result.isStale) {
+          log.info(isCheck ? 'out of date' : 'would write', {
+            workspace,
+            file: path.relative(ctx.pwd, result.path),
+          });
+          stale++;
+        }
+        problems += result.problems.length;
+      }
+      if ((isCheck && stale > 0) || (problems > 0 && !parsed.isDryRun)) {
+        throw new DeveloperError(
+          'leyyo.cli.gen.open',
+          `${String(stale)} types.json files are out of date, ${String(problems)} types cannot be written`,
+          {
+            stale,
+            problems,
+            hint: 'The runtime reads the types of an @Infer class from types.json; an out-of-date file checks the input against old types.',
+            fix: isCheck
+              ? 'Run leyyo gen and commit src/assets/leyyo/types.json.'
+              : 'Give the classes reported above an FQN (@Fqn(FQN)) and write the types that have no type expression, then run leyyo gen again.',
           },
         );
       }
