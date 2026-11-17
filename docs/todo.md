@@ -57,13 +57,6 @@
   (never pipes); a note on a redundant pipe only when safe; the JSDoc tags in the catalog; the tests
   of a project generating `types.json` first (a Vitest global setup the templates of `leyyo new`
   write).
-- [22][hot] Warn on rules a format already covers (user, 2026-11-18): `@Trim()` and `@IsNotEmpty()`
-  on a `PlainText` field, `@IsInt()` on an `Integer` one, and a tag giving the same limit as a
-  format option (`PlainText<{ max: 200 }> & leyyo.MaxLength<200>`). Keep the table with the
-  formats, not in the CLI: a `covers` part of the validator spec in leyyo/core (the rule FQNs it
-  implies, and its options mapped to tags: `{ max: 'leyyo.rule.MaxLength' }`), filled for the
-  formats of leyyo/core and leyyo/rule-mono, written into the manifests so `leyyo gen` and
-  `leyyo fill` see it also for packages the CLI does not import.
 - [17][mid] Type reflection, step F, what is left (done 2026-11-17: shapes of other packages found
   by their `types.json` and put into the `packages` map; an application's merged file with the
   records it reaches, `merged: true`): the types of libraries without records flattened into the

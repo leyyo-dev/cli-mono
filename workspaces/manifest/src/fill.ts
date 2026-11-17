@@ -32,7 +32,7 @@ import {
   type TypeReferenceNode,
 } from 'ts-morph';
 import { readManifest } from './extract.ts';
-import type { Manifest } from './manifest.ts';
+import type { Manifest, ManifestRuleRelation } from './manifest.ts';
 
 /** One decorator argument `leyyo fill` writes, or would write. */
 export interface FillChange {
@@ -942,17 +942,40 @@ export class TypeWriter {
     const type = reading.type;
     const members = type === undefined ? [] : type.kind === 'union' ? type.items : [type];
     const formats = new Set(members.flatMap((m) => (m.kind === 'ref' ? [m.name] : [])));
+    for (const rule of reading.rules) {
+      for (const format of formats) {
+        if (rule.options === undefined && this._isCovered(format, rule.fqn)) {
+          scope.warnings?.push(
+            `${rule.fqn}: the format ${format} already covers it; remove the tag`,
+          );
+        }
+        this._sameLimit(format, reading.options, rule.fqn, rule.options, rule.fqn, scope);
+      }
+    }
+    const seen: { readonly fqn: string; readonly written: string }[] = [];
     for (const decorator of property.getDecorators()) {
       const fqn = this._decoratorFqn(decorator, scope.file);
       if (fqn === undefined) {
         continue;
       }
       const written = `@${decorator.getName()}()`;
-      if (decorator.getArguments().length === 0 && formats.has(fqn)) {
+      const args = decorator.getArguments();
+      if (args.length === 0 && formats.has(fqn)) {
         scope.warnings?.push(
           `${written}: the format ${fqn} already implies its validator; remove it`,
         );
       }
+      for (const format of formats) {
+        if (args.length === 0 && format !== fqn && this._isCovered(format, fqn)) {
+          scope.warnings?.push(`${written}: the format ${format} already covers ${fqn}; remove it`);
+        }
+        this._sameLimit(format, reading.options, fqn, literalOfExpression(args[0]), written, scope);
+      }
+      const same = seen.find((e) => e.fqn !== fqn && this._isSame(e.fqn, fqn));
+      if (same !== undefined) {
+        scope.warnings?.push(`${written}: it is the same rule as ${same.written}; keep one`);
+      }
+      seen.push({ fqn, written });
       if (
         (fqn === 'leyyo.core.ServerSet' && reading.serverSet) ||
         (fqn === 'leyyo.core.Secret' && reading.secret)
@@ -971,6 +994,86 @@ export class TypeWriter {
         }
       }
     }
+  }
+
+  /** Whether `format` covers `rule`: by the relations of the process and of the manifests. */
+  private _isCovered(format: string, rule: string): boolean {
+    const covered = new Set(core.ruleRelations.coverOf(format).rules);
+    const sameFormats = this._sameOf(format);
+    for (const relation of this._relations()) {
+      if (relation.kind === 'cover' && sameFormats.has(relation.rule)) {
+        for (const r of relation.rules ?? []) {
+          covered.add(r);
+        }
+      }
+    }
+    return [...covered].some((c) => this._isSame(c, rule));
+  }
+
+  /**
+   * Warns when a format option and a rule give the same limit (`PlainText<{ max: 200 }>` with
+   * `@MaxLength(200)` or `leyyo.MaxLength<200>`).
+   */
+  private _sameLimit(
+    format: string,
+    formatOptions: unknown,
+    rule: string,
+    ruleValue: unknown,
+    written: string,
+    scope: Scope,
+  ): void {
+    if (typeof formatOptions !== 'object' || formatOptions === null || ruleValue === undefined) {
+      return;
+    }
+    const sameFormats = this._sameOf(format);
+    for (const [option, value] of Object.entries(formatOptions)) {
+      const stands =
+        core.ruleRelations.coverOf(format).options.get(option) ??
+        this._relations()
+          .flatMap((r) =>
+            r.kind === 'cover' && sameFormats.has(r.rule) ? [r.options?.[option]] : [],
+          )
+          .find((r) => r !== undefined);
+      if (
+        stands !== undefined &&
+        this._isSame(stands, rule) &&
+        JSON.stringify(value) === JSON.stringify(ruleValue)
+      ) {
+        scope.warnings?.push(`${written}: ${option} of ${format} gives the same limit; keep one`);
+      }
+    }
+  }
+
+  /** Whether two rules are the same, by the relations of the process and of the manifests. */
+  private _isSame(rule: string, other: string): boolean {
+    return (
+      rule === other || core.ruleRelations.isSame(rule, other) || this._sameOf(rule).has(other)
+    );
+  }
+
+  /** The rules equal to `rule` in the manifests, `rule` included. */
+  private _sameOf(rule: string): ReadonlySet<string> {
+    const group = new Set([rule]);
+    let isGrown = true;
+    while (isGrown) {
+      isGrown = false;
+      for (const relation of this._relations()) {
+        if (relation.kind !== 'equate') {
+          continue;
+        }
+        const pair = [relation.rule, relation.other];
+        if (pair.some((r) => group.has(r)) && !pair.every((r) => group.has(r))) {
+          pair.forEach((r) => group.add(r));
+          isGrown = true;
+        }
+      }
+    }
+    return group;
+  }
+
+  /** The relations of the package's manifest and of its dependencies'. */
+  private _relations(): readonly ManifestRuleRelation[] {
+    return [this._own, ...this._deps].flatMap((m) => m.ruleRelations ?? []);
   }
 
   /** Warnings on what a class says twice: `@Dto()` of an `@Infer` class, `@Strict()` with `@Dto({ extra: 'reject' })`. */
@@ -1783,6 +1886,20 @@ function addDiscriminator(
     core.addNamedImport(name);
   }
   touched.add(file);
+}
+
+/** The value of a literal argument (`200`, `'x'`, `true`); `undefined` for any other. */
+function literalOfExpression(node: Node | undefined): unknown {
+  if (node === undefined) {
+    return undefined;
+  }
+  if (Node.isNumericLiteral(node) || Node.isStringLiteral(node)) {
+    return node.getLiteralValue();
+  }
+  if (Node.isTrueLiteral(node) || Node.isFalseLiteral(node)) {
+    return node.getLiteralValue();
+  }
+  return undefined;
 }
 
 /** `Discriminated<...>` or `DiscriminatedKeys<...>` imported from `@leyyo/rule-types`. */

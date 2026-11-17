@@ -138,6 +138,7 @@ function addRuleTypes(dir: string): void {
       'type Format<F extends string, O = undefined> = string & { f?: F; o?: O };',
       "export type Iban<O = undefined> = Format<'leyyo.rule.IsIban', O>;",
       "export type Email = Format<'leyyo.core.Email'>;",
+      "export type PlainText<O = undefined> = Format<'leyyo.core.PlainText', O>;",
       '',
     ].join('\n'),
     'dist/markers.d.ts': [
@@ -533,6 +534,47 @@ export class Def {
       'code: leyyo.rule.Trim: the tag is written twice',
       'Abc: @Dto(): an @Infer class is a DTO already',
       "Def: @Strict() and @Dto({ extra: 'reject' }) say the same",
+    ]) {
+      assert.ok(
+        warnings.some((w) => w.startsWith(expected)),
+        `${expected} in ${warnings.join(' | ')}`,
+      );
+    }
+  });
+
+  test('[14.3.11] rules a format covers, limits given twice and rules declared the same', () => {
+    const dir = makePackage({
+      'rules.ts': `import { defineValidator, ruleRelations } from '@leyyo/core';
+
+export const IsTrimmed = defineValidator({
+  fqn: 'com.acme.sales.IsTrimmed',
+  message: 'Must be trimmed',
+  check: () => undefined,
+  sameAs: ['leyyo.rule.Trim'],
+});
+
+ruleRelations.equate('com.acme.sales.NoEdges', 'leyyo.rule.Trim');
+`,
+      'abc.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { leyyo, PlainText } from '@leyyo/rule-types';
+import { IsTrimmed } from './rules.ts';
+import { FQN } from './fqn.ts';
+
+@Infer()
+@Fqn(FQN.of('Abc'))
+export class Abc {
+  name!: PlainText & leyyo.Trim;
+  title!: PlainText<{ max: 200 }> & leyyo.MaxLength<200>;
+  @IsTrimmed() note!: PlainText;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const warnings = generateTypes(dir, []).warnings.map((w) => `${w.member ?? ''}: ${w.message}`);
+    for (const expected of [
+      'name: leyyo.rule.Trim: the format leyyo.core.PlainText already covers it',
+      'title: leyyo.rule.MaxLength: max of leyyo.core.PlainText gives the same limit',
+      'note: @IsTrimmed(): the format leyyo.core.PlainText already covers com.acme.sales.IsTrimmed',
     ]) {
       assert.ok(
         warnings.some((w) => w.startsWith(expected)),

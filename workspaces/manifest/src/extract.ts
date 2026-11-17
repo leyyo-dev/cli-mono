@@ -23,6 +23,7 @@ import type {
   ManifestRoute,
   ManifestHandler,
   ManifestHookImport,
+  ManifestRuleRelation,
   ManifestOperation,
   ManifestUsage,
 } from './manifest.ts';
@@ -151,6 +152,30 @@ function stringOf(node: Node | undefined): string | undefined {
     : undefined;
 }
 
+/** The rules and options of a `RuleCover` literal (`{ rules: [...], options: { max: '...' } }`). */
+function coverOf(node: Node | undefined): {
+  rules?: readonly string[];
+  options?: Readonly<Record<string, string>>;
+} {
+  const rules = stringsOf(propOf(node, 'rules'));
+  const optionsNode = propOf(node, 'options');
+  const options: Record<string, string> = {};
+  if (optionsNode !== undefined && Node.isObjectLiteralExpression(optionsNode)) {
+    for (const property of optionsNode.getProperties()) {
+      const value = Node.isPropertyAssignment(property)
+        ? stringOf(property.getInitializer())
+        : undefined;
+      if (Node.isPropertyAssignment(property) && value !== undefined) {
+        options[property.getName().replace(/^['"]|['"]$/g, '')] = value;
+      }
+    }
+  }
+  return {
+    ...(rules === undefined ? {} : { rules }),
+    ...(Object.keys(options).length === 0 ? {} : { options }),
+  };
+}
+
 /** A property of an object literal, by name. */
 function propOf(object: Node | undefined, name: string): Node | undefined {
   if (object === undefined || !Node.isObjectLiteralExpression(object)) {
@@ -207,6 +232,7 @@ class Extractor {
   /** The named imports of each file read so far (`_importsOf`). */
   private readonly _imports = new Map<SourceFile, ReadonlyMap<string, ImportedName>>();
   private readonly _hookImports: ManifestHookImport[] = [];
+  private readonly _ruleRelations: ManifestRuleRelation[] = [];
   /** `def.conflicts(...)` calls, by the definition (its variable or its factory name). */
   private readonly _conflicts = new Map<string, string[]>();
   /** Aliases by their name, with the variable of their original. */
@@ -287,6 +313,25 @@ class Extractor {
   /** The `import()` calls of lifecycle hooks that nothing waits for. */
   hookImports(): ManifestHookImport[] {
     return this._hookImports;
+  }
+
+  /** The `covers`, `coveredBy` and `sameAs` of a rule spec. */
+  private _addRelations(fqn: string, spec: Node | undefined): void {
+    const covers = propOf(spec, 'covers');
+    if (covers !== undefined) {
+      this._ruleRelations.push({ kind: 'cover', rule: fqn, ...coverOf(covers) });
+    }
+    for (const covering of stringsOf(propOf(spec, 'coveredBy')) ?? []) {
+      this._ruleRelations.push({ kind: 'cover', rule: covering, rules: [fqn] });
+    }
+    for (const same of stringsOf(propOf(spec, 'sameAs')) ?? []) {
+      this._ruleRelations.push({ kind: 'equate', rule: fqn, other: same });
+    }
+  }
+
+  /** The relations between rules the package declares. */
+  ruleRelations(): ManifestRuleRelation[] {
+    return this._ruleRelations;
   }
 
   /**
@@ -1055,6 +1100,21 @@ class Extractor {
       this._entries.push({ ...this._base(file, call, entryName, kind, isExported), ...rest });
     };
     const specKind = SPEC_DEFINERS[callee];
+    if (specKind !== undefined && (callee === 'defineValidator' || callee === 'definePipe')) {
+      const fqn = stringOf(propOf(first, 'fqn'));
+      if (fqn !== undefined) {
+        this._addRelations(fqn, first);
+      }
+    }
+    if (callee === 'ruleRelations.cover' || callee === 'ruleRelations.equate') {
+      const rule = stringOf(first);
+      if (rule !== undefined && callee === 'ruleRelations.cover') {
+        this._ruleRelations.push({ kind: 'cover', rule, ...coverOf(second) });
+      } else if (rule !== undefined && stringOf(second) !== undefined) {
+        this._ruleRelations.push({ kind: 'equate', rule, other: stringOf(second) ?? '' });
+      }
+      return;
+    }
     if (specKind !== undefined && name !== undefined) {
       const message = stringOf(propOf(first, 'message'));
       const mode = stringOf(propOf(first, 'mode'));
@@ -1212,5 +1272,6 @@ export function readManifest(dir: string): Manifest {
     classes: extractor.classes(),
     usages: extractor.usages(),
     hookImports: extractor.hookImports(),
+    ruleRelations: extractor.ruleRelations(),
   };
 }

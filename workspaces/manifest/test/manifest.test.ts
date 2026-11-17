@@ -215,6 +215,7 @@ describe('[1.1] manifest', () => {
       classes: {},
       usages: [],
       hookImports: [],
+      ruleRelations: [],
     });
   });
   test('[1.1.3] reads GraphQL resolvers with their fields', () => {
