@@ -402,3 +402,61 @@ export class Doc {
     assert.ok(notes.some((n) => n.startsWith('Url equals a global')));
   });
 });
+
+describe('[14.5] other packages and applications', () => {
+  /** A package `@acme/shop` with a types-only dependency `@acme/geo-types` and its records. */
+  function makeShop(keywords: string[]): string {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/shop',
+        keywords,
+        dependencies: { '@acme/geo-types': '^1.0.0' },
+      }),
+      'src/fqn.ts':
+        "import { defineFqnScope } from '@leyyo/core';\nexport const FQN = defineFqnScope('com.acme.shop');\n",
+      'src/customer.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Address } from '@acme/geo-types';
+import { FQN } from './fqn.ts';
+
+@Infer()
+@Fqn(FQN.of('Customer'))
+export class Customer {
+  address!: Address;
+}
+`,
+      'node_modules/@acme/geo-types/package.json': JSON.stringify({ name: '@acme/geo-types' }),
+      'node_modules/@acme/geo-types/dist/assets/leyyo/types.json': JSON.stringify({
+        version: 1,
+        package: { name: '@acme/geo-types' },
+        packages: {},
+        types: {
+          'com.acme.geo.Address': { fields: { country: { type: 'com.acme.geo.Country' } } },
+          'com.acme.geo.Country': { fields: { code: { type: 'string' } } },
+          'com.acme.geo.Unused': { fields: { a: { type: 'string' } } },
+        },
+        handlers: {},
+      }),
+    }).path;
+    return dir;
+  }
+
+  test('[14.5.1] a shape of another package is found by its types.json and noted in packages', () => {
+    const result = generateTypes(makeShop(['x-be-component']), []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['com.acme.shop.Customer']?.fields, {
+      address: { type: 'com.acme.geo.Address' },
+    });
+    testMatch.same(result.file.packages, { 'com.acme.geo': '@acme/geo-types' });
+    assert.equal(result.file.merged, undefined);
+  });
+
+  test('[14.5.2] an application merges the records it reaches into its own file', () => {
+    const result = generateTypes(makeShop(['x-bare-app']), []);
+    assert.equal(result.file.merged, true);
+    testMatch.same(Object.keys(result.file.types).sort(), [
+      'com.acme.geo.Address',
+      'com.acme.geo.Country',
+      'com.acme.shop.Customer',
+    ]);
+  });
+});

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { formatType, unionType, type TypeNode } from '@leyyo/core';
+import { formatType, parseType, unionType, type TypeNode } from '@leyyo/core';
 import {
   Node,
   Project,
@@ -23,6 +23,7 @@ import {
   type FillProblem,
   fillSettingsOf,
   isShapeAlias,
+  packageFolderOf,
   unmatchedWarnings,
   type FieldReading,
   type Scope,
@@ -88,6 +89,11 @@ export interface TypesFile {
   readonly types: Readonly<Record<string, TypeRecord>>;
   /** The signatures of the handlers, by `{class FQN}.{method}`. */
   readonly handlers: Readonly<Record<string, HandlerRecord>>;
+  /**
+   * The file of an application: its own records and those of its packages it reaches, so it
+   * reads this one file only, also in a bundle.
+   */
+  readonly merged?: true;
 }
 
 /** What `generateTypes` found, and whether the file is out of date. */
@@ -155,10 +161,15 @@ export function generateTypes(
     }
   }
   warnings.push(...unmatchedWarnings(writer));
+  const isApp = isApplication(dir);
+  if (isApp) {
+    Object.assign(types, reachedRecords(dir, types, handlers));
+  }
   const generated: TypesFile = {
     version: TYPES_VERSION,
     package: { name: own.package.name, version: own.package.version },
-    packages: {},
+    packages: Object.fromEntries([...writer.packagesUsed()].sort(([a], [b]) => a.localeCompare(b))),
+    ...(isApp ? { merged: true as const } : {}),
     types: Object.fromEntries(Object.entries(types).sort(([a], [b]) => a.localeCompare(b))),
     handlers: Object.fromEntries(Object.entries(handlers).sort(([a], [b]) => a.localeCompare(b))),
   };
@@ -686,6 +697,119 @@ function formatNameWarnings(dir: string, project: ReturnType<typeof projectOf>):
           message: `${alias.getName()} equals a global of JavaScript, TypeScript or the DOM; give it a word that says what it is (WebUrl, PlainText)`,
         });
       }
+    }
+  }
+  return out;
+}
+
+/** Whether the package is an application (`x-bare-app`, `x-nest-app`): its file is merged. */
+function isApplication(dir: string): boolean {
+  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+    keywords?: unknown;
+  };
+  const keywords = Array.isArray(json.keywords) ? (json.keywords as unknown[]) : [];
+  return keywords.includes('x-bare-app') || keywords.includes('x-nest-app');
+}
+
+/** The FQNs a type expression names (`com.acme.Order[] | undefined` → `com.acme.Order`). */
+function namesOf(expression: string): string[] {
+  const out: string[] = [];
+  const walk = (node: TypeNode): void => {
+    switch (node.kind) {
+      case 'ref':
+        if (node.name.includes('.')) {
+          out.push(node.name);
+        }
+        node.args.forEach(walk);
+        break;
+      case 'array':
+        walk(node.item);
+        break;
+      case 'tuple':
+      case 'union':
+      case 'intersection':
+        node.items.forEach(walk);
+        break;
+      case 'literal':
+        break;
+    }
+  };
+  try {
+    walk(parseType(expression));
+  } catch {
+    // not a type expression the core reads; leyyo gen reports such fields itself
+  }
+  return out;
+}
+
+/** The records of every package the application depends on, by FQN, read from their types.json. */
+function packageRecords(dir: string): Map<string, TypeRecord> {
+  const records = new Map<string, TypeRecord>();
+  const seen = new Set<string>();
+  const visit = (from: string): void => {
+    const json = JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8')) as Record<
+      string,
+      Record<string, string> | undefined
+    >;
+    const deps = new Set([
+      ...Object.keys(json['dependencies'] ?? {}),
+      ...Object.keys(json['peerDependencies'] ?? {}),
+    ]);
+    for (const name of deps) {
+      const folder = packageFolderOf(from, name);
+      if (folder === undefined || seen.has(folder)) {
+        continue;
+      }
+      seen.add(folder);
+      for (const sub of ['dist', 'src']) {
+        const file = path.join(folder, sub, 'assets', 'leyyo', 'types.json');
+        if (fs.existsSync(file)) {
+          const content = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<TypesFile>;
+          for (const [fqn, record] of Object.entries(content.types ?? {})) {
+            records.set(fqn, record);
+          }
+          break;
+        }
+      }
+      visit(folder);
+    }
+  };
+  visit(dir);
+  return records;
+}
+
+/**
+ * The records of the packages an application reaches from its own records and handlers: every
+ * type named in a field, a parent, a union or a signature, and what those name in turn.
+ */
+function reachedRecords(
+  dir: string,
+  own: Readonly<Record<string, TypeRecord>>,
+  handlers: Readonly<Record<string, HandlerRecord>>,
+): Record<string, TypeRecord> {
+  const available = packageRecords(dir);
+  const out: Record<string, TypeRecord> = {};
+  const queue: string[] = [];
+  const namesOfRecord = (record: TypeRecord): string[] => [
+    ...Object.values(record.fields ?? {}).flatMap((f) => namesOf(f.type)),
+    ...(record.extends ?? []),
+    ...(record.alias === undefined ? [] : namesOf(record.alias)),
+  ];
+  for (const record of Object.values(own)) {
+    queue.push(...namesOfRecord(record));
+  }
+  for (const handler of Object.values(handlers)) {
+    queue.push(...namesOf(handler.input ?? ''), ...namesOf(handler.output ?? ''));
+  }
+  while (queue.length > 0) {
+    const fqn = queue.pop();
+    if (fqn === undefined || fqn in own || fqn in out) {
+      continue;
+    }
+    const record = available.get(fqn);
+    if (record !== undefined) {
+      out[fqn] = record;
+      queue.push(...namesOfRecord(record));
     }
   }
   return out;

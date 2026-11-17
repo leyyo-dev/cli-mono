@@ -53,11 +53,10 @@
   `@Field`s, and `--fix` removing redundant validators (never pipes); a note on a redundant pipe
   only when safe; the JSDoc tags in the catalog; the tests of a project generating `types.json`
   first (a Vitest global setup the templates of `leyyo new` write).
-- [17][mid] Type reflection, step F: foreign types by FQN with the record's `packages` map,
-  libraries without records flattened with a warning, the format version and the package's name and
-  version stamped; for an application, one merged `leyyo.types.json` of the records reachable from
-  its handlers, settings and events, the same file in development, tests, servers and bundles (with
-  [6]).
+- [17][mid] Type reflection, step F, what is left (done 2026-11-17: shapes of other packages found
+  by their `types.json` and put into the `packages` map; an application's merged file with the
+  records it reaches, `merged: true`): the types of libraries without records flattened into the
+  record with a note; the merged file copied next to a bundle by `leyyo build` ([6]).
 
 ## Size limits in `@leyyo/cli-eslint` (user, 2026-11-15)
 

@@ -222,6 +222,16 @@ export class TypeWriter {
     return this._fqnOf(name, scope);
   }
 
+  /** The packages of the FQN scopes the converted types refer to (`packages` of `types.json`). */
+  private readonly _packages = new Map<string, string>();
+  /** The `types.json` of other packages, read once, by package name. */
+  private readonly _foreign = new Map<string, readonly string[]>();
+
+  /** The packages of the FQN scopes of other packages that converted types refer to. */
+  packagesUsed(): ReadonlyMap<string, string> {
+    return this._packages;
+  }
+
   /** The project's `leyyo.fill` settings and the keys of them that matched a type. */
   private _settings: FillSettings = {};
   private readonly _matched = new Set<string>();
@@ -612,6 +622,43 @@ export class TypeWriter {
   }
 
   /**
+   * The FQN of a shape of another package by its export name, from that package's `types.json`
+   * (`dist/assets/leyyo/types.json`, or `src/assets` of a linked one); its scope goes into the
+   * `packages` map.
+   */
+  private _foreignFqn(specifier: string, name: string): string | undefined {
+    const pkg = specifier.startsWith('@')
+      ? specifier.split('/').slice(0, 2).join('/')
+      : (specifier.split('/')[0] ?? specifier);
+    let fqns = this._foreign.get(pkg);
+    if (fqns === undefined) {
+      fqns = [];
+      const folder = packageFolderOf(this._dir, pkg);
+      for (const sub of ['dist', 'src']) {
+        const file =
+          folder === undefined
+            ? undefined
+            : path.join(folder, sub, 'assets', 'leyyo', 'types.json');
+        if (file !== undefined && fs.existsSync(file)) {
+          const json = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+            types?: Record<string, unknown>;
+          };
+          fqns = Object.keys(json.types ?? {});
+          break;
+        }
+      }
+      this._foreign.set(pkg, fqns);
+    }
+    const found = fqns.filter((f) => f.endsWith(`.${name}`));
+    const [only] = found;
+    if (found.length !== 1 || only === undefined) {
+      return undefined;
+    }
+    this._packages.set(only.slice(0, only.lastIndexOf('.')), pkg);
+    return only;
+  }
+
+  /**
    * What the settings say of a name: `ignore`, the type expression that replaces it, or nothing.
    * A key is the name as written (`Decimal`), `package#Export` or the FQN of the name.
    */
@@ -705,11 +752,21 @@ export class TypeWriter {
       from === undefined || from.startsWith('.')
         ? this._own
         : this._deps.find((m) => from === m.package.name || from.startsWith(`${m.package.name}/`));
+    const original = imported?.name ?? name;
+    if (
+      manifest === undefined ||
+      (manifest !== this._own && !manifest.entries.some((e) => e.name === original))
+    ) {
+      // A shape of another package (a types-only package too) is found in its types.json.
+      const foreign = from === undefined ? undefined : this._foreignFqn(from, original);
+      if (foreign !== undefined) {
+        return foreign;
+      }
+    }
     if (manifest === undefined) {
       scope.problems.push(`${name} comes from ${String(from)}, which has no leyyo manifest`);
       return undefined;
     }
-    const original = imported?.name ?? name;
     let entries = manifest.entries.filter((e) => e.name === original && e.fqn !== undefined);
     if (imported === undefined) {
       // Not imported: the name is declared in this file, never another one of the package.
@@ -728,6 +785,9 @@ export class TypeWriter {
     const fqns = [...new Set(entries.map((e) => e.fqn))];
     const [fqn] = fqns;
     if (fqns.length === 1 && fqn !== undefined) {
+      if (manifest !== this._own && manifest.fqnPrefix !== undefined) {
+        this._packages.set(manifest.fqnPrefix, manifest.package.name);
+      }
       return fqn;
     }
     const shape = manifest === this._own ? this._shapes.get(original) : undefined;
@@ -886,6 +946,19 @@ function formatFqnOf(alias: TypeAliasDeclaration, depth = 0): string | undefined
   }
   const next = alias.getSourceFile().getTypeAlias(typeName);
   return next === undefined ? undefined : formatFqnOf(next, depth + 1);
+}
+
+/** The folder of an installed package, in the `node_modules` of the folder or one above it. */
+export function packageFolderOf(dir: string, name: string): string | undefined {
+  for (let at = path.resolve(dir); ; at = path.dirname(at)) {
+    const folder = path.join(at, 'node_modules', name);
+    if (fs.existsSync(path.join(folder, 'package.json'))) {
+      return fs.realpathSync(folder);
+    }
+    if (path.dirname(at) === at) {
+      return undefined;
+    }
+  }
 }
 
 /**
