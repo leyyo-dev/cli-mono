@@ -55,6 +55,7 @@ describe('[14.1] leyyo gen', () => {
       version: 1,
       package: { name: '@acme/sales', version: '1.2.3' },
       packages: {},
+      versions: {},
       types: {
         'com.acme.sales.Order': {
           params: ['T'],
@@ -424,7 +425,10 @@ export class Customer {
   address!: Address;
 }
 `,
-      'node_modules/@acme/geo-types/package.json': JSON.stringify({ name: '@acme/geo-types' }),
+      'node_modules/@acme/geo-types/package.json': JSON.stringify({
+        name: '@acme/geo-types',
+        version: '1.4.2',
+      }),
       'node_modules/@acme/geo-types/dist/assets/leyyo/types.json': JSON.stringify({
         version: 1,
         package: { name: '@acme/geo-types' },
@@ -447,6 +451,7 @@ export class Customer {
       address: { type: 'com.acme.geo.Address' },
     });
     testMatch.same(result.file.packages, { 'com.acme.geo': '@acme/geo-types' });
+    testMatch.same(result.file.versions, { '@acme/geo-types': '1.4.2' });
     assert.equal(result.file.merged, undefined);
   });
 

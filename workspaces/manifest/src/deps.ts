@@ -10,7 +10,7 @@ export const MANIFEST_FILE = path.join('dist', 'leyyo.manifest.json');
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'];
 
 /** The folder of an installed package, looked up from `dir` upwards. */
-function installedDir(dir: string, name: string): string | undefined {
+export function installedDir(dir: string, name: string): string | undefined {
   for (let at = path.resolve(dir); ; at = path.dirname(at)) {
     const candidate = path.join(at, 'node_modules', name);
     if (fs.existsSync(path.join(candidate, 'package.json'))) {

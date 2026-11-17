@@ -28,6 +28,7 @@ import {
   type FieldReading,
   type Scope,
 } from './fill.ts';
+import { installedDir } from './deps.ts';
 import type { Manifest } from './manifest.ts';
 
 /** The version of the layout of `types.json`; a reader refuses another one. */
@@ -86,6 +87,11 @@ export interface TypesFile {
   readonly package: { readonly name: string; readonly version?: string | undefined };
   /** The package of each FQN scope the records refer to (`leyyo/cli-mono` [17]). */
   readonly packages: Readonly<Record<string, string>>;
+  /**
+   * The installed version of each of those packages, so the core warns when it finds another
+   * major version at runtime (leyyo/common-mono [106]).
+   */
+  readonly versions: Readonly<Record<string, string>>;
   readonly types: Readonly<Record<string, TypeRecord>>;
   /** The signatures of the handlers, by `{class FQN}.{method}`. */
   readonly handlers: Readonly<Record<string, HandlerRecord>>;
@@ -165,10 +171,14 @@ export function generateTypes(
   if (isApp) {
     Object.assign(types, reachedRecords(dir, types, handlers));
   }
+  const packages = Object.fromEntries(
+    [...writer.packagesUsed()].sort(([a], [b]) => a.localeCompare(b)),
+  );
   const generated: TypesFile = {
     version: TYPES_VERSION,
     package: { name: own.package.name, version: own.package.version },
-    packages: Object.fromEntries([...writer.packagesUsed()].sort(([a], [b]) => a.localeCompare(b))),
+    packages,
+    versions: versionsOf(dir, Object.values(packages)),
     ...(isApp ? { merged: true as const } : {}),
     types: Object.fromEntries(Object.entries(types).sort(([a], [b]) => a.localeCompare(b))),
     handlers: Object.fromEntries(Object.entries(handlers).sort(([a], [b]) => a.localeCompare(b))),
@@ -810,6 +820,24 @@ function reachedRecords(
     if (record !== undefined) {
       out[fqn] = record;
       queue.push(...namesOfRecord(record));
+    }
+  }
+  return out;
+}
+
+/** The installed version of each package, by its name; a package without one is left out. */
+function versionsOf(dir: string, names: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of [...new Set(names)].sort()) {
+    const installed = installedDir(dir, name);
+    if (installed === undefined) {
+      continue;
+    }
+    const json = JSON.parse(fs.readFileSync(path.join(installed, 'package.json'), 'utf8')) as {
+      version?: unknown;
+    };
+    if (typeof json.version === 'string') {
+      out[name] = json.version;
     }
   }
   return out;
