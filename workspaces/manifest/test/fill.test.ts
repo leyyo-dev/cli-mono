@@ -448,6 +448,35 @@ export class Contact {
       JSON.stringify(result.warnings),
     );
   });
+
+  test('[9.1.16] a class a rule builds is filled where its type is fixed; a type of the rule is left to the developer', () => {
+    const dir = makePackage({
+      'crud.ts': `import { defineRule, Field } from '@leyyo/core';
+
+interface CrudOptions {
+  readonly entity: abstract new () => unknown;
+}
+
+export const Crud = defineRule('com.acme.sales.Crud', (o: CrudOptions, Base) => {
+  class CrudBase extends Base {
+    @Field() total!: number;
+    @Field() item!: InstanceType<typeof o.entity>;
+  }
+  return CrudBase;
+});
+`,
+    });
+    const result = fillTypes(dir, [], { isWrite: true });
+    const text = read(dir, 'crud.ts');
+    assert.ok(text.includes("@Field('number') total"));
+    assert.ok(text.includes('@Field() item'));
+    assert.ok(
+      result.warnings.some(
+        (w) => w.member === 'item' && w.message.includes('depends on o of the rule'),
+      ),
+      JSON.stringify(result.warnings),
+    );
+  });
 });
 
 describe('[9.2] narrowsType', () => {

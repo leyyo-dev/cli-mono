@@ -18,6 +18,7 @@ import {
 } from '@leyyo/core';
 import {
   type ClassDeclaration,
+  type ClassExpression,
   type Decorator,
   type ExpressionWithTypeArguments,
   ModuleKind,
@@ -1521,7 +1522,7 @@ export function relativeOf(dir: string, file: SourceFile): string {
 export function unfilledFields(dir: string): FillProblem[] {
   const problems: FillProblem[] = [];
   for (const file of projectOf(dir).getSourceFiles()) {
-    for (const cls of file.getClasses()) {
+    for (const cls of classesOf(file)) {
       for (const p of cls.getProperties()) {
         const field = decoratorOf(file, p.getDecorators(), 'Field');
         if (field?.getArguments().length === 0) {
@@ -1618,15 +1619,31 @@ export function fillTypes(
     }
   };
   for (const file of project.getSourceFiles()) {
-    for (const cls of file.getClasses()) {
+    for (const cls of classesOf(file)) {
       const params = new Set(cls.getTypeParameters().map((t) => t.getName()));
       const className = cls.getName() ?? '(anonymous)';
+      const ruleNames = ruleNamesOf(cls);
       for (const p of cls.getProperties()) {
         const field = decoratorOf(file, p.getDecorators(), 'Field');
         if (field === undefined) {
           continue;
         }
         const scope: Scope = { file, params, problems: [], warnings: [] };
+        // A class built by a rule (`defineRule(fqn, (o, Base) => class ...)`): a type that names
+        // the rule's parameters is known only per build, so it is never guessed.
+        const dependsOn = namesIn(p.getTypeNode() ?? p.getInitializer(), ruleNames);
+        if (dependsOn.length > 0) {
+          if (field.getArguments().length === 0) {
+            warnings.push({
+              file: relativeOf(dir, file),
+              line: p.getStartLineNumber(),
+              class: className,
+              member: p.getName(),
+              message: `the type depends on ${dependsOn.join(', ')} of the rule; write it yourself: @Field(${dependsOn[0] ?? ''}...)`,
+            });
+          }
+          continue;
+        }
         const place = {
           file: relativeOf(dir, file),
           line: p.getStartLineNumber(),
@@ -1731,7 +1748,7 @@ export function fillTypes(
 function fillParams(
   dir: string,
   file: SourceFile,
-  cls: ClassDeclaration,
+  cls: ClassDeclaration | ClassExpression,
   params: ReadonlySet<string>,
   changes: FillChange[],
   touched: Set<SourceFile> | undefined,
@@ -1886,6 +1903,52 @@ function addDiscriminator(
     core.addNamedImport(name);
   }
   touched.add(file);
+}
+
+/**
+ * The classes of a file: top-level ones, and those declared or returned inside functions (the
+ * classes a rule builds: `defineRule(fqn, (o, Base) => { class CrudApi extends Base {} ... })`).
+ */
+function classesOf(file: SourceFile): (ClassDeclaration | ClassExpression)[] {
+  return [
+    ...file.getDescendantsOfKind(SyntaxKind.ClassDeclaration),
+    ...file.getDescendantsOfKind(SyntaxKind.ClassExpression),
+  ];
+}
+
+/** The parameters and type parameters of the function a class is built in; empty at top level. */
+function ruleNamesOf(cls: ClassDeclaration | ClassExpression): ReadonlySet<string> {
+  const builder = cls.getFirstAncestor(
+    (a) => Node.isArrowFunction(a) || Node.isFunctionExpression(a) || Node.isFunctionDeclaration(a),
+  );
+  if (
+    builder === undefined ||
+    !(
+      Node.isArrowFunction(builder) ||
+      Node.isFunctionExpression(builder) ||
+      Node.isFunctionDeclaration(builder)
+    )
+  ) {
+    return new Set();
+  }
+  return new Set([
+    ...builder.getParameters().map((p) => p.getName()),
+    ...builder.getTypeParameters().map((t) => t.getName()),
+  ]);
+}
+
+/** The names of `names` a node refers to (identifiers, `typeof o.entity`, `T`). */
+function namesIn(node: Node | undefined, names: ReadonlySet<string>): string[] {
+  if (node === undefined || names.size === 0) {
+    return [];
+  }
+  const found = new Set<string>();
+  for (const id of [node, ...node.getDescendants()]) {
+    if (Node.isIdentifier(id) && names.has(id.getText())) {
+      found.add(id.getText());
+    }
+  }
+  return [...found];
 }
 
 /** The value of a literal argument (`200`, `'x'`, `true`); `undefined` for any other. */

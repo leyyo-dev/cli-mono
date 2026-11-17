@@ -40,12 +40,6 @@
 
 ## Type reflection (user, 2026-11-15)
 
-- [13][hot] Type reflection, step B, what is left (the rest done 2026-11-17: tags into `rules` in
-  their written order, format options into `options`, `ServerSet<T>` and `Secret<T>`, utility types
-  kept, wrappers unwrapped, a note on the pipes that are not idempotent): the fields of a rule's
-  class expression (`defineRule(fqn, (params, Base) => class extends Base { ... })`) filled with its
-  type parameters; `leyyo fill` reads only class declarations today, and how a rule's parameters
-  reach its class is to be decided.
 - [16][mid] Type reflection, step E, what is left (done 2026-11-17: the `leyyo.fill` settings
   `ignore` and `replace`, notes on a union of formats, a redundant tag, a format named like a global
   and a setting that never matched, JSDoc `@deprecated`, `@example` and `@since` in the records,
