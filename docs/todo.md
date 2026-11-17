@@ -52,10 +52,11 @@
   `leyyo gen --watch`; 2026-11-18 the warnings of `leyyo gen` and `leyyo fill` on what is said
   twice: a validator the format implies, `@ServerSet()` / `@Secret()` on `ServerSet<T>` /
   `Secret<T>`, a `@Field` repeating the type of an `@Infer` field, a tag written twice, `@Dto()` of
-  an `@Infer` class, `@Strict()` with `@Dto({ extra: 'reject' })`): `leyyo doctor` offering a class for `@Infer` when its record matches its
-  `@Field`s, and `--fix` removing redundant validators (never pipes); a note on a redundant pipe
-  only when safe; the JSDoc tags in the catalog; the tests of a project generating `types.json`
-  first (a Vitest global setup the templates of `leyyo new` write).
+  an `@Infer` class, `@Strict()` with `@Dto({ extra: 'reject' })`): `leyyo doctor` offering a class
+  for `@Infer` when its record matches its `@Field`s, and `--fix` removing redundant validators
+  (never pipes); a note on a redundant pipe only when safe; the JSDoc tags in the catalog; the tests
+  of a project generating `types.json` first (a Vitest global setup the templates of `leyyo new`
+  write).
 - [17][mid] Type reflection, step F, what is left (done 2026-11-17: shapes of other packages found
   by their `types.json` and put into the `packages` map; an application's merged file with the
   records it reaches, `merged: true`): the types of libraries without records flattened into the
