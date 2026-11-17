@@ -22,6 +22,7 @@ import {
   withUndefined,
   type FillProblem,
   fillSettingsOf,
+  isDiscriminatedRef,
   isShapeAlias,
   packageFolderOf,
   unmatchedWarnings,
@@ -74,8 +75,13 @@ export interface TypeRecord extends DocTags {
   readonly extends?: readonly string[];
   /** A type alias of a union: its type expression; a record of an alias has no fields. */
   readonly alias?: string;
-  /** The field whose literal tells the members of a union apart (`kind`). */
-  readonly discriminant?: string;
+  /** `type X = Discriminated<field, map>`: the field and the FQN of each value's member. */
+  readonly discriminator?: {
+    readonly field: string;
+    readonly map: Readonly<Record<string, string>>;
+  };
+  /** `type X = DiscriminatedKeys<map>`: the FQN of each key's member. */
+  readonly discriminatorKeys?: Readonly<Record<string, string>>;
   readonly fields?: Readonly<Record<string, TypeField>>;
   /** What it does with undeclared input fields (`leyyo.Strict`, `leyyo.AllowExtraProperties`). */
   readonly extra?: 'allow' | 'reject';
@@ -417,16 +423,24 @@ function shapeRecordOf(
   }
   // A type alias: an object type, an intersection of parents and object types, or a union.
   const aliasNode = shape.alias?.getTypeNode();
+  // `type Vehicle = Discriminated<'type', { cr: Car; tr: Truck }>`: a union with its map.
+  if (aliasNode !== undefined && isDiscriminatedRef(aliasNode)) {
+    const scope = scopeOf();
+    const reading = writer.convertField(aliasNode, scope);
+    if (reading.type === undefined) {
+      problems.push(...scope.problems.map((message) => ({ ...place, message })));
+      return undefined;
+    }
+    return {
+      alias: formatType(reading.type),
+      ...(reading.discriminator === undefined ? {} : { discriminator: reading.discriminator }),
+      ...(reading.discriminatorKeys === undefined
+        ? {}
+        : { discriminatorKeys: reading.discriminatorKeys }),
+    };
+  }
   if (aliasNode !== undefined && Node.isUnionTypeNode(aliasNode)) {
-    return unionRecordOf(
-      shape,
-      aliasNode.getTypeNodes(),
-      writer,
-      scopeOf(),
-      place,
-      problems,
-      warnings,
-    );
+    return unionRecordOf(aliasNode.getTypeNodes(), writer, scopeOf(), place, problems);
   }
   const parts =
     aliasNode === undefined
@@ -529,75 +543,22 @@ function parentOf(
 }
 
 /**
- * The record of a type alias of a union: its type expression, and the field whose literal tells
- * the members apart when every member has one; without it a note, since no rule is implied.
+ * The record of a type alias of a union: its type expression. How the members are told apart is
+ * the core's (`variantResolver`, from the members' records); `unionProblems` checks it at build.
  */
 function unionRecordOf(
-  shape: Shape,
   parts: readonly ReturnType<TypeAliasDeclaration['getTypeNodeOrThrow']>[],
   writer: TypeWriter,
   scope: Scope,
   place: Omit<FillProblem, 'message'>,
   problems: FillProblem[],
-  warnings: FillProblem[],
 ): TypeRecord | undefined {
   const items = parts.map((part) => writer.convert(part, scope));
   if (!items.every((i): i is TypeNode => i !== undefined)) {
     problems.push(...scope.problems.map((message) => ({ ...place, message })));
     return undefined;
   }
-  const discriminant = discriminantOf(parts, scope);
-  if (discriminant === undefined) {
-    warnings.push({
-      ...place,
-      message: `the members of ${shape.name} have no field with a literal of its own (a discriminant such as kind); no rule tells them apart`,
-    });
-  }
-  return {
-    alias: formatType(unionType(...items)),
-    ...(discriminant === undefined ? {} : { discriminant }),
-  };
-}
-
-/** A field every member of a union has with a literal type, a different one each. */
-function discriminantOf(
-  parts: readonly ReturnType<TypeAliasDeclaration['getTypeNodeOrThrow']>[],
-  scope: Scope,
-): string | undefined {
-  const membersOf = (part: (typeof parts)[number]): readonly TypeElementTypes[] => {
-    if (Node.isTypeLiteral(part)) {
-      return part.getMembers();
-    }
-    if (Node.isTypeReference(part)) {
-      const name = part.getTypeName().getText();
-      const local =
-        scope.file.getInterface(name)?.getMembers() ??
-        (() => {
-          const node = scope.file.getTypeAlias(name)?.getTypeNode();
-          return node !== undefined && Node.isTypeLiteral(node) ? node.getMembers() : undefined;
-        })();
-      return local ?? [];
-    }
-    return [];
-  };
-  const literals = parts.map((part) => {
-    const map = new Map<string, string>();
-    for (const member of membersOf(part)) {
-      const typeNode = Node.isPropertySignature(member) ? member.getTypeNode() : undefined;
-      if (typeNode !== undefined && Node.isLiteralTypeNode(typeNode)) {
-        map.set((member as PropertySignature).getName(), typeNode.getText());
-      }
-    }
-    return map;
-  });
-  const [first] = literals;
-  for (const key of first?.keys() ?? []) {
-    const values = literals.map((m) => m.get(key));
-    if (values.every((v) => v !== undefined) && new Set(values).size === values.length) {
-      return key;
-    }
-  }
-  return undefined;
+  return { alias: formatType(unionType(...items)) };
 }
 
 /**

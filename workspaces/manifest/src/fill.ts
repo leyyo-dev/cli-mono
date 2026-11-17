@@ -1590,6 +1590,9 @@ export function isShapeAlias(alias: TypeAliasDeclaration): boolean {
   if (node === undefined) {
     return false;
   }
+  if (isDiscriminatedRef(node)) {
+    return true;
+  }
   if (Node.isTypeLiteral(node)) {
     return true;
   }
@@ -1599,6 +1602,28 @@ export function isShapeAlias(alias: TypeAliasDeclaration): boolean {
       .every((part) => Node.isTypeLiteral(part) || Node.isTypeReference(part));
   }
   return false;
+}
+
+/** `Discriminated<...>` or `DiscriminatedKeys<...>` imported from `@leyyo/rule-types`. */
+export function isDiscriminatedRef(node: TsTypeNode): boolean {
+  if (!Node.isTypeReference(node)) {
+    return false;
+  }
+  const name = node.getTypeName().getText();
+  return node
+    .getSourceFile()
+    .getImportDeclarations()
+    .some(
+      (d) =>
+        d.getModuleSpecifierValue() === '@leyyo/rule-types' &&
+        d
+          .getNamedImports()
+          .some(
+            (n) =>
+              (n.getAliasNode()?.getText() ?? n.getName()) === name &&
+              (n.getName() === 'Discriminated' || n.getName() === 'DiscriminatedKeys'),
+          ),
+    );
 }
 
 /** The FQNs of the shapes of a package by their names: exported interfaces and shape aliases. */

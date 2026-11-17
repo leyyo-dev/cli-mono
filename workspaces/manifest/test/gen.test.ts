@@ -275,7 +275,7 @@ export type Id = string;
     assert.ok(result.warnings.some((w) => w.member === 'notify'));
   });
 
-  test('[14.3.2] a union alias is recorded with its discriminant, or with a note without one', () => {
+  test('[14.3.2] a union alias is recorded as its union; members that cannot be told apart are a problem', () => {
     const dir = makePackage({
       'payment.ts': `export interface Card {
   kind: 'card';
@@ -286,7 +286,7 @@ export interface Transfer {
   iban: string;
 }
 export interface Other {
-  other: string;
+  number: string;
 }
 export type Payment = Card | Transfer;
 export type Loose = Card | Other;
@@ -295,9 +295,11 @@ export type Loose = Card | Other;
     const result = generateTypes(dir, []);
     testMatch.same(result.file.types['com.acme.sales.Payment'], {
       alias: 'com.acme.sales.Card | com.acme.sales.Transfer',
-      discriminant: 'kind',
     });
-    assert.ok(result.warnings.some((w) => w.class === 'Loose'));
+    testMatch.same(
+      result.problems.map((p) => p.class),
+      ['com.acme.sales.Loose'],
+    );
   });
 
   test('[14.3.3] a types-only package takes its prefix from package.json', () => {
@@ -419,6 +421,30 @@ export class Garage {
     assert.ok(messages.some((m) => m.includes('missing van')));
     assert.ok(messages.some((m) => m.includes('the key passengers is given to')));
     assert.ok(!messages.some((m) => m.includes('Bus | com.acme.sales.Van')));
+  });
+
+  test('[14.3.7] a type alias written as Discriminated keeps its map', () => {
+    const dir = makePackage({
+      'vehicle.ts': `import type { Discriminated } from '@leyyo/rule-types';
+
+export interface Car {
+  model: string;
+}
+export interface Truck {
+  load: number;
+}
+export type Vehicle = Discriminated<'type', { cr: Car; tr: Truck }>;
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['com.acme.sales.Vehicle'], {
+      alias: 'com.acme.sales.Car | com.acme.sales.Truck',
+      discriminator: {
+        field: 'type',
+        map: { cr: 'com.acme.sales.Car', tr: 'com.acme.sales.Truck' },
+      },
+    });
   });
 });
 
