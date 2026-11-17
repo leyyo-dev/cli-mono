@@ -109,3 +109,116 @@ export class Loose {
     assert.ok(typesText(result.file).includes('\n  "version": 1'));
   });
 });
+
+/** A `@leyyo/rule-types` in the package's `node_modules`, as its declaration files look. */
+function addRuleTypes(dir: string): void {
+  const root = path.join(dir, 'node_modules', '@leyyo', 'rule-types');
+  const files: Record<string, string> = {
+    'package.json': JSON.stringify({
+      name: '@leyyo/rule-types',
+      exports: { '.': { types: './dist/index.d.ts' } },
+    }),
+    'dist/index.d.ts': [
+      "export type * as leyyo from './tags.ts';",
+      "export type * from './formats.ts';",
+      "export type { Secret, ServerSet } from './markers.ts';",
+      '',
+    ].join('\n'),
+    'dist/symbols.d.ts': 'export declare const ruleTag: unique symbol;\n',
+    'dist/tags.d.ts': [
+      "import type { ruleTag } from './symbols.ts';",
+      "export interface Trim { readonly [ruleTag]?: { readonly fqn: 'leyyo.rule.Trim' } }",
+      "export interface MaxLength<O extends number> { readonly [ruleTag]?: { readonly fqn: 'leyyo.rule.MaxLength'; readonly options: O } }",
+      "export interface Multiply<O extends number> { readonly [ruleTag]?: { readonly fqn: 'leyyo.rule.Multiply'; readonly options: O } }",
+      '',
+    ].join('\n'),
+    'dist/formats.d.ts': [
+      'type Format<F extends string, O = undefined> = string & { f?: F; o?: O };',
+      "export type Iban<O = undefined> = Format<'leyyo.rule.IsIban', O>;",
+      '',
+    ].join('\n'),
+    'dist/markers.d.ts': [
+      'export type ServerSet<T> = T & { s?: true };',
+      'export type Secret<T> = T & { x?: true };',
+      '',
+    ].join('\n'),
+  };
+  for (const [file, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  }
+}
+
+describe('[14.2] what a type says beside it', () => {
+  test('[14.2.1] tags, format options, marks, utility types and wrappers', () => {
+    const dir = makePackage({
+      'order.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Iban, Secret, ServerSet, leyyo } from '@leyyo/rule-types';
+import { FQN } from './fqn.ts';
+
+@Infer()
+@Fqn(FQN.of('Line'))
+export class Line {
+  sku!: string;
+}
+
+@Infer()
+@Fqn(FQN.of('Order'))
+export class Order {
+  id!: ServerSet<string>;
+  name!: string & leyyo.Trim & leyyo.MaxLength<200>;
+  iban!: Iban<{ countries: ['TR'] }>;
+  token?: Secret<string>;
+  patch!: Partial<Line>;
+  picked!: Pick<Line, 'sku'>;
+  later!: Promise<string>;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['com.acme.sales.Order']?.fields, {
+      id: { type: 'string', serverSet: true },
+      name: {
+        type: 'string',
+        rules: [{ fqn: 'leyyo.rule.Trim' }, { fqn: 'leyyo.rule.MaxLength', options: 200 }],
+      },
+      iban: { type: 'leyyo.rule.IsIban', options: { countries: ['TR'] } },
+      token: { type: 'string | undefined', secret: true },
+      patch: { type: 'Partial<com.acme.sales.Line>' },
+      picked: { type: "Pick<com.acme.sales.Line, 'sku'>" },
+      later: { type: 'string' },
+    });
+  });
+
+  test('[14.2.2] a pipe that is not idempotent and a tag inside another type give notes', () => {
+    const dir = makePackage({
+      'price.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { leyyo } from '@leyyo/rule-types';
+import { FQN } from './fqn.ts';
+
+@Infer()
+@Fqn(FQN.of('Price'))
+export class Price {
+  cents!: number & leyyo.Multiply<100>;
+  names!: (string & leyyo.Trim)[];
+}
+`,
+    });
+    addRuleTypes(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.warnings.map((w) => w.member),
+      ['cents'],
+    );
+    testMatch.same(
+      result.problems.map((p) => p.member),
+      ['names'],
+    );
+    testMatch.same(result.file.types['com.acme.sales.Price']?.fields['cents'], {
+      type: 'number',
+      rules: [{ fqn: 'leyyo.rule.Multiply', options: 100 }],
+    });
+  });
+});

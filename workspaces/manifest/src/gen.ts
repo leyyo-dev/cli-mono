@@ -23,10 +23,14 @@ export const TYPES_FILE = 'src/assets/leyyo/types.json';
 /** A field of a record: its type expression, as `@Field` takes it. */
 export interface TypeField {
   readonly type: string;
-  /** The options of its format type (`leyyo/cli-mono` [13]). */
+  /** The options of its format type (`Iban<{ countries: ['TR'] }>`). */
   readonly options?: unknown;
-  /** The rules of its tags, in their written order (`leyyo/cli-mono` [13]). */
+  /** The rules of its tags, in their written order. */
   readonly rules?: readonly { readonly fqn: string; readonly options?: unknown }[];
+  /** `ServerSet<T>`: set by the server, its input value ignored. */
+  readonly serverSet?: boolean;
+  /** `Secret<T>`: masked in logs and answers. */
+  readonly secret?: boolean;
 }
 
 /** The record of one type: its fields, type parameters and parents. */
@@ -156,15 +160,23 @@ function recordOf(
     const scope: Scope = { file, params: new Set(params), problems: [], warnings: [] };
     const memberPlace = { ...place, line: p.getStartLineNumber(), member: p.getName() };
     const typeNode = p.getTypeNode();
-    const converted =
-      typeNode === undefined ? writer.infer(p, scope) : writer.convert(typeNode, scope);
+    const reading =
+      typeNode === undefined
+        ? { type: writer.infer(p, scope), rules: [], serverSet: false, secret: false }
+        : writer.convertField(typeNode, scope);
     warnings.push(...(scope.warnings ?? []).map((message) => ({ ...memberPlace, message })));
-    if (converted === undefined) {
+    if (reading.type === undefined) {
       problems.push(...scope.problems.map((message) => ({ ...memberPlace, message })));
       continue;
     }
-    const type = p.hasQuestionToken() ? withUndefined(converted) : converted;
-    fields[p.getName()] = { type: formatType(type) };
+    const type = p.hasQuestionToken() ? withUndefined(reading.type) : reading.type;
+    fields[p.getName()] = {
+      type: formatType(type),
+      ...('options' in reading ? { options: reading.options } : {}),
+      ...(reading.rules.length === 0 ? {} : { rules: reading.rules }),
+      ...(reading.serverSet ? { serverSet: true } : {}),
+      ...(reading.secret ? { secret: true } : {}),
+    };
   }
   const parent = cls.getExtends();
   const parentFqn =

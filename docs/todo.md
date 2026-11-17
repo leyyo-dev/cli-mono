@@ -40,13 +40,12 @@
 
 ## Type reflection (user, 2026-11-15)
 
-- [13][hot] Type reflection, step B (step A, `leyyo gen` and format types in `leyyo fill`, done
-  2026-11-17; the steps are [13]-[17]): the tags of `@leyyo/rule-types`
-  (`string & leyyo.MaxLength<200>`) and the options of a format type (`Iban<{ countries: ['TR'] }>`)
-  read into `rules` and `options`, pipe tags in their written order, a warning on the pipes that are
-  not idempotent; literals by FQN; `Partial`, `Required`, `Pick`, `Omit`, `NonNullable` and `&` kept
-  (over a DTO as references); the wrappers unwrapped (`NoInfer`, `Promise`, `Awaited`, readonly
-  forms); the fields of a rule's class expression filled with its type parameters.
+- [13][hot] Type reflection, step B, what is left (the rest done 2026-11-17: tags into `rules` in
+  their written order, format options into `options`, `ServerSet<T>` and `Secret<T>`, utility types
+  kept, wrappers unwrapped, a note on the pipes that are not idempotent): the fields of a rule's
+  class expression (`defineRule(fqn, (params, Base) => class extends Base { ... })`) filled with its
+  type parameters; `leyyo fill` reads only class declarations today, and how a rule's parameters
+  reach its class is to be decided.
 - [14][hot] Type reflection, step C: `leyyo gen` records the signatures of handlers by FQN (input,
   output; also events, gRPC and GraphQL), the shapes of plain interfaces and type aliases (also in
   `-types` packages; `extends` as references, unions with a discriminant), and `leyyo fill` writes

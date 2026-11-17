@@ -126,6 +126,48 @@ export interface Scope {
   readonly warnings?: string[];
 }
 
+/** A rule read from a tag of a field's type (`leyyo.MaxLength<200>`). */
+export interface ReadRule {
+  readonly fqn: string;
+  readonly options?: unknown;
+}
+
+/** What the TypeScript type of a field says: its type expression and what goes beside it. */
+export interface FieldReading {
+  /** The type expression; `undefined` when it has none (the problems say why). */
+  readonly type: TypeNode | undefined;
+  /** The options of its format type (`Iban<{ countries: ['TR'] }>`). */
+  readonly options?: unknown;
+  /** The rules of its tags, in their written order. */
+  readonly rules: readonly ReadRule[];
+  /** `ServerSet<T>`: set by the server. */
+  readonly serverSet: boolean;
+  /** `Secret<T>`: masked in logs and answers. */
+  readonly secret: boolean;
+}
+
+/** The pipes that are not idempotent: run twice, they change a value twice. */
+const NOT_IDEMPOTENT: ReadonlySet<string> = new Set([
+  'leyyo.rule.Multiply',
+  'leyyo.rule.Divide',
+  'leyyo.rule.Escape',
+  'leyyo.rule.Unescape',
+  'leyyo.rule.Substring',
+  'leyyo.rule.Extract',
+]);
+
+/** Utility types of TypeScript kept in the type expression; the core maps them over DTOs. */
+const UTILITIES: ReadonlySet<string> = new Set([
+  'Partial',
+  'Required',
+  'Pick',
+  'Omit',
+  'NonNullable',
+]);
+
+/** Wrappers that stand for their type argument. */
+const WRAPPERS: ReadonlySet<string> = new Set(['NoInfer', 'Awaited', 'Promise']);
+
 /** The generic types whose first type argument is the FQN of a format's validator. */
 const FORMAT_GENERICS: ReadonlySet<string> = new Set(['Format', 'Constrained']);
 
@@ -185,6 +227,151 @@ export class TypeWriter {
     }
     this._fail(node, scope, 'this kind of type');
     return undefined;
+  }
+
+  /**
+   * Reads the type of a field: `ServerSet<T>` and `Secret<T>` as marks, the tags of an
+   * intersection (`string & leyyo.Trim & leyyo.MaxLength<200>`) as rules in their written order,
+   * the options of a format type (`Iban<{ countries: ['TR'] }>`), and the rest as the type.
+   */
+  convertField(node: TsTypeNode, scope: Scope): FieldReading {
+    let current = node;
+    let serverSet = false;
+    let secret = false;
+    for (;;) {
+      if (Node.isParenthesizedTypeNode(current)) {
+        current = current.getTypeNode();
+        continue;
+      }
+      const mark = this._markOf(current, scope);
+      const [inner] = Node.isTypeReference(current) ? current.getTypeArguments() : [];
+      if (mark === undefined || inner === undefined) {
+        break;
+      }
+      serverSet ||= mark === 'ServerSet';
+      secret ||= mark === 'Secret';
+      current = inner;
+    }
+    const rules: ReadRule[] = [];
+    let typeNodes: readonly TsTypeNode[] = [current];
+    if (Node.isIntersectionTypeNode(current)) {
+      typeNodes = current.getTypeNodes().filter((part) => {
+        const tag = this._tagOf(part, scope);
+        if (tag !== undefined) {
+          rules.push(tag);
+          if (NOT_IDEMPOTENT.has(tag.fqn)) {
+            scope.warnings?.push(
+              `${part.getText()}: ${tag.fqn} changes a value again when it runs twice; check where it runs`,
+            );
+          }
+        }
+        return tag === undefined;
+      });
+    }
+    const [single] = typeNodes;
+    let options: unknown;
+    let type: TypeNode | undefined;
+    if (typeNodes.length === 1 && single !== undefined) {
+      const format = this._formatUse(single, scope);
+      if (format !== undefined) {
+        type = refType(format.fqn);
+        options = format.options;
+      } else {
+        type = this.convert(single, scope);
+      }
+    } else if (typeNodes.length > 1) {
+      const items = this._all(typeNodes, scope);
+      type = items === undefined ? undefined : intersectionType(...items);
+    } else {
+      scope.problems.push(
+        `${node.getText()}: only tags, no type; write the type the tags constrain`,
+      );
+    }
+    return {
+      type,
+      ...(options === undefined ? {} : { options }),
+      rules,
+      serverSet,
+      secret,
+    };
+  }
+
+  /** `ServerSet` or `Secret` of `@leyyo/rule-types` with one type argument; else `undefined`. */
+  private _markOf(node: TsTypeNode, scope: Scope): 'ServerSet' | 'Secret' | undefined {
+    if (!Node.isTypeReference(node) || node.getTypeArguments().length !== 1) {
+      return undefined;
+    }
+    const name = node.getTypeName().getText();
+    const imported = this._importsOf(scope.file).get(name);
+    if (imported?.from !== '@leyyo/rule-types') {
+      return undefined;
+    }
+    return imported.name === 'ServerSet' || imported.name === 'Secret' ? imported.name : undefined;
+  }
+
+  /** A format type used with its options (`Iban<{ countries: ['TR'] }>`), read as JSON. */
+  private _formatUse(
+    node: TsTypeNode,
+    scope: Scope,
+  ): { readonly fqn: string; readonly options?: unknown } | undefined {
+    if (!Node.isTypeReference(node)) {
+      return undefined;
+    }
+    const typeName = node.getTypeName();
+    const fqn = Node.isIdentifier(typeName) ? this._formatOf(typeName.getText(), scope) : undefined;
+    if (fqn === undefined) {
+      return undefined;
+    }
+    const [arg] = node.getTypeArguments();
+    if (arg === undefined) {
+      return { fqn };
+    }
+    const options = literalValueOf(arg);
+    if (!options.isLiteral) {
+      scope.warnings?.push(
+        `${node.getText()}: the options of a format are read only when written as literals`,
+      );
+      return { fqn };
+    }
+    return { fqn, options: options.value };
+  }
+
+  /**
+   * The rule of a tag (`leyyo.MaxLength<200>`): a qualified name whose namespace is imported from
+   * a package (`import type { leyyo } from '@leyyo/rule-types'`) and names an interface with the
+   * FQN of its rule; the type argument, written as literals, are its options.
+   */
+  private _tagOf(node: TsTypeNode, scope: Scope): ReadRule | undefined {
+    if (!Node.isTypeReference(node)) {
+      return undefined;
+    }
+    const typeName = node.getTypeName();
+    if (!Node.isQualifiedName(typeName)) {
+      return undefined;
+    }
+    const space = typeName.getLeft().getText();
+    const imported = this._importsOf(scope.file).get(space);
+    if (imported === undefined || imported.from.startsWith('.')) {
+      return undefined;
+    }
+    const target = this._packageFile(imported.from)
+      ?.getExportDeclarations()
+      .find((d) => d.getNamespaceExport()?.getName() === imported.name)
+      ?.getModuleSpecifierSourceFile();
+    const fqn = tagFqnOf(target?.getInterface(typeName.getRight().getText()));
+    if (fqn === undefined) {
+      return undefined;
+    }
+    const [arg] = node.getTypeArguments();
+    if (arg === undefined) {
+      return { fqn };
+    }
+    const options = literalValueOf(arg);
+    if (!options.isLiteral) {
+      scope.warnings?.push(`${node.getText()}: the options of a tag are read only as literals`);
+      return { fqn };
+    }
+    return { fqn, options: options.value };
   }
 
   /** The type of a field with no type written: from its initializer (`port = 3000`). */
@@ -275,6 +462,12 @@ export class TypeWriter {
     const reference = node.asKindOrThrow(SyntaxKind.TypeReference);
     const typeName = reference.getTypeName();
     if (!Node.isIdentifier(typeName)) {
+      if (this._tagOf(node, scope) !== undefined) {
+        scope.problems.push(
+          `${node.getText()}: a tag is read only on the type of a field itself (\`string & leyyo.Trim\`), not inside another type`,
+        );
+        return undefined;
+      }
       this._fail(node, scope, 'a qualified name');
       return undefined;
     }
@@ -298,6 +491,12 @@ export class TypeWriter {
     const generic = GENERICS[name];
     if (generic !== undefined) {
       return refType(generic, ...args);
+    }
+    if (UTILITIES.has(name) && args.length > 0 && !this._importsOf(scope.file).has(name)) {
+      return refType(name, ...args);
+    }
+    if (WRAPPERS.has(name) && args.length === 1 && args[0] !== undefined) {
+      return args[0];
     }
     if (name === 'Readonly' && args.length === 1 && args[0] !== undefined) {
       return args[0];
@@ -447,6 +646,78 @@ export class TypeWriter {
   private _fail(node: TsTypeNode, scope: Scope, what: string): void {
     scope.problems.push(`${node.getText()}: ${what} has no type expression; write it yourself`);
   }
+}
+
+/** The FQN a tag interface carries (`readonly [ruleTag]?: { readonly fqn: 'leyyo.rule.Trim' }`). */
+function tagFqnOf(iface: ReturnType<SourceFile['getInterface']>): string | undefined {
+  for (const property of iface?.getProperties() ?? []) {
+    const typeNode = property.getTypeNode();
+    if (typeNode === undefined || !Node.isTypeLiteral(typeNode)) {
+      continue;
+    }
+    const fqnNode = typeNode.getProperty('fqn')?.getTypeNode();
+    if (fqnNode !== undefined && Node.isLiteralTypeNode(fqnNode)) {
+      const literal = fqnNode.getLiteral();
+      if (Node.isStringLiteral(literal)) {
+        return literal.getLiteralValue();
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The JSON value a type written as literals stands for: strings, numbers, booleans, `null`,
+ * tuples and object types of them (`{ countries: ['TR'] }`); anything else is no literal.
+ */
+function literalValueOf(node: TsTypeNode): { isLiteral: boolean; value?: unknown } {
+  if (Node.isParenthesizedTypeNode(node)) {
+    return literalValueOf(node.getTypeNode());
+  }
+  if (Node.isTypeOperatorTypeNode(node) && node.getOperator() === SyntaxKind.ReadonlyKeyword) {
+    return literalValueOf(node.getTypeNode());
+  }
+  if (Node.isLiteralTypeNode(node)) {
+    const literal = node.getLiteral();
+    if (Node.isStringLiteral(literal) || Node.isNoSubstitutionTemplateLiteral(literal)) {
+      return { isLiteral: true, value: literal.getLiteralValue() };
+    }
+    if (Node.isNumericLiteral(literal)) {
+      return { isLiteral: true, value: literal.getLiteralValue() };
+    }
+    if (Node.isPrefixUnaryExpression(literal) && /^-\d+(\.\d+)?$/.test(literal.getText())) {
+      return { isLiteral: true, value: Number(literal.getText()) };
+    }
+    if (Node.isTrueLiteral(literal) || Node.isFalseLiteral(literal)) {
+      return { isLiteral: true, value: literal.getLiteralValue() };
+    }
+    if (Node.isNullLiteral(literal)) {
+      return { isLiteral: true, value: null };
+    }
+    return { isLiteral: false };
+  }
+  if (Node.isTupleTypeNode(node)) {
+    const items = node.getElements().map((e) => literalValueOf(e));
+    return items.every((i) => i.isLiteral)
+      ? { isLiteral: true, value: items.map((i) => i.value) }
+      : { isLiteral: false };
+  }
+  if (Node.isTypeLiteral(node)) {
+    const out: Record<string, unknown> = {};
+    for (const member of node.getMembers()) {
+      if (!Node.isPropertySignature(member)) {
+        return { isLiteral: false };
+      }
+      const typeNode = member.getTypeNode();
+      const item = typeNode === undefined ? { isLiteral: false } : literalValueOf(typeNode);
+      if (!item.isLiteral) {
+        return { isLiteral: false };
+      }
+      out[member.getName().replace(/^['"]|['"]$/g, '')] = item.value;
+    }
+    return { isLiteral: true, value: out };
+  }
+  return { isLiteral: false };
 }
 
 /**
@@ -834,8 +1105,30 @@ export function fillTypes(
         };
         apply(field, 'Field', place, scope, () => {
           const typeNode = p.getTypeNode();
-          const wanted =
-            typeNode === undefined ? writer.infer(p, scope) : writer.convert(typeNode, scope);
+          if (typeNode === undefined) {
+            const inferred = writer.infer(p, scope);
+            return inferred !== undefined && p.hasQuestionToken()
+              ? withUndefined(inferred)
+              : inferred;
+          }
+          const reading = writer.convertField(typeNode, scope);
+          // @Field carries only the type; what the type says beside it needs decorators.
+          for (const rule of reading.rules) {
+            scope.warnings?.push(
+              `${rule.fqn}: a tag is not read from @Field; write its decorator on the field, or make the class @Infer`,
+            );
+          }
+          if ('options' in reading) {
+            scope.warnings?.push(
+              `${typeNode.getText()}: the options of a format go to its validator's decorator next to @Field; write it yourself, or make the class @Infer`,
+            );
+          }
+          if (reading.serverSet || reading.secret) {
+            scope.warnings?.push(
+              `${reading.serverSet ? 'ServerSet' : 'Secret'}<T>: write @${reading.serverSet ? 'ServerSet' : 'Secret'}() on the field, or make the class @Infer`,
+            );
+          }
+          const wanted = reading.type;
           return wanted !== undefined && p.hasQuestionToken() ? withUndefined(wanted) : wanted;
         });
       }
