@@ -429,6 +429,25 @@ export class Garage {
     fillTypes(dir, [], { isWrite: true });
     assert.equal(read(dir, 'garage.ts').split('@Discriminator(').length, 2);
   });
+
+  test('[9.1.15] a validator the format of a @Field class already implies is a warning', () => {
+    const dir = makePackage({
+      'contact.ts': `import { Email as IsEmail, Field } from '@leyyo/core';
+import type { Format } from '@leyyo/rule-types';
+
+type Email = Format<'leyyo.core.Email'>;
+
+export class Contact {
+  @Field() @IsEmail() mail!: Email;
+}
+`,
+    });
+    const result = fillTypes(dir, []);
+    assert.ok(
+      result.warnings.some((w) => w.member === 'mail' && w.message.includes('already implies')),
+      JSON.stringify(result.warnings),
+    );
+  });
 });
 
 describe('[9.2] narrowsType', () => {

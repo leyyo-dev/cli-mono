@@ -245,6 +245,9 @@ function recordOf(
     });
     return undefined;
   }
+  warnings.push(
+    ...writer.classRedundancies(cls, file, true).map((message) => ({ ...place, message })),
+  );
   const params = cls.getTypeParameters().map((t) => t.getName());
   const fields: Record<string, TypeField> = {};
   for (const p of cls.getProperties()) {
@@ -263,6 +266,9 @@ function recordOf(
       typeNode === undefined
         ? { type: writer.infer(p, scope), rules: [], serverSet: false, secret: false }
         : writer.convertField(typeNode, scope);
+    if (typeNode !== undefined) {
+      writer.redundancies(p, reading, scope, true);
+    }
     warnings.push(...(scope.warnings ?? []).map((message) => ({ ...memberPlace, message })));
     if (scope.isIgnored === true) {
       continue;

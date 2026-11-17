@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import * as core from '@leyyo/core';
 import path from 'node:path';
 import {
   arrayType,
@@ -8,7 +9,9 @@ import {
   literalType,
   parseType,
   refType,
+  registry,
   tupleType,
+  type DecoratorFactory,
   unionMembers,
   unionType,
   type TypeNode,
@@ -358,6 +361,10 @@ export class TypeWriter {
         }
         return tag === undefined;
       });
+    }
+    const tagFqns = rules.map((r) => r.fqn);
+    for (const fqn of new Set(tagFqns.filter((f, index) => tagFqns.indexOf(f) !== index))) {
+      scope.warnings?.push(`${fqn}: the tag is written twice; keep one`);
     }
     const [single] = typeNodes;
     let options: unknown;
@@ -921,6 +928,105 @@ export class TypeWriter {
     });
   }
 
+  /**
+   * Warnings on what a field says twice: a validator its format already implies
+   * (`@IsEmail() mail: Email`), `@ServerSet()` / `@Secret()` on a `ServerSet<T>` / `Secret<T>`, and
+   * on an `@Infer` class a `@Field(...)` that repeats the TypeScript type.
+   */
+  redundancies(
+    property: PropertyDeclaration,
+    reading: FieldReading,
+    scope: Scope,
+    isInfer: boolean,
+  ): void {
+    const type = reading.type;
+    const members = type === undefined ? [] : type.kind === 'union' ? type.items : [type];
+    const formats = new Set(members.flatMap((m) => (m.kind === 'ref' ? [m.name] : [])));
+    for (const decorator of property.getDecorators()) {
+      const fqn = this._decoratorFqn(decorator, scope.file);
+      if (fqn === undefined) {
+        continue;
+      }
+      const written = `@${decorator.getName()}()`;
+      if (decorator.getArguments().length === 0 && formats.has(fqn)) {
+        scope.warnings?.push(
+          `${written}: the format ${fqn} already implies its validator; remove it`,
+        );
+      }
+      if (
+        (fqn === 'leyyo.core.ServerSet' && reading.serverSet) ||
+        (fqn === 'leyyo.core.Secret' && reading.secret)
+      ) {
+        scope.warnings?.push(`${written}: the type already says it; remove it`);
+      }
+      if (isInfer && fqn === 'leyyo.core.Field' && type !== undefined) {
+        const given = this._fieldArgument(decorator, scope);
+        const wanted = formatType(
+          property.hasQuestionToken() ? unionType(type, refType('undefined')) : type,
+        );
+        if (given !== undefined && (given === wanted || given === formatType(type))) {
+          scope.warnings?.push(
+            `@Field(${decorator.getArguments()[0]?.getText() ?? ''}): it repeats the TypeScript type of an @Infer class; remove it`,
+          );
+        }
+      }
+    }
+  }
+
+  /** Warnings on what a class says twice: `@Dto()` of an `@Infer` class, `@Strict()` with `@Dto({ extra: 'reject' })`. */
+  classRedundancies(cls: ClassDeclaration, file: SourceFile, isInfer: boolean): string[] {
+    const out: string[] = [];
+    const fqns = cls.getDecorators().map((d) => ({ d, fqn: this._decoratorFqn(d, file) }));
+    const dto = fqns.find((e) => e.fqn === 'leyyo.core.Dto')?.d;
+    if (isInfer && dto?.getArguments().length === 0) {
+      out.push('@Dto(): an @Infer class is a DTO already; remove it');
+    }
+    const extra = dto?.getArguments()[0];
+    const isReject =
+      extra !== undefined &&
+      Node.isObjectLiteralExpression(extra) &&
+      extra.getProperty('extra')?.getText().replace(/\s/g, '') === "extra:'reject'";
+    if (isReject && fqns.some((e) => e.fqn === 'leyyo.core.Strict')) {
+      out.push("@Strict() and @Dto({ extra: 'reject' }) say the same; keep one");
+    }
+    return out;
+  }
+
+  /** The FQN of a decorator: of `@leyyo/core` from its registry, else from a manifest. */
+  private _decoratorFqn(decorator: Decorator, file: SourceFile): string | undefined {
+    const local = decorator.getName();
+    const imported = this._importsOf(file).get(local);
+    if (imported?.from === '@leyyo/core') {
+      // An export that is no decorator has no definition: `find` answers `undefined` for it.
+      const exported = (
+        core as unknown as Record<string, DecoratorFactory<{ readonly fqn: string }> | undefined>
+      )[imported.name];
+      return exported === undefined ? undefined : registry.find(exported)?.fqn;
+    }
+    const from = imported?.from;
+    const manifest =
+      from === undefined || from.startsWith('.')
+        ? this._own
+        : this._deps.find((m) => from === m.package.name || from.startsWith(`${m.package.name}/`));
+    return manifest?.entries.find((e) => e.name === (imported?.name ?? local))?.fqn;
+  }
+
+  /** The type expression of `@Field(...)`: a string literal as written, a class by its FQN. */
+  private _fieldArgument(decorator: Decorator, scope: Scope): string | undefined {
+    const [argument] = decorator.getArguments();
+    if (argument === undefined) {
+      return undefined;
+    }
+    if (Node.isStringLiteral(argument)) {
+      try {
+        return formatType(parseType(argument.getLiteralValue()));
+      } catch {
+        return undefined;
+      }
+    }
+    return Node.isIdentifier(argument) ? this._fqnOf(argument.getText(), scope) : undefined;
+  }
+
   private _importsOf(file: SourceFile): ReadonlyMap<string, Imported> {
     let imports = this._imports.get(file);
     if (imports === undefined) {
@@ -1450,6 +1556,7 @@ export function fillTypes(
             );
           }
           addDiscriminator(p, reading, options.isWrite === true, touched);
+          writer.redundancies(p, reading, scope, false);
           const wanted = reading.type;
           return wanted !== undefined && p.hasQuestionToken() ? withUndefined(wanted) : wanted;
         });

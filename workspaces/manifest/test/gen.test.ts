@@ -137,6 +137,7 @@ function addRuleTypes(dir: string): void {
     'dist/formats.d.ts': [
       'type Format<F extends string, O = undefined> = string & { f?: F; o?: O };',
       "export type Iban<O = undefined> = Format<'leyyo.rule.IsIban', O>;",
+      "export type Email = Format<'leyyo.core.Email'>;",
       '',
     ].join('\n'),
     'dist/markers.d.ts': [
@@ -494,6 +495,50 @@ export class Contact {
       ['to', 'count', 'tags'],
     );
     assert.ok(result.problems[0]?.message.includes('leyyo.core.Email is part of string'));
+  });
+
+  test('[14.3.10] what a class or a field says twice is a warning', () => {
+    const dir = makePackage({
+      'abc.ts': `import { Dto, Email as IsEmail, Field, Fqn, Infer, ServerSet, Strict } from '@leyyo/core';
+import type { Email, leyyo, ServerSet as Server } from '@leyyo/rule-types';
+import { FQN } from './fqn.ts';
+
+@Infer()
+@Dto()
+@Fqn(FQN.of('Abc'))
+export class Abc {
+  @IsEmail() mail!: Email;
+  @Field('string') name!: string;
+  @ServerSet() id!: Server<string>;
+  code!: string & leyyo.Trim & leyyo.Trim;
+}
+
+@Infer()
+@Strict()
+@Dto({ extra: 'reject' })
+@Fqn(FQN.of('Def'))
+export class Def {
+  plain!: string;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const warnings = generateTypes(dir, []).warnings.map(
+      (w) => `${w.member ?? w.class}: ${w.message}`,
+    );
+    for (const expected of [
+      'mail: @IsEmail(): the format leyyo.core.Email already implies its validator',
+      "name: @Field('string'): it repeats the TypeScript type",
+      'id: @ServerSet(): the type already says it',
+      'code: leyyo.rule.Trim: the tag is written twice',
+      'Abc: @Dto(): an @Infer class is a DTO already',
+      "Def: @Strict() and @Dto({ extra: 'reject' }) say the same",
+    ]) {
+      assert.ok(
+        warnings.some((w) => w.startsWith(expected)),
+        `${expected} in ${warnings.join(' | ')}`,
+      );
+    }
   });
 });
 

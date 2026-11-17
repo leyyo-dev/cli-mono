@@ -49,7 +49,10 @@
 - [16][mid] Type reflection, step E, what is left (done 2026-11-17: the `leyyo.fill` settings
   `ignore` and `replace`, notes on a union of formats, a redundant tag, a format named like a global
   and a setting that never matched, JSDoc `@deprecated`, `@example` and `@since` in the records,
-  `leyyo gen --watch`): `leyyo doctor` offering a class for `@Infer` when its record matches its
+  `leyyo gen --watch`; 2026-11-18 the warnings of `leyyo gen` and `leyyo fill` on what is said
+  twice: a validator the format implies, `@ServerSet()` / `@Secret()` on `ServerSet<T>` /
+  `Secret<T>`, a `@Field` repeating the type of an `@Infer` field, a tag written twice, `@Dto()` of
+  an `@Infer` class, `@Strict()` with `@Dto({ extra: 'reject' })`): `leyyo doctor` offering a class for `@Infer` when its record matches its
   `@Field`s, and `--fix` removing redundant validators (never pipes); a note on a redundant pipe
   only when safe; the JSDoc tags in the catalog; the tests of a project generating `types.json`
   first (a Vitest global setup the templates of `leyyo new` write).
