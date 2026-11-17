@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   arrayType,
+  formatPrimitiveOf,
   formatType,
   intersectionType,
   literalType,
   parseType,
   refType,
   tupleType,
+  unionMembers,
   unionType,
   type TypeNode,
 } from '@leyyo/core';
@@ -384,8 +386,17 @@ export class TypeWriter {
     if (type?.kind === 'ref' && rules.some((r) => r.fqn === type.name)) {
       scope.warnings?.push(`${type.name}: the tag is redundant, the format implies its validator`);
     }
+    // A member another member holds is never picked (`string | Email`): the core refuses it too.
+    const held = type === undefined ? undefined : unionMembers.heldOf(type, formatPrimitiveOf);
+    if (held !== undefined) {
+      scope.problems.push(
+        held.reason === 'format'
+          ? `${node.getText()}: ${held.member} is part of ${held.holder}, so the union is ${held.holder}; write ${held.holder} alone, or drop it: ${held.rest}`
+          : `${node.getText()}: ${held.member} and ${held.holder} are one type; keep one`,
+      );
+    }
     return {
-      type,
+      type: held === undefined ? type : undefined,
       ...(options === undefined ? {} : { options }),
       rules,
       serverSet,

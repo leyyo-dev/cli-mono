@@ -468,6 +468,33 @@ export type Fleet = Car | Truck;
     testMatch.same(result.problems, []);
     testMatch.same(result.file.types['com.acme.sales.Car']?.fields?.['type'], { type: "'car'" });
   });
+
+  test('[14.3.9] a union member another member holds is a problem', () => {
+    const dir = makePackage({
+      'contact.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Format } from '@leyyo/rule-types';
+import { FQN } from './fqn.ts';
+
+type Email = Format<'leyyo.core.Email'>;
+type Integer = Format<'leyyo.core.Integer'>;
+
+@Infer()
+@Fqn(FQN.of('Contact'))
+export class Contact {
+  to!: string | Email;
+  count!: number | Integer;
+  tags!: string[] | Array<string>;
+  fine!: Email | string[];
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => p.member),
+      ['to', 'count', 'tags'],
+    );
+    assert.ok(result.problems[0]?.message.includes('leyyo.core.Email is part of string'));
+  });
 });
 
 describe('[14.4] settings, notes and JSDoc', () => {
