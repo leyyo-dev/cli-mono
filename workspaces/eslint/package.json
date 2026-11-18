@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-eslint",
-  "version": "2.0.0",
+  "version": "2.0.20",
   "description": "ESLint plugin of the Leyyo rules, on the checks of @leyyo/cli; the same findings in the editor, in leyyo doctor and in CI",
   "keywords": [
     "leyyo",

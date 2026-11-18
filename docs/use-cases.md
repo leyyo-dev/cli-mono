@@ -318,6 +318,36 @@ empty `@Input()` from a method's first parameter and `@Output()` from its return
 - A narrower type written by hand stays; one that does not fit is reported, replaced only with
   `--update`. `--check` fails in CI while a type is open or wrong.
 - `leyyo-build manifest` fails on an empty `@Field()`, as the class would fail when loaded.
+- Classes a rule builds (`defineRule(fqn, (o, Base) => { class CrudApi extends Base {} })`) are
+  filled too, where their types are fixed; a field typed by the rule's own parameters is left to
+  the developer (2026-11-18).
+
+## Rules said twice: warnings of `leyyo gen` and `leyyo fill` (2026-11-18)
+
+**Situation.** A field is `PlainText<{ max: 200 }>` and still carries `@Trim()`, `@IsNotEmpty()`
+and `@MaxLength(200)`, copied from older code. Nothing breaks, but the rules drift: someone raises
+the format's limit and the old decorator still cuts at 200.
+
+**In NestJS.** class-validator decorators are stacked by hand; no tool knows that one implies
+another.
+
+**What Leyyo offers.** `leyyo gen` and `leyyo fill` warn on a rule the field's format already
+covers, on a limit given by a format option and by a rule, and on two rules that are the same.
+Whoever writes a rule or a format says how it relates to others (`covers`, `coveredBy`, `sameAs`
+of `defineValidator`; `ruleRelations.equate` / `cover` for rules of other packages), and the
+manifest of a package carries the relations, so the CLI sees them also for packages it does not
+import.
+
+```text
+name: leyyo.rule.Trim: the format leyyo.core.PlainText already covers it
+title: leyyo.rule.MaxLength: max of leyyo.core.PlainText gives the same limit
+```
+
+**What it brings.**
+
+- Each rule is said once, so changing it changes the field.
+- The relations live with the rules and formats, not in a table of the CLI.
+- Nothing of it changes what runs; the warnings only clean the code.
 
 ## `leyyo gen`: type records in `types.json` (2026-11-15)
 
@@ -352,8 +382,7 @@ export class Order<T> {
 - Formats (`Iban`, any `Format<'F'>`), JSDoc `@deprecated`, `@example` and `@since`, and the
   `leyyo.fill` settings (`ignore`, `replace`) of package.json are carried into the records.
 
-**Planned.** The rest of the type reflection: rule classes made by `defineRule` (todo [13]),
-`doctor` offering `@Infer` where a record matches its `@Field`s and removing redundant validators
+**Planned.** The rest of the type reflection: `doctor` offering `@Infer` where a record matches its `@Field`s and removing redundant validators
 (todo [16]), and the types of libraries without records (todo [17]).
 
 ## `leyyo codemod formats` (2026-11-17)
@@ -499,17 +528,27 @@ startup.
 **What it brings.** One size check, in the editor, the doctor and CI, with limits a team can
 change in one place.
 
-## Assets next to a bundle (planned, todo [6], [1])
+## Assets next to a bundle (2026-11-18)
 
-**Situation.** An application bundled into one file loses the `assets` folders of its packages
-(texts, templates, type records).
+**Situation.** An application bundled into one file (esbuild, a serverless function) loses the
+`assets` folders of its packages (texts, templates, type records): `import.meta.url` no longer
+finds them.
 
 **In NestJS.** `nest build` with webpack copies assets declared in `nest-cli.json`, by hand per
 project.
 
-**What Leyyo plans.** `leyyo build` copies the assets of every package into a folder per package
-next to a bundle (`assets/@leyyo/core/i18n/en.json`), with the merged `leyyo.types.json` beside
-them. Later, the catalogs of lazy units are generated from the manifest (todo [1]).
+**What Leyyo offers.** After bundling into a folder, `leyyo-build assets dist/bundle` copies the
+`dist/assets` of every package the application runs on (its dependencies and theirs) into a folder
+per package (`dist/bundle/assets/@leyyo/core/i18n/en.json`), which `packageAssets` of
+`@leyyo/core` reads, and the application's own assets with its merged `types.json` into
+`dist/bundle/assets`. `bundleAssets.copy(appDir, outDir)` does the same from code.
+
+**What it brings.**
+
+- No list of assets per project: the dependency tree decides.
+- Two packages never overwrite each other's files.
+
+**What Leyyo plans.** The catalogs of lazy units generated from the manifest (todo [1]).
 
 ## An application template for `leyyo new` (planned, todo [12])
 
