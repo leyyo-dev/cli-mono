@@ -66,13 +66,6 @@
 The workspaces `ts` (`@leyyo/cli-ts`), `eslint` (`@leyyo/cli-eslint`) and `schemas`
 (`@leyyo/cli-schemas`) exist, empty; how they share the engine is in `CONTRIBUTING.md`.
 
-- [9][hot] Bring the editor features of the other areas through `"leyyo": { "editor" }`, each
-  built in its own monorepo: entity (field and action names, `@Field` against its validators),
-  i18n (text keys, an error class without a text in `en.json` with a fix that adds it), HTTP (a
-  method of a `*Api` contract missing in its controller), ctx (`defineAslRules` fields), env
-  (`.env` keys against the `@Config` prefixes), gRPC (`.proto` against its contract). Template is
-  template-mono [2].
-
 ## From the notes (user, 2026-11-17)
 
 - [10][low] Decide the topic-name check (nam.9) per driver: MQTT topics use `/`, Pub/Sub has

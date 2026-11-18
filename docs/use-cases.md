@@ -543,7 +543,7 @@ and project.
 
 **What it brings.** A developer machine that does not fill up quietly.
 
-## Editor support: `@leyyo/cli-eslint`, `cli-schemas`, `cli-ts`, `leyyo editor` (2026-11-18; the areas' features planned, todo [9])
+## Editor support: `@leyyo/cli-eslint`, `cli-schemas`, `cli-ts`, `leyyo editor` (2026-11-18)
 
 **Situation.** The doctor finds a file named `order.ts` for a service, a topic `Orders.Created` or
 a developer error key with a capital letter after the code is written; the editor should show it
@@ -568,8 +568,11 @@ warns when the FQN of a class ends with another name (with a fix), when an FQN i
 the package (which fails only at runtime otherwise), and when `FQN` is used without `src/fqn.ts`,
 with the quick fix "add FQN" that runs `leyyo generate fqn`; `leyyo editor` adds it to the tsconfig.
 An area package brings its own completions, diagnostics and fixes by naming a module in
-`"leyyo": { "editor" }`, loaded from the project's `node_modules`; the entity, i18n, HTTP and other
-areas' features are planned.
+`"leyyo": { "editor" }`, loaded from the project's `node_modules`. The areas bring theirs (todo
+[9], 2026-11-18): context field types and config keys (`@leyyo/core/editor`), error texts and text
+keys (`@leyyo/common-i18n/editor`), a contract method a controller does not serve
+(`@leyyo/server/editor`), entity field and action names (`@leyyo/entity/editor`) and a gRPC
+contract against its `.proto` (`@leyyo/grpc/editor`); their stories are in those repositories.
 
 **What it brings.** The same findings in the editor, in `leyyo doctor` and in CI, since all three
 run the same rules; completion in the files leyyo reads; the release commands one click away.

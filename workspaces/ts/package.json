@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-ts",
-  "version": "2.0.25",
+  "version": "2.0.26",
   "description": "TypeScript language service plugin: Leyyo completions, diagnostics and quick fixes in VS Code and IntelliJ (FQNs of defineFqnScope, the editor features the area packages bring through \"leyyo\": { \"editor\" }), on the engine of @leyyo/cli",
   "keywords": [
     "leyyo",
@@ -56,7 +56,7 @@
   },
   "peerDependencies": {
     "@leyyo/cli": "^2.0.0",
-    "@leyyo/cli-manifest": "^2.0.0",
+    "@leyyo/cli-manifest": "^2.0.26",
     "@leyyo/core": "^2.0.0",
     "typescript": ">=5.6.0"
   },
