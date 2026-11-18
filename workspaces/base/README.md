@@ -94,6 +94,115 @@ registry:
   `leyyo run sql.seed` (`@leyyo/sql-migrate`), with the same `--build` and `-w`; what follows them
   goes to the task unchanged: `leyyo migrate --mysql` runs the mysql connection `main`,
   `leyyo migrate --mysql reports` the one named `reports`, `leyyo migrate` every connection.
+- `dev(shell, root, { workspace, isDashboard, isEnv, isDryRun, isMigrate, isSeed, home, probe })`
+  is `leyyo dev`, the local development environment of one service (see below); `mergeEnv(text,
+blocks)` is its `.env` merge and `loadDevCatalog(project, home)` its catalog with the overrides.
+
+## `leyyo dev`
+
+`leyyo dev [-w <app>] [--no-dashboard] [--no-env] [--dry-run] [--migrate] [--seed]` in a service
+project starts the service with what it needs, in one command:
+
+1. **The servers.** The driver packages among the application's dependencies name their servers
+   (the table below); `add` and `remove` of the overrides change the list. Before anything runs,
+   a port of the application (`PORT` or `SERVER_PORT` of its `.env`, `appPorts` of the overrides,
+   else 8040, the default of `@leyyo/server`) that is a host port of the catalog fails with
+   `leyyo.cli.dev.port-taken`, as does a host port two of its servers share.
+2. **The containers** follow the rules of the docker catalog: a missing image is pulled (with
+   `--platform linux/amd64` for an amd64-only image), a missing container is run (the network
+   `my` made first when its entry joins it), a stopped one started, a paused one unpaused, a
+   running one used. A container is never stopped, removed or created again. Then each is waited
+   for: its first host port, then its readiness command (`docker exec`, e.g. `pg_isready`), 120
+   seconds by default (`DevNotReadyError` past it). A container created now runs its one-time
+   setup (`rs.initiate` of `my-mongo`, the database of `my-mssql`, the buckets of
+   `my-couchbase`); a failed step only warns, since a data folder that outlived an earlier
+   container is set up already.
+3. **The `.env`** of the application gets the variables of its drivers (the "Env" blocks of the
+   catalog). Only missing keys are written, appended under a comment `# leyyo dev: my-postgres
+(@leyyo/sql-postgres)`, and empty ones (`KEY=`) filled where they stand; comments, blank lines
+   and the order stay. A key the developer set to another value is kept and reported (`kept in
+.env`), never overwritten. `--no-env` leaves the file alone.
+4. **The dashboard**, the Aspire Dashboard (`my-aspire-dashboard`, image
+   `mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5`): OTLP over gRPC on 18889 and over HTTP on
+   18890, the UI on `http://localhost:18888`. It runs without a login and without an OTLP key,
+   for local use only, and keeps its data in memory only (no folder; a restart starts empty).
+   `--no-dashboard` leaves it out.
+5. **The service** runs as `leyyo start` runs it (its `dev` script, `--migrate` and `--seed` as
+   there), with `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:18890` added to its environment,
+   so `@leyyo/app-otel` sends its traces to the dashboard. Ctrl-C stops the service; the
+   containers keep running for the next start.
+
+`--dry-run` prints the docker commands (passwords as `***`) and the `.env` changes and runs or
+writes nothing; it still asks docker (`docker ps`, `docker image inspect`) what exists, and
+without docker lists every step.
+
+### The catalog and its overrides
+
+The CLI carries its own catalog, `src/assets/dev/catalog.json`: per server its image (pinned as
+in the docker catalog `~/projects/manage/docker/README.md`), container name (`my-{name}`), ports
+(container -> host), user and password (`yelmer` / `Fener77!!` where they can be set), data
+folders (bound under `~/xDocker/my-{name}`), network, readiness check and one-time setup; per
+driver package its server and the variables it reads. The defaults equal the entries of the
+docker catalog, so a container `leyyo dev` makes is the one the catalog describes.
+
+Two files override it, each the same shape, the second over the first:
+
+- `~/.leyyo/dev.json`, the developer's own: another data root, a password, a port;
+- `leyyo.dev` in the application's package.json, the project's: the servers it needs besides or
+  instead of those of its drivers, its own ports.
+
+```json
+{
+  "dataRoot": "~/docker-data",
+  "network": "my",
+  "servers": {
+    "postgres": { "ports": { "5432": 5433 }, "password": "secret" },
+    "typesense": { "image": "typesense/typesense:29.0", "ports": { "8108": 8108 } }
+  },
+  "drivers": {
+    "@acme/sql-extra": {
+      "server": "postgres",
+      "env": {
+        "EXTRA_URL": "postgres://{{user}}:{{passwordUrl}}@{{host}}:{{port:5432}}/{{database}}"
+      }
+    }
+  },
+  "add": ["redis"],
+  "remove": ["kafka"],
+  "appPorts": [8041]
+}
+```
+
+A server override changes only the fields it gives (`ports`, `containerEnv` and `serviceEnv`
+merge); a server that is not in the catalog needs at least an image and its ports. Texts may
+hold `{{name}}`, `{{host}}` (`127.0.0.1`), `{{user}}`, `{{password}}`, `{{passwordUrl}}`,
+`{{database}}` and `{{port:<container port>}}`, so a moved port or a changed password reaches the
+`docker run` and the `.env` alike.
+
+### Drivers and their servers
+
+| Driver package                                                                            | Server (container)                         | Variables                                                                                                            |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `@leyyo/sql-postgres`                                                                     | `my-postgres` (`postgres:16-alpine`)       | `SQL_POSTGRES_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`                                                      |
+| `@leyyo/queue-pgboss`, `@leyyo/pubsub-postgres`                                           | `my-postgres`                              | `SQL_POSTGRES_*` without the password, `QUEUE_PGBOSS_PASSWORD` / `PUBSUB_POSTGRES_PASSWORD`                          |
+| `@leyyo/sql-mysql`                                                                        | `my-mysql` (`mysql:8.4`)                   | `SQL_MYSQL_*` (user `root`)                                                                                          |
+| `@leyyo/sql-mssql`                                                                        | `my-mssql` (SQL Server 2025, amd64)        | `SQL_MSSQL_*` (user `sa`, database `master`)                                                                         |
+| `@leyyo/sql-oracle`                                                                       | `my-oracle` (`gvenzl/oracle-free:23-slim`) | `SQL_ORACLE_*` (service `FREEPDB1`)                                                                                  |
+| `@leyyo/cache-redis`, `cache-ioredis`, `queue-bullmq`, `pubsub-redis`, `timeseries-redis` | `my-redis` (`redis:8`)                     | `CACHE_REDIS_URL`, `CACHE_IOREDIS_URL`, `QUEUE_BULLMQ_URL` (`/1`), `PUBSUB_REDIS_URL`, `TIMESERIES_REDIS_URL` (`/2`) |
+| `@leyyo/cache-memcached`                                                                  | `my-memcached` (`memcached:1.6`)           | `CACHE_MEMCACHED_SERVER`                                                                                             |
+| `@leyyo/broker-kafka`                                                                     | `my-kafka` (`apache/kafka:4.1.0`)          | `BROKER_KAFKA_BROKERS`                                                                                               |
+| `@leyyo/broker-rabbitmq`                                                                  | `my-rabbitmq` (`rabbitmq:4-management`)    | `BROKER_RABBITMQ_URL`                                                                                                |
+| `@leyyo/broker-nats`, `@leyyo/pubsub-nats`                                                | `my-nats` (`nats:2`, host port 14222)      | `BROKER_NATS_SERVERS`, `PUBSUB_NATS_SERVERS`                                                                         |
+| `@leyyo/document-mongodb`                                                                 | `my-mongo` (`mongo:8`, replica set `rs0`)  | `DOCUMENT_MONGODB_URL`, `DOCUMENT_MONGODB_DATABASE`                                                                  |
+| `@leyyo/document-couchbase`                                                               | `my-couchbase` (`couchbase/server:8.0.3`)  | `DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD`, `_BUCKET`                                                        |
+| `@leyyo/bucket-minio`                                                                     | `my-minio`                                 | `BUCKET_MINIO_ENDPOINT`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_NAME`                                             |
+| `@leyyo/search-elastic`                                                                   | `my-elasticsearch` (`elasticsearch:9.1.5`) | `SEARCH_ELASTIC_NODES`                                                                                               |
+| `@leyyo/columnar-clickhouse`                                                              | `my-clickhouse` (`clickhouse-server:25.8`) | `COLUMNAR_CLICKHOUSE_URL`, `_USER`, `_PASSWORD`, `_DATABASE`                                                         |
+| (the dashboard)                                                                           | `my-aspire-dashboard`                      | `OTEL_EXPORTER_OTLP_ENDPOINT`, in the service's environment, not in `.env`                                           |
+
+Not in the copy (yet): servers with a hand-written config folder or an image built locally
+(`my-mosquitto`, `my-opensearch`), cloud emulators and services that need an account; a project
+adds them with `servers` and `drivers` of its overrides.
 
 ## Manifest
 

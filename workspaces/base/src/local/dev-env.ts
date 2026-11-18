@@ -1,0 +1,79 @@
+/** A block of variables to write into `.env`: the server they come from and their values. */
+export interface EnvBlock {
+  /** The header of the block (`my-postgres (@leyyo/sql-postgres)`), a comment above its keys. */
+  readonly title: string;
+  readonly values: Readonly<Record<string, string>>;
+}
+
+/** What a merge into `.env` did. */
+export interface EnvMerge {
+  /** The new text of the file. */
+  readonly text: string;
+  /** The keys written: missing ones, and present ones that were empty. */
+  readonly added: readonly string[];
+  /** The keys kept although the catalog has another value: the developer set them. */
+  readonly kept: readonly string[];
+}
+
+/** A line `KEY=value` (or `export KEY=value`) of a `.env` file. */
+const LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*=(.*)$/;
+
+/** The value of a line, without its quotes. */
+function valueOf(raw: string): string {
+  const text = raw.trim();
+  const quote = text[0];
+  if ((quote === '"' || quote === "'") && text.length > 1 && text.endsWith(quote)) {
+    return text.slice(1, -1);
+  }
+  return text;
+}
+
+/** A value as it is written: in double quotes when it holds a space, `#` or a quote. */
+function formatOf(value: string): string {
+  return /[\s#"'`]/.test(value) ? `"${value.replace(/["\\]/g, '\\$&')}"` : value;
+}
+
+/**
+ * Merges variables into the text of a `.env` file without touching what the developer wrote:
+ * comments, blank lines and the order stay; a missing key is appended under a comment of its
+ * block, an empty one (`KEY=`) is filled where it stands, a key with another value is kept and
+ * reported. A key given by two blocks is written once, by the first.
+ */
+export function mergeEnv(text: string, blocks: readonly EnvBlock[]): EnvMerge {
+  const lines = text === '' ? [] : text.replace(/\n$/, '').split('\n');
+  const present = new Map<string, { index: number; value: string }>();
+  lines.forEach((line, index) => {
+    const match = LINE.exec(line);
+    if (match?.[1] !== undefined && !line.trimStart().startsWith('#')) {
+      present.set(match[1], { index, value: valueOf(match[2] ?? '') });
+    }
+  });
+  const added: string[] = [];
+  const kept: string[] = [];
+  const seen = new Set<string>();
+  const appended: string[] = [];
+  for (const block of blocks) {
+    const own: string[] = [];
+    for (const [key, value] of Object.entries(block.values)) {
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      const line = present.get(key);
+      if (line === undefined) {
+        own.push(`${key}=${formatOf(value)}`);
+        added.push(key);
+      } else if (line.value === '') {
+        lines[line.index] = `${key}=${formatOf(value)}`;
+        added.push(key);
+      } else if (line.value !== value) {
+        kept.push(key);
+      }
+    }
+    if (own.length > 0) {
+      appended.push('', `# leyyo dev: ${block.title}`, ...own);
+    }
+  }
+  const all = lines.length === 0 ? appended.slice(1) : [...lines, ...appended];
+  return { text: all.length === 0 ? '' : `${all.join('\n')}\n`, added, kept };
+}

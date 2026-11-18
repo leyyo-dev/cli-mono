@@ -143,3 +143,11 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
 - [21][mid] [6] and [17] speak of `leyyo build`, which is not a command: builds run `npm run build`,
   ending with `leyyo-build manifest`. Name the command that copies the assets (a new `leyyo build`,
   or `leyyo-build`).
+
+## `leyyo dev` (user, 2026-11-18)
+
+- [22][mid] Run several services together with `leyyo dev`: the applications of a monorepo or the
+  services of a playbook, each with its servers (one container per server, shared), their
+  addresses given to each other (the URL of one service in the `.env` of those that call it) and
+  their logs merged in one terminal, each line with its service. v1 runs one service (design in
+  `docs/design.md`).

@@ -1,5 +1,6 @@
 {
   "leyyo.cli.error": {
-    "CliCommandError": "{{command}} failed in {{project}}"
+    "CliCommandError": "{{command}} failed in {{project}}",
+    "DevNotReadyError": "{{container}} was not ready after {{seconds}} s"
   }
 }

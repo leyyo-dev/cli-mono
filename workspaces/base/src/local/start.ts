@@ -43,7 +43,7 @@ function appsOf(root: string): App[] {
 export function pickApp(
   root: string,
   workspace: string | undefined,
-  command: 'start' | 'run',
+  command: 'start' | 'run' | 'dev',
 ): App {
   const apps = appsOf(root);
   const picked =
@@ -77,30 +77,11 @@ export function pickApp(
   return app;
 }
 
-/** What `leyyo start` was given. */
-export interface StartOptions {
-  /** The application when the project has several (a folder or package name). */
-  readonly workspace?: string;
-  /** Builds the application and runs its `start` script instead of `dev`. */
-  readonly isProd?: boolean;
-  /** Runs the SQL migrations at bootstrap: `SQL_MIGRATE_ON_START=true` (`--migrate`). */
-  readonly isMigrate?: boolean;
-  /** Runs the SQL seeds at bootstrap: `SQL_SEED_ON_START=true` (`--seed`). */
-  readonly isSeed?: boolean;
-}
-
 /**
- * Starts the application of a project: its `dev` script (watching the sources), or with
- * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
- * several (a folder or package name). `isMigrate` and `isSeed` set `SQL_MIGRATE_ON_START` and
- * `SQL_SEED_ON_START` to `true` in the environment of the application (`@leyyo/sql-migrate`),
- * the same as setting them by hand.
- * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`,
- * `leyyo.cli.start.no-script`.
+ * Stops when the application lacks one of the scripts `leyyo start` runs.
+ * @throws {DeveloperError} `leyyo.cli.start.no-script`.
  */
-export function start(shell: Shell, root: string, options: StartOptions = {}): string {
-  const app = pickApp(root, options.workspace, 'start');
-  const scripts = options.isProd === true ? ['build', 'start'] : ['dev'];
+export function requireScripts(app: App, scripts: readonly string[]): void {
   const missing = scripts.filter((s) => app.json.scripts?.[s] === undefined);
   if (missing.length > 0) {
     throw new DeveloperError(
@@ -114,10 +95,40 @@ export function start(shell: Shell, root: string, options: StartOptions = {}): s
       },
     );
   }
+}
+
+/** What `leyyo start` was given. */
+export interface StartOptions {
+  /** The application when the project has several (a folder or package name). */
+  readonly workspace?: string;
+  /** Builds the application and runs its `start` script instead of `dev`. */
+  readonly isProd?: boolean;
+  /** Runs the SQL migrations at bootstrap: `SQL_MIGRATE_ON_START=true` (`--migrate`). */
+  readonly isMigrate?: boolean;
+  /** Runs the SQL seeds at bootstrap: `SQL_SEED_ON_START=true` (`--seed`). */
+  readonly isSeed?: boolean;
+  /** More variables for the application (not its build); `leyyo dev` gives the OTLP endpoint. */
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Starts the application of a project: its `dev` script (watching the sources), or with
+ * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
+ * several (a folder or package name). `isMigrate` and `isSeed` set `SQL_MIGRATE_ON_START` and
+ * `SQL_SEED_ON_START` to `true` in the environment of the application (`@leyyo/sql-migrate`),
+ * the same as setting them by hand; `env` adds more variables to it.
+ * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`,
+ * `leyyo.cli.start.no-script`.
+ */
+export function start(shell: Shell, root: string, options: StartOptions = {}): string {
+  const app = pickApp(root, options.workspace, 'start');
+  const scripts = options.isProd === true ? ['build', 'start'] : ['dev'];
+  requireScripts(app, scripts);
   const env =
-    options.isMigrate === true || options.isSeed === true
+    options.isMigrate === true || options.isSeed === true || options.env !== undefined
       ? {
           ...process.env,
+          ...options.env,
           ...(options.isMigrate === true ? { SQL_MIGRATE_ON_START: 'true' } : {}),
           ...(options.isSeed === true ? { SQL_SEED_ON_START: 'true' } : {}),
         }

@@ -52,6 +52,26 @@ export { minify, type MinifiedFile } from './local/minify.ts';
 export { runTask, type RunTaskOptions } from './local/run-task.ts';
 export { start } from './local/start.ts';
 export {
+  dev,
+  nodeProbe,
+  type DevContainerState,
+  type DevOptions,
+  type DevProbe,
+  type DevResult,
+  type DevServerResult,
+} from './local/dev.ts';
+export {
+  DEV_USER_FILE,
+  loadDevCatalog,
+  type DevCatalog,
+  type DevDriver,
+  type DevOverrides,
+  type DevReady,
+  type DevServer,
+} from './local/dev-catalog.ts';
+export { mergeEnv, type EnvBlock, type EnvMerge } from './local/dev-env.ts';
+export { DevNotReadyError } from './dev-not-ready.error.ts';
+export {
   commit,
   DEFAULT_REGISTRIES,
   publish,

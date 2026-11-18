@@ -36,6 +36,7 @@ import {
   runContribution,
   type Contribution,
 } from './local/contributions.ts';
+import { dev } from './local/dev.ts';
 import { start } from './local/start.ts';
 import { commit, DEFAULT_REGISTRIES, publish, resetCommit } from './local/release.ts';
 import { bump, readPackage, versionFiles } from './local/version.ts';
@@ -191,7 +192,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `fill`, `gen`, `codemod`, `start`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `fill`, `gen`, `codemod`, `start`, `dev`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -450,6 +451,22 @@ const ONE: Readonly<Record<string, Command>> = {
         ...(workspace === undefined ? {} : { workspace }),
       });
       log.info('stopped', { app });
+    },
+  },
+  dev: {
+    description:
+      'Starts the service with its servers: gets the containers of its drivers ready from the docker catalog (pull, run, start; never stop or remove), writes their missing variables into its .env, starts the Aspire trace dashboard and runs the dev script with OTEL_EXPORTER_OTLP_ENDPOINT at it; Ctrl-C stops the service, the containers keep running [--no-dashboard] [--no-env] [--dry-run] [--migrate] [--seed] [-w <workspace>]',
+    run: async (ctx, parsed) => {
+      const workspace = parsed.flags['workspace'];
+      const result = await dev(ctx.shell, ctx.root, {
+        isDashboard: parsed.flags['no-dashboard'] !== 'true',
+        isEnv: parsed.flags['no-env'] !== 'true',
+        isDryRun: parsed.isDryRun,
+        isMigrate: parsed.flags['migrate'] === 'true',
+        isSeed: parsed.flags['seed'] === 'true',
+        ...(workspace === undefined ? {} : { workspace }),
+      });
+      log.info(parsed.isDryRun ? 'dry run' : 'stopped', { app: result.app });
     },
   },
   run: {

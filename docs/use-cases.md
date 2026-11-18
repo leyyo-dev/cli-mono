@@ -433,6 +433,46 @@ so the SQL migrations and seeds of `@leyyo/sql-migrate` run at bootstrap (2026-1
 **What it brings.** The dependency rules (peer in components, one copy in the application) are
 followed without thinking about them.
 
+## Starting a service with its database, cache and a trace dashboard in one command (2026-11-18)
+
+**Situation.** A developer opens a service for the first time. It needs PostgreSQL and Redis; the
+team keeps a catalog of containers with their names, ports and passwords, but each one has to be
+pulled, run or started by hand, the values copied into `.env`, and traces are invisible on the
+desk because nothing collects them.
+
+**In NestJS.** The Nest CLI starts the application only (`nest start --watch`). Teams add a
+`docker-compose.yml` per repository, which gives every repository its own copy of the same
+servers (and their ports clash), or .NET-style orchestrators outside the Node.js world. A trace
+viewer is set up by hand.
+
+**What Leyyo offers.** `leyyo dev` in the service. Its driver packages name the servers
+(`@leyyo/sql-postgres` -> `my-postgres`, `@leyyo/cache-redis` -> `my-redis`); the CLI's copy of
+the docker catalog says how to run each. A missing image is pulled, a missing container run, a
+stopped one started, and each is waited for until it answers; a container is never stopped or
+removed, since other projects share it. The missing variables of the drivers go into `.env`,
+values the developer set stay. The Aspire Dashboard starts next to them, and the service runs as
+`leyyo start` runs it with `OTEL_EXPORTER_OTLP_ENDPOINT` pointing at the dashboard, so the traces
+of `@leyyo/app-otel` show up at `http://localhost:18888`. Ctrl-C stops the service; the
+containers stay for the next start. `--dry-run` shows the docker commands and the `.env` changes
+first; `~/.leyyo/dev.json` and `leyyo.dev` of package.json change a port, a password or the list
+of servers.
+
+```bash
+leyyo dev --dry-run   # what it would run and write
+leyyo dev             # servers, .env, dashboard, then the service in watch mode
+```
+
+**What it brings.**
+
+- One command from a fresh clone to a running service with its servers and traces.
+- One shared container per server across projects, named and configured like the team's
+  catalog, instead of a compose file per repository.
+- A port of the application that collides with a server's host port stops the start, before
+  anything runs.
+
+**What Leyyo plans.** Several services together: a monorepo's applications or a playbook's
+services, their addresses given to each other and their logs merged (todo [22]).
+
 ## `leyyo run`: tasks of an application
 
 **Situation.** An application has one-off jobs: create the schema, import a file, rebuild an
