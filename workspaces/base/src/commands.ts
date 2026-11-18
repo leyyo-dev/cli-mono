@@ -1312,12 +1312,24 @@ function watchTypes(dirs: readonly string[], pwd: string): Promise<void> {
       });
     };
     write();
+    // Later writes run in a timer: a file saved half-way (a package.json, a source being edited)
+    // fails that write only; the next change tries again.
+    const rewrite = (): void => {
+      try {
+        write();
+      } catch (e) {
+        log.error('types could not be written', e, { workspace });
+      }
+    };
     fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
       if (file === null || file.startsWith('assets')) {
         return;
       }
       clearTimeout(timer);
-      timer = setTimeout(write, 250);
+      timer = setTimeout(rewrite, 250);
+    }).on('error', (e) => {
+      // `src` removed or renamed, too many open files: the watch of this package ends.
+      log.error('the watch failed', e, { workspace });
     });
   }
   return new Promise<void>(() => undefined);
