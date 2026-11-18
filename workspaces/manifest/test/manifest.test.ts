@@ -214,7 +214,6 @@ describe('[1.1] manifest', () => {
       entries: [],
       classes: {},
       usages: [],
-      hookImports: [],
       ruleRelations: [],
     });
   });
@@ -332,7 +331,7 @@ describe('[1.2] listings', () => {
 });
 
 describe('[1.3] checks', () => {
-  test('[1.3.1] missing texts, file suffixes and the config folder', () => {
+  test('[1.3.1] missing texts; file names are rules of @leyyo/cli-eslint', () => {
     const dir = makePackage({
       ...FILES,
       // An error next to the main class of its file stays there (fil.1.4).
@@ -354,10 +353,6 @@ describe('[1.3] checks', () => {
         'txt.1.5 src/assets/i18n/en.json no text for error ProviderError under "com.acme.sales.error"',
         'txt.1.5 src/assets/i18n/en.json no text for OrderStatus values in-progress under "com.acme.sales.OrderStatus"',
         'txt.1.5 src/assets/i18n/en.json no text for PaymentMethod values card, bank under "com.acme.sales.PaymentMethod"',
-        'g:fil.1.1 src/orders-config.ts the config MoreConfig lives in a file named *.config.ts',
-        'env.3.1 src/orders-config.ts the config section MoreConfig lives in src/config/',
-        'g:fil.1.1 src/order.ts the dto OrderDto lives in a file named *.dto.ts',
-        'g:fil.1.1 src/health.ts the controller HealthController lives in a file named *.controller.ts',
       ].sort(),
     );
   });

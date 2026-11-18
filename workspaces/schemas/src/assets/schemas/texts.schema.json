@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Leyyo texts",
+  "description": "A text file of a leyyo package or application (src/assets/i18n/{language}.json): one root key per FQN, the texts below it (leyyo rule txt.1.2). A literal or enum FQN holds one text per value, <package FQN>.error one text per error class with its {{params}}, an entity FQN its meta, property and actions groups. Any key may have a variation: key#variation (txt.1.4).",
+  "type": "object",
+  "propertyNames": {
+    "description": "An FQN: dotted, a lowercase package first (leyyo.entity.PortionMode, leyyo.entity.error).",
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z][A-Za-z0-9-]*)+$"
+  },
+  "additionalProperties": { "$ref": "#/$defs/root" },
+  "$defs": {
+    "key": {
+      "description": "A value, an error class or a field, with an optional #variation (title#hint).",
+      "type": "string",
+      "pattern": "^[^#]+(#[A-Za-z0-9-]+)?$"
+    },
+    "text": {
+      "description": "The text; {{name}} is a param.",
+      "type": "string"
+    },
+    "group": {
+      "description": "A group of keys below a root, e.g. property and actions of an entity.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": { "$ref": "#/$defs/text" }
+    },
+    "root": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": {
+        "anyOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/group" }]
+      }
+    }
+  }
+}

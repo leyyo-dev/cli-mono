@@ -14,9 +14,12 @@
 
 # @leyyo/cli-eslint
 
-The ESLint plugin of the Leyyo rules: the size of classes, the same in the editor, in
-`leyyo doctor` and in CI. The classes are recognized by the roles of `@leyyo/cli-manifest/roles`,
-the ones the static manifest uses.
+The ESLint plugin of the Leyyo rules: the size of classes and the naming rules of single files
+(file names, the config folder, imports of hooks, topics, the keys of developer errors and
+warnings, FQNs by hand), the same in the editor, in `leyyo doctor` and in CI. The classes are
+recognized by the roles of `@leyyo/cli-manifest/roles`, the ones the static manifest uses; the
+naming checks themselves are `sourceNames` of `@leyyo/cli-manifest/names`, so the plugin holds no
+rule logic of its own.
 
 ## Setup
 
@@ -43,10 +46,23 @@ the decorators); `@leyyo/cli-manifest` and `eslint` (9 or 10) are peers.
 
 ## Rules
 
-| Rule                  | Counts                                                                                                                                                                                                                              | Option        |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `leyyo/max-methods`   | the public methods of a service (`@Injectable` and its aliases): no accessors, static, `private`, `protected`, `#x`, `_x` or `$test` methods                                                                                        | `{ max }`, 10 |
-| `leyyo/max-endpoints` | the endpoints of a class that holds them (`@Controller`, `@HttpApi`, `@Listener`, `@Producer`, `@Subscriber`, `@Worker`, `@WsController`, `@GrpcController`, `@GraphqlResolver`, ...); a method with several routes is one endpoint | `{ max }`, 10 |
+| Rule                          | What it checks                                                                                                                                                                                                                                                                     | Fix                                                                       | Leyyo rule             | Option        |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------- | ------------- |
+| `leyyo/max-methods`           | the public methods of a service (`@Injectable` and its aliases): no accessors, static, `private`, `protected`, `#x`, `_x` or `$test` methods                                                                                                                                       | none                                                                      | size of classes        | `{ max }`, 10 |
+| `leyyo/max-endpoints`         | the endpoints of a class that holds them (`@Controller`, `@HttpApi`, `@Listener`, `@Producer`, `@Subscriber`, `@Worker`, `@WsController`, `@GrpcController`, `@GraphqlResolver`, ...); a method with several routes is one endpoint                                                | none                                                                      | size of classes        | `{ max }`, 10 |
+| `leyyo/file-name`             | a file whose one class has a stereotype with a suffix is `<name>.<suffix>.ts` (`*.service.ts`, `*.dto.ts`, `*.controller.ts`, `*.api.ts`, ...), a file of context fields `*.ctx.ts`; a class next to the main class, several classes of one kind and `src/testing/` are left alone | none (a rename)                                                           | `g:fil.1.1`            |               |
+| `leyyo/config-folder`         | a config section (`@Config`) lives in `src/config/`                                                                                                                                                                                                                                | none (a move)                                                             | `env.3.1`              |               |
+| `leyyo/hook-import`           | an `import()` in `@OnBootstrap`, `@OnReady`, `@OnDrain` or `@OnShutdown` is awaited, returned or in `lifecycle.defer(...)`                                                                                                                                                         | suggestion: `await` it (in an `async` hook)                               | `lifecycle.defer`      |               |
+| `leyyo/topic-name`            | topics (`@OnEvent`, `@Publish`), channels (`@OnChannel`, `@Emit`) and queues (`@OnJob`, `@Enqueue`) are `<domain>.<name>` in kebab-case, never `.dlq`; MQTT filters and topics (`@OnTopic`, `@PublishTopic`) `<domain>/<segment>/...`; a name given by a variable is left alone    | suggestion: the kebab-case form, when it can be derived                   | `g:nam.9.1`, `nam.2.1` |               |
+| `leyyo/developer-error-key`   | the key of `new DeveloperError(key, ...)` and `$code` of `DeveloperError.from(...)` is a plain string literal of dotted kebab-case segments (`leyyo.core.dto.no-type`); each branch of `a ? 'x.y' : 'x.z'` counts as one                                                           | fix: the case only, a template literal to quotes; suggestion: words split | `err.2.2`, `err.2.4`   |               |
+| `leyyo/developer-warning-key` | the key of `developerWarnings.warn(key, ...)`, `new DeveloperWarning(key, ...)` and `@Suppress(key, reason)` is a plain string literal in dot case (`leyyo.core.settings.unmatched`, `DeveloperWarning.isKey`)                                                                     | fix: `-` to `.`; suggestion: lower dot case                               | `err.9.2`, `err.9.3`   |               |
+| `leyyo/prefer-fqn-of`         | in a package with `src/fqn.ts`, an FQN of its own prefix typed by hand where an FQN is given (`@Fqn`, `@Config`, `@Settings`, `@Entity`, `defineLiteral`, `defineEnum`, `defineRule`, `defineUnit`, `defineAslRules`, `defineView`, `defineGroup`, `builtin`, `token`, `fqn:`)     | suggestion: `FQN.of('Name')`, with the import of `FQN`                    | FQNs not typed by hand |               |
+
+A fix changes only what cannot change the meaning; a suggestion (the editor's quick fix, never
+`--fix`) is offered where a name others may compare (a topic, a key) or the behaviour (an awaited
+import) would change. The decorators and classes count only when they are the area's (`prd.4.4`):
+`DeveloperError` imported from another package, or a `@Listener` of another library, is not
+checked.
 
 A decorator of an area imported from another package (a library with its own `@Listener`) does
 not count; an aliased import (`Injectable as Service`) does. The finding stands on the class from
@@ -60,25 +76,39 @@ export class SchedulerApi { ... }
 
 ## The recommended config
 
-`leyyo.configs.recommended`, all `warn`:
+`leyyo.configs.recommended`: the naming rules `error` (`prefer-fqn-of` `warn`), the size rules
+`warn`:
 
-| Rule                     | Limit                                          |
-| ------------------------ | ---------------------------------------------- |
-| `leyyo/max-methods`      | 10                                             |
-| `leyyo/max-endpoints`    | 10                                             |
-| `max-params`             | 4                                              |
-| `max-lines-per-function` | 60, without blank lines and comments           |
-| `complexity`             | 15                                             |
-| `max-depth`              | 4                                              |
-| `max-lines`              | 400 per file, without blank lines and comments |
-| `max-nested-callbacks`   | 3                                              |
+| Rule                          | Level and limit                                        |
+| ----------------------------- | ------------------------------------------------------ |
+| `leyyo/file-name`             | `error`                                                |
+| `leyyo/config-folder`         | `error`                                                |
+| `leyyo/hook-import`           | `error`                                                |
+| `leyyo/topic-name`            | `error`                                                |
+| `leyyo/developer-error-key`   | `error`                                                |
+| `leyyo/developer-warning-key` | `error`                                                |
+| `leyyo/prefer-fqn-of`         | `warn`                                                 |
+| `leyyo/max-methods`           | `warn`, 10                                             |
+| `leyyo/max-endpoints`         | `warn`, 10                                             |
+| `max-params`                  | `warn`, 4                                              |
+| `max-lines-per-function`      | `warn`, 60, without blank lines and comments           |
+| `complexity`                  | `warn`, 15                                             |
+| `max-depth`                   | `warn`, 4                                              |
+| `max-lines`                   | `warn`, 400 per file, without blank lines and comments |
+| `max-nested-callbacks`        | `warn`, 3                                              |
 
 In test files (`*.test.ts`, `*.spec.ts`) `max-lines-per-function`, `max-lines` and
 `max-nested-callbacks` are off.
 
 ## In `leyyo doctor`
 
-`leyyo doctor` runs `leyyo/max-methods` and `leyyo/max-endpoints` with the project's own ESLint and
-config, over the `src` of the project and of its workspaces, and reports the findings as warnings
-that never fail it. A project without ESLint, or without the plugin in its config, gets no size
-warnings.
+`leyyo doctor` runs the `leyyo/*` rules with the project's own ESLint and config, over the `src`
+of the project and of its workspaces: its levels and limits, the rules it turns off and its
+disable comments count. A finding at `error` fails doctor, one at `warn` is a recommendation;
+`leyyo doctor --fix` writes the fixes of the rules (never the suggestions). These checks left the
+manifest reader on 2026-11-18, so each is reported once, by its ESLint rule id.
+
+- The plugin installed but not in `eslint.config`: doctor still runs the rules, at the levels of
+  `configs.recommended`, and warns to add it, so the editor and CI say the same.
+- The plugin not installed: one warning that says to install it; no other `leyyo/*` finding.
+- ESLint not installed (no `node_modules` yet): nothing from ESLint.

@@ -1,0 +1,22 @@
+{
+  "schemas": [
+    {
+      "name": "leyyo texts",
+      "file": "texts.schema.json",
+      "format": "json",
+      "fileMatch": ["**/src/assets/i18n/*.json"]
+    },
+    {
+      "name": "leyyo settings",
+      "file": "settings.schema.json",
+      "format": "json",
+      "fileMatch": ["**/src/assets/settings/*.json"]
+    },
+    {
+      "name": "leyyo cluster",
+      "file": "cluster.schema.json",
+      "format": "yaml",
+      "fileMatch": ["**/cluster.yaml"]
+    }
+  ]
+}

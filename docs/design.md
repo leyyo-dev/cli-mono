@@ -48,3 +48,56 @@ Decided by the user on 2026-11-18 (leyyo/common-mono todo [50]).
   `.env`, so `--no-dashboard` leaves no trace in the file and a run without `leyyo dev` sends
   nowhere unexpected.
 - **One service in v1.** Several services together are todo [22].
+
+## Editor support: `@leyyo/cli-eslint`, `@leyyo/cli-schemas`, `leyyo editor` (2026-11-18)
+
+Decided by the user on 2026-11-18 (todo [8]).
+
+- **Single files in ESLint, the rest in doctor.** The checks that read one file moved from the
+  manifest reader to rules of `@leyyo/cli-eslint`: `leyyo/file-name` (`g:fil.1.1`),
+  `leyyo/config-folder` (`env.3.1`), `leyyo/hook-import` (`lifecycle.defer`), `leyyo/topic-name`
+  (`g:nam.9.1`, `nam.2.1`), with three new ones: `leyyo/developer-error-key`,
+  `leyyo/developer-warning-key` and `leyyo/prefer-fqn-of`. What needs several files or the
+  package stays in doctor: the texts of `src/assets/i18n` (`txt.1.5`), registered literals and
+  enums, FQNs defined twice, decorator targets, package.json, `.gitignore`, banners. The manifest
+  no longer carries `hookImports`.
+- **No logic in the plugin.** The checks are `sourceNames` of `@leyyo/cli-manifest/names` and
+  the roles of `@leyyo/cli-manifest/roles`, both without ts-morph; a rule only walks the AST and
+  hands them names. The file-name rule reads a file's classes and definers as `readManifest` does
+  (`DEFINER_KINDS`), so the stereotype of a file is the same in both.
+- **One run, by the project's ESLint.** `leyyo doctor` runs the `leyyo/*` rules through the
+  project's own ESLint (`doctorLint`, which replaced `doctorSizes`), so its levels, its limits and
+  its disable comments count, and each finding is reported once, by its rule id. `error` fails
+  doctor, `warn` is a recommendation; `--fix` writes the rules' fixes. When the config lacks the
+  plugin but it is installed, doctor runs it at the recommended levels and warns to add it (the
+  checks do not vanish for a project not yet set up); when it is not installed, one warning says
+  so. Not installed was chosen over a failure: the 40-odd leyyo repositories do not have the plugin
+  yet, and `leyyo-all doctor` would fail on all of them for a setup step.
+- **Fixes against suggestions.** A fix only where the meaning cannot change: the case of a
+  developer error key (no word split), `-` to `.` in a warning key (as the user decided), a
+  template literal without expressions to quotes. A name others compare (a topic, a key whose words
+  split) or an awaited import changes behaviour, so it is a suggestion. File names and folders are
+  moves, so they get neither.
+- **Conservative FQN rule.** `prefer-fqn-of` checks only the package's own prefix of `src/fqn.ts`,
+  only where an FQN is given (`@Fqn`, `@Config`, `@Settings`, `@Entity`, the definers, `builtin`,
+  `token`, an `fqn:` property) and only `<prefix>.<Name>` with a PascalCase last segment, so text
+  roots (`x.error`), developer error keys and other packages' FQNs are never flagged; it is `warn`.
+  Run over every leyyo repository on 2026-11-18 it found 49 places, all in FQN positions.
+- **Names given by variables are left alone.** `@OnJob(queue)` cannot be checked statically; the
+  manifest check reported it as an empty name, the rule does not. A conditional of two literals
+  (`isX ? 'a.b' : 'a.c'`) is a literal key for `err.2.4`.
+- **`env.3.1` for every config class.** The manifest check skipped a file with two config sections;
+  the rule follows the rule text (every section in `src/config/`), which flags two such files in
+  sql-mono and one in doc-mono.
+- **Schemas as data.** `@leyyo/cli-schemas` ships JSON files and a `catalog.json`; `leyyo editor`
+  reads them from the project's `node_modules`, never the package's code, so the engine does not
+  depend on it. The settings schema of a project (its `@Settings` FQNs and fields, typed by their
+  defaults) is generated into `node_modules/.cache/leyyo/`, never committed. The texts schema was
+  checked against the 78 text files of the leyyo repositories.
+- **IntelliJ run configurations, not External Tools.** External Tools live in the IDE's own
+  settings, not in a project, so a project cannot bring them; `.idea/runConfigurations/*.xml` are
+  shell run configurations IntelliJ reads from the project. The commit message is asked in the
+  terminal (`read`), in VS Code by a `promptString` input. Only the entries `leyyo editor` owns are
+  replaced (by label, input id, schema name, `leyyo_*.xml`); a `.vscode` file with comments is left
+  alone with a note rather than rewritten without them. The XML forms follow what IntelliJ writes;
+  they were checked by tests, not yet in a running IntelliJ.

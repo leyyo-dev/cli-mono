@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Leyyo settings",
+  "description": "The settings file of a leyyo package or application (src/assets/settings/default.json; in Kubernetes the key settings.json of its ConfigMap): the values of each @Settings class by its FQN. Objects merge with the layers below, lists replace. leyyo editor writes a schema of the project's own @Settings classes next to this one.",
+  "type": "object",
+  "propertyNames": {
+    "description": "The FQN of a @Settings class (leyyo.entity.WorkerSettings).",
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z][A-Za-z0-9-]*)+$"
+  },
+  "additionalProperties": {
+    "description": "The values of the fields of the class, by field name.",
+    "type": "object"
+  }
+}

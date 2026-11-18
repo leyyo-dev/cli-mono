@@ -1,65 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Manifest, ManifestEntry } from './manifest.ts';
+import type { Manifest } from './manifest.ts';
 
 /** A rule the sources of a package break, found in its manifest. */
 export interface ManifestProblem {
-  /** The rule: `txt.1.5`, `g:fil.1.1`, `env.3.1`. */
+  /** The rule: `txt.1.5`. */
   readonly rule: string;
   /** The file, relative to the package. */
   readonly file: string;
   readonly message: string;
 }
-
-/** The dotted suffix of the file of each stereotype that has one (`service` → `*.service.ts`). */
-const SUFFIXES: Readonly<Record<string, string>> = {
-  service: 'service',
-  dto: 'dto',
-  config: 'config',
-  settings: 'settings',
-  error: 'error',
-  asl: 'ctx',
-  controller: 'controller',
-  remote: 'remote',
-  contract: 'api',
-  resolver: 'resolver',
-  listener: 'listener',
-  producer: 'producer',
-  subscriber: 'subscriber',
-  publisher: 'publisher',
-  'mqtt-subscriber': 'subscriber',
-  'mqtt-publisher': 'publisher',
-  worker: 'worker',
-  dispatcher: 'dispatcher',
-  scheduler: 'scheduler',
-  'ws-controller': 'socket',
-  'grpc-controller': 'grpc',
-};
-
-/** The stereotypes given to classes; the others (`asl`) are definitions. */
-const CLASS_KINDS = new Set([
-  'resolver',
-  'listener',
-  'producer',
-  'subscriber',
-  'publisher',
-  'mqtt-subscriber',
-  'mqtt-publisher',
-  'worker',
-  'dispatcher',
-  'scheduler',
-  'ws-controller',
-  'grpc-controller',
-  'service',
-  'dto',
-  'entity',
-  'config',
-  'settings',
-  'error',
-  'controller',
-  'remote',
-  'contract',
-]);
 
 type Texts = Record<string, Record<string, string> | undefined>;
 
@@ -112,158 +62,11 @@ function checkTexts(dir: string, manifest: Manifest): ManifestProblem[] {
 }
 
 /**
- * A file whose one class has a stereotype with a suffix is named `<name>.<suffix>.ts`
- * (`g:fil.1.1`); a class next to the main class of its file stays (`g:fil.1.4`), and a file of
- * several classes of one kind (`errors.ts`) is left alone. A config section lives in `src/config`
- * (`env.3.1`) in any case.
- */
-function checkFiles(manifest: Manifest): ManifestProblem[] {
-  const byFile = new Map<string, ManifestEntry[]>();
-  for (const e of manifest.entries) {
-    byFile.set(e.file, [...(byFile.get(e.file) ?? []), e]);
-  }
-  const problems: ManifestProblem[] = [];
-  for (const [file, entries] of byFile) {
-    // Test helpers shipped with a package (`src/testing`) keep the names of their suites.
-    if (file.startsWith('src/testing/')) {
-      continue;
-    }
-    const kinds = new Set(entries.map((e) => e.kind));
-    for (const kind of kinds) {
-      const suffix = SUFFIXES[kind];
-      const ofKind = entries.filter((e) => e.kind === kind);
-      const main = ofKind[0];
-      if (suffix === undefined || main === undefined || ofKind.length > 1 || kinds.size > 1) {
-        continue;
-      }
-      // A class of a role next to the main class of its file stays there (fil.1.4): only a file
-      // whose one class is this one (or, for a definition, a file without classes) is named by it.
-      const classes = manifest.classes[file] ?? 0;
-      const isAlone = CLASS_KINDS.has(kind) ? classes === 1 : classes === 0;
-      if (isAlone && !file.endsWith(`.${suffix}.ts`)) {
-        problems.push({
-          rule: 'g:fil.1.1',
-          file,
-          message: `the ${kind} ${main.name} lives in a file named *.${suffix}.ts`,
-        });
-      }
-      if (kind === 'config' && !file.startsWith('src/config/')) {
-        problems.push({
-          rule: 'env.3.1',
-          file,
-          message: `the config section ${main.name} lives in src/config/`,
-        });
-      }
-    }
-  }
-  return problems;
-}
-
-/** An `import()` a lifecycle hook starts without waiting for it (STATUS "Build-time checks"). */
-function checkHookImports(manifest: Manifest): ManifestProblem[] {
-  return (manifest.hookImports ?? []).map((h) => ({
-    rule: 'lifecycle.defer',
-    file: h.file,
-    message: `import() in the hook ${h.class}.${h.member} (line ${String(h.line)}) is neither awaited nor in lifecycle.defer(...); the start does not see it fail`,
-  }));
-}
-
-/** A topic (`g:nam.9.1`): `<domain>.<event-name>`, kebab-case segments; `.dlq` only the library makes. */
-const TOPIC = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
-
-/** A pub/sub channel a subscriber listens to: a topic whose segments may be `*` (one segment). */
-const CHANNEL_PATTERN =
-  /^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*)(?:\.(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*))+$/;
-
-/** Whether a handler's topic or channel breaks `nam.9`; other handlers name no topic. */
-function isBadTopic(kind: string, name: string): boolean {
-  switch (kind) {
-    case 'event':
-    case 'publish':
-      return !TOPIC.test(name) || name.endsWith('.dlq');
-    case 'emit':
-    case 'job':
-    case 'enqueue':
-      return !TOPIC.test(name);
-    case 'channel':
-      return !CHANNEL_PATTERN.test(name);
-    default:
-      return false;
-  }
-}
-
-/** The first segment of an MQTT topic or filter, its domain (`nam.2.1`): kebab-case. */
-const MQTT_DOMAIN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-/** A segment after it: it may hold ids, so only what MQTT forbids is refused. */
-// eslint-disable-next-line no-control-regex -- MQTT forbids NUL in topics
-const MQTT_SEGMENT = /^[^\s/+#\u0000]+$/;
-
-/**
- * Whether an MQTT filter (`isFilter`: `+` for a segment, `#` last) or a topic to publish to breaks
- * `nam.2.1`: at least two segments separated by `/`, the first one a kebab-case domain.
- */
-function isBadMqttTopic(name: string, isFilter: boolean): boolean {
-  const [domain, ...rest] = name.split('/');
-  if (domain === undefined || !MQTT_DOMAIN.test(domain) || rest.length === 0) {
-    return true;
-  }
-  return !rest.every(
-    (segment, index) =>
-      (isFilter && segment === '+') ||
-      (isFilter && segment === '#' && index === rest.length - 1) ||
-      MQTT_SEGMENT.test(segment),
-  );
-}
-
-/** MQTT topics follow `nam.2.1` of the leyyo rules, an exception to `nam.9.1`. */
-function checkMqttTopics(manifest: Manifest): ManifestProblem[] {
-  return manifest.entries.flatMap((e) =>
-    (e.handlers ?? [])
-      .filter(
-        (h) =>
-          (h.kind === 'topic' && isBadMqttTopic(h.name, true)) ||
-          (h.kind === 'publish-topic' && isBadMqttTopic(h.name, false)),
-      )
-      .map((h) => ({
-        rule: 'nam.2.1',
-        file: e.file,
-        message:
-          h.kind === 'topic'
-            ? `the filter '${h.name}' of ${e.name}.${h.member} is not <domain>/<segment>/... with a kebab-case domain (+ for a segment, # last)`
-            : `the topic '${h.name}' of ${e.name}.${h.member} is not <domain>/<segment>/... with a kebab-case domain, without + or #`,
-      })),
-  );
-}
-
-/** The topics of listeners and producers, the channels of pub/sub and the queues follow `nam.9`. */
-function checkTopics(manifest: Manifest): ManifestProblem[] {
-  return manifest.entries.flatMap((e) =>
-    (e.handlers ?? [])
-      .filter((h) => isBadTopic(h.kind, h.name))
-      .map((h) => ({
-        rule: 'g:nam.9.1',
-        file: e.file,
-        message:
-          h.kind === 'job' || h.kind === 'enqueue'
-            ? `the queue '${h.name}' of ${e.name}.${h.member} is not <domain>.<command> in kebab-case`
-            : h.kind === 'channel' || h.kind === 'emit'
-              ? `the channel '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case`
-              : `the topic '${h.name}' of ${e.name}.${h.member} is not <domain>.<event-name> in kebab-case (and never .dlq)`,
-      })),
-  );
-}
-
-/**
- * The problems a manifest shows: missing texts, file names that do not fit the stereotype,
- * imports of hooks nothing waits for, topic names. The size of classes is checked by
- * `leyyo/max-methods` and `leyyo/max-endpoints` of `@leyyo/cli-eslint`.
+ * The problems a manifest shows across the files of a package: missing texts. The checks of
+ * single files (file names, the config folder, imports of hooks, topic names, the keys of
+ * developer errors and warnings, FQNs by hand) and the size of classes are ESLint rules of
+ * `@leyyo/cli-eslint`, which `leyyo doctor` runs.
  */
 export function manifestProblems(dir: string, manifest: Manifest): ManifestProblem[] {
-  return [
-    ...checkTexts(dir, manifest),
-    ...checkFiles(manifest),
-    ...checkHookImports(manifest),
-    ...checkTopics(manifest),
-    ...checkMqttTopics(manifest),
-  ];
+  return checkTexts(dir, manifest);
 }

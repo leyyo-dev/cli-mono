@@ -543,22 +543,30 @@ and project.
 
 **What it brings.** A developer machine that does not fill up quietly.
 
-## Editor support: `@leyyo/cli-ts`, `cli-eslint`, `cli-schemas` (planned, todo [7], [8], [9])
+## Editor support: `@leyyo/cli-eslint`, `cli-schemas`, `leyyo editor` (2026-11-18; `cli-ts` planned, todo [7], [9])
 
-**Situation.** The doctor finds a wrong FQN after the code is written; the editor should show it
-while typing, with a quick fix.
+**Situation.** The doctor finds a file named `order.ts` for a service, a topic `Orders.Created` or
+a developer error key with a capital letter after the code is written; the editor should show it
+while typing, with a fix where one is safe. The texts and `cluster.yaml` are typed by hand without
+completion, and the repository commands are typed in a terminal.
 
-**In NestJS.** Generic TypeScript and ESLint support; nothing knows Nest's own conventions.
+**In NestJS.** Generic TypeScript and ESLint support; nothing knows Nest's own conventions, and
+its config files have no schemas.
 
-**What Leyyo plans.** A TypeScript language service plugin (completions of the FQN prefix inside
-`FQN.of('…')`, a warning when an FQN is used twice, a quick fix that runs `leyyo g`), an ESLint
-plugin with the mechanical rules and their autofix, and JSON schemas of the texts, the settings
-and `cluster.yaml`. Each area package brings its own editor features through
-`"leyyo": { "editor" }` (entity field names, missing texts, a contract method missing in its
-controller, `.env` keys). The workspaces exist; their sources are empty today.
+**What Leyyo offers.** `@leyyo/cli-eslint` has the mechanical rules of single files:
+`leyyo/file-name`, `leyyo/config-folder`, `leyyo/hook-import`, `leyyo/topic-name`,
+`leyyo/developer-error-key`, `leyyo/developer-warning-key` and `leyyo/prefer-fqn-of`, with a fix
+where the meaning cannot change (the case of a key) and a suggestion where it could (a topic, an
+awaited import, `FQN.of('Name')` with its import). `leyyo doctor` runs them with the project's
+ESLint and `--fix` writes their fixes. `@leyyo/cli-schemas` has JSON schemas of the texts, the
+settings and `cluster.yaml`, and `leyyo editor` maps them in VS Code and IntelliJ (with a schema of
+the project's own `@Settings` classes) and writes tasks and run configurations for `leyyo commit`,
+`bump`, `publish` and `leyyo-all`, merged into the developer's files. Still planned: the
+TypeScript language service plugin `@leyyo/cli-ts` (completions of the FQN prefix, a quick fix
+that runs `leyyo g`) and the editor features of the area packages through `"leyyo": { "editor" }`.
 
 **What it brings.** The same findings in the editor, in `leyyo doctor` and in CI, since all three
-run the checks of the engine.
+run the same rules; completion in the files leyyo reads; the release commands one click away.
 
 ## Size limits in ESLint (2026-11-18)
 

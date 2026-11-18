@@ -57,13 +57,18 @@ and answers what it defines:
 `listOf(word, manifests)` and `renderListing(listing, 'table' | 'json' | 'md')` make the listings
 of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals
 and enums), `config`, `routes`, `services`, ... `all`);
-`manifestProblems(dir, manifest)` finds missing English texts (`txt.1.5`), files not named after
-the stereotype of their class (`g:fil.1.1`) and config sections outside `src/config` (`env.3.1`);
-`leyyo doctor` reports them.
+`manifestProblems(dir, manifest)` finds missing English texts (`txt.1.5`), a check across the
+files of a package; `leyyo doctor` reports them.
 
 `@leyyo/cli-manifest/roles` (`classRoles`, without ts-morph) tells the stereotype of a class from
-its decorators, the endpoint decorators of each kind and the public methods of a service; the
-manifest reader and the ESLint rules of `@leyyo/cli-eslint` share it.
+its decorators, the endpoint decorators of each kind, the hook decorators and the public methods
+of a service; the manifest reader and the ESLint rules of `@leyyo/cli-eslint` share it.
+`@leyyo/cli-manifest/names` (`sourceNames`, without ts-morph) holds the checks of single files
+that the ESLint rules run and `leyyo doctor` reports through them (since 2026-11-18, no longer
+from the manifest): the file a class of a stereotype lives in (`g:fil.1.1`), config sections
+outside `src/config` (`env.3.1`), topic, channel, queue and MQTT names (`g:nam.9.1`, `nam.2.1`),
+the keys of developer errors and warnings (`err.2.2`, `err.9.2`) with their fixes, and FQNs of the
+package's own scope written by hand.
 
 `leyyo-build manifest [dir]` (the bin of `@leyyo/build`) writes `dist/leyyo.manifest.json` at the
 end of every package's `build` (`cli.3.5`), so the manifest ships with the package.
@@ -79,8 +84,8 @@ dependency; `leyyo doctor` reports them, `leyyo list --deps` lists the dependenc
 its definition in the manifest of the package it is imported from: its targets
 (`leyyo.core.decorator.invalid-target`), `repeat` (`repeated`), `requiresClass` (`requires-class`,
 also through the classes a class extends; skipped when one of them is unknown) and conflicts
-(`conflict`). `manifestProblems` also finds an `import()` in a lifecycle hook that is neither
-awaited, returned nor in `lifecycle.defer(...)` (`lifecycle.defer`). Definitions are read also
+(`conflict`). An `import()` in a lifecycle hook that is neither awaited, returned nor in
+`lifecycle.defer(...)` is `leyyo/hook-import` of `@leyyo/cli-eslint`. Definitions are read also
 inside `builtin(...)` and `registry.$leyyo.defineSystem(...)`; decorators made by a helper at run
 time (`methodDef('GET', 'Get')`) are not seen and not checked.
 

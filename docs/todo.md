@@ -8,7 +8,7 @@
 
 ## `leyyo migrate nest` (user, 2026-11-08)
 
-- [3][low] Write a codemod on ts-morph (already used by the manifest reader `@leyyo/cli-manifest`)
+- [3][mid] Write a codemod on ts-morph (already used by the manifest reader `@leyyo/cli-manifest`)
   that turns a NestJS
   project into a Leyyo one. After the refactor of the core, while its APIs stand still. Its first
   user is the move of the NestJS projects to impala-rd: every fix done by hand there becomes a
@@ -80,10 +80,6 @@ The workspaces `ts` (`@leyyo/cli-ts`), `eslint` (`@leyyo/cli-eslint`) and `schem
   - tsserver loads the plugin with `require`; it must hand back the plugin function (check whether
     an ESM `export { init as 'module.exports' }` or a `default` is what TypeScript reads).
   - The logic is pure functions over the AST, tested with a language service made in the test.
-- [8][hot] Write `@leyyo/cli-eslint` (the mechanical leyyo rules with autofix, the same in the
-  editor, in `leyyo doctor` and in CI) and `@leyyo/cli-schemas` (JSON schemas of `$i18n`, the
-  settings and `cluster.yaml`); let `leyyo` write IntelliJ External Tools and a VS Code
-  `tasks.json` for the repository commands (`commit`, `bump`, `publish`, `leyyo-all`).
 - [9][hot] Bring the editor features of the other areas through `"leyyo": { "editor" }`, each
   built in its own monorepo: entity (field and action names, `@Field` against its validators),
   i18n (text keys, an error class without a text in `en.json` with a fix that adds it), HTTP (a
@@ -127,7 +123,7 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
 
 ## GraphQL migration and schema-first (user, 2026-11-18)
 
-- [23][hot] Convert `@nestjs/graphql` in `leyyo migrate nest` ([3]): `@Resolver`, `@Query`,
+- [23][mid] Convert `@nestjs/graphql` in `leyyo migrate nest` ([3]): `@Resolver`, `@Query`,
   `@Mutation`, `@Subscription`, `@ResolveField`, `@Parent`, `@Args`, `@ObjectType`, `@InputType`,
   `@Field(() => Int)`, `@InterfaceType`, `createUnionType`, `registerEnumType` and the federation
   decorators of `@nestjs/graphql` to their Leyyo counterparts (leyyo/graphql-mono, its [7]), in the

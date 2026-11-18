@@ -5,15 +5,13 @@ import {
   type CallExpression,
   type ClassDeclaration,
   type Decorator,
-  type MethodDeclaration,
   Node,
   Project,
   type PropertyDeclaration,
   type SourceFile,
   Scope,
-  SyntaxKind,
 } from 'ts-morph';
-import { classRoles, HANDLER_KINDS, OPERATIONS, VERBS } from './roles.ts';
+import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from './roles.ts';
 export { HANDLER_KINDS, VERBS } from './roles.ts';
 import type {
   Manifest,
@@ -24,7 +22,6 @@ import type {
   ManifestRelation,
   ManifestRoute,
   ManifestHandler,
-  ManifestHookImport,
   ManifestRuleRelation,
   ManifestOperation,
   ManifestUsage,
@@ -35,7 +32,6 @@ interface ImportedName {
   readonly name: string;
   readonly from: string;
 }
-const HOOKS = ['OnBootstrap', 'OnReady', 'OnDrain', 'OnShutdown'];
 /** Definers whose first argument is an object with an `fqn`. */
 const SPEC_DEFINERS: Readonly<Record<string, string>> = {
   defineValidator: 'validator',
@@ -142,7 +138,6 @@ class Extractor {
   private readonly _usages: ManifestUsage[] = [];
   /** The named imports of each file read so far (`_importsOf`). */
   private readonly _imports = new Map<SourceFile, ReadonlyMap<string, ImportedName>>();
-  private readonly _hookImports: ManifestHookImport[] = [];
   private readonly _ruleRelations: ManifestRuleRelation[] = [];
   /** `def.conflicts(...)` calls, by the definition (its variable or its factory name). */
   private readonly _conflicts = new Map<string, string[]>();
@@ -221,11 +216,6 @@ class Extractor {
     return this._usages;
   }
 
-  /** The `import()` calls of lifecycle hooks that nothing waits for. */
-  hookImports(): ManifestHookImport[] {
-    return this._hookImports;
-  }
-
   /** The `covers`, `coveredBy` and `sameAs` of a rule spec. */
   private _addRelations(fqn: string, spec: Node | undefined): void {
     const covers = propOf(spec, 'covers');
@@ -243,46 +233,6 @@ class Extractor {
   /** The relations between rules the package declares. */
   ruleRelations(): ManifestRuleRelation[] {
     return this._ruleRelations;
-  }
-
-  /**
-   * Records an `import()` of a hook method that is not awaited, not returned and not inside
-   * `lifecycle.defer(...)`: the start does not wait for it and never sees it fail.
-   */
-  private _hookImport(file: string, cls: string, method: MethodDeclaration): void {
-    for (const call of method.getDescendantsOfKind(SyntaxKind.CallExpression)) {
-      if (call.getExpression().getKind() !== SyntaxKind.ImportKeyword) {
-        continue;
-      }
-      let isWaited = false;
-      for (
-        let at: Node | undefined = call.getParent();
-        at !== undefined && at !== method;
-        at = at.getParent()
-      ) {
-        if (
-          Node.isAwaitExpression(at) ||
-          Node.isReturnStatement(at) ||
-          (Node.isCallExpression(at) && at.getExpression().getText().endsWith('.defer'))
-        ) {
-          isWaited = true;
-          break;
-        }
-        // An arrow function's expression body is its return value.
-        if (Node.isArrowFunction(at) && at.getBody() === call) {
-          isWaited = true;
-          break;
-        }
-      }
-      if (!isWaited) {
-        this._hookImports.push({
-          class: cls,
-          member: method.getName(),
-          file,
-          line: call.getStartLineNumber(),
-        });
-      }
-    }
   }
 
   /** Records the decorators of a class and of its members, with the package they come from. */
@@ -324,9 +274,6 @@ class Extractor {
     record(cls.getDecorators(), 'class', undefined);
     for (const m of cls.getMethods()) {
       record(m.getDecorators(), 'method', m.getName());
-      if (m.getDecorators().some((d) => HOOKS.includes(d.getName()))) {
-        this._hookImport(relative, name, m);
-      }
     }
     for (const g of cls.getGetAccessors()) {
       record(g.getDecorators(), 'getter', g.getName());
@@ -641,7 +588,7 @@ class Extractor {
           m
             .getDecorators()
             .map((d) => d.getName())
-            .filter((d) => HOOKS.includes(d)),
+            .filter((d) => HOOK_DECORATORS.includes(d)),
         );
         const methods = cls
           .getMethods()
@@ -1156,7 +1103,6 @@ export function readManifest(dir: string): Manifest {
     entries: extractor.run(),
     classes: extractor.classes(),
     usages: extractor.usages(),
-    hookImports: extractor.hookImports(),
     ruleRelations: extractor.ruleRelations(),
   };
 }

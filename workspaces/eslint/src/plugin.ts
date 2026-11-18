@@ -1,6 +1,13 @@
 import type { ESLint, Linter } from 'eslint';
+import { configFolder } from './rules/config-folder.ts';
+import { developerErrorKey } from './rules/developer-error-key.ts';
+import { developerWarningKey } from './rules/developer-warning-key.ts';
+import { fileName } from './rules/file-name.ts';
+import { hookImport } from './rules/hook-import.ts';
 import { maxEndpoints } from './rules/max-endpoints.ts';
 import { maxMethods } from './rules/max-methods.ts';
+import { preferFqnOf } from './rules/prefer-fqn-of.ts';
+import { topicName } from './rules/topic-name.ts';
 
 /** The files whose length and nesting are not limited: tests. */
 const TEST_FILES = ['**/*.test.ts', '**/*.spec.ts'];
@@ -10,12 +17,25 @@ export interface LeyyoPlugin extends ESLint.Plugin {
   readonly configs: { readonly recommended: Linter.Config[] };
 }
 
-const rules = { 'max-methods': maxMethods, 'max-endpoints': maxEndpoints };
+const rules = {
+  'max-methods': maxMethods,
+  'max-endpoints': maxEndpoints,
+  'file-name': fileName,
+  'config-folder': configFolder,
+  'hook-import': hookImport,
+  'topic-name': topicName,
+  'developer-error-key': developerErrorKey,
+  'developer-warning-key': developerWarningKey,
+  'prefer-fqn-of': preferFqnOf,
+};
 
 /**
- * The plugin: `leyyo/max-methods` and `leyyo/max-endpoints`. `configs.recommended` turns them on
- * with the size rules of ESLint itself, all `warn`, and leaves out the length and nesting of
- * tests. A project changes a limit in its own `eslint.config`, after the recommended config.
+ * The plugin: the size rules (`leyyo/max-methods`, `leyyo/max-endpoints`) and the naming rules of
+ * single files (`leyyo/file-name`, `leyyo/config-folder`, `leyyo/hook-import`, `leyyo/topic-name`,
+ * `leyyo/developer-error-key`, `leyyo/developer-warning-key`, `leyyo/prefer-fqn-of`).
+ * `configs.recommended` turns them on with the size rules of ESLint itself: the size rules and
+ * `prefer-fqn-of` `warn`, the others `error`; it leaves out the length and nesting of tests. A
+ * project changes a limit or a level in its own `eslint.config`, after the recommended config.
  */
 export const plugin: LeyyoPlugin = {
   meta: { name: '@leyyo/cli-eslint' },
@@ -30,6 +50,13 @@ plugin.configs.recommended.push(
     rules: {
       'leyyo/max-methods': ['warn', { max: 10 }],
       'leyyo/max-endpoints': ['warn', { max: 10 }],
+      'leyyo/file-name': 'error',
+      'leyyo/config-folder': 'error',
+      'leyyo/hook-import': 'error',
+      'leyyo/topic-name': 'error',
+      'leyyo/developer-error-key': 'error',
+      'leyyo/developer-warning-key': 'error',
+      'leyyo/prefer-fqn-of': 'warn',
       'max-params': ['warn', 4],
       'max-lines-per-function': ['warn', { max: 60, skipBlankLines: true, skipComments: true }],
       complexity: ['warn', 15],

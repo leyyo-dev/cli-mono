@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Leyyo cluster",
+  "description": "cluster.yaml: where the projects of a cluster are and how they are published (leyyo-all; ClusterFileDto of @leyyo/cli).",
+  "type": "object",
+  "properties": {
+    "name": { "description": "Shown in the output.", "type": "string", "default": "cluster" },
+    "root": {
+      "description": "The folder that holds the project folders, relative to cluster.yaml.",
+      "type": "string",
+      "default": "."
+    },
+    "folders": {
+      "description": "Sub-folders of root to scan, e.g. [leyyo].",
+      "type": "array",
+      "items": { "type": "string" },
+      "default": ["."]
+    },
+    "prefixes": {
+      "description": "Project folders starting with one of these are skipped, e.g. [zz-].",
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "registry": {
+      "description": "The registries: npm view reads the default one, leyyo-all publish --registry <key> names another.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "The key used when a command names none; a key of available.",
+          "type": "string",
+          "default": "verdaccio"
+        },
+        "available": {
+          "description": "The URL of every registry by key.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "pattern": "^https?://" },
+          "default": { "verdaccio": "http://localhost:4873" }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

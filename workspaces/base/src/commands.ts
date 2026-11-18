@@ -19,7 +19,8 @@ import { Workspace } from './generate/workspace.ts';
 import { addPackage } from './local/add.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { doctor } from './local/doctor.ts';
-import { doctorSizes } from './local/doctor-sizes.ts';
+import { doctorLint } from './local/doctor-lint.ts';
+import { editorFiles } from './local/editor.ts';
 import { cacheTool } from './local/cache.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
@@ -193,7 +194,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `fill`, `gen`, `codemod`, `start`, `dev`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `editor`, `fill`, `gen`, `codemod`, `start`, `dev`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -670,14 +671,16 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   doctor: {
     description:
-      'Checks the project against the mechanical rules (keywords, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard); --fix fixes what it can',
+      'Checks the project against the mechanical rules (keywords, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; --fix fixes what it can',
     run: async (ctx, parsed) => {
       const isFix = parsed.flags['fix'] === 'true';
       const checked = doctor(ctx.root, { isFix });
-      // The size of classes comes from the project's ESLint (leyyo/max-methods, max-endpoints).
+      // The rules of single files and the size of classes come from the project's ESLint
+      // (@leyyo/cli-eslint), so the editor, CI and doctor say the same.
+      const linted = await doctorLint.find(ctx.root, { isFix });
       const result = {
-        ...checked,
-        problems: [...checked.problems, ...(await doctorSizes.find(ctx.root))],
+        problems: [...checked.problems, ...linted.problems],
+        fixed: [...checked.fixed, ...linted.fixed],
       };
       for (const problem of result.fixed) {
         log.info('fixed', { rule: problem.rule, file: problem.file, problem: problem.message });
@@ -690,7 +693,7 @@ const ONE: Readonly<Record<string, Command>> = {
           ...(problem.isFixable ? { fix: 'leyyo doctor --fix' } : {}),
         });
       }
-      // Recommendations (the size of classes) are reported above and never fail the command.
+      // Recommendations (the size of classes, ESLint findings at warn) never fail the command.
       const failing = result.problems.filter((p) => p.isWarning !== true);
       if (failing.length > 0) {
         throw new DeveloperError(
@@ -704,6 +707,25 @@ const ONE: Readonly<Record<string, Command>> = {
         );
       }
       log.info('healthy', { root: ctx.root });
+    },
+  },
+  editor: {
+    description:
+      'Writes the editor files: VS Code tasks and IntelliJ run configurations for leyyo commit, bump, publish and leyyo-all, and the schema mappings of @leyyo/cli-schemas (texts, settings, cluster.yaml); merges, never drops your entries [--idea] [--vscode]',
+    run: (ctx, parsed) => {
+      const result = editorFiles.write(ctx.root, {
+        isIdea: parsed.flags['idea'] === 'true',
+        isVscode: parsed.flags['vscode'] === 'true',
+      });
+      for (const file of result.written) {
+        log.info('written', { file });
+      }
+      for (const note of result.notes) {
+        log.warn(note, {});
+      }
+      if (result.written.length === 0) {
+        log.info('up to date', { root: ctx.root });
+      }
     },
   },
   info: {

@@ -123,6 +123,13 @@ describe('[1.3] recommended config', () => {
     assert.deepEqual(main?.rules, {
       'leyyo/max-methods': ['warn', { max: 10 }],
       'leyyo/max-endpoints': ['warn', { max: 10 }],
+      'leyyo/file-name': 'error',
+      'leyyo/config-folder': 'error',
+      'leyyo/hook-import': 'error',
+      'leyyo/topic-name': 'error',
+      'leyyo/developer-error-key': 'error',
+      'leyyo/developer-warning-key': 'error',
+      'leyyo/prefer-fqn-of': 'warn',
       'max-params': ['warn', 4],
       'max-lines-per-function': ['warn', { max: 60, skipBlankLines: true, skipComments: true }],
       complexity: ['warn', 15],

@@ -1,16 +1,32 @@
 import type { Rule } from 'eslint';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/types';
-import { classRoles } from '@leyyo/cli-manifest/roles';
+import { classRoles, HANDLER_KINDS } from '@leyyo/cli-manifest/roles';
 
-/** A class as the size rules see it: its stereotype, its public methods and its endpoints. */
+/** A method decorator of a transport host that makes a handler (`@OnEvent`, `@Enqueue`, ...). */
+interface HandlerShape {
+  /** The method it stands on. */
+  readonly member: string;
+  /** The kind of handler (`event`, `publish`, `channel`, `topic`, `job`, ...). */
+  readonly kind: string;
+  readonly decorator: TSESTree.Decorator;
+}
+
+/** A class as the rules see it: its stereotype, its public methods, endpoints and handlers. */
 export interface ClassShape {
   readonly name: string;
   /** The stereotype its class decorators give (`service`, `controller`, ...), if any. */
   readonly kind: string | undefined;
+  /**
+   * The stereotype of the manifest: `kind`, else `dto` for a class with `@Field`s, else
+   * `provider` for a concrete `*Provider` with a static `create`.
+   */
+  readonly stereotype: string | undefined;
   /** The names of the public methods it declares (no accessors, `_x`, `$x`, static or hidden). */
   readonly methods: readonly string[];
   /** The names of the methods that carry an endpoint decorator of its kind. */
   readonly endpoints: readonly string[];
+  /** The handler decorators of its methods, the area's own only (`prd.4.4`). */
+  readonly handlers: readonly HandlerShape[];
   /** Where a finding is reported: from its first decorator (or `export`) to its name. */
   readonly loc: TSESTree.SourceLocation;
 }
@@ -30,10 +46,37 @@ type ClassNode = TSESTree.ClassDeclaration | TSESTree.ClassExpression;
 export interface ClassShapes {
   /** The shape of the class `node`; `undefined` for an anonymous class. */
   of(context: Rule.RuleContext, node: unknown): ClassShape | undefined;
+  /**
+   * The name a decorator or a callee has in the module it is imported from (`Listener` of
+   * `Listener as BrokerListener`), and that module; `undefined` for a computed one.
+   */
+  nameOf(
+    context: Rule.RuleContext,
+    node: TSESTree.Decorator | TSESTree.Expression,
+  ): { readonly name: string; readonly from: string | undefined } | undefined;
 }
 
 class ClassShapesImpl implements ClassShapes {
   private readonly _imports = new WeakMap<object, ReadonlyMap<string, Imported>>();
+
+  nameOf(
+    context: Rule.RuleContext,
+    node: TSESTree.Decorator | TSESTree.Expression,
+  ): { readonly name: string; readonly from: string | undefined } | undefined {
+    const local =
+      node.type === AST_NODE_TYPES.Decorator
+        ? this._decoratorName(node)
+        : node.type === AST_NODE_TYPES.Identifier
+          ? node.name
+          : undefined;
+    if (local === undefined) {
+      return undefined;
+    }
+    const imported = this._importsOf(context.sourceCode.ast as unknown as TSESTree.Program).get(
+      local,
+    );
+    return { name: imported?.name ?? local, from: imported?.from };
+  }
 
   of(context: Rule.RuleContext, node: unknown): ClassShape | undefined {
     const cls = node as ClassNode;
@@ -59,6 +102,7 @@ class ClassShapesImpl implements ClassShapes {
     const marks = kind === undefined ? undefined : classRoles.endpointsOf(kind);
     const methods = new Set<string>();
     const endpoints = new Set<string>();
+    const handlers: HandlerShape[] = [];
     for (const member of cls.body.body) {
       if (
         (member.type !== AST_NODE_TYPES.MethodDefinition &&
@@ -87,8 +131,43 @@ class ClassShapesImpl implements ClassShapes {
       ) {
         endpoints.add(methodName);
       }
+      for (const d of member.decorators) {
+        const found = decorator(d);
+        const handler = found?.isOwn === true ? HANDLER_KINDS[found.name] : undefined;
+        if (handler !== undefined) {
+          handlers.push({ member: methodName, kind: handler, decorator: d });
+        }
+      }
     }
-    return { name, kind, methods: [...methods], endpoints: [...endpoints], loc: this._loc(cls) };
+    return {
+      name,
+      kind,
+      stereotype: kind ?? this._fallbackOf(cls, name),
+      methods: [...methods],
+      endpoints: [...endpoints],
+      handlers,
+      loc: this._loc(cls),
+    };
+  }
+
+  /** `dto` for a class with `@Field`s, `provider` for a concrete `*Provider` with `create`. */
+  private _fallbackOf(cls: ClassNode, name: string): string | undefined {
+    const hasFields = cls.body.body.some(
+      (m) =>
+        (m.type === AST_NODE_TYPES.PropertyDefinition ||
+          m.type === AST_NODE_TYPES.AccessorProperty) &&
+        m.decorators.some((d) => this._decoratorName(d) === 'Field'),
+    );
+    if (hasFields) {
+      return 'dto';
+    }
+    const hasCreate = cls.body.body.some(
+      (m) =>
+        m.type === AST_NODE_TYPES.MethodDefinition &&
+        m.static &&
+        this._memberName(m.key, m.computed) === 'create',
+    );
+    return !cls.abstract && name.endsWith('Provider') && hasCreate ? 'provider' : undefined;
   }
 
   /** The named imports of a file, by the name used in the file; read once per file. */
@@ -164,5 +243,5 @@ class ClassShapesImpl implements ClassShapes {
   }
 }
 
-/** Reads the shape of a class for the size rules. */
+/** Reads the shape of a class for the rules. */
 export const classShapes: ClassShapes = new ClassShapesImpl();

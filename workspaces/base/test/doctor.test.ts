@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import { cli, doctor, doctorSizes, newProject, type Shell } from '@leyyo/cli';
+import { cli, doctor, doctorLint, newProject, type Shell } from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
@@ -275,7 +275,7 @@ describe('[7.1] doctor', () => {
       path.resolve(import.meta.dirname, '../../../node_modules'),
       path.join(root, 'node_modules'),
     );
-    const problems = await doctorSizes.find(root);
+    const { problems } = await doctorLint.find(root);
     testMatch.same(problems, [
       {
         rule: 'leyyo/max-methods',
@@ -285,6 +285,66 @@ describe('[7.1] doctor', () => {
         isWarning: true,
       },
     ]);
-    testMatch.same(await doctorSizes.find(healthy()), []);
+    testMatch.same(await doctorLint.find(healthy()), { problems: [], fixed: [] });
+  });
+
+  test('[7.1.9] the plugin installed but not in the config, its levels, --fix, and no plugin', async () => {
+    const modules = path.resolve(import.meta.dirname, '../../../node_modules');
+    const root = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: 'named', type: 'module' }),
+      'eslint.config.mjs': [
+        "import parser from '@typescript-eslint/parser';",
+        "export default [{ files: ['**/*.ts'], languageOptions: { parser } }];",
+        '',
+      ].join('\n'),
+      'src/order.ts': "throw new DeveloperError('Bad.Key');\n",
+      // A stand-in for @leyyo/cli-eslint: one rule with a fix, one without.
+      'node_modules/@leyyo/cli-eslint/package.json': JSON.stringify({
+        name: '@leyyo/cli-eslint',
+        type: 'module',
+        exports: './index.js',
+      }),
+      'node_modules/@leyyo/cli-eslint/index.js': [
+        'const key = { meta: { fixable: "code" }, create: (context) => ({',
+        '  Literal: (node) => node.value === "Bad.Key" && context.report({ node, message: "bad key",',
+        '    fix: (fixer) => fixer.replaceText(node, "\'bad.key\'") }),',
+        '}) };',
+        'const name = { create: (context) => ({',
+        '  Program: (node) => context.report({ node, message: "bad name" }),',
+        '}) };',
+        "const plugin = { rules: { 'developer-error-key': key, 'file-name': name }, configs: {} };",
+        "plugin.configs.recommended = [{ plugins: { leyyo: plugin }, rules: { 'leyyo/developer-error-key': 'error', 'leyyo/file-name': 'warn' } }];",
+        'export default plugin;',
+        '',
+      ].join('\n'),
+    }).path;
+    for (const name of ['eslint', '@typescript-eslint']) {
+      fs.symlinkSync(path.join(modules, name), path.join(root, 'node_modules', name));
+    }
+    const found = await doctorLint.find(root);
+    testMatch.same(
+      found.problems.map(
+        (p) => `${p.rule} ${p.file} ${String(p.isFixable)} ${String(p.isWarning)}`,
+      ),
+      [
+        'leyyo.cli.eslint eslint.config false true',
+        'leyyo/file-name src/order.ts:1 false true',
+        'leyyo/developer-error-key src/order.ts:1 true undefined',
+      ],
+    );
+    const fixed = await doctorLint.find(root, { isFix: true });
+    testMatch.same(
+      fixed.fixed.map((p) => p.rule),
+      ['leyyo/developer-error-key'],
+    );
+    assert.equal(
+      fs.readFileSync(path.join(root, 'src/order.ts'), 'utf8'),
+      "throw new DeveloperError('bad.key');\n",
+    );
+    fs.rmSync(path.join(root, 'node_modules/@leyyo'), { recursive: true });
+    testMatch.same(
+      (await doctorLint.find(root)).problems.map((p) => `${p.rule} ${p.file}`),
+      ['leyyo.cli.eslint package.json'],
+    );
   });
 });

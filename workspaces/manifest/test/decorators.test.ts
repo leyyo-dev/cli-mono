@@ -2,7 +2,7 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
-import { decoratorProblems, manifestProblems, readManifest } from '@leyyo/cli-manifest';
+import { decoratorProblems, readManifest } from '@leyyo/cli-manifest';
 
 /** A package with the given files under `src`. */
 function makePackage(name: string, files: Readonly<Record<string, string>>): string {
@@ -133,36 +133,6 @@ export class Other extends EntityApi(Product) {
     testMatch.same(
       problems.map((p) => p.message),
       ['@OnReady on Bad.ready needs the class to carry acme.lib.Injectable'],
-    );
-  });
-
-  test('[4.2.2] an import() of a hook that nothing waits for is a problem', () => {
-    const app = makePackage('@acme/app', {
-      'service.ts': `
-@Injectable()
-export class Loader {
-  @OnBootstrap() async a(): Promise<void> { await import('./x.ts'); }
-  @OnReady() b(): Promise<unknown> { return import('./x.ts'); }
-  @OnReady() c(): void { void lifecycle.defer(() => import('./x.ts')); }
-  @OnReady() d(): void { void import('./x.ts').then(() => undefined); }
-  @OnShutdown() e(): void { import('./y.ts'); }
-  later(): void { void import('./z.ts'); }
-}
-`,
-    });
-    const manifest = readManifest(app);
-    testMatch.same(
-      manifest.hookImports?.map((h) => `${h.member}:${String(h.line)}`),
-      ['d:7', 'e:8'],
-    );
-    testMatch.same(
-      manifestProblems(app, manifest)
-        .filter((p) => p.rule === 'lifecycle.defer')
-        .map((p) => p.message),
-      [
-        'import() in the hook Loader.d (line 7) is neither awaited nor in lifecycle.defer(...); the start does not see it fail',
-        'import() in the hook Loader.e (line 8) is neither awaited nor in lifecycle.defer(...); the start does not see it fail',
-      ],
     );
   });
 });

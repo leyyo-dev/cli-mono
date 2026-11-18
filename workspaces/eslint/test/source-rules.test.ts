@@ -1,0 +1,407 @@
+import path from 'node:path';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { Linter, RuleTester, type Rule } from 'eslint';
+import parser from '@typescript-eslint/parser';
+import { testKit } from '@leyyo/test';
+import leyyo from '@leyyo/cli-eslint';
+
+RuleTester.describe = describe;
+RuleTester.it = test;
+RuleTester.itOnly = test.only;
+
+const tester = new RuleTester({
+  languageOptions: { parser, ecmaVersion: 'latest', sourceType: 'module' },
+});
+
+/** A rule of the plugin by its name. */
+function ruleOf(name: string): Rule.RuleModule {
+  const rule = leyyo.rules?.[name];
+  if (rule === undefined || typeof rule === 'function') {
+    throw new RangeError(`no rule ${name}`);
+  }
+  return rule;
+}
+
+const SERVICE =
+  "import { Injectable } from '@leyyo/core';\n@Injectable()\nexport class OrderService {}\n";
+const CONFIG =
+  "import { Config } from '@leyyo/core';\n@Config('com.acme.MoreConfig', { prefix: 'MORE' })\nexport class MoreConfig {}\n";
+
+describe('[2.1] leyyo/file-name and leyyo/config-folder', () => {
+  tester.run('leyyo/file-name', ruleOf('file-name'), {
+    valid: [
+      { code: SERVICE, filename: 'pkg/src/order.service.ts' },
+      // A class next to the main class of its file stays (fil.1.4).
+      { code: `${SERVICE}export class Helper {}\n`, filename: 'pkg/src/order.ts' },
+      // Several classes of one kind (errors.ts) are left alone.
+      {
+        code: "import { ErrorDef } from '@leyyo/core';\n@ErrorDef({}) export class AError {}\n@ErrorDef({}) export class BError {}\n",
+        filename: 'pkg/src/errors.ts',
+      },
+      // A literal next to the class: two kinds in one file.
+      {
+        code: `${SERVICE}defineLiteral(ColorItems, 'x.Color');\n`,
+        filename: 'pkg/src/order.ts',
+      },
+      // Test helpers, tests and files outside src keep their names.
+      { code: SERVICE, filename: 'pkg/src/testing/order.ts' },
+      { code: SERVICE, filename: 'pkg/src/order.test.ts' },
+      { code: SERVICE, filename: 'pkg/test/order.ts' },
+      // A decorator of another package gives no stereotype (prd.4.4).
+      {
+        code: "import { Listener } from 'other-lib';\n@Listener()\nexport class L {}\n",
+        filename: 'pkg/src/l.ts',
+      },
+    ],
+    invalid: [
+      {
+        code: SERVICE,
+        filename: 'pkg/src/order.ts',
+        errors: [
+          { message: 'the service OrderService lives in a file named *.service.ts', line: 3 },
+        ],
+      },
+      {
+        code: 'export class OrderDto {\n  @Field() id = 0;\n}\n',
+        filename: 'pkg/src/order.ts',
+        errors: [{ message: 'the dto OrderDto lives in a file named *.dto.ts' }],
+      },
+      {
+        code: CONFIG,
+        filename: 'pkg/src/config/more.ts',
+        errors: [{ message: 'the config MoreConfig lives in a file named *.config.ts' }],
+      },
+      {
+        // Context fields have no class: a file of them is *.ctx.ts.
+        code: "export const orderFields = defineAslRules('acme.Order', { tenant: 'text' });\n",
+        filename: 'pkg/src/order.ts',
+        errors: [{ message: 'the asl orderFields lives in a file named *.ctx.ts' }],
+      },
+    ],
+  });
+
+  tester.run('leyyo/config-folder', ruleOf('config-folder'), {
+    valid: [{ code: CONFIG, filename: 'pkg/src/config/more.config.ts' }, SERVICE],
+    invalid: [
+      {
+        code: CONFIG,
+        filename: 'pkg/src/more.config.ts',
+        errors: [{ message: 'the config section MoreConfig lives in src/config/', line: 3 }],
+      },
+    ],
+  });
+});
+
+describe('[2.2] leyyo/hook-import', () => {
+  const loader = (body: string): string =>
+    `import { Injectable, OnBootstrap, OnReady } from '@leyyo/core';\n@Injectable()\nexport class Loader {\n${body}\n}\n`;
+  tester.run('leyyo/hook-import', ruleOf('hook-import'), {
+    valid: [
+      loader("  @OnBootstrap() async a(): Promise<void> { await import('./x.ts'); }"),
+      loader("  @OnReady() b(): Promise<unknown> { return import('./x.ts'); }"),
+      loader("  @OnReady() c(): void { void lifecycle.defer(() => import('./x.ts')); }"),
+      // Not a hook.
+      loader("  later(): void { void import('./z.ts'); }"),
+    ],
+    invalid: [
+      {
+        code: loader("  @OnReady() d(): void { void import('./x.ts').then(() => undefined); }"),
+        errors: [
+          {
+            message:
+              'import() in the hook Loader.d is neither awaited nor in lifecycle.defer(...); the start does not see it fail',
+            line: 4,
+            suggestions: [],
+          },
+        ],
+      },
+      {
+        // In an async hook the suggestion awaits it.
+        code: loader("  @OnReady() async e(): Promise<void> { void import('./y.ts'); }"),
+        errors: [
+          {
+            messageId: 'unwaited',
+            suggestions: [
+              {
+                messageId: 'awaitIt',
+                output: loader("  @OnReady() async e(): Promise<void> { await import('./y.ts'); }"),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        // An aliased hook is still a hook.
+        code: "import { OnReady as Ready } from '@leyyo/core';\nexport class L {\n  @Ready() async f(): Promise<void> { import('./y.ts').then(go); }\n}\n",
+        errors: [
+          {
+            messageId: 'unwaited',
+            suggestions: [
+              {
+                messageId: 'awaitIt',
+                output:
+                  "import { OnReady as Ready } from '@leyyo/core';\nexport class L {\n  @Ready() async f(): Promise<void> { await import('./y.ts').then(go); }\n}\n",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+});
+
+describe('[2.3] leyyo/topic-name', () => {
+  tester.run('leyyo/topic-name', ruleOf('topic-name'), {
+    valid: [
+      "import { Listener, OnEvent } from '@leyyo/broker';\n@Listener()\nexport class L {\n  @OnEvent('orders.order-created', 'orders.order-paid') a(): void {}\n}\n",
+      "import { Subscriber, OnChannel } from '@leyyo/pubsub';\n@Subscriber()\nexport class S {\n  @OnChannel('caches.entry-changed', 'settings.*') a(): void {}\n}\n",
+      "import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';\n@MqttSubscriber()\nexport class T {\n  @OnTopic(['alerts/#', 'meters/+/reading']) a(): void {}\n}\n",
+      "import { MqttPublisher, PublishTopic } from '@leyyo/mqtt';\n@MqttPublisher()\nexport class P {\n  @PublishTopic('devices/{deviceId}/commands') a(): void {}\n}\n",
+      // A name given by a variable is not known to the rule.
+      "import { Worker, OnJob } from '@leyyo/queue';\n@Worker()\nexport class W {\n  @OnJob(queue) a(): void {}\n}\n",
+      // Another package's decorators name no topic of ours.
+      "import { Listener, OnEvent } from 'other-lib';\n@Listener()\nexport class L {\n  @OnEvent('Bad_Name') a(): void {}\n}\n",
+    ],
+    invalid: [
+      {
+        code: "import { Producer, Publish } from '@leyyo/broker';\n@Producer()\nexport class OrderProducer {\n  @Publish('Orders.OrderCreated') created(): void {}\n}\n",
+        errors: [
+          {
+            message:
+              "the topic 'Orders.OrderCreated' of OrderProducer.created is not <domain>.<event-name> in kebab-case (and never .dlq)",
+            suggestions: [
+              {
+                messageId: 'rename',
+                output:
+                  "import { Producer, Publish } from '@leyyo/broker';\n@Producer()\nexport class OrderProducer {\n  @Publish('orders.order-created') created(): void {}\n}\n",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        // One segment: no form can be derived.
+        code: "import { Worker, OnJob } from '@leyyo/queue';\n@Worker()\nexport class W {\n  @OnJob('Emails_Bad') bad(): void {}\n}\n",
+        errors: [
+          {
+            message: "the queue 'Emails_Bad' of W.bad is not <domain>.<command> in kebab-case",
+            suggestions: [],
+          },
+        ],
+      },
+      {
+        code: "import { Producer, Publish } from '@leyyo/broker';\n@Producer()\nexport class P {\n  @Publish('orders.order-created.dlq') a(): void {}\n}\n",
+        errors: [{ messageId: 'name', suggestions: [] }],
+      },
+      {
+        code: "import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';\n@MqttSubscriber()\nexport class T {\n  @OnTopic('Devices/+/telemetry') a(): void {}\n}\n",
+        errors: [
+          {
+            message:
+              "the filter 'Devices/+/telemetry' of T.a is not <domain>/<segment>/... with a kebab-case domain (+ for a segment, # last)",
+            suggestions: [
+              {
+                messageId: 'rename',
+                output:
+                  "import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';\n@MqttSubscriber()\nexport class T {\n  @OnTopic('devices/+/telemetry') a(): void {}\n}\n",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        code: "import { MqttPublisher, PublishTopic } from '@leyyo/mqtt';\n@MqttPublisher()\nexport class P {\n  @PublishTopic('devices/+/x') a(): void {}\n}\n",
+        errors: [{ messageId: 'name', suggestions: [] }],
+      },
+    ],
+  });
+});
+
+describe('[2.4] leyyo/developer-error-key and leyyo/developer-warning-key', () => {
+  const core =
+    "import { DeveloperError, DeveloperWarning, developerWarnings, Suppress } from '@leyyo/core';\n";
+  tester.run('leyyo/developer-error-key', ruleOf('developer-error-key'), {
+    valid: [
+      `${core}throw new DeveloperError('leyyo.core.dto.no-type', { x: 1 });`,
+      `${core}throw DeveloperError.from(e, 'Bad', { $code: 'sales.db.invalid-schema' });`,
+      // Each branch of a condition is a literal of its own.
+      `${core}throw new DeveloperError(isMandatory ? 'sales.tx.required' : 'sales.tx.never');`,
+      // Another package's class is not core's.
+      "import { DeveloperError } from 'other-lib';\nthrow new DeveloperError(key);",
+    ],
+    invalid: [
+      {
+        code: `${core}throw new DeveloperError('Leyyo.Core.Dto.No-Type');`,
+        output: `${core}throw new DeveloperError('leyyo.core.dto.no-type');`,
+        errors: [
+          {
+            message:
+              "the key 'Leyyo.Core.Dto.No-Type' of a DeveloperError is not dotted kebab-case starting with the package (leyyo.core.dto.no-type)",
+          },
+        ],
+      },
+      {
+        // Words to split: only a suggestion, callers may compare the key.
+        code: `${core}throw new DeveloperError('sales.order.reservedKey');`,
+        errors: [
+          {
+            messageId: 'invalid',
+            suggestions: [
+              {
+                messageId: 'rename',
+                output: `${core}throw new DeveloperError('sales.order.reserved-key');`,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        code: `${core}throw new DeveloperError(\`sales.order.reserved-key\`);`,
+        output: `${core}throw new DeveloperError('sales.order.reserved-key');`,
+        errors: [{ messageId: 'notLiteral' }],
+      },
+      {
+        code: `${core}throw new DeveloperError(\`sales.\${area}.no-config\`);`,
+        errors: [{ messageId: 'notLiteral' }],
+      },
+      {
+        code: `${core}throw DeveloperError.from(e, 'Bad', { $code: code });`,
+        errors: [{ messageId: 'notLiteral' }],
+      },
+    ],
+  });
+
+  tester.run('leyyo/developer-warning-key', ruleOf('developer-warning-key'), {
+    valid: [
+      `${core}developerWarnings.warn('leyyo.core.settings.unmatched', 'x', {});`,
+      `${core}new DeveloperWarning('sales.order.price.rounded', 'x');`,
+      `${core}class A {\n  @Suppress('leyyo.core.override.empty', 'kept') m(): void {}\n}`,
+    ],
+    invalid: [
+      {
+        code: `${core}developerWarnings.warn('leyyo.server.route-naming', 'x', {});`,
+        output: `${core}developerWarnings.warn('leyyo.server.route.naming', 'x', {});`,
+        errors: [
+          {
+            message:
+              "the key 'leyyo.server.route-naming' of a developer warning is not dot case: lowercase words joined by '.' (leyyo.core.settings.unmatched)",
+          },
+        ],
+      },
+      {
+        code: `${core}class A {\n  @Suppress('leyyo.core.overrideEmpty', 'kept') m(): void {}\n}`,
+        errors: [
+          {
+            messageId: 'invalid',
+            suggestions: [
+              {
+                messageId: 'rename',
+                output: `${core}class A {\n  @Suppress('leyyo.core.override.empty', 'kept') m(): void {}\n}`,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        code: `${core}new DeveloperWarning(key, 'x');`,
+        errors: [{ messageId: 'notLiteral' }],
+      },
+    ],
+  });
+});
+
+describe('[2.5] leyyo/prefer-fqn-of', () => {
+  const root = testKit.tempFolder({
+    'src/fqn.ts':
+      "import { defineFqnScope } from '@leyyo/core';\nexport const FQN = defineFqnScope('com.acme.sales');\n",
+  }).path;
+  const file = (name: string): string => path.join(root, name);
+  const config = "import { Config } from '@leyyo/core';\n";
+  tester.run('leyyo/prefer-fqn-of', ruleOf('prefer-fqn-of'), {
+    valid: [
+      // Another package's FQN, a text root and a developer error key stay.
+      {
+        code: `${config}@Config('leyyo.http.HttpConfig') export class A {}\nconst t = texts.find('com.acme.sales.error', 'X');\nthrow new DeveloperError('com.acme.sales.no-thing');`,
+        filename: file('src/config/a.config.ts'),
+      },
+      // The scope itself and tests.
+      {
+        code: "export const FQN = defineFqnScope('com.acme.sales');",
+        filename: file('src/fqn.ts'),
+      },
+      { code: `${config}@Config('com.acme.sales.A') class A {}`, filename: file('src/a.test.ts') },
+      // A package without src/fqn.ts.
+      { code: `${config}@Config('com.acme.sales.A') class A {}`, filename: 'other/src/a.ts' },
+    ],
+    invalid: [
+      {
+        code: `${config}@Config('com.acme.sales.OrdersConfig', { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
+        filename: file('src/config/orders.config.ts'),
+        errors: [
+          {
+            message:
+              "the FQN 'com.acme.sales.OrdersConfig' is typed by hand; write FQN.of('OrdersConfig') of src/fqn.ts",
+            suggestions: [
+              {
+                messageId: 'useFqnOf',
+                output: `${config}import { FQN } from '../fqn.ts';\n@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        code: "import { FQN } from './fqn.ts';\n@ErrorDef({ fqn: 'com.acme.sales.OrderLockedError' })\nexport class OrderLockedError {}\n",
+        filename: file('src/order-locked.error.ts'),
+        errors: [
+          {
+            messageId: 'typed',
+            suggestions: [
+              {
+                messageId: 'useFqnOf',
+                output:
+                  "import { FQN } from './fqn.ts';\n@ErrorDef({ fqn: FQN.of('OrderLockedError') })\nexport class OrderLockedError {}\n",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+});
+
+describe('[2.6] recommended config', () => {
+  test('[2.6.1] the naming rules are errors, prefer-fqn-of a warning', () => {
+    const rules = leyyo.configs.recommended[0]?.rules ?? {};
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(rules).filter(
+          ([k]) => k.startsWith('leyyo/') && !k.startsWith('leyyo/max-'),
+        ),
+      ),
+      {
+        'leyyo/file-name': 'error',
+        'leyyo/config-folder': 'error',
+        'leyyo/hook-import': 'error',
+        'leyyo/topic-name': 'error',
+        'leyyo/developer-error-key': 'error',
+        'leyyo/developer-warning-key': 'error',
+        'leyyo/prefer-fqn-of': 'warn',
+      },
+    );
+  });
+
+  test('[2.6.2] a project lints with every rule on', () => {
+    const linter = new Linter({ configType: 'flat' });
+    const messages = linter.verify(
+      "import { DeveloperError } from '@leyyo/core';\nthrow new DeveloperError('Sales.Bad');\n",
+      [{ files: ['**/*.ts'], languageOptions: { parser } }, ...leyyo.configs.recommended],
+      'src/x.ts',
+    );
+    assert.deepEqual(
+      messages.map((m) => `${m.ruleId ?? m.message} ${String(m.severity)}`),
+      ['leyyo/developer-error-key 2'],
+    );
+  });
+});

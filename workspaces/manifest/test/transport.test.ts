@@ -92,14 +92,9 @@ describe('[7.1] transport hosts', () => {
     ]);
   });
 
-  test('[7.1.3] topics follow nam.9 and the files their stereotype', () => {
+  test('[7.1.3] topics and file names are rules of @leyyo/cli-eslint, not of the manifest', () => {
     const dir = makePackage(FILES);
-    testMatch.same(
-      manifestProblems(dir, readManifest(dir))
-        .map((p) => `${p.rule} ${p.file}`)
-        .sort(),
-      ['g:fil.1.1 src/order.ts', 'g:nam.9.1 src/order.producer.ts'],
-    );
+    testMatch.same(manifestProblems(dir, readManifest(dir)), []);
   });
 
   test('[7.1.4] pub/sub subscribers and publishers are events too; their channels follow nam.9', () => {
@@ -134,10 +129,7 @@ export class LocalCachePublisher {
         'subscribe settings.* LocalCacheSubscriber.changed',
       ],
     );
-    testMatch.same(
-      manifestProblems(dir, manifest).map((p) => `${p.rule} ${p.file}`),
-      ['g:nam.9.1 src/local-cache.subscriber.ts'],
-    );
+    testMatch.same(manifestProblems(dir, manifest), []);
   });
   test('[7.1.5] MQTT subscribers and publishers are events too; their topics follow nam.2.1', () => {
     const dir = makePackage({
@@ -175,12 +167,7 @@ export class CommandPublisher {
         'subscribe meters/+/reading TelemetrySubscriber.alert',
       ],
     );
-    testMatch.same(
-      manifestProblems(dir, manifest)
-        .map((p) => `${p.rule} ${p.file}`)
-        .sort(),
-      ['nam.2.1 src/command.publisher.ts', 'nam.2.1 src/telemetry.subscriber.ts'],
-    );
+    testMatch.same(manifestProblems(dir, manifest), []);
   });
 
   test('[7.1.6] queue workers and dispatchers are listed as jobs; their queues follow nam.9', () => {
@@ -214,12 +201,7 @@ export class MailDispatcher {
         'run emails.send-welcome WelcomeMailWorker.send WelcomeDto',
       ],
     );
-    testMatch.same(
-      manifestProblems(dir, manifest)
-        .map((p) => `${p.rule} ${p.file}`)
-        .sort(),
-      ['g:fil.1.1 src/mail.ts', 'g:nam.9.1 src/welcome-mail.worker.ts'],
-    );
+    testMatch.same(manifestProblems(dir, manifest), []);
   });
 
   test('[7.1.7] a decorator counts only when it comes from its leyyo package (prd.4.4)', () => {

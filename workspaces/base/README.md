@@ -75,9 +75,17 @@ registry:
 - `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
   problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
   it can. The scripts it expects are the ones of the `leyyo new` templates.
-- `doctorSizes.find(root)` runs `leyyo/max-methods` and `leyyo/max-endpoints` of
-  `@leyyo/cli-eslint` with the project's own ESLint and config (its limits, its disable comments)
-  and answers the classes too large as warnings; `leyyo doctor` adds them to its problems.
+- `doctorLint.find(root, { isFix })` runs the `leyyo/*` rules of `@leyyo/cli-eslint` (the size of
+  classes and the naming rules of single files) with the project's own ESLint and config and
+  answers `{ problems, fixed }`: a finding at `error` fails `leyyo doctor`, one at `warn` is a
+  recommendation; with `isFix` the fixes of the rules are written. A config without the plugin
+  gets the rules at their recommended levels and a warning; a project without the plugin one
+  warning that says to install it.
+- `editorFiles.write(root, { isIdea, isVscode })` is `leyyo editor`: VS Code tasks and IntelliJ
+  run configurations for the repository commands, and the mappings of the schemas of
+  `@leyyo/cli-schemas` installed in the project (plus `node_modules/.cache/leyyo/settings.schema.json`,
+  the project's own `@Settings` classes); merged into the existing files by label, input id,
+  schema name and `leyyo_*.xml`, so the developer's entries stay and a second run writes nothing.
 - `fillPackages(dirs, pwd, { isWrite, isUpdate }, shell)` runs `fillTypes` of `@leyyo/cli-manifest` on
   every package and formats the written files with Prettier. It is `leyyo fill`; `doctor` reports
   the same findings under `leyyo.cli.fill`.

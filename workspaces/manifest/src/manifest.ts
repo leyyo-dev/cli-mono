@@ -210,8 +210,6 @@ export interface Manifest {
   readonly classes: Readonly<Record<string, number>>;
   /** The decorators used on the classes and members of the package; missing in older manifests. */
   readonly usages?: readonly ManifestUsage[];
-  /** `import()` calls in lifecycle hooks that are neither awaited, returned nor deferred. */
-  readonly hookImports?: readonly ManifestHookImport[];
   /**
    * The relations between rules the package declares (`covers`, `coveredBy`, `sameAs` of its rule
    * specs, `ruleRelations.cover` / `equate` calls), for the warnings on what is said twice.
@@ -228,11 +226,3 @@ export type ManifestRuleRelation =
       readonly options?: Readonly<Record<string, string>>;
     }
   | { readonly kind: 'equate'; readonly rule: string; readonly other: string };
-
-/** An `import()` a lifecycle hook starts without waiting for it (`lifecycle.defer`). */
-export interface ManifestHookImport {
-  readonly class: string;
-  readonly member: string;
-  readonly file: string;
-  readonly line: number;
-}

@@ -91,6 +91,14 @@ export const HANDLER_KINDS: Readonly<Record<string, string>> = {
   GrpcMethod: 'grpc',
 };
 
+/** The method decorators of the lifecycle hooks of a service. */
+export const HOOK_DECORATORS: readonly string[] = [
+  'OnBootstrap',
+  'OnReady',
+  'OnDrain',
+  'OnShutdown',
+];
+
 /** The method decorators of a GraphQL resolver, by the kind of field they give. */
 export const OPERATIONS: Readonly<Record<string, string>> = {
   GraphqlQuery: 'query',
