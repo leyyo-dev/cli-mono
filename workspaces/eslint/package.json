@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-eslint",
-  "version": "2.0.21",
+  "version": "2.0.24",
   "description": "ESLint plugin of the Leyyo rules (leyyo/max-methods, leyyo/max-endpoints and a recommended config of size limits), on the class roles of @leyyo/cli-manifest; the same findings in the editor, in leyyo doctor and in CI",
   "keywords": [
     "leyyo",

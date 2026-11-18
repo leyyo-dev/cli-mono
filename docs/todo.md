@@ -124,3 +124,24 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
   addresses given to each other (the URL of one service in the `.env` of those that call it) and
   their logs merged in one terminal, each line with its service. v1 runs one service (design in
   `docs/design.md`).
+
+## GraphQL migration and schema-first (user, 2026-11-18)
+
+- [23][hot] Convert `@nestjs/graphql` in `leyyo migrate nest` ([3]): `@Resolver`, `@Query`,
+  `@Mutation`, `@Subscription`, `@ResolveField`, `@Parent`, `@Args`, `@ObjectType`, `@InputType`,
+  `@Field(() => Int)`, `@InterfaceType`, `createUnionType`, `registerEnumType` and the federation
+  decorators of `@nestjs/graphql` to their Leyyo counterparts (leyyo/graphql-mono, its [7]), in the
+  same report and `TODO(leyyo-migrate)` marks; the converted schema is compared with the old one
+  (no field added, removed or retyped), so its clients do not break. [3] itself is `low`: this item
+  needs its base, or is built with it.
+- [24][hot] Generate Leyyo code from a GraphQL SDL (schema-first), like the `.proto` path of gRPC:
+  `leyyo generate graphql --from schema.graphql` writes the DTO classes, enums, unions and resolver
+  stubs, so an existing schema (an Apollo Server or another subgraph moving to Leyyo, or a contract
+  agreed first) stays exactly as it is.
+  - Custom scalars map to formats by a table (`DateTime`, `Email`, `URL`, ...); an unknown one is a
+    `TODO` with its name.
+  - SDL unions carry no discriminator: map them by `__typename` to the union model of the core.
+  - Federation directives (`@key`, `@external`, `@requires`, `@provides`, `@shareable`) map to the
+    decorators of leyyo/graphql-mono [7].
+  - Rules SDL cannot hold (lengths, patterns) are left to the developer, marked in the report.
+  - The schema of the generated code equals the source SDL; a test checks it.

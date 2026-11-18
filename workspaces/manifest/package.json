@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-manifest",
-  "version": "2.0.21",
+  "version": "2.0.24",
   "description": "The static manifest reader of a Leyyo package (ts-morph): its classes, definitions, errors, literals, config and routes, the listings, the build-time checks and the types of empty @Field()s",
   "keywords": [
     "leyyo",
@@ -34,6 +34,11 @@
       "@leyyo/cli-mono": "./src/roles.ts",
       "types": "./dist/roles.d.ts",
       "default": "./dist/roles.js"
+    },
+    "./names": {
+      "@leyyo/cli-mono": "./src/names.ts",
+      "types": "./dist/names.d.ts",
+      "default": "./dist/names.js"
     }
   },
   "files": [

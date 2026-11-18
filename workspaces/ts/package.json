@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-ts",
-  "version": "2.0.20",
+  "version": "2.0.24",
   "description": "TypeScript language service plugin: Leyyo completions, diagnostics and quick fixes in VS Code and IntelliJ, on the engine of @leyyo/cli",
   "keywords": [
     "leyyo",
