@@ -77,18 +77,28 @@ export function pickApp(
   return app;
 }
 
+/** What `leyyo start` was given. */
+export interface StartOptions {
+  /** The application when the project has several (a folder or package name). */
+  readonly workspace?: string;
+  /** Builds the application and runs its `start` script instead of `dev`. */
+  readonly isProd?: boolean;
+  /** Runs the SQL migrations at bootstrap: `SQL_MIGRATE_ON_START=true` (`--migrate`). */
+  readonly isMigrate?: boolean;
+  /** Runs the SQL seeds at bootstrap: `SQL_SEED_ON_START=true` (`--seed`). */
+  readonly isSeed?: boolean;
+}
+
 /**
  * Starts the application of a project: its `dev` script (watching the sources), or with
  * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
- * several (a folder or package name).
+ * several (a folder or package name). `isMigrate` and `isSeed` set `SQL_MIGRATE_ON_START` and
+ * `SQL_SEED_ON_START` to `true` in the environment of the application (`@leyyo/sql-migrate`),
+ * the same as setting them by hand.
  * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`,
  * `leyyo.cli.start.no-script`.
  */
-export function start(
-  shell: Shell,
-  root: string,
-  options: { readonly workspace?: string; readonly isProd?: boolean } = {},
-): string {
+export function start(shell: Shell, root: string, options: StartOptions = {}): string {
   const app = pickApp(root, options.workspace, 'start');
   const scripts = options.isProd === true ? ['build', 'start'] : ['dev'];
   const missing = scripts.filter((s) => app.json.scripts?.[s] === undefined);
@@ -104,13 +114,21 @@ export function start(
       },
     );
   }
+  const env =
+    options.isMigrate === true || options.isSeed === true
+      ? {
+          ...process.env,
+          ...(options.isMigrate === true ? { SQL_MIGRATE_ON_START: 'true' } : {}),
+          ...(options.isSeed === true ? { SQL_SEED_ON_START: 'true' } : {}),
+        }
+      : undefined;
   for (const script of scripts) {
     // The application runs until the developer stops it; only the build has a time limit.
     shell.run(
       'npm',
       ['run', script],
       app.dir,
-      undefined,
+      script === 'build' ? undefined : env,
       script === 'build' ? undefined : NO_TIMEOUT,
     );
   }

@@ -139,7 +139,7 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
   publish of `local/release.ts` (with the load check).
 - [19][mid] `workspaces/base/README.md` says `generate` has 28 kinds; the code registers 41.
 - [20][mid] `workspaces/runner/README.md` says `g test` writes `it.todo`; the code writes
-  `test.todo`. Its command table leaves out `leyyo run`.
+  `test.todo`.
 - [21][mid] [6] and [17] speak of `leyyo build`, which is not a command: builds run `npm run build`,
   ending with `leyyo-build manifest`. Name the command that copies the assets (a new `leyyo build`,
   or `leyyo-build`).

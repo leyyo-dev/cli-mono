@@ -191,7 +191,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `fill`, `gen`, `codemod`, `start`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `fill`, `gen`, `codemod`, `start`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -440,11 +440,13 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   start: {
     description:
-      'Starts the application of the project: its dev script (watching the sources); --prod builds and runs start [-w <workspace>]',
+      'Starts the application of the project: its dev script (watching the sources); --prod builds and runs start; --migrate and --seed run the SQL migrations and seeds at bootstrap (SQL_MIGRATE_ON_START=true, SQL_SEED_ON_START=true) [--prod] [--migrate] [--seed] [-w <workspace>]',
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
       const app = start(ctx.shell, ctx.root, {
         isProd: parsed.flags['prod'] === 'true',
+        isMigrate: parsed.flags['migrate'] === 'true',
+        isSeed: parsed.flags['seed'] === 'true',
         ...(workspace === undefined ? {} : { workspace }),
       });
       log.info('stopped', { app });
@@ -469,6 +471,14 @@ const ONE: Readonly<Record<string, Command>> = {
       log.info('task run', { app, task: task ?? 'list' });
     },
   },
+  migrate: sqlTask(
+    'sql.migrate',
+    'Runs the SQL migrations of the application, a shortcut of leyyo run sql.migrate: migrate [--<tech> [<connection>]] [--build] [-w <workspace>]; --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
+  ),
+  seed: sqlTask(
+    'sql.seed',
+    'Runs the SQL seeds of the application (of DEPLOY_ENV), a shortcut of leyyo run sql.seed: seed [--<tech> [<connection>]] [--build] [-w <workspace>]; --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
+  ),
   add: {
     description:
       'Adds a package: a peer and dev dependency of a component, a dependency of an app, with its missing @leyyo peers: add <name[@range]> [-w <workspace>] [--no-install]',
@@ -1211,6 +1221,31 @@ function versionFilesOf(root: string, workspace: string): string[] {
   });
 }
 
+/**
+ * A shortcut of `leyyo run <task>` (`leyyo migrate`, `leyyo seed`): everything after the command
+ * goes to the task unchanged (`--mysql reports`), except the flags of `leyyo run` itself
+ * (`--build`, `-w <workspace>`); the parser of the CLI never rejects the `--<tech>` flags.
+ */
+function sqlTask(task: string, description: string): Command {
+  return {
+    description,
+    run: (ctx, parsed) => {
+      const workspace = parsed.flags['workspace'];
+      const app = runTask(
+        ctx.shell,
+        ctx.root,
+        task,
+        taskArgsOf(parsed.args, parsed.command, parsed.command),
+        {
+          isBuild: parsed.flags['build'] === 'true',
+          ...(workspace === undefined ? {} : { workspace }),
+        },
+      );
+      log.info('task run', { app, task });
+    },
+  };
+}
+
 /** The part of a command line up to the task of `leyyo run` (all of it without a task). */
 function cliPartOf(args: readonly string[], command: string, task: string | undefined): string[] {
   const at = args.indexOf(command);
@@ -1221,10 +1256,13 @@ function cliPartOf(args: readonly string[], command: string, task: string | unde
 /**
  * The arguments of the task of `leyyo run`: everything after the task, as it was given (`--count
  * 5`, `-m x`, `--registry y` are the task's). Only the flags of `leyyo run` itself are taken out
- * (`--build`, `-w <workspace>`, `--workspace[=<workspace>]`); after `--` nothing is.
+ * (`--build`, `-w <workspace>`, `--workspace[=<workspace>]`); after `--` nothing is. A shortcut
+ * of `leyyo run` passes its own command as `task`.
  */
 function taskArgsOf(args: readonly string[], command: string, task: string | undefined): string[] {
-  const before = cliPartOf(args, command, task);
+  // A shortcut (`leyyo migrate`) is its own task: what follows the command is the task's.
+  const before =
+    task === command ? args.slice(0, args.indexOf(command)) : cliPartOf(args, command, task);
   if (task === undefined || before.length === args.length) {
     return [];
   }

@@ -236,6 +236,8 @@ export class RegistryShell implements Shell {
   readonly tasks: string[] = [];
   /** The timeout each run was given, by command line (`undefined`: the default). */
   readonly timeouts: Record<string, number | undefined> = {};
+  /** The `SQL_*_ON_START` variables of each run that set one (`api: npm run dev SQL_SEED_ON_START`). */
+  readonly sqlOnStart: string[] = [];
 
   constructor(
     private readonly _latest: Readonly<Record<string, string>> = {},
@@ -264,6 +266,10 @@ export class RegistryShell implements Shell {
     this.commands.push(line);
     if (env?.['LEYYO_TASK'] !== undefined) {
       this.tasks.push(`${env['LEYYO_TASK']} ${env['LEYYO_TASK_ARGS'] ?? ''}`);
+    }
+    const sql = ['SQL_MIGRATE_ON_START', 'SQL_SEED_ON_START'].filter((k) => env?.[k] === 'true');
+    if (sql.length > 0) {
+      this.sqlOnStart.push(`${path.basename(cwd)}: ${line} ${sql.join(' ')}`);
     }
     if (args[0] === 'install') {
       this._onInstall();

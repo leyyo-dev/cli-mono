@@ -78,8 +78,10 @@ registry:
 - `fillPackages(dirs, pwd, { isWrite, isUpdate }, shell)` runs `fillTypes` of `@leyyo/cli-manifest` on
   every package and formats the written files with Prettier. It is `leyyo fill`; `doctor` reports
   the same findings under `leyyo.cli.fill`.
-- `start(shell, root, { workspace, isProd })` runs the application's `dev` script (or `build`
-  and `start`); `addPackage(shell, pwd, spec, options)` adds a package with its `@leyyo` peers.
+- `start(shell, root, { workspace, isProd, isMigrate, isSeed })` runs the application's `dev`
+  script (or `build` and `start`); `isMigrate` / `isSeed` (`leyyo start --migrate` / `--seed`)
+  set `SQL_MIGRATE_ON_START=true` / `SQL_SEED_ON_START=true` in its environment
+  (`@leyyo/sql-migrate`), the same as setting them by hand; `addPackage(shell, pwd, spec, options)` adds a package with its `@leyyo` peers.
   They are `leyyo start` and `leyyo add`.
 - `runTask(shell, root, task, args, { workspace, isBuild })` runs a task of the application
   (`tasks` of `@leyyo/core`, e.g. `entity.schema`): its `start` script with `LEYYO_TASK` and
@@ -88,6 +90,10 @@ registry:
   flags after the task go to it as given (`leyyo run orders.import --count 5 -m note`), only
   `--build` and `-w` are the CLI's, and after `--` everything is the task's. The task, like the
   application of `leyyo start`, runs without a time limit; builds keep theirs.
+  `leyyo migrate` and `leyyo seed` are its shortcuts for `leyyo run sql.migrate` and
+  `leyyo run sql.seed` (`@leyyo/sql-migrate`), with the same `--build` and `-w`; what follows them
+  goes to the task unchanged: `leyyo migrate --mysql` runs the mysql connection `main`,
+  `leyyo migrate --mysql reports` the one named `reports`, `leyyo migrate` every connection.
 
 ## Manifest
 

@@ -95,6 +95,31 @@ describe('[8.1] start', () => {
       'npm run start': 0,
     });
   });
+
+  test('[8.1.4] --migrate and --seed start the app with SQL_MIGRATE_ON_START / SQL_SEED_ON_START, also with --prod', async () => {
+    const root = makeRepo({ api: { dev: 'tsx watch src/main.ts', build: 'tsc', start: 'node .' } });
+    const shell = new RegistryShell();
+    await cli.one(['start'], root, shell);
+    await cli.one(['start', '--migrate'], root, shell);
+    await cli.one(['start', '--seed', '-w', 'api'], root, shell);
+    await cli.one(['start', '--prod', '--migrate', '--seed'], root, shell);
+    start(shell, root, { isSeed: true });
+    testMatch.same(shell.runs, [
+      'api: npm run dev',
+      'api: npm run dev',
+      'api: npm run dev',
+      'api: npm run build',
+      'api: npm run start',
+      'api: npm run dev',
+    ]);
+    // The build never gets them; only the application that starts does.
+    testMatch.same(shell.sqlOnStart, [
+      'api: npm run dev SQL_MIGRATE_ON_START',
+      'api: npm run dev SQL_SEED_ON_START',
+      'api: npm run start SQL_MIGRATE_ON_START SQL_SEED_ON_START',
+      'api: npm run dev SQL_SEED_ON_START',
+    ]);
+  });
 });
 
 describe('[8.2] add', () => {
@@ -236,5 +261,45 @@ describe('[8.3] run', () => {
     // --help after the task is the task's; before it, the CLI's.
     await cli.one(['run', 'orders.import', '--help'], root, shell);
     assert.equal(shell.tasks.at(-1), 'orders.import ["--help"]');
+  });
+
+  test('[8.3.4] migrate runs the task sql.migrate with its --<tech> [connection] unchanged', async () => {
+    const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
+    fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
+    const shell = new RegistryShell();
+    await cli.one(['migrate'], root, shell);
+    await cli.one(['migrate', '--mysql'], root, shell);
+    await cli.one(['migrate', '--mysql', 'reports', '-w', 'api'], root, shell);
+    await cli.one(['migrate', '-w', 'api', '--postgres', 'main', '--build'], root, shell);
+    await cli.one(['run', 'sql.migrate', '--mysql', 'reports'], root, shell);
+    testMatch.same(shell.tasks, [
+      'sql.migrate []',
+      'sql.migrate ["--mysql"]',
+      'sql.migrate ["--mysql","reports"]',
+      'sql.migrate ["--postgres","main"]',
+      'sql.migrate ["--mysql","reports"]',
+    ]);
+    testMatch.same(shell.runs, [
+      'api: npm run start',
+      'api: npm run start',
+      'api: npm run start',
+      'api: npm run build',
+      'api: npm run start',
+      'api: npm run start',
+    ]);
+    testMatch.same(shell.timeouts, { 'npm run build': undefined, 'npm run start': 0 });
+  });
+
+  test('[8.3.5] seed runs the task sql.seed the same way; it fails like run', async () => {
+    const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
+    const shell = new RegistryShell();
+    await assert.rejects(
+      cli.one(['seed', '--mysql'], root, shell),
+      (e: DeveloperError) => e.params['$code'] === 'leyyo.cli.run.not-built',
+    );
+    fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
+    await cli.one(['seed'], root, shell);
+    await cli.one(['seed', '--mssql', 'reports', '-w', 'api'], root, shell);
+    testMatch.same(shell.tasks, ['sql.seed []', 'sql.seed ["--mssql","reports"]']);
   });
 });
