@@ -347,4 +347,105 @@ describe('[7.1] doctor', () => {
       ['leyyo.cli.eslint package.json'],
     );
   });
+
+  /** A static website as leyyo's own (`key.1.1`): Astro scripts, no tests, no leyyo sources. */
+  function site(): string {
+    const root = testKit.tempFolder({}).path;
+    write(path.join(root, 'package.json'), {
+      name: '@acme/site',
+      version: '0.1.0',
+      private: true,
+      keywords: ['typescript', 'x-site'],
+      license: 'ISC',
+      author: { name: 'x' },
+      type: 'module',
+      scripts: {
+        dev: 'astro dev',
+        build: 'astro build',
+        preview: 'astro preview',
+        format: 'prettier --check .',
+        'format:fix': 'prettier --write .',
+        check: 'npm run x:type && npm run format && npm run build',
+        fix: 'npm run format:fix',
+        clean: 'rimraf dist',
+        'x:type': 'astro check',
+        prepare: 'git config core.hooksPath .githooks || exit 0',
+      },
+    });
+    write(path.join(root, '.gitignore'), 'node_modules/\n.claude/\n.TODO.md\n/_backup/\n');
+    write(path.join(root, '.githooks/pre-commit'), '#!/bin/sh\nexec leyyo guard\n');
+    fs.chmodSync(path.join(root, '.githooks/pre-commit'), 0o755);
+    write(path.join(root, '.nvmrc'), '26\n');
+    write(path.join(root, 'README.md'), '<!-- banner:start -->\n<!-- banner:end -->\n');
+    write(path.join(root, 'src/pages/index.astro'), '<h1>Hi</h1>\n');
+    write(path.join(root, 'src/content.config.ts'), 'export const collections = {};\n');
+    return root;
+  }
+
+  test('[7.1.10] an x-site with its scripts is healthy without tests, ESLint or @leyyo/build', async () => {
+    const root = site();
+    testMatch.same(doctor(root), { problems: [], fixed: [] });
+    testMatch.same(await doctorLint.find(root), { problems: [], fixed: [] });
+    await cli.one(['doctor'], root, quiet);
+  });
+
+  test('[7.1.11] an x-site keeps its own scripts, is never published and never a workspace', () => {
+    const root = site();
+    const file = path.join(root, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const scripts = { ...(json['scripts'] as Record<string, string>) };
+    delete scripts['preview'];
+    write(file, {
+      ...json,
+      keywords: ['javascript', 'x-site'],
+      files: ['dist'],
+      scripts: {
+        ...scripts,
+        build: 'tsc -p tsconfig.build.json',
+        'x:banner': 'leyyo banner',
+        'publish:npm': 'npm publish',
+      },
+    });
+    testMatch.same(
+      doctor(root)
+        .problems.map((p) => `${p.rule} ${p.message}`)
+        .sort(),
+      [
+        'cli.3 script build is "tsc -p tsconfig.build.json"',
+        'cli.3 script preview is missing',
+        'cli.3.2 the script publish:npm does not exist in leyyo projects',
+        'cli.3.2 the script x:banner does not exist in leyyo projects',
+        'key.1.2 an x-site is never published, so it has no files',
+        'key.1.3 the language keyword of an x-site is typescript',
+      ].sort(),
+    );
+    doctor(root, { isFix: true });
+    const fixed = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    assert.equal(fixed['files'], undefined);
+    testMatch.same(
+      Object.keys(fixed['scripts'] as Record<string, string>).sort(),
+      [
+        'build',
+        'check',
+        'clean',
+        'dev',
+        'fix',
+        'format',
+        'format:fix',
+        'preview',
+        'prepare',
+        'x:type',
+      ].sort(),
+    );
+
+    const mono = healthy();
+    const base = path.join(mono, 'workspaces/base/package.json');
+    const child = JSON.parse(fs.readFileSync(base, 'utf8')) as Record<string, unknown>;
+    write(base, { ...child, keywords: ['typescript', 'x-site', 'x-mr-child'] });
+    assert.ok(
+      doctor(mono).problems.some(
+        (p) => p.rule === 'key.1.2' && p.file === 'workspaces/base/package.json',
+      ),
+    );
+  });
 });

@@ -39,7 +39,7 @@ const SETUP_RULE = 'leyyo.cli.eslint';
  * A project whose config does not load the plugin still gets the checks when the plugin is
  * installed (its `configs.recommended` levels, plus a warning to add it to `eslint.config`); a
  * project without the plugin gets one warning that says to install it. A project without ESLint
- * installed (no `node_modules` yet) gets nothing from here.
+ * installed (no `node_modules` yet) and a static website (`x-site`) get nothing from here.
  */
 export interface DoctorLint {
   /**
@@ -57,6 +57,9 @@ interface LoadedPlugin {
 
 class DoctorLintImpl implements DoctorLint {
   async find(root: string, options: { readonly isFix?: boolean } = {}): Promise<DoctorResult> {
+    if (this._isSite(root)) {
+      return { problems: [], fixed: [] };
+    }
     const Engine = await this._load<{ readonly ESLint?: typeof ESLint }>(root, 'eslint');
     if (Engine?.ESLint === undefined) {
       return { problems: [], fixed: [] };
@@ -196,6 +199,18 @@ class DoctorLintImpl implements DoctorLint {
       }
     }
     return undefined;
+  }
+
+  /** Whether the project is a static website (`x-site`, `key.1.1`): Astro sources, no leyyo code. */
+  private _isSite(root: string): boolean {
+    try {
+      const json = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+        keywords?: unknown;
+      };
+      return Array.isArray(json.keywords) && json.keywords.includes('x-site');
+    } catch {
+      return false;
+    }
   }
 
   /** The root and the workspaces of the project. */

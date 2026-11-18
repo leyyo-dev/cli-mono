@@ -54,6 +54,7 @@ const TYPES = [
   'x-nest-app',
   'x-ng-app',
   'x-monorepo',
+  'x-site',
 ];
 const LANGUAGES = ['typescript', 'javascript', 'angular', '.net', 'devops', 'other'];
 const COMPONENTS = ['x-be-component', 'x-nj-component', 'x-js-component'];
@@ -68,6 +69,21 @@ const FORBIDDEN = [
   'version:bump',
 ];
 const GITIGNORE = ['.claude/', '.TODO.md', '/_backup/', 'coverage/'];
+/** A static website of leyyo (`key.1.1`): built by Astro, no tests, so no `coverage/`. */
+const SITE = 'x-site';
+/** The scripts of an `x-site` (user, 2026-11-18). */
+const SITE_SCRIPTS: Record<string, string> = {
+  dev: 'astro dev',
+  build: 'astro build',
+  preview: 'astro preview',
+  format: 'prettier --check .',
+  'format:fix': 'prettier --write .',
+  check: 'npm run x:type && npm run format && npm run build',
+  fix: 'npm run format:fix',
+  clean: 'rimraf dist',
+  'x:type': 'astro check',
+  prepare: 'git config core.hooksPath .githooks || exit 0',
+};
 const PRE_COMMIT = '#!/bin/sh\nexec leyyo guard\n';
 
 function readJson(file: string): Json | undefined {
@@ -160,6 +176,27 @@ function checkPackage(
       j['keywords'] = ((j['keywords'] ?? []) as string[]).filter((k) => k !== 'x-mr-child');
     });
   }
+  if (type === SITE && (isMonorepo || keywords.includes('x-mr-child'))) {
+    found.push({
+      rule: 'key.1.2',
+      file,
+      message: 'an x-site is a single project, never a monorepo or a workspace of one',
+      isFixable: false,
+    });
+  }
+  if (type === SITE && !keywords.includes('typescript')) {
+    found.push({
+      rule: 'key.1.3',
+      file,
+      message: 'the language keyword of an x-site is typescript',
+      isFixable: false,
+    });
+  }
+  if (type === SITE && json['files'] !== undefined) {
+    change('key.1.2', 'an x-site is never published, so it has no files', (j) => {
+      delete j['files'];
+    });
+  }
   if (keywords.filter((k) => LANGUAGES.includes(k)).length !== 1) {
     found.push({
       rule: 'g:key.3.2.1',
@@ -241,7 +278,8 @@ function checkPackage(
       isFixable: false,
     });
   }
-  if (!isRoot || !isMonorepo) {
+  // An x-site has no leyyo sources: Astro pages and content, no manifest, no src/assets rule.
+  if ((!isRoot || !isMonorepo) && type !== SITE) {
     found.push(...checkSources(root, folder, json, type));
   }
   if (
@@ -402,11 +440,13 @@ function checkSources(
 }
 
 /** The checks of the root folder: `.gitignore`, the commit hook, `.nvmrc`, no `commands/`. */
-function checkRoot(root: string, json: Json | undefined): Finding[] {
+function checkRoot(root: string, json: Json | undefined, isSite: boolean): Finding[] {
   const found: Finding[] = [];
   const gitignore = path.join(root, '.gitignore');
   const lines = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8').split('\n') : [];
-  const missing = GITIGNORE.filter((entry) => !lines.some((l) => l.trim() === entry));
+  const missing = GITIGNORE.filter(
+    (entry) => !(isSite && entry === 'coverage/') && !lines.some((l) => l.trim() === entry),
+  );
   if (missing.length > 0) {
     found.push({
       rule: 'g:git.3.1',
@@ -541,18 +581,15 @@ export function doctor(root: string, options: { readonly isFix?: boolean } = {})
   const isMonorepo = workspaces.length > 0;
   const github = githubOf(json);
   const canonical = canonicalScripts();
+  // An x-site builds with Astro, not with tsc and leyyo-build (key.1.1).
+  const isSite = ((json?.['keywords'] ?? []) as string[]).includes(SITE);
+  const rootScripts = isSite ? SITE_SCRIPTS : isMonorepo ? canonical.root : canonical.workspace;
   const findings = [
-    ...checkRoot(root, json),
-    ...checkPackage(
-      root,
-      '',
-      isMonorepo,
-      github,
-      isMonorepo ? canonical.root : canonical.workspace,
-    ),
+    ...checkRoot(root, json, isSite),
+    ...checkPackage(root, '', isMonorepo, github, rootScripts),
     ...workspaces.flatMap((w) => checkPackage(root, w, true, github, canonical.workspace)),
   ];
-  if (json !== undefined) {
+  if (json !== undefined && !isSite) {
     findings.push(...checkBuildTool(root, json, workspaces));
   }
   const fixed: DoctorProblem[] = [];
