@@ -2,4 +2,10 @@
 import './guard.ts';
 
 export { runBuild, writeManifest } from './write.ts';
+export {
+  graphqlSchema,
+  SCHEMA_FILE,
+  type GraphqlSchema,
+  type GraphqlSchemaResult,
+} from './schema.ts';
 export { bundleAssets, type BundleAssets, type BundleAssetsResult } from './bundle-assets.ts';

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MANIFEST_FILE, readManifest, unfilledFields } from '@leyyo/cli-manifest';
 import { bundleAssets } from './bundle-assets.ts';
+import { graphqlSchema } from './schema.ts';
 
 /** Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`; answers the file. */
 export function writeManifest(dir: string): string {
@@ -16,6 +17,8 @@ export function writeManifest(dir: string): string {
  * package in `dir` (the current folder by default); it fails, writing nothing, while a `@Field()`
  * of the package is still empty (`leyyo fill`). `leyyo-build assets <out> [dir]` puts the assets of
  * the application in `dir` and of its packages next to a bundle in `<out>` (`bundleAssets`).
+ * `leyyo-build schema [dir]` writes the GraphQL SDL of the package in `dir` to
+ * `dist/schema.graphql` from its built entry (`graphqlSchema`); it fails when it cannot.
  * Answers the exit code.
  */
 export function runBuild(
@@ -31,8 +34,19 @@ export function runBuild(
     );
     return 0;
   }
+  if (command === 'schema') {
+    const result = graphqlSchema.write(path.resolve(cwd, first ?? '.'));
+    if (!result.isWritten) {
+      out.write(`schema not written: ${result.reason}\n`);
+      return 1;
+    }
+    out.write(`schema written: ${path.relative(cwd, result.file)}\n`);
+    return 0;
+  }
   if (command !== 'manifest') {
-    out.write('usage: leyyo-build manifest [dir] | leyyo-build assets <out> [dir]\n');
+    out.write(
+      'usage: leyyo-build manifest [dir] | leyyo-build assets <out> [dir] | leyyo-build schema [dir]\n',
+    );
     return command === undefined || command === 'help' ? 0 : 1;
   }
   const dir = first;

@@ -40,3 +40,35 @@ theirs) into a folder per package, `dist/bundle/assets/@leyyo/core/i18n/en.json`
 `packageAssets` of `@leyyo/core` reads, and the application's own `dist/assets` (with its merged
 `leyyo/types.json`) into `dist/bundle/assets`. `bundleAssets.copy(appDir, outDir)` does the same
 from code.
+
+## The GraphQL schema as a file
+
+A service with GraphQL resolvers (`@leyyo/graphql`) that is a subgraph of a federated graph is
+published to a schema registry from CI (`rover subgraph publish --schema`, Cosmo's `wgc`), which
+needs the SDL as a file without running the service. Such a package adds the step after
+`leyyo-build manifest` in its `build`:
+
+```bash
+... && leyyo-build manifest && leyyo-build schema
+```
+
+`leyyo-build schema [dir]` writes `dist/schema.graphql`: the output of `schemaBuilder` of
+`@leyyo/graphql` over every `@GraphqlResolver` class the package registers, the classes
+`graphqlEngine.create()` serves by default. It imports the package's built entry (`exports['.']`,
+else `main`, else `dist/index.js`) in a Node.js process of its own, which exits as soon as the file
+is written: importing must not start the service, so an application keeps its start in `main.ts`
+and registers its classes in `index.ts`, as `leyyo new` makes it. Timers started on import do not
+hold the step.
+
+- The step runs only where the `build` script names it; a package without GraphQL, or a library
+  of resolvers that is no subgraph, leaves it out.
+- `@leyyo/graphql` and `graphql` are the package's own, found from its folder: this package lists
+  `@leyyo/graphql` as an optional peer and never installs it.
+- A subgraph (`@leyyo/graphql-federation` in the package's reach) gets the SDL of
+  `graphqlFederation.sdl()`, with its federation directives (`@link`, `@key`, ...), what its
+  `_service { sdl }` answers and what `rover subgraph publish` needs.
+- It fails (exit 1, nothing written) when the package has no `@leyyo/graphql` in reach, is not
+  built, fails to load, or has no `@GraphqlQuery`.
+- An application that gives `graphqlEngine.create({ resolvers })` a part of its resolvers serves a
+  smaller schema than the file shows.
+- `graphqlSchema.write(dir)` does the same from code.

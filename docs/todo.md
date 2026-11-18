@@ -57,14 +57,30 @@
   `leyyo-build assets`): the types of libraries without records flattened into the record with a
   note.
 
-## Size limits in `@leyyo/cli-eslint` (user, 2026-11-15)
-
-## Bundles (user, 2026-11-15)
-
 ## Editor support (user, 2026-11-15)
 
-The workspaces `ts` (`@leyyo/cli-ts`), `eslint` (`@leyyo/cli-eslint`) and `schemas`
-(`@leyyo/cli-schemas`) exist, empty; how they share the engine is in `CONTRIBUTING.md`.
+`@leyyo/cli-ts`, `@leyyo/cli-eslint`, `@leyyo/cli-schemas` and `leyyo editor` are built
+(2026-11-18), with the editor entries of core, common-i18n, server, entity and grpc.
+
+- [25][mid] Try the editor support in a real VS Code and IntelliJ on a project prepared with
+  `leyyo editor`: the completions, warnings and fixes of `@leyyo/cli-ts` and the area entries,
+  the ESLint rules, the JSON schemas and the tasks / run configurations (only tested through a
+  tsserver started in a test so far); `typescript.tsserver.nodePath` when the editor's Node is
+  older than 26.
+- [26][mid] Add `@leyyo/cli-eslint` (its `configs.recommended`) and `@leyyo/cli-ts` to the Leyyo
+  repositories; none loads them yet, only the projects of `leyyo new`. Swap the
+  `// claude-ignore sty.3` marker of scheduler-mono (`workspaces/http/src/api.ts`, `SchedulerApi`)
+  for `// eslint-disable-next-line leyyo/max-endpoints -- ...` once it loads the plugin.
+- [27][mid] Clean up what the dry run of the new ESLint rules found (2026-11-18): 49 FQNs typed by
+  hand (`leyyo/prefer-fqn-of`; grpc-mono, playbook-mono), 14 `DeveloperError` keys that are not
+  literals (`leyyo/developer-error-key`; core's err.2.12 exceptions, entity, orm, sql and others),
+  2 warning keys in core and 3 config classes outside `src/config/` (sql-mono
+  `migrate/src/config.ts`, doc-mono `api-doc.config.ts`).
+- [28][mid] Rename the FQNs of leyyo/playbook-mono's `orders` from `leyyo.playbook.orders.*` to
+  `velo.orders.*` (y:prd.8.2), and fix the five `leyyo.fqn.name` findings of `@leyyo/cli-ts` in
+  `workspaces/orders/src/orders/orders.api.ts` (`@Fqn('leyyo.playbook.orders.Order')` on
+  `OrderDto` and four like it); update `docs/nestjs-comparison.md` of leyyo/common-mono, which
+  quotes them.
 
 ## From the notes (user, 2026-11-17)
 
