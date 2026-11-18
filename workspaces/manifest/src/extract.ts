@@ -13,6 +13,8 @@ import {
   Scope,
   SyntaxKind,
 } from 'ts-morph';
+import { classRoles, HANDLER_KINDS, OPERATIONS, VERBS } from './roles.ts';
+export { HANDLER_KINDS, VERBS } from './roles.ts';
 import type {
   Manifest,
   ManifestEntry,
@@ -28,103 +30,12 @@ import type {
   ManifestUsage,
 } from './manifest.ts';
 
-/**
- * The package each decorator of an area comes from (`prd.4.4`): a decorator of that name imported
- * from another package (a library with its own `@Listener`) is not counted. One imported from a
- * file of the project (a re-export) or defined in the package itself is taken as the area's.
- */
-const DECORATOR_PACKAGES: Readonly<Record<string, string>> = {
-  Listener: '@leyyo/broker',
-  Producer: '@leyyo/broker',
-  OnEvent: '@leyyo/broker',
-  Publish: '@leyyo/broker',
-  Worker: '@leyyo/queue',
-  Dispatcher: '@leyyo/queue',
-  OnJob: '@leyyo/queue',
-  Enqueue: '@leyyo/queue',
-  Subscriber: '@leyyo/pubsub',
-  Publisher: '@leyyo/pubsub',
-  OnChannel: '@leyyo/pubsub',
-  Emit: '@leyyo/pubsub',
-  MqttSubscriber: '@leyyo/mqtt',
-  MqttPublisher: '@leyyo/mqtt',
-  OnTopic: '@leyyo/mqtt',
-  PublishTopic: '@leyyo/mqtt',
-  WsController: '@leyyo/websocket',
-  OnMessage: '@leyyo/websocket',
-  OnConnect: '@leyyo/websocket',
-  OnDisconnect: '@leyyo/websocket',
-  Scheduler: '@leyyo/scheduler',
-  GrpcController: '@leyyo/grpc',
-  GrpcMethod: '@leyyo/grpc',
-  GraphqlResolver: '@leyyo/graphql',
-  Entity: '@leyyo/entity',
-};
-
 /** A name a file imports: its name in the module, and the module. */
 interface ImportedName {
   readonly name: string;
   readonly from: string;
 }
-
-/** The class decorators that give a class its stereotype. */
-const CLASS_KINDS: Readonly<Record<string, string>> = {
-  Injectable: 'service',
-  Controller: 'controller',
-  HttpApi: 'contract',
-  GraphqlResolver: 'resolver',
-  Listener: 'listener',
-  Producer: 'producer',
-  Subscriber: 'subscriber',
-  Publisher: 'publisher',
-  MqttSubscriber: 'mqtt-subscriber',
-  MqttPublisher: 'mqtt-publisher',
-  Worker: 'worker',
-  Dispatcher: 'dispatcher',
-  Scheduler: 'scheduler',
-  WsController: 'ws-controller',
-  GrpcController: 'grpc-controller',
-  Remote: 'remote',
-  ErrorDef: 'error',
-  Config: 'config',
-  Settings: 'settings',
-  Overrider: 'overrider',
-  Dto: 'dto',
-  // `@Infer` implies the `dto` stereotype; its fields come from `types.json` (`leyyo gen`).
-  Infer: 'dto',
-  Entity: 'entity',
-};
-/** The route decorators and the HTTP method each stands for. */
-export const VERBS: Readonly<Record<string, string>> = {
-  Get: 'GET',
-  Post: 'POST',
-  Put: 'PUT',
-  Patch: 'PATCH',
-  Delete: 'DELETE',
-};
 const HOOKS = ['OnBootstrap', 'OnReady', 'OnDrain', 'OnShutdown'];
-/** The method decorators of the transport hosts, by the kind of handler they make. */
-export const HANDLER_KINDS: Readonly<Record<string, string>> = {
-  OnEvent: 'event',
-  Publish: 'publish',
-  OnChannel: 'channel',
-  Emit: 'emit',
-  OnTopic: 'topic',
-  PublishTopic: 'publish-topic',
-  OnJob: 'job',
-  Enqueue: 'enqueue',
-  OnMessage: 'message',
-  OnConnect: 'connect',
-  OnDisconnect: 'disconnect',
-  GrpcMethod: 'grpc',
-};
-
-/** The method decorators of a GraphQL resolver, by the kind of field they give. */
-const OPERATIONS: Readonly<Record<string, string>> = {
-  GraphqlQuery: 'query',
-  GraphqlMutation: 'mutation',
-  GraphqlField: 'field',
-};
 /** Definers whose first argument is an object with an `fqn`. */
 const SPEC_DEFINERS: Readonly<Record<string, string>> = {
   defineValidator: 'validator',
@@ -491,12 +402,10 @@ class Extractor {
    * one the package defines itself count.
    */
   private _isOwn(file: SourceFile, decorator: string): boolean {
-    const own = DECORATOR_PACKAGES[this._nameOf(file, decorator)];
-    if (own === undefined) {
-      return true;
-    }
-    const from = this._importsOf(file).get(decorator)?.from;
-    return from === undefined || from.startsWith('.') || from === own;
+    return classRoles.isOwn(
+      this._nameOf(file, decorator),
+      this._importsOf(file).get(decorator)?.from,
+    );
   }
 
   /** The name a decorator has in its module: `BrokerListener` of `Listener as BrokerListener`. */
@@ -606,43 +515,17 @@ class Extractor {
     if (name === undefined) {
       return;
     }
-    const decorators = cls.getDecorators().filter((d) => this._isOwn(file, d.getName()));
-    const kinds = decorators
-      .map((d) => CLASS_KINDS[this._nameOf(file, d.getName())])
-      .filter((k) => k !== undefined);
+    const decorators = cls
+      .getDecorators()
+      .filter((d) => this._isOwn(file, d.getName()))
+      .map((d) => this._nameOf(file, d.getName()));
     const hasFields = cls.getProperties().some((p) => p.getDecorator('Field') !== undefined);
     const parent = cls.getExtends()?.getText();
     const isProvider =
       !cls.isAbstract() && name.endsWith('Provider') && cls.getStaticMethod('create') !== undefined;
-    // `config` and `settings` win over `dto`, a host (controller, remote) over `service`.
-    // A host (`defineHost`) is injectable, but its stereotype is `host`, not `service`.
-    const isHost = name.endsWith('Host') && kinds.includes('service');
-    const kind = isHost
-      ? 'host'
-      : ([
-          'error',
-          'entity',
-          'config',
-          'settings',
-          'contract',
-          'controller',
-          'resolver',
-          'listener',
-          'producer',
-          'subscriber',
-          'publisher',
-          'mqtt-subscriber',
-          'mqtt-publisher',
-          'worker',
-          'dispatcher',
-          'scheduler',
-          'ws-controller',
-          'grpc-controller',
-          'remote',
-          'overrider',
-        ].find((k) => kinds.includes(k)) ??
-        kinds[0] ??
-        (hasFields ? 'dto' : isProvider ? 'provider' : undefined));
+    const kind =
+      classRoles.kindOf(decorators, name) ??
+      (hasFields ? 'dto' : isProvider ? 'provider' : undefined);
     if (kind === undefined) {
       return;
     }
@@ -762,12 +645,14 @@ class Extractor {
         );
         const methods = cls
           .getMethods()
-          .filter(
-            (m) =>
-              !m.isStatic() && m.getScope() !== Scope.Private && m.getScope() !== Scope.Protected,
+          .filter((m) =>
+            classRoles.isPublic({
+              name: m.getName(),
+              isStatic: m.isStatic(),
+              isHidden: m.getScope() === Scope.Private || m.getScope() === Scope.Protected,
+            }),
           )
-          .map((m) => m.getName())
-          .filter((n) => !n.startsWith('_') && !n.startsWith('$') && !n.startsWith('#'));
+          .map((m) => m.getName());
         entry = { ...entry, hooks, methods: [...new Set(methods)] };
         break;
       }

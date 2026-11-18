@@ -75,6 +75,9 @@ registry:
 - `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
   problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
   it can. The scripts it expects are the ones of the `leyyo new` templates.
+- `doctorSizes.find(root)` runs `leyyo/max-methods` and `leyyo/max-endpoints` of
+  `@leyyo/cli-eslint` with the project's own ESLint and config (its limits, its disable comments)
+  and answers the classes too large as warnings; `leyyo doctor` adds them to its problems.
 - `fillPackages(dirs, pwd, { isWrite, isUpdate }, shell)` runs `fillTypes` of `@leyyo/cli-manifest` on
   every package and formats the written files with Prettier. It is `leyyo fill`; `doctor` reports
   the same findings under `leyyo.cli.fill`.

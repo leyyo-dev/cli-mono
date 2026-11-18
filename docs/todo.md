@@ -59,33 +59,6 @@
 
 ## Size limits in `@leyyo/cli-eslint` (user, 2026-11-15)
 
-- [5][mid] Give `@leyyo/cli-eslint` (empty today) the size limits with these defaults, all `warn`;
-  a developer changes them in the project's `eslint.config.mjs`, never in another file:
-  | Rule                                                                     | Default | ESLint | Sonar / PMD                    |
-  | ------------------------------------------------------------------------ | ------- | ------ | ------------------------------ |
-  | `leyyo/max-methods` (public methods of a service, no getters or setters) | 10      | none   | PMD 10, Sonar 35 (all methods) |
-  | `leyyo/max-endpoints` (endpoints of a class that holds them)             | 10      | none   |                                |
-  | `max-params`                                                             | 4       | 3      | Sonar 7                        |
-  | `max-lines-per-function` (no blank lines, no comments)                   | 60      | 50     | off                            |
-  | `complexity`                                                             | 15      | 20     | cognitive complexity 15        |
-  | `max-depth`                                                              | 4       | 4      | 4                              |
-  | `max-lines` per file (no blank lines, no comments)                       | 400     | 300    | 1,000                          |
-  | `max-nested-callbacks`                                                   | 3       | 10     |                                |
-  - Off in test files (`*.test.ts`, `*.spec.ts`): `max-lines-per-function`, `max-lines`,
-    `max-nested-callbacks`.
-  - `complexity` is ESLint's own; `eslint-plugin-sonarjs` is not added (user, 2026-11-15).
-  - Left out: `max-statements` (noisy, seldom used), `max-classes-per-file` (the global `fil.1.4`
-    lets small helper classes stay in the file).
-  - Only public methods are counted, since the style rules (`sty.2.4.9`) put helpers into private
-    methods; counting them would push helpers out of the class.
-  - These two take over the size check of the leyyo `sty.3` that the core runs at startup today
-    (`lifecycle/size-check.ts`, fixed at 10, silenced by `// claude-ignore sty.3`); the core's
-    check is removed (leyyo/common-mono [63]). One check, in the editor, in `leyyo doctor` and in
-    CI, its limit in the ESLint config; silenced with ESLint's own disable comment and a reason. `leyyo doctor`
-    has the same check already (`checks.ts` of `@leyyo/cli-manifest`, fixed at 10, reading
-    `claude-ignore` markers); the ESLint rules are built on it, and it takes the limit from the
-    ESLint config instead of its constants.
-
 ## Bundles (user, 2026-11-15)
 
 ## Editor support (user, 2026-11-15)

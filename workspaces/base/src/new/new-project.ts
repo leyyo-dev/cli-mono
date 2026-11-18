@@ -45,6 +45,8 @@ const GITHUB = /^(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 const FALLBACK_CORE = '^4.1.44';
 /** Used when the registry cannot be asked for the latest `@leyyo/build`. */
 const FALLBACK_BUILD = '^4.1.14';
+/** The range of `@leyyo/cli-eslint` when the registry cannot be asked: the first with its rules. */
+const FALLBACK_ESLINT = '^2.0.21';
 const TEMPLATES = fileURLToPath(new URL('../assets/templates/mono', import.meta.url));
 
 /** The path a template is written to: `dot-gitignore.tpl` → `.gitignore`. */
@@ -176,6 +178,7 @@ export function newProject(
   const latest =
     options.core === undefined ? ask(shell, 'npm', ['view', '@leyyo/core', 'version'], parent) : '';
   const latestBuild = ask(shell, 'npm', ['view', '@leyyo/build', 'version'], parent);
+  const latestEslint = ask(shell, 'npm', ['view', '@leyyo/cli-eslint', 'version'], parent);
   const values: Readonly<Record<string, string>> = {
     __SCOPE__: scope,
     __NAME__: base,
@@ -185,6 +188,7 @@ export function newProject(
     __FQN__: fqn,
     __CORE__: options.core ?? (/^\d+\.\d+\.\d+/.test(latest) ? `^${latest}` : FALLBACK_CORE),
     __BUILD__: /^\d+\.\d+\.\d+/.test(latestBuild) ? `^${latestBuild}` : FALLBACK_BUILD,
+    __ESLINT__: /^\d+\.\d+\.\d+/.test(latestEslint) ? `^${latestEslint}` : FALLBACK_ESLINT,
   };
   const files: string[] = [];
   for (const relative of fs.readdirSync(TEMPLATES, { recursive: true, encoding: 'utf8' }).sort()) {

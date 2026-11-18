@@ -61,6 +61,10 @@ and enums), `config`, `routes`, `services`, ... `all`);
 the stereotype of their class (`g:fil.1.1`) and config sections outside `src/config` (`env.3.1`);
 `leyyo doctor` reports them.
 
+`@leyyo/cli-manifest/roles` (`classRoles`, without ts-morph) tells the stereotype of a class from
+its decorators, the endpoint decorators of each kind and the public methods of a service; the
+manifest reader and the ESLint rules of `@leyyo/cli-eslint` share it.
+
 `leyyo-build manifest [dir]` (the bin of `@leyyo/build`) writes `dist/leyyo.manifest.json` at the
 end of every package's `build` (`cli.3.5`), so the manifest ships with the package.
 It also carries the project group of the package (`project`, from `readProject` of

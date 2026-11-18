@@ -1,9 +1,12 @@
 {
   "name": "@leyyo/cli-eslint",
-  "version": "2.0.20",
-  "description": "ESLint plugin of the Leyyo rules, on the checks of @leyyo/cli; the same findings in the editor, in leyyo doctor and in CI",
+  "version": "2.0.21",
+  "description": "ESLint plugin of the Leyyo rules (leyyo/max-methods, leyyo/max-endpoints and a recommended config of size limits), on the class roles of @leyyo/cli-manifest; the same findings in the editor, in leyyo doctor and in CI",
   "keywords": [
     "leyyo",
+    "eslint",
+    "eslint-plugin",
+    "eslintplugin",
     "typescript",
     "x-be-component",
     "x-mr-child"
@@ -52,9 +55,18 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.0"
+    "@leyyo/cli-manifest": "^2.0.0",
+    "@leyyo/core": "^2.0.0",
+    "eslint": "^9.0.0 || ^10.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.0"
+    "@leyyo/cli-manifest": "*",
+    "@leyyo/core": "^2.0.0",
+    "@typescript-eslint/parser": "^8.72.0",
+    "eslint": "^10.13.0",
+    "vitest": "^5.0.5"
+  },
+  "dependencies": {
+    "@typescript-eslint/types": "^8.72.0"
   }
 }

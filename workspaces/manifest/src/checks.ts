@@ -9,8 +9,6 @@ export interface ManifestProblem {
   /** The file, relative to the package. */
   readonly file: string;
   readonly message: string;
-  /** A recommendation (`sty.3`): reported, never failing the command. */
-  readonly isWarning?: true;
 }
 
 /** The dotted suffix of the file of each stereotype that has one (`service` → `*.service.ts`). */
@@ -255,108 +253,10 @@ function checkTopics(manifest: Manifest): ManifestProblem[] {
   );
 }
 
-/** The most endpoints of a class that holds them (`sty.3.1`). */
-const MAX_ENDPOINTS = 10;
-/** The most public methods of a service (`sty.3.2`). */
-const MAX_METHODS = 10;
-/** The scopes of a `claude-ignore` marker that cover the size rules. */
-const SIZE_SCOPES = new Set(['style', 'sty', 'sty.3', 'sty.3.1', 'sty.3.2']);
-
-/** Whether the scope list of a marker (`naming, sty.3 -- reason`) covers the size rules. */
-function coversSize(rest: string): boolean {
-  const scopes = (rest.split('--')[0] ?? '').split(/[,\s]+/).filter((s) => s !== '');
-  return scopes.length === 0 || scopes.some((s) => SIZE_SCOPES.has(s));
-}
-
-/**
- * Whether a `claude-ignore` marker covers the class at `line` (1-based): one above the class or
- * its decorators with no blank line between, a region around it, or the whole file.
- */
-function isSizeIgnored(lines: readonly string[], line: number): boolean {
-  const index = line - 1;
-  let isInRegion = false;
-  for (const [at, text] of lines.entries()) {
-    const marker = /claude-ignore(-file|-start|-end)?\b(.*)/.exec(text);
-    if (marker === null) {
-      continue;
-    }
-    const [, form, rest = ''] = marker;
-    if (form === '-end') {
-      if (at < index) {
-        isInRegion = false;
-      }
-      continue;
-    }
-    if (!coversSize(rest)) {
-      continue;
-    }
-    if (form === '-file') {
-      return true;
-    }
-    if (form === '-start' && at < index) {
-      isInRegion = true;
-    }
-    if (
-      form === undefined &&
-      at < index &&
-      lines.slice(at + 1, index).every((l) => l.trim() !== '')
-    ) {
-      return true;
-    }
-  }
-  return isInRegion;
-}
-
-/** The line of `class Name` in the lines of its file, 1-based; the entry's line without one. */
-function classLineOf(lines: readonly string[], entry: ManifestEntry): number {
-  const declaration = new RegExp(`\\bclass\\s+${entry.name}\\b`);
-  const index = lines.findIndex((l) => declaration.test(l));
-  return index < 0 ? entry.line : index + 1;
-}
-
-/**
- * Classes too large (`sty.3`), as warnings: more than 10 endpoints in a class that holds them,
- * more than 10 public methods in a service. A class with `// claude-ignore sty.3 -- reason`
- * above it is left out; the startup of `@leyyo/core` warns the same way.
- */
-function checkSizes(dir: string, manifest: Manifest): ManifestProblem[] {
-  const problems: ManifestProblem[] = [];
-  for (const entry of manifest.entries) {
-    const endpoints = new Set(
-      [...(entry.routes ?? []), ...(entry.handlers ?? []), ...(entry.operations ?? [])].map(
-        (e) => e.member,
-      ),
-    ).size;
-    const methods = entry.kind === 'service' ? (entry.methods ?? []).length : 0;
-    const isWide = endpoints > MAX_ENDPOINTS;
-    if (!isWide && methods <= MAX_METHODS) {
-      continue;
-    }
-    let lines: string[] = [];
-    try {
-      lines = fs.readFileSync(path.join(dir, entry.file), 'utf8').split('\n');
-    } catch {
-      // Without the file nothing can excuse it.
-    }
-    const line = classLineOf(lines, entry);
-    if (isSizeIgnored(lines, line)) {
-      continue;
-    }
-    problems.push({
-      rule: isWide ? 'sty.3.1' : 'sty.3.2',
-      file: `${entry.file}:${String(line)}`,
-      message: isWide
-        ? `${entry.name} has ${String(endpoints)} endpoints, more than ${String(MAX_ENDPOINTS)}; move some into a child class`
-        : `${entry.name} has ${String(methods)} public methods, more than ${String(MAX_METHODS)}; split it into smaller classes`,
-      isWarning: true,
-    });
-  }
-  return problems;
-}
-
 /**
  * The problems a manifest shows: missing texts, file names that do not fit the stereotype,
- * imports of hooks nothing waits for, and classes too large (warnings).
+ * imports of hooks nothing waits for, topic names. The size of classes is checked by
+ * `leyyo/max-methods` and `leyyo/max-endpoints` of `@leyyo/cli-eslint`.
  */
 export function manifestProblems(dir: string, manifest: Manifest): ManifestProblem[] {
   return [
@@ -365,6 +265,5 @@ export function manifestProblems(dir: string, manifest: Manifest): ManifestProbl
     ...checkHookImports(manifest),
     ...checkTopics(manifest),
     ...checkMqttTopics(manifest),
-    ...checkSizes(dir, manifest),
   ];
 }

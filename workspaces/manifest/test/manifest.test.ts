@@ -361,30 +361,6 @@ describe('[1.3] checks', () => {
       ].sort(),
     );
   });
-
-  test('[1.3.2] classes too large are warnings; claude-ignore sty.3 excuses one', () => {
-    const dir = makePackage({
-      'wide.controller.ts':
-        "import { Get } from '@leyyo/common-http';\nimport { Controller } from '@leyyo/server';\n\n@Controller()\nexport class WideController {\n  @Get('/1') g1(): number { return 1; }\n  @Get('/2') g2(): number { return 2; }\n  @Get('/3') g3(): number { return 3; }\n  @Get('/4') g4(): number { return 4; }\n  @Get('/5') g5(): number { return 5; }\n  @Get('/6') g6(): number { return 6; }\n  @Get('/7') g7(): number { return 7; }\n  @Get('/8') g8(): number { return 8; }\n  @Get('/9') g9(): number { return 9; }\n  @Get('/10') g10(): number { return 10; }\n  @Get('/11') g11(): number { return 11; }\n}\n",
-      'wide.service.ts':
-        "import { Injectable } from '@leyyo/core';\n\n@Injectable()\nexport class WideService {\n  m1(): number { return 1; }\n  m2(): number { return 2; }\n  m3(): number { return 3; }\n  m4(): number { return 4; }\n  m5(): number { return 5; }\n  m6(): number { return 6; }\n  m7(): number { return 7; }\n  m8(): number { return 8; }\n  m9(): number { return 9; }\n  m10(): number { return 10; }\n  m11(): number { return 11; }\n  private _x(): number { return 0; }\n}\n",
-      'narrow.service.ts':
-        "import { Injectable } from '@leyyo/core';\n\n@Injectable()\nexport class NarrowService {\n  m1(): number { return 1; }\n  m2(): number { return 2; }\n  m3(): number { return 3; }\n  m4(): number { return 4; }\n  m5(): number { return 5; }\n  m6(): number { return 6; }\n  m7(): number { return 7; }\n  m8(): number { return 8; }\n  m9(): number { return 9; }\n  m10(): number { return 10; }\n  _y(): number { return 0; }\n  $testReset(): number { return 0; }\n  private z(): number { return 0; }\n}\n",
-      'excused.service.ts':
-        "import { Injectable } from '@leyyo/core';\n\n// claude-ignore sty.3 -- a facade\n@Injectable()\nexport class ExcusedService {\n  m1(): number { return 1; }\n  m2(): number { return 2; }\n  m3(): number { return 3; }\n  m4(): number { return 4; }\n  m5(): number { return 5; }\n  m6(): number { return 6; }\n  m7(): number { return 7; }\n  m8(): number { return 8; }\n  m9(): number { return 9; }\n  m10(): number { return 10; }\n  m11(): number { return 11; }\n}\n",
-    });
-    const sizes = manifestProblems(dir, readManifest(dir)).filter((p) =>
-      p.rule.startsWith('sty.3'),
-    );
-    testMatch.same(sizes.map((p) => `${p.rule} ${p.file} ${p.message}`).sort(), [
-      'sty.3.1 src/wide.controller.ts:5 WideController has 11 endpoints, more than 10; move some into a child class',
-      'sty.3.2 src/wide.service.ts:4 WideService has 11 public methods, more than 10; split it into smaller classes',
-    ]);
-    assert.equal(
-      sizes.every((p) => p.isWarning === true),
-      true,
-    );
-  });
 });
 
 describe('[1.4] project group', () => {

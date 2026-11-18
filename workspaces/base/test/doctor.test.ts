@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import { cli, doctor, newProject, type Shell } from '@leyyo/cli';
+import { cli, doctor, doctorSizes, newProject, type Shell } from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
@@ -245,5 +245,46 @@ describe('[7.1] doctor', () => {
     const after = doctor(root).problems.map((p) => p.rule);
     assert.ok(!after.includes('lit.1.1'));
     assert.ok(!after.includes('lit.1.5'));
+  });
+
+  test('[7.1.8] the size of classes comes from the project ESLint, its limits and disable comments', async () => {
+    const root = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: 'sizes', type: 'module' }),
+      'eslint.config.mjs': [
+        "import parser from '@typescript-eslint/parser';",
+        'const tooLarge = {',
+        '  create: (context) => ({',
+        '    ClassDeclaration: (node) => context.report({ node, message: `${node.id.name} is too large` }),',
+        '  }),',
+        '};',
+        'export default [',
+        '  {',
+        "    files: ['**/*.ts'],",
+        '    languageOptions: { parser },',
+        "    plugins: { leyyo: { rules: { 'max-methods': tooLarge } } },",
+        "    rules: { 'leyyo/max-methods': 'warn' },",
+        '  },',
+        '];',
+        '',
+      ].join('\n'),
+      'src/wide.ts': 'export class Wide {}\n',
+      'src/kept.ts':
+        '// eslint-disable-next-line leyyo/max-methods -- a facade\nexport class Kept {}\n',
+    }).path;
+    fs.symlinkSync(
+      path.resolve(import.meta.dirname, '../../../node_modules'),
+      path.join(root, 'node_modules'),
+    );
+    const problems = await doctorSizes.find(root);
+    testMatch.same(problems, [
+      {
+        rule: 'leyyo/max-methods',
+        file: 'src/wide.ts:1',
+        message: 'Wide is too large',
+        isFixable: false,
+        isWarning: true,
+      },
+    ]);
+    testMatch.same(await doctorSizes.find(healthy()), []);
   });
 });

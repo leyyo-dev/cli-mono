@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import leyyo from '@leyyo/cli-eslint';
 import vitest from '@vitest/eslint-plugin';
 import prettier from 'eslint-config-prettier';
 import jsdoc from 'eslint-plugin-jsdoc';
@@ -28,6 +29,9 @@ export default defineConfig(
       '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }],
     },
   },
+  // The size limits of Leyyo (leyyo/max-methods, leyyo/max-endpoints, max-params, complexity,
+  // ...), all warn; change a limit below this line, e.g. 'leyyo/max-methods': ['warn', { max: 12 }].
+  leyyo.configs.recommended,
   {
     // Public API documentation: every exported declaration of library and app sources needs JSDoc.
     files: ['workspaces/*/src/**/*.ts'],

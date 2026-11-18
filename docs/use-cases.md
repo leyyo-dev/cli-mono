@@ -258,8 +258,8 @@ leyyo doctor --fix
   duplicate FQNs across packages, decorators on the wrong target or repeated, a required class
   decorator missing, conflicting decorators, an unawaited `import()` in a lifecycle hook, topic
   and queue names, empty `@Field()`s.
-- Size warnings (more than 10 endpoints in a class, more than 10 public methods in a service)
-  that never fail the command.
+- Size warnings (`leyyo/max-endpoints`, `leyyo/max-methods` of `@leyyo/cli-eslint`, run by the
+  project's own ESLint with its limits and disable comments) that never fail the command.
 - A rule the team adopts is enforced in every repository by the next `leyyo-all doctor`.
 
 ## The static manifest and `leyyo list` (2026-11-06)
@@ -560,17 +560,41 @@ controller, `.env` keys). The workspaces exist; their sources are empty today.
 **What it brings.** The same findings in the editor, in `leyyo doctor` and in CI, since all three
 run the checks of the engine.
 
-## Size limits in ESLint (planned, todo [5])
+## Size limits in ESLint (2026-11-18)
 
-**Situation.** The doctor warns at more than 10 endpoints or public methods, with fixed limits.
+**Situation.** A service grows to thirty public methods, a controller to twenty endpoints; a
+review notices late, and the start of the application used to read every class's source file to
+warn about it, with limits nobody could change.
 
-**What Leyyo plans.** `@leyyo/cli-eslint` gets `leyyo/max-methods` and `leyyo/max-endpoints`
-next to ESLint's own `max-params`, `complexity`, `max-depth`, `max-lines` and friends, all `warn`,
-with limits set in the project's `eslint.config.mjs`. They replace the size check of the core at
-startup.
+**In NestJS.** Nothing of its own; `eslint-plugin-sonarjs` and PMD count methods of any class, not
+of a service or a controller.
 
-**What it brings.** One size check, in the editor, the doctor and CI, with limits a team can
-change in one place.
+**What Leyyo offers.** `@leyyo/cli-eslint` has `leyyo/max-methods` (public methods of a service:
+no accessors, static, private, protected, `_x` or `$test` methods) and `leyyo/max-endpoints`
+(endpoints of a controller, an `@HttpApi` contract, a listener, a resolver, a gRPC controller, ...;
+a method with several routes is one). Its `recommended` config turns them on with ESLint's own
+`max-params` (4), `max-lines-per-function` (60), `complexity` (15), `max-depth` (4), `max-lines`
+(400) and `max-nested-callbacks` (3), all `warn`, the length and nesting rules off in tests.
+The classes are recognized by the same roles as the static manifest (`@leyyo/cli-manifest/roles`).
+`leyyo doctor` runs the two rules with the project's ESLint, so the editor, the doctor and CI say
+the same; `leyyo new` writes the config.
+
+```ts
+import leyyo from '@leyyo/cli-eslint';
+
+export default defineConfig(
+  // ...
+  leyyo.configs.recommended,
+  { rules: { 'leyyo/max-methods': ['warn', { max: 12 }] } },
+);
+
+// eslint-disable-next-line leyyo/max-endpoints -- the remote contract of the panel, extended whole
+@HttpApi('/leyyo/scheduler')
+export class SchedulerApi { ... }
+```
+
+**What it brings.** One size check, in the editor, the doctor and CI, with limits a team changes in
+one place and exceptions written next to the class with their reason; nothing is read at start.
 
 ## Assets next to a bundle (2026-11-18)
 

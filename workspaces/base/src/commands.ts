@@ -19,6 +19,7 @@ import { Workspace } from './generate/workspace.ts';
 import { addPackage } from './local/add.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { doctor } from './local/doctor.ts';
+import { doctorSizes } from './local/doctor-sizes.ts';
 import { cacheTool } from './local/cache.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
@@ -670,9 +671,14 @@ const ONE: Readonly<Record<string, Command>> = {
   doctor: {
     description:
       'Checks the project against the mechanical rules (keywords, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard); --fix fixes what it can',
-    run: (ctx, parsed) => {
+    run: async (ctx, parsed) => {
       const isFix = parsed.flags['fix'] === 'true';
-      const result = doctor(ctx.root, { isFix });
+      const checked = doctor(ctx.root, { isFix });
+      // The size of classes comes from the project's ESLint (leyyo/max-methods, max-endpoints).
+      const result = {
+        ...checked,
+        problems: [...checked.problems, ...(await doctorSizes.find(ctx.root))],
+      };
       for (const problem of result.fixed) {
         log.info('fixed', { rule: problem.rule, file: problem.file, problem: problem.message });
       }
@@ -684,7 +690,7 @@ const ONE: Readonly<Record<string, Command>> = {
           ...(problem.isFixable ? { fix: 'leyyo doctor --fix' } : {}),
         });
       }
-      // Recommendations (`sty.3`) are reported above and never fail the command.
+      // Recommendations (the size of classes) are reported above and never fail the command.
       const failing = result.problems.filter((p) => p.isWarning !== true);
       if (failing.length > 0) {
         throw new DeveloperError(

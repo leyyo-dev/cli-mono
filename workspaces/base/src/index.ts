@@ -32,6 +32,7 @@ export {
   type UpdateOptions,
 } from './local/deps.ts';
 export { doctor, type DoctorProblem, type DoctorResult } from './local/doctor.ts';
+export { doctorSizes, type DoctorSizes } from './local/doctor-sizes.ts';
 export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './local/files.ts';
 export {
   changedVersionFiles,
