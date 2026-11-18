@@ -7,7 +7,7 @@ import { testMatch } from '@leyyo/core/testing';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import { cli, newProject, type Shell } from '@leyyo/cli';
+import { cli, defaultFqnPrefix, newProject, type Shell } from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
@@ -165,5 +165,11 @@ describe('[5.1] new', () => {
 
   test('[5.1.5] the temp folders of a test file are its own and go when it ends', () => {
     assert.match(path.basename(os.tmpdir()), /^leyyo-test-/);
+  });
+
+  test('[5.1.6] the FQN prefix of a package name, as leyyo new gives it', () => {
+    assert.equal(defaultFqnPrefix('@velo/orders'), 'velo.orders');
+    assert.equal(defaultFqnPrefix('@velo/bike-rental'), 'velo.bike-rental');
+    assert.equal(defaultFqnPrefix('orders'), 'leyyo.orders');
   });
 });

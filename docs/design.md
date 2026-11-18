@@ -101,3 +101,53 @@ Decided by the user on 2026-11-18 (todo [8]).
   replaced (by label, input id, schema name, `leyyo_*.xml`); a `.vscode` file with comments is left
   alone with a note rather than rewritten without them. The XML forms follow what IntelliJ writes;
   they were checked by tests, not yet in a running IntelliJ.
+
+## Editor support: `@leyyo/cli-ts` and `"leyyo": { "editor" }` (2026-11-18)
+
+The first step of the TypeScript plugin (todo [7], decided by the user on 2026-11-18).
+
+- **One contract for the plugin and the areas.** The FQN features are an `EditorEntry` like the
+  ones the areas bring: completions, diagnostics and quick fixes as plain objects (offsets,
+  messages, text edits), mapped to the language service's types by the plugin. An entry gets the
+  `typescript` of the running tsserver (`context.ts`), never one it imports, since `SyntaxKind`
+  numbers change between versions. Every diagnostic has the code 97000 and the source `leyyo`, the
+  rule id (`leyyo.fqn.name`, `<area>.<check>`) in the message; one code is enough because a fix is
+  asked by span and the entry finds its finding there again, and VS Code asks fixes only for the
+  codes of `getSupportedCodeFixes`, which the plugin extends with that one.
+- **`"leyyo": { "editor": { "entry" } }`.** Next to `"leyyo": { "cli" }` (`prd.4.2`): the plugin
+  reads the package.json of the dependencies of the tsconfig's package and of its monorepo root
+  without running them, and loads only the declared modules, with `require` (the language service
+  is synchronous), from the project's `node_modules`. The module exports `editor` or a default; a
+  module that fails, or an entry that throws, is logged in the tsserver log and left out.
+- **How tsserver loads a plugin.** It resolves the name with the Node 10 resolution (`main`, not
+  `exports`), `require`s it and calls the result only when it is a function (no `default` is read;
+  TypeScript 6.0, `Project.enableProxy`). So `@leyyo/cli-ts` has `"main": "./dist/index.js"` and
+  its index exports `init` as `'module.exports'`, which `require()` of an ES module returns. Checked
+  by a test that starts tsserver on a project with the plugin in its tsconfig (`--conditions` so
+  the workspaces load from their sources, a package in `node_modules` re-exporting `src/index.ts`).
+- **Pure functions over the language service's AST, the names shared.** The places where an FQN is
+  given (`FQN_CALLEES`) moved from `leyyo/prefer-fqn-of` into `@leyyo/cli-manifest/names`, with
+  `sourceNames.fqnRenamed`; the prefix is `sourceNames.fqnPrefixOf`, which the manifest reader and
+  `Workspace.fqnPrefix` of the engine now use too (three copies of the regular expression became
+  one). The todo asked to export `fqnPrefix` from `@leyyo/cli`; the light `names` module was taken
+  instead, because the plugin reads the prefix on every keystroke and `@leyyo/cli` (with
+  `@leyyo/http`, `@leyyo/i18n`, terser) is loaded only for the quick fix. The prefix comes from the
+  program's `src/fqn.ts` (what the editor holds, saved or not), else from the disk. The manifest
+  reader is not run in the editor: it builds a ts-morph project of its own, too slow per keystroke.
+- **What is checked.** The class name only where a class decorator gives the FQN: other
+  definitions name their FQN in several ways (`ReportUnit` of `reportUnit`, `OrderStatus` of
+  `OrderStatusItems`), so they get completions, never a warning. Twice: one definition per definer
+  call or `fqn:` option of a call; a use (`ctx.fail(FQN.of('X'))`, `[{ fqn }]` handed to a function,
+  `token`) and a `builtin` wrapper do not count, tests and declaration files neither. Run over the
+  284 packages of the leyyo repositories on 2026-11-18 it found five, all in
+  playbook-mono's `orders.api.ts` (`@Fqn('leyyo.playbook.orders.Order')` on `OrderDto`).
+- **"Add FQN" as edits.** The fix runs `generate(dir, 'fqn', prefix, { isDryRun: true })` and
+  hands the editor a new `src/fqn.ts`; it never writes from tsserver, so the developer sees it and
+  undoes it like any edit. The prefix is `defaultFqnPrefix` of `@leyyo/cli`, the one `leyyo new`
+  gives (`@velo/orders` → `velo.orders`). `@leyyo/cli` is an optional peer: without it the warning
+  stays and names the command. A types-only package (`"leyyo": { "fqn" }`) is not warned.
+- **`leyyo editor`.** With `@leyyo/cli-ts` installed it adds the plugin to `compilerOptions.plugins`
+  of `tsconfig.base.json` (inherited by the workspaces) or `tsconfig.json`, inserted into the text
+  because the tsconfigs have comments; a file with `plugins` of its own gets a note. VS Code gets
+  `typescript.tsdk` (it loads tsconfig plugins only with the project's TypeScript), never over the
+  developer's own; `typescript.tsserver.nodePath` is a machine path, so it is only documented.

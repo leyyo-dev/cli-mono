@@ -66,20 +66,6 @@
 The workspaces `ts` (`@leyyo/cli-ts`), `eslint` (`@leyyo/cli-eslint`) and `schemas`
 (`@leyyo/cli-schemas`) exist, empty; how they share the engine is in `CONTRIBUTING.md`.
 
-- [7][hot] Write the first step of `@leyyo/cli-ts`: inside `FQN.of('…')` and `@Fqn('…')` complete
-  the prefix of the package's `defineFqnScope` and the enclosing class name; warn when the last
-  segment is not the class name and when an FQN is used twice in the project; a quick fix "add
-  FQN" that runs `generate` of `@leyyo/cli`. Add `"leyyo": { "editor": { "entry": … } }` in
-  package.json, next to `"leyyo": { "cli" }` (`prd.4.2`), so an area package brings its own
-  completions, diagnostics and quick fixes and `@leyyo/cli-ts` loads them from the project's
-  `node_modules`; the CLI never depends on the areas.
-  - The forms to cover, as `leyyo g` writes them: `FQN.of('X')` (config, settings, enum, type,
-    rule, unit, error params), `@Fqn(FQN)` on a DTO, and `src/fqn.ts` with
-    `export const FQN = defineFqnScope('<prefix>')`. The prefix is read by `fqnPrefix` of
-    `workspaces/base/src/generate/workspace.ts`; export it from `@leyyo/cli` instead of copying.
-  - tsserver loads the plugin with `require`; it must hand back the plugin function (check whether
-    an ESM `export { init as 'module.exports' }` or a `default` is what TypeScript reads).
-  - The logic is pure functions over the AST, tested with a language service made in the test.
 - [9][hot] Bring the editor features of the other areas through `"leyyo": { "editor" }`, each
   built in its own monorepo: entity (field and action names, `@Field` against its validators),
   i18n (text keys, an error class without a text in `en.json` with a fix that adds it), HTTP (a

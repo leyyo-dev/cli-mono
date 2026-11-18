@@ -11,7 +11,12 @@ export {
   type GenerateResult,
 } from './generate/generate.ts';
 export type { GeneratedFile } from './generate/draft.ts';
-export { newProject, type NewProjectOptions, type NewProjectResult } from './new/new-project.ts';
+export {
+  defaultFqnPrefix,
+  newProject,
+  type NewProjectOptions,
+  type NewProjectResult,
+} from './new/new-project.ts';
 export { compareVersions, Project, type GitState, type PackageInfo } from './project.ts';
 export { CAPTURE_MAX_BYTES, nodeShell, NO_TIMEOUT, type Shell } from './shell.ts';
 export { addPackage, type AddedDependency, type AddOptions, type AddResult } from './local/add.ts';

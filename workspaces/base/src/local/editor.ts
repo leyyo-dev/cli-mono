@@ -9,6 +9,8 @@ import {
 
 /** The package of the JSON schemas, found in the project's own `node_modules`. */
 const SCHEMAS = '@leyyo/cli-schemas';
+/** The TypeScript language service plugin, found in the project's own `node_modules`. */
+const TS_PLUGIN = '@leyyo/cli-ts';
 /** The schema of the project's own settings that `leyyo editor` writes (never committed). */
 const SETTINGS_SCHEMA = 'node_modules/.cache/leyyo/settings.schema.json';
 /** The name of the settings schema in the catalog of `@leyyo/cli-schemas`. */
@@ -75,7 +77,9 @@ export interface EditorResult {
  * `cluster.yaml` (`json.schemas` and `yaml.schemas` of `.vscode/settings.json`,
  * `.idea/jsonSchemas.xml`); when the packages of the project have `@Settings` classes, a schema of
  * them is written to `node_modules/.cache/leyyo/settings.schema.json` and mapped instead of the
- * generic one.
+ * generic one. When `@leyyo/cli-ts` is installed, its plugin goes into `compilerOptions.plugins` of
+ * the root's `tsconfig.base.json` (which the workspaces extend) or `tsconfig.json`, and VS Code is
+ * pointed at the project's TypeScript (`typescript.tsdk`), which loads the plugins of a tsconfig.
  *
  * It merges into existing files and never drops the developer's own entries: only the entries it
  * owns (by label, by input id, by schema name, the files `leyyo_*.xml`) are replaced, so a second
@@ -100,15 +104,23 @@ class EditorFilesImpl implements EditorFiles {
     const written: string[] = [];
     const notes: string[] = [];
     const schemas = this._schemas(root, written, notes);
+    const hasPlugin = installedDir(root, TS_PLUGIN) !== undefined;
+    if (hasPlugin) {
+      this._tsPlugin(root, written, notes);
+    }
     if (isVscode) {
       this._vscodeTasks(root, written, notes);
       this._vscodeSchemas(root, schemas, written, notes);
+      if (hasPlugin) {
+        this._vscodeTsdk(root, written, notes);
+      }
     }
     if (isIdea) {
       this._ideaTasks(root, written);
       this._ideaSchemas(root, schemas, written, notes);
     }
-    return { written, notes };
+    // `.vscode/settings.json` takes the schemas and the TypeScript of the project in two steps.
+    return { written: [...new Set(written)], notes: [...new Set(notes)] };
   }
 
   /**
@@ -285,6 +297,57 @@ class EditorFilesImpl implements EditorFiles {
           schemas.filter((s) => s.format === 'yaml').map((s) => [`./${s.file}`, s.fileMatch]),
         ),
       },
+    };
+    written.push(...this._writeIfChanged(root, file, `${JSON.stringify(merged, null, 2)}\n`));
+  }
+
+  /**
+   * Adds `{ "name": "@leyyo/cli-ts" }` to `compilerOptions.plugins` of the root's
+   * `tsconfig.base.json` (the workspaces extend it, and `plugins` is inherited) or `tsconfig.json`.
+   * A tsconfig has comments, so the line is inserted into its text, never rewritten as JSON; a
+   * file with `plugins` of its own or without `compilerOptions` gets a note instead.
+   */
+  private _tsPlugin(root: string, written: string[], notes: string[]): void {
+    const file = ['tsconfig.base.json', 'tsconfig.json'].find((f) =>
+      fs.existsSync(path.join(root, f)),
+    );
+    if (file === undefined) {
+      notes.push(`no tsconfig.json; add the plugin ${TS_PLUGIN} to compilerOptions.plugins`);
+      return;
+    }
+    const text = fs.readFileSync(path.join(root, file), 'utf8');
+    if (text.includes(`"${TS_PLUGIN}"`)) {
+      return;
+    }
+    const options = /"compilerOptions"\s*:\s*\{[ \t]*\r?\n([ \t]*)/.exec(text);
+    if (options === null || /"plugins"\s*:/.test(text)) {
+      notes.push(`${file}: add { "name": "${TS_PLUGIN}" } to compilerOptions.plugins by hand`);
+      return;
+    }
+    const indent = options[1] ?? '    ';
+    const at = options.index + options[0].length;
+    const line = `"plugins": [{ "name": "${TS_PLUGIN}" }],\n${indent}`;
+    written.push(
+      ...this._writeIfChanged(root, file, `${text.slice(0, at)}${line}${text.slice(at)}`),
+    );
+  }
+
+  /**
+   * `.vscode/settings.json`: VS Code loads the plugins of a tsconfig only with the project's own
+   * TypeScript, so `typescript.tsdk` points to it and VS Code offers to switch to it. A `tsdk` the
+   * developer set stays.
+   */
+  private _vscodeTsdk(root: string, written: string[], notes: string[]): void {
+    const file = '.vscode/settings.json';
+    const json = this._readMergeable(root, file, notes);
+    if (json === undefined) {
+      return;
+    }
+    const merged = {
+      ...json,
+      'typescript.tsdk': json['typescript.tsdk'] ?? 'node_modules/typescript/lib',
+      'typescript.enablePromptUseWorkspaceTsdk':
+        json['typescript.enablePromptUseWorkspaceTsdk'] ?? true,
     };
     written.push(...this._writeIfChanged(root, file, `${JSON.stringify(merged, null, 2)}\n`));
   }

@@ -197,4 +197,45 @@ describe('[17.1] leyyo editor', () => {
     assert.equal(fs.existsSync(path.join(root, '.vscode')), false);
     assert.ok(fs.existsSync(path.join(root, '.idea/runConfigurations/leyyo_all_show.xml')));
   });
+
+  test('[17.1.5] the plugin of @leyyo/cli-ts in the tsconfig and the TypeScript of the project in VS Code', () => {
+    const base = [
+      '// Shared by every workspace.',
+      '{',
+      '  "compilerOptions": {',
+      '    // With nodenext, moduleResolution becomes nodenext as well.',
+      '    "module": "nodenext"',
+      '  }',
+      '}',
+      '',
+    ].join('\n');
+    const root = project({
+      'tsconfig.base.json': base,
+      'tsconfig.json': '{ "extends": "./tsconfig.base.json" }\n',
+      'node_modules/@leyyo/cli-ts/package.json': JSON.stringify({ name: '@leyyo/cli-ts' }),
+      '.vscode/settings.json': JSON.stringify({ 'typescript.tsdk': 'custom/lib' }),
+    });
+    const result = editorFiles.write(root, { isVscode: true });
+    assert.equal(
+      read(root, 'tsconfig.base.json'),
+      base.replace(
+        '"compilerOptions": {\n',
+        '"compilerOptions": {\n    "plugins": [{ "name": "@leyyo/cli-ts" }],\n',
+      ),
+    );
+    assert.equal(read(root, 'tsconfig.json'), '{ "extends": "./tsconfig.base.json" }\n');
+    const settings = json(root, '.vscode/settings.json');
+    assert.equal(settings['typescript.tsdk'], 'custom/lib');
+    assert.equal(settings['typescript.enablePromptUseWorkspaceTsdk'], true);
+    assert.equal(result.written.filter((f) => f === '.vscode/settings.json').length, 1);
+    testMatch.same(editorFiles.write(root, { isVscode: true }), { written: [], notes: [] });
+    // A tsconfig with plugins of its own is left to the developer.
+    const other = project({
+      'tsconfig.json': '{ "compilerOptions": {\n  "plugins": [] } }\n',
+      'node_modules/@leyyo/cli-ts/package.json': JSON.stringify({ name: '@leyyo/cli-ts' }),
+    });
+    const notes = editorFiles.write(other, { isIdea: true }).notes;
+    assert.ok(notes.some((n) => n.includes('tsconfig.json: add { "name": "@leyyo/cli-ts" }')));
+    assert.equal(fs.existsSync(path.join(other, '.vscode')), false);
+  });
 });

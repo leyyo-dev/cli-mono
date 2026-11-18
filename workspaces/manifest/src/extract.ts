@@ -11,6 +11,7 @@ import {
   type SourceFile,
   Scope,
 } from 'ts-morph';
+import { sourceNames } from './names.ts';
 import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from './roles.ts';
 export { HANDLER_KINDS, VERBS } from './roles.ts';
 import type {
@@ -49,7 +50,6 @@ const DEFAULT_TARGETS: Readonly<Record<string, readonly string[]>> = {
   defineHost: ['class'],
   defineEndpoint: ['method'],
 };
-const FQN_SCOPE = /defineFqnScope\(\s*['"]([^'"]+)['"]\s*\)/;
 
 /** Text without its quotes when it is a string literal; `undefined` otherwise. */
 function stringOf(node: Node | undefined): string | undefined {
@@ -1072,7 +1072,7 @@ class Extractor {
 function prefixOf(dir: string): string | undefined {
   const file = path.join(dir, 'src', 'fqn.ts');
   if (fs.existsSync(file)) {
-    return FQN_SCOPE.exec(fs.readFileSync(file, 'utf8'))?.[1];
+    return sourceNames.fqnPrefixOf(fs.readFileSync(file, 'utf8'));
   }
   // A types-only package has no core and no src/fqn.ts; its package.json names the prefix.
   const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {

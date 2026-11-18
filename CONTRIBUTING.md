@@ -28,7 +28,10 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   mechanical rules, also in CI) and `@leyyo/cli-schemas` (`workspaces/schemas`, JSON schemas of
   the texts, the settings and `cluster.yaml`). They hold no logic of their own: a quick fix runs
   `generate` of `@leyyo/cli` (the code of `leyyo g`), a diagnostic runs a check of the engine or
-  the manifest reader, which `leyyo doctor` runs too. The engine never depends on them. tsserver
+  the manifest reader, which `leyyo doctor` runs too, or walks the AST of the language service with
+  the names of `@leyyo/cli-manifest/names` (the plugin cannot run the ts-morph reader per
+  keystroke). The areas bring their editor features through `"leyyo": { "editor": { "entry" } }`
+  (`EditorEntry` of `@leyyo/cli-ts`). The engine never depends on them. tsserver
   loads a plugin with `require`; `require` of the ESM engine works on Node 26 (checked
   2026-11-15), so VS Code needs `typescript.tsserver.nodePath` on a Node 26 when its own Node is
   older.

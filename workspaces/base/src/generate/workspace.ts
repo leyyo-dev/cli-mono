@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
+import { sourceNames } from '@leyyo/cli-manifest/names';
 import type { Draft } from './draft.ts';
 
 interface WorkspaceJson {
@@ -16,7 +17,6 @@ interface WorkspaceJson {
 /** The types of packages that are published and export what they have from `src/index.ts`. */
 const COMPONENTS = ['x-be-component', 'x-nj-component', 'x-js-component'];
 
-const FQN_SCOPE = /defineFqnScope\(\s*['"]([^'"]+)['"]\s*\)/;
 const DESCRIBE = /describe\(\s*['"`]\[(\d+)\./g;
 
 function readJson(file: string): WorkspaceJson | undefined {
@@ -161,12 +161,14 @@ export class Workspace {
   }
 
   /**
-   * The FQN prefix of `src/fqn.ts` (`defineFqnScope('com.acme.sales')` → `com.acme.sales`).
+   * The FQN prefix of `src/fqn.ts` (`defineFqnScope('com.acme.sales')` → `com.acme.sales`), read
+   * by `sourceNames.fqnPrefixOf` of `@leyyo/cli-manifest/names`, as `@leyyo/cli-eslint`,
+   * `@leyyo/cli-ts` and the manifest reader read it.
    * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` without the file or its prefix.
    */
   fqnPrefix(draft: Draft): string {
     const file = this.src('fqn.ts');
-    const prefix = FQN_SCOPE.exec(draft.read(file) ?? '')?.[1];
+    const prefix = sourceNames.fqnPrefixOf(draft.read(file) ?? '');
     if (prefix === undefined) {
       throw new DeveloperError(
         'leyyo.cli.generate.no-fqn',

@@ -84,6 +84,28 @@ export const DEFINER_KINDS: Readonly<
   'provider.defineArea': { kind: 'area', isNamed: false },
 };
 
+/**
+ * The calls and decorators whose arguments give an FQN (`@Fqn('…')`, `@Config(FQN.of('…'))`,
+ * `defineEnum(X, FQN.of('X'))`, ...); with an `fqn:` property they are the places where an FQN is
+ * given. `leyyo/prefer-fqn-of` of `@leyyo/cli-eslint` and the FQN features of `@leyyo/cli-ts` read
+ * the same places.
+ */
+export const FQN_CALLEES: ReadonlySet<string> = new Set([
+  'Fqn',
+  'Config',
+  'Settings',
+  'Entity',
+  'defineLiteral',
+  'defineEnum',
+  'defineRule',
+  'defineUnit',
+  'defineAslRules',
+  'defineView',
+  'defineGroup',
+  'builtin',
+  'token',
+]);
+
 /** What a source file holds, as the file-name check sees it. */
 export interface FileContent {
   /** The file, relative to its package (`src/orders/order.ts`). */
@@ -187,6 +209,12 @@ export interface SourceNames {
    * (`leyyo.sales.OrderStatus` → `OrderStatus`); `undefined` when `value` is no FQN of it.
    */
   fqnRestOf(value: string, prefix: string): string | undefined;
+  /**
+   * The FQN `fqn` named after `name`, the class or definition it is given to, when its last
+   * segment is another name (`velo.orders.Ordr` of `Order` → `velo.orders.Order`, `Ordr` →
+   * `Order`); `undefined` when the last segment is `name` already.
+   */
+  fqnRenamed(fqn: string, name: string): string | undefined;
   /** Words to kebab-case: `OrderCreated` → `order-created`, `Orders_Bad` → `orders-bad`. */
   kebabOf(text: string): string;
 }
@@ -295,6 +323,11 @@ class SourceNamesImpl implements SourceNames {
     }
     const rest = value.slice(prefix.length + 1);
     return FQN_REST.test(rest) ? rest : undefined;
+  }
+
+  fqnRenamed(fqn: string, name: string): string | undefined {
+    const at = fqn.lastIndexOf('.');
+    return fqn.slice(at + 1) === name ? undefined : `${fqn.slice(0, at + 1)}${name}`;
   }
 
   kebabOf(text: string): string {

@@ -543,7 +543,7 @@ and project.
 
 **What it brings.** A developer machine that does not fill up quietly.
 
-## Editor support: `@leyyo/cli-eslint`, `cli-schemas`, `leyyo editor` (2026-11-18; `cli-ts` planned, todo [7], [9])
+## Editor support: `@leyyo/cli-eslint`, `cli-schemas`, `cli-ts`, `leyyo editor` (2026-11-18; the areas' features planned, todo [9])
 
 **Situation.** The doctor finds a file named `order.ts` for a service, a topic `Orders.Created` or
 a developer error key with a capital letter after the code is written; the editor should show it
@@ -561,9 +561,15 @@ awaited import, `FQN.of('Name')` with its import). `leyyo doctor` runs them with
 ESLint and `--fix` writes their fixes. `@leyyo/cli-schemas` has JSON schemas of the texts, the
 settings and `cluster.yaml`, and `leyyo editor` maps them in VS Code and IntelliJ (with a schema of
 the project's own `@Settings` classes) and writes tasks and run configurations for `leyyo commit`,
-`bump`, `publish` and `leyyo-all`, merged into the developer's files. Still planned: the
-TypeScript language service plugin `@leyyo/cli-ts` (completions of the FQN prefix, a quick fix
-that runs `leyyo g`) and the editor features of the area packages through `"leyyo": { "editor" }`.
+`bump`, `publish` and `leyyo-all`, merged into the developer's files. The TypeScript language
+service plugin `@leyyo/cli-ts` works inside the editor's own TypeScript: in `FQN.of('…')` it
+completes the class or definition name, in `@Fqn('…')` the prefix of `defineFqnScope` with it; it
+warns when the FQN of a class ends with another name (with a fix), when an FQN is defined twice in
+the package (which fails only at runtime otherwise), and when `FQN` is used without `src/fqn.ts`,
+with the quick fix "add FQN" that runs `leyyo generate fqn`; `leyyo editor` adds it to the tsconfig.
+An area package brings its own completions, diagnostics and fixes by naming a module in
+`"leyyo": { "editor" }`, loaded from the project's `node_modules`; the entity, i18n, HTTP and other
+areas' features are planned.
 
 **What it brings.** The same findings in the editor, in `leyyo doctor` and in CI, since all three
 run the same rules; completion in the files leyyo reads; the release commands one click away.

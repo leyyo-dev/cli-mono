@@ -107,4 +107,11 @@ describe('[17.1] source names', () => {
     assert.equal(sourceNames.fqnRestOf('com.acme.sales.no-type', 'com.acme.sales'), undefined);
     assert.equal(sourceNames.fqnRestOf('leyyo.http.HttpConfig', 'com.acme.sales'), undefined);
   });
+
+  test('[17.1.5] an FQN named after another class or definition', () => {
+    assert.equal(sourceNames.fqnRenamed('velo.orders.Ordr', 'Order'), 'velo.orders.Order');
+    assert.equal(sourceNames.fqnRenamed('Ordr', 'Order'), 'Order');
+    assert.equal(sourceNames.fqnRenamed('velo.orders.Order', 'Order'), undefined);
+    assert.equal(sourceNames.fqnRenamed('Order', 'Order'), undefined);
+  });
 });

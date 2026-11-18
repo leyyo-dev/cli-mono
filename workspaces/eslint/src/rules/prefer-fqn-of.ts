@@ -1,27 +1,10 @@
 import path from 'node:path';
 import type { Rule } from 'eslint';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/types';
-import { sourceNames } from '@leyyo/cli-manifest/names';
+import { FQN_CALLEES, sourceNames } from '@leyyo/cli-manifest/names';
 import { RULES_URL } from '../constants.ts';
 import { sourceFiles } from '../source-files.ts';
 import { stringNodes, type StringNode } from '../string-nodes.ts';
-
-/** The calls and decorators whose string arguments are FQNs. */
-const FQN_CALLEES = new Set([
-  'Fqn',
-  'Config',
-  'Settings',
-  'Entity',
-  'defineLiteral',
-  'defineEnum',
-  'defineRule',
-  'defineUnit',
-  'defineAslRules',
-  'defineView',
-  'defineGroup',
-  'builtin',
-  'token',
-]);
 
 /**
  * `leyyo/prefer-fqn-of`: an FQN of the package's own scope is not typed by hand. In a package with
