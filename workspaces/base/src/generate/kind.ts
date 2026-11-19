@@ -88,9 +88,9 @@ export function addTest(
   draft.create(test, lines.join('\n'));
 }
 
-/** The import of `src/fqn.ts` in a file. */
+/** The import of `src/namespace.ts` in a file. */
 export function fqnImport(input: KindInput, file: string): string {
-  return `import { FQN } from '${input.workspace.specifier(file, input.workspace.src('fqn.ts'))}';`;
+  return `import { FQN } from '${input.workspace.specifier(file, input.workspace.src('namespace.ts'))}';`;
 }
 
 /** A JSDoc line: the given text, or a sentence made of the words. */

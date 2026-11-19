@@ -92,7 +92,7 @@ describe('[17.1] source names', () => {
 
   test('[17.1.4] FQNs of the own scope', () => {
     assert.equal(
-      sourceNames.fqnPrefixOf("export const FQN = defineFqnScope('com.acme.sales');"),
+      sourceNames.fqnPrefixOf("export const FQN = defineNamespace('com.acme.sales');"),
       'com.acme.sales',
     );
     assert.equal(

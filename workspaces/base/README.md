@@ -92,7 +92,7 @@ registry:
 - `start(shell, root, { workspace, isProd, isMigrate, isSeed })` runs the application's `dev`
   script (or `build` and `start`); `isMigrate` / `isSeed` (`leyyo start --migrate` / `--seed`)
   set the `*_MIGRATE_ON_START=true` / `*_SEED_ON_START=true` of every area of `@leyyo/migrate`
-  (`SQL_`, `DOCUMENT_`) in its environment, the same as setting them by hand; `addPackage(shell, pwd, spec, options)` adds a package with its `@leyyo` peers.
+  (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`) in its environment, the same as setting them by hand; `addPackage(shell, pwd, spec, options)` adds a package with its `@leyyo` peers.
   They are `leyyo start` and `leyyo add`.
 - `runTask(shell, root, task, args, { workspace, isBuild })` runs a task of the application
   (`tasks` of `@leyyo/core`, e.g. `entity.schema`): its `start` script with `LEYYO_TASK` and

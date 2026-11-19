@@ -123,5 +123,5 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
   `@Field(() => Int)`, `@InterfaceType`, `createUnionType`, `registerEnumType` and the federation
   decorators of `@nestjs/graphql` to their Leyyo counterparts (leyyo/graphql-mono, its [7]), in the
   same report and `TODO(leyyo-migrate)` marks; the converted schema is compared with the old one
-  (no field added, removed or retyped), so its clients do not break. [3] itself is `low`: this item
-  needs its base, or is built with it.
+  (no field added, removed or retyped), so its clients do not break. It needs the base of [3],
+  or is built with it.

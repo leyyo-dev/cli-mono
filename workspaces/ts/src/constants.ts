@@ -8,5 +8,5 @@ export const LEYYO_DIAGNOSTIC_CODE = 97000;
 /** The source of the diagnostics, shown next to them in the editor. */
 export const LEYYO_SOURCE = 'leyyo';
 
-/** TypeScript's error for a module it cannot find (`Cannot find module './fqn.ts'`). */
+/** TypeScript's error for a module it cannot find (`Cannot find module './namespace.ts'`). */
 export const MISSING_MODULE_CODE = 2307;

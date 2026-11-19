@@ -1068,13 +1068,13 @@ class Extractor {
   }
 }
 
-/** The FQN prefix of a package (`src/fqn.ts`); `undefined` without it. */
+/** The FQN prefix of a package (`src/namespace.ts`); `undefined` without it. */
 function prefixOf(dir: string): string | undefined {
-  const file = path.join(dir, 'src', 'fqn.ts');
+  const file = path.join(dir, 'src', 'namespace.ts');
   if (fs.existsSync(file)) {
     return sourceNames.fqnPrefixOf(fs.readFileSync(file, 'utf8'));
   }
-  // A types-only package has no core and no src/fqn.ts; its package.json names the prefix.
+  // A types-only package has no core and no src/namespace.ts; its package.json names the prefix.
   const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
     leyyo?: { fqn?: unknown };
   };

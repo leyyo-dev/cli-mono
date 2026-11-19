@@ -1,7 +1,7 @@
 {
   "name": "@leyyo/cli-ts",
-  "version": "2.0.26",
-  "description": "TypeScript language service plugin: Leyyo completions, diagnostics and quick fixes in VS Code and IntelliJ (FQNs of defineFqnScope, the editor features the area packages bring through \"leyyo\": { \"editor\" }), on the engine of @leyyo/cli",
+  "version": "2.0.27",
+  "description": "TypeScript language service plugin: Leyyo completions, diagnostics and quick fixes in VS Code and IntelliJ (FQNs of defineNamespace, the editor features the area packages bring through \"leyyo\": { \"editor\" }), on the engine of @leyyo/cli",
   "keywords": [
     "leyyo",
     "typescript",

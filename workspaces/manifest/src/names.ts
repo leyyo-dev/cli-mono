@@ -148,8 +148,8 @@ const MQTT_SEGMENT = /^[^\s/+#\u0000]+$/;
 const ERROR_KEY = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
 /** The key of a developer warning (`err.9.2`): dot case, as `DeveloperWarning.isKey`. */
 const WARNING_KEY = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/;
-/** The FQN prefix of `src/fqn.ts`: `export const FQN = defineFqnScope('<prefix>')`. */
-const FQN_SCOPE = /defineFqnScope\(\s*['"]([^'"]+)['"]\s*\)/;
+/** The FQN prefix of `src/namespace.ts`: `export const FQN = defineNamespace('<prefix>')`. */
+const NAMESPACE_CALL = /defineNamespace\(\s*['"]([^'"]+)['"]\s*\)/;
 /** What `FQN.of('…')` takes: dotted lowercase groups, then a PascalCase name. */
 const FQN_REST = /^(?:[a-z][a-z0-9-]*\.)*[A-Z][A-Za-z0-9]*$/;
 
@@ -202,7 +202,7 @@ export interface SourceNames {
   isWarningKey(key: string): boolean;
   /** The fixes of a developer warning key: `-` to `.` as the fix, lower dot case as a suggestion. */
   warningKeyFix(key: string): KeyFix;
-  /** The prefix of `defineFqnScope('<prefix>')` in the text of a `src/fqn.ts`. */
+  /** The prefix of `defineNamespace('<prefix>')` in the text of a `src/namespace.ts`. */
   fqnPrefixOf(text: string): string | undefined;
   /**
    * The argument of `FQN.of(...)` that makes `value` when the package's prefix is `prefix`
@@ -314,7 +314,7 @@ class SourceNamesImpl implements SourceNames {
   }
 
   fqnPrefixOf(text: string): string | undefined {
-    return FQN_SCOPE.exec(text)?.[1];
+    return NAMESPACE_CALL.exec(text)?.[1];
   }
 
   fqnRestOf(value: string, prefix: string): string | undefined {

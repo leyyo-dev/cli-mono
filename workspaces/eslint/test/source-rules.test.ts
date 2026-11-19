@@ -313,8 +313,8 @@ describe('[2.4] leyyo/developer-error-key and leyyo/developer-warning-key', () =
 
 describe('[2.5] leyyo/prefer-fqn-of', () => {
   const root = testKit.tempFolder({
-    'src/fqn.ts':
-      "import { defineFqnScope } from '@leyyo/core';\nexport const FQN = defineFqnScope('com.acme.sales');\n",
+    'src/namespace.ts':
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.sales');\n",
   }).path;
   const file = (name: string): string => path.join(root, name);
   const config = "import { Config } from '@leyyo/core';\n";
@@ -327,11 +327,11 @@ describe('[2.5] leyyo/prefer-fqn-of', () => {
       },
       // The scope itself and tests.
       {
-        code: "export const FQN = defineFqnScope('com.acme.sales');",
-        filename: file('src/fqn.ts'),
+        code: "export const FQN = defineNamespace('com.acme.sales');",
+        filename: file('src/namespace.ts'),
       },
       { code: `${config}@Config('com.acme.sales.A') class A {}`, filename: file('src/a.test.ts') },
-      // A package without src/fqn.ts.
+      // A package without src/namespace.ts.
       { code: `${config}@Config('com.acme.sales.A') class A {}`, filename: 'other/src/a.ts' },
     ],
     invalid: [
@@ -341,18 +341,18 @@ describe('[2.5] leyyo/prefer-fqn-of', () => {
         errors: [
           {
             message:
-              "the FQN 'com.acme.sales.OrdersConfig' is typed by hand; write FQN.of('OrdersConfig') of src/fqn.ts",
+              "the FQN 'com.acme.sales.OrdersConfig' is typed by hand; write FQN.of('OrdersConfig') of src/namespace.ts",
             suggestions: [
               {
                 messageId: 'useFqnOf',
-                output: `${config}import { FQN } from '../fqn.ts';\n@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
+                output: `${config}import { FQN } from '../namespace.ts';\n@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
               },
             ],
           },
         ],
       },
       {
-        code: "import { FQN } from './fqn.ts';\n@ErrorDef({ fqn: 'com.acme.sales.OrderLockedError' })\nexport class OrderLockedError {}\n",
+        code: "import { FQN } from './namespace.ts';\n@ErrorDef({ fqn: 'com.acme.sales.OrderLockedError' })\nexport class OrderLockedError {}\n",
         filename: file('src/order-locked.error.ts'),
         errors: [
           {
@@ -361,7 +361,7 @@ describe('[2.5] leyyo/prefer-fqn-of', () => {
               {
                 messageId: 'useFqnOf',
                 output:
-                  "import { FQN } from './fqn.ts';\n@ErrorDef({ fqn: FQN.of('OrderLockedError') })\nexport class OrderLockedError {}\n",
+                  "import { FQN } from './namespace.ts';\n@ErrorDef({ fqn: FQN.of('OrderLockedError') })\nexport class OrderLockedError {}\n",
               },
             ],
           },

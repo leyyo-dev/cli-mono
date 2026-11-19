@@ -161,29 +161,29 @@ export class Workspace {
   }
 
   /**
-   * The FQN prefix of `src/fqn.ts` (`defineFqnScope('com.acme.sales')` → `com.acme.sales`), read
+   * The FQN prefix of `src/namespace.ts` (`defineNamespace('com.acme.sales')` → `com.acme.sales`), read
    * by `sourceNames.fqnPrefixOf` of `@leyyo/cli-manifest/names`, as `@leyyo/cli-eslint`,
    * `@leyyo/cli-ts` and the manifest reader read it.
    * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` without the file or its prefix.
    */
   fqnPrefix(draft: Draft): string {
-    const file = this.src('fqn.ts');
+    const file = this.src('namespace.ts');
     const prefix = sourceNames.fqnPrefixOf(draft.read(file) ?? '');
     if (prefix === undefined) {
       throw new DeveloperError(
         'leyyo.cli.generate.no-fqn',
-        'No FQN prefix in src/fqn.ts; create it with: leyyo generate fqn <prefix>',
+        'No FQN prefix in src/namespace.ts; create it with: leyyo generate fqn <prefix>',
         {
           file,
-          hint: 'Generated code names its classes by FQN, whose prefix comes from defineFqnScope(...) in src/fqn.ts.',
-          fix: "Create the file: leyyo generate fqn com.acme.sales; or write export const FQN = defineFqnScope('com.acme.sales'); in src/fqn.ts.",
+          hint: 'Generated code names its classes by FQN, whose prefix comes from defineNamespace(...) in src/namespace.ts.',
+          fix: "Create the file: leyyo generate fqn com.acme.sales; or write export const FQN = defineNamespace('com.acme.sales'); in src/namespace.ts.",
         },
       );
     }
     return prefix;
   }
 
-  /** The import specifier of `target` in a file at `from`: `../fqn.ts`, `./order.api.ts`. */
+  /** The import specifier of `target` in a file at `from`: `../namespace.ts`, `./order.api.ts`. */
   specifier(from: string, target: string): string {
     const relative = path.relative(path.dirname(from), target).split(path.sep).join('/');
     return relative.startsWith('.') ? relative : `./${relative}`;
