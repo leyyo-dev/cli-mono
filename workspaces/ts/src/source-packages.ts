@@ -13,7 +13,7 @@ interface CachedJson {
 /**
  * The package of a source file, as the manifest reader and `@leyyo/cli-eslint` see it: the folder
  * above the last `src/` of its path, with a package.json. The FQN prefix comes from the program's
- * own `src/fqn.ts` (what the editor holds, saved or not), else from the file on disk.
+ * own `src/namespace.ts` (what the editor holds, saved or not), else from the file on disk.
  */
 export interface SourcePackages {
   /** The package of `fileName`; `undefined` outside a `src` folder of a package. */
@@ -36,7 +36,7 @@ class SourcePackagesImpl implements SourcePackages {
     if (json === undefined) {
       return undefined;
     }
-    const fqnFile = `${dir}/src/fqn.ts`;
+    const fqnFile = `${dir}/src/namespace.ts`;
     const text =
       program?.getSourceFile(fqnFile)?.text ??
       (fs.existsSync(fqnFile) ? fs.readFileSync(fqnFile, 'utf8') : undefined);

@@ -11,8 +11,8 @@ import { unfilledFields } from '@leyyo/cli-manifest';
 /** A package `@acme/sales` (FQN prefix `com.acme.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
   const all: Record<string, string> = {
-    'fqn.ts':
-      "import { defineFqnScope } from '@leyyo/core';\nexport const FQN = defineFqnScope('com.acme.sales');\n",
+    'namespace.ts':
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.sales');\n",
     ...files,
   };
   const sources = Object.entries(all).map(([file, content]): [string, string] => [

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineFqnScope, DeveloperError } from '@leyyo/core';
+import { defineNamespace, DeveloperError } from '@leyyo/core';
 import { writeBanners } from '../local/files.ts';
 import { nodeShell, type Shell } from '../shell.ts';
 
@@ -61,7 +61,7 @@ function targetOf(relative: string): string {
 /**
  * The FQN prefix `leyyo new` gives a package, from its name: `@velo/orders` → `velo.orders`, a
  * name without a scope under `@leyyo` (`orders` → `leyyo.orders`), as `leyyo new` defaults the
- * scope. The quick fix of `@leyyo/cli-ts` that adds `src/fqn.ts` proposes it.
+ * scope. The quick fix of `@leyyo/cli-ts` that adds `src/namespace.ts` proposes it.
  */
 export function defaultFqnPrefix(packageName: string): string {
   const [scope, name] = packageName.startsWith('@')
@@ -77,7 +77,7 @@ export function defaultFqnPrefix(packageName: string): string {
 function fqnOf(scope: string, name: string): string {
   const head = scope.replace(/^@/, '').replaceAll('-', '');
   try {
-    return defineFqnScope(`${head}.${name}`).prefix;
+    return defineNamespace(`${head}.${name}`).prefix;
   } catch {
     return `${head}.${name.replaceAll('-', '')}`;
   }
@@ -164,7 +164,7 @@ export function newProject(
   );
   if (options.fqn !== undefined) {
     try {
-      defineFqnScope(options.fqn);
+      defineNamespace(options.fqn);
     } catch (e) {
       throw new DeveloperError(
         'leyyo.cli.new.invalid-option',

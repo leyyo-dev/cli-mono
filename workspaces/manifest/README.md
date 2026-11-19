@@ -52,7 +52,7 @@ and answers what it defines:
 - definitions: literals and enums (their values, followed into other files), types, validators,
   pipes, decorators (targets, repeat), middleware (enricher, check, interceptor; contexts), class
   rules, units, context fields, views, groups and provider areas;
-- the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/fqn.ts`.
+- the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/namespace.ts`.
 
 `listOf(word, manifests)` and `renderListing(listing, 'table' | 'json' | 'md')` make the listings
 of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals

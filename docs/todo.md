@@ -123,5 +123,12 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
   `@Field(() => Int)`, `@InterfaceType`, `createUnionType`, `registerEnumType` and the federation
   decorators of `@nestjs/graphql` to their Leyyo counterparts (leyyo/graphql-mono, its [7]), in the
   same report and `TODO(leyyo-migrate)` marks; the converted schema is compared with the old one
-  (no field added, removed or retyped), so its clients do not break. [3] itself is `low`: this item
-  needs its base, or is built with it.
+  (no field added, removed or retyped), so its clients do not break. It needs the base of [3],
+  or is built with it.
+
+## From the card check against NestJS 12.5 (user, 2026-11-20)
+
+- [29][mid] Report a controller without an FQN in `leyyo gen`: `handlersOf` of
+  `workspaces/manifest/src/gen.ts` answers `{}` for a class without `@Fqn` and says nothing, so its
+  handlers get no record in `types.json`: no input check and no output whitelist from the
+  signature, and no warning (test `[14.3.4]` always uses `@Fqn`).

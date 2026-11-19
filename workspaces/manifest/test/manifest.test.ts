@@ -19,11 +19,11 @@ function makePackage(files: Readonly<Record<string, string>>): string {
 }
 
 const FILES: Readonly<Record<string, string>> = {
-  'fqn.ts':
-    "import { defineFqnScope } from '@leyyo/core';\nexport const FQN = defineFqnScope('com.acme.sales');\n",
+  'namespace.ts':
+    "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.sales');\n",
   'errors/order-locked.error.ts': `
 import { ConflictError, ErrorDef } from '@leyyo/core';
-import { FQN } from '../fqn.ts';
+import { FQN } from '../namespace.ts';
 @ErrorDef({ message: 'Order {{orderId}} is locked by {{lockedBy}}', fqn: FQN.of('OrderLockedError') })
 export class OrderLockedError extends ConflictError {}
 `,
@@ -44,7 +44,7 @@ export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
 `,
   'literals.ts': `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './fqn.ts';
+import { FQN } from './namespace.ts';
 import { OrderStatusItems } from './order-status.ts';
 defineLiteral(OrderStatusItems, FQN.of('OrderStatus'));
 `,

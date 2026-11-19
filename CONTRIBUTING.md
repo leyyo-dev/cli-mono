@@ -24,7 +24,7 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 - Editor support lives here, next to the engine, so the terminal, CI and the editor show the same
   findings (user, 2026-11-15; not a separate `editor-mono`): `@leyyo/cli-ts` (`workspaces/ts`, a
   TypeScript language service plugin for VS Code and IntelliJ: completions such as the FQN prefix
-  of `defineFqnScope`, diagnostics, quick fixes), `@leyyo/cli-eslint` (`workspaces/eslint`, the
+  of `defineNamespace`, diagnostics, quick fixes), `@leyyo/cli-eslint` (`workspaces/eslint`, the
   mechanical rules, also in CI) and `@leyyo/cli-schemas` (`workspaces/schemas`, JSON schemas of
   the texts, the settings and `cluster.yaml`). They hold no logic of their own: a quick fix runs
   `generate` of `@leyyo/cli` (the code of `leyyo g`), a diagnostic runs a check of the engine or

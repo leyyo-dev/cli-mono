@@ -38,21 +38,21 @@ const RULES = {
   name: 'leyyo.fqn.name',
   /** An FQN defined at two places of the package (`leyyo.core.fqn.duplicated` at runtime). */
   twice: 'leyyo.fqn.twice',
-  /** `FQN` used in a package without `defineFqnScope` in `src/fqn.ts`. */
+  /** `FQN` used in a package without `defineNamespace` in `src/namespace.ts`. */
   scope: 'leyyo.fqn.scope',
 } as const;
 
-/** The import of `src/fqn.ts`: `./fqn.ts`, `../fqn.js`, `../../fqn`. */
-const FQN_IMPORT = /(^|\/)fqn(\.[cm]?[jt]s)?$/;
+/** The import of `src/namespace.ts`: `./namespace.ts`, `../namespace.js`, `../../namespace`. */
+const FQN_IMPORT = /(^|\/)namespace(\.[cm]?[jt]s)?$/;
 
 /**
  * The FQN features of `@leyyo/cli-ts`, an editor entry of its own:
  * - completions in `FQN.of('…')` (the class or definition name) and `@Fqn('…')` (the prefix of
- *   `defineFqnScope` with the class name);
+ *   `defineNamespace` with the class name);
  * - `leyyo.fqn.name`: the FQN a class decorator gives ends with another name than the class, with
  *   a fix that puts the class name in;
  * - `leyyo.fqn.twice`: an FQN defined twice in the package;
- * - `leyyo.fqn.scope`: `FQN` used without `src/fqn.ts`, and TypeScript's missing `./fqn.ts`, with
+ * - `leyyo.fqn.scope`: `FQN` used without `src/namespace.ts`, and TypeScript's missing `./namespace.ts`, with
  *   the fix "add FQN" that runs `generate` of `@leyyo/cli` (`leyyo generate fqn <prefix>`).
  */
 class FqnEditorImpl implements EditorEntry {
@@ -86,7 +86,7 @@ class FqnEditorImpl implements EditorEntry {
       ? []
       : names.map((name) => ({
           name: `${prefix}.${name}`,
-          detail: `defineFqnScope('${prefix}') and the class name`,
+          detail: `defineNamespace('${prefix}') and the class name`,
           replacement,
         }));
   }
@@ -203,7 +203,7 @@ class FqnEditorImpl implements EditorEntry {
     });
   }
 
-  /** `FQN` used in a package whose `src/fqn.ts` has no prefix: at its first use. */
+  /** `FQN` used in a package whose `src/namespace.ts` has no prefix: at its first use. */
   private _scope(context: EditorContext, sites: readonly FqnSite[]): EditorDiagnostic[] {
     const { sourceFile, pkg } = context;
     const leyyo = pkg?.json['leyyo'] as { fqn?: unknown } | undefined;
@@ -213,7 +213,7 @@ class FqnEditorImpl implements EditorEntry {
       pkg.fqnPrefix !== undefined ||
       typeof leyyo?.fqn === 'string' ||
       first === undefined ||
-      sourceFile.fileName === `${pkg.dir}/src/fqn.ts`
+      sourceFile.fileName === `${pkg.dir}/src/namespace.ts`
     ) {
       return [];
     }
@@ -223,12 +223,12 @@ class FqnEditorImpl implements EditorEntry {
         ...this._spanOf(first, sourceFile),
         rule: RULES.scope,
         severity: 'warning',
-        message: `FQN is used, but src/fqn.ts has no defineFqnScope(...): leyyo generate fqn ${prefix ?? '<prefix>'}`,
+        message: `FQN is used, but src/namespace.ts has no defineNamespace(...): leyyo generate fqn ${prefix ?? '<prefix>'}`,
       },
     ];
   }
 
-  /** Whether an import of `src/fqn.ts` of the package is in `span`. */
+  /** Whether an import of `src/namespace.ts` of the package is in `span`. */
   private _importsMissingFqn(context: EditorContext, span: EditorSpan): boolean {
     const { ts, sourceFile, pkg } = context;
     return sourceFile.statements.some((s) => {
@@ -241,7 +241,7 @@ class FqnEditorImpl implements EditorEntry {
         .replace(/\.[cm]?[jt]s$/, '');
       return (
         FQN_IMPORT.test(specifier.text) &&
-        target === `${pkg?.dir ?? ''}/src/fqn` &&
+        target === `${pkg?.dir ?? ''}/src/namespace` &&
         this._overlaps(
           { start: specifier.getStart(sourceFile), length: specifier.getWidth(sourceFile) },
           span,
@@ -250,9 +250,9 @@ class FqnEditorImpl implements EditorEntry {
     });
   }
 
-  /** "Add FQN": the files of `leyyo generate fqn <prefix>`, when `src/fqn.ts` does not exist. */
+  /** "Add FQN": the files of `leyyo generate fqn <prefix>`, when `src/namespace.ts` does not exist. */
   private _addFqn(context: EditorContext, pkg: EditorPackage): EditorFix | undefined {
-    const file = `${pkg.dir}/src/fqn.ts`;
+    const file = `${pkg.dir}/src/namespace.ts`;
     const engine = this._engine();
     if (engine === undefined || context.program.getSourceFile(file) !== undefined) {
       return undefined;
@@ -262,13 +262,13 @@ class FqnEditorImpl implements EditorEntry {
     try {
       files = engine.fqnFiles(pkg.dir, prefix);
     } catch (e) {
-      // src/fqn.ts exists on disk (outside the program) or the prefix is refused.
+      // src/namespace.ts exists on disk (outside the program) or the prefix is refused.
       context.log(`leyyo generate fqn ${prefix} in ${pkg.dir}: ${String(e)}`);
       return undefined;
     }
     return {
       name: 'leyyo-add-fqn',
-      description: `Add FQN: src/fqn.ts with defineFqnScope('${prefix}') (leyyo generate fqn)`,
+      description: `Add FQN: src/namespace.ts with defineNamespace('${prefix}') (leyyo generate fqn)`,
       changes: files.map((f) => ({
         file: f.file,
         ...(f.isNew ? { isNew: true } : {}),

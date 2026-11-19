@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { defineFqnScope, DeveloperError } from '@leyyo/core';
+import { defineNamespace, DeveloperError } from '@leyyo/core';
 import { fieldLine, parseFields, sampleOf } from './fields.ts';
 import {
   addTest,
@@ -39,22 +39,22 @@ const PARENTS = new Set([
   'GatewayTimeoutError',
 ]);
 
-/** `src/fqn.ts`: `leyyo generate fqn com.acme.sales`. */
+/** `src/namespace.ts`: `leyyo generate fqn com.acme.sales`. */
 const fqn: Kind = {
-  description: 'src/fqn.ts with the FQN prefix of the project: fqn <prefix>',
+  description: 'src/namespace.ts with the FQN prefix of the project: fqn <prefix>',
   /**
    *
    */
   run: (input) => {
     // Fails with leyyo.core.fqn.invalid before anything is written.
-    defineFqnScope(input.name);
+    defineNamespace(input.name);
     input.draft.create(
-      input.workspace.src('fqn.ts'),
+      input.workspace.src('namespace.ts'),
       [
-        `import { defineFqnScope } from '@leyyo/core';`,
+        `import { defineNamespace } from '@leyyo/core';`,
         '',
         '/** The FQN prefix of this project; never exported from the package. */',
-        `export const FQN = defineFqnScope('${input.name}');`,
+        `export const FQN = defineNamespace('${input.name}');`,
         '',
       ].join('\n'),
     );
