@@ -444,7 +444,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   start: {
     description:
-      'Starts the application of the project: its dev script (watching the sources); --prod builds and runs start; --migrate and --seed run the SQL migrations and seeds at bootstrap (SQL_MIGRATE_ON_START=true, SQL_SEED_ON_START=true) [--prod] [--migrate] [--seed] [-w <workspace>]',
+      'Starts the application of the project: its dev script (watching the sources); --prod builds and runs start; --migrate and --seed run the migrations and seeds of every area at bootstrap (SQL_MIGRATE_ON_START=true, DOCUMENT_MIGRATE_ON_START=true, and the same for seeds) [--prod] [--migrate] [--seed] [-w <workspace>]',
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
       const app = start(ctx.shell, ctx.root, {
@@ -491,13 +491,13 @@ const ONE: Readonly<Record<string, Command>> = {
       log.info('task run', { app, task: task ?? 'list' });
     },
   },
-  migrate: sqlTask(
-    'sql.migrate',
-    'Runs the SQL migrations of the application, a shortcut of leyyo run sql.migrate: migrate [--<tech> [<connection>]] [--build] [-w <workspace>]; --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
+  migrate: areaTask(
+    'migrate',
+    'Runs the migrations of the application, a shortcut of leyyo run <area>.migrate: migrate [<area>] [--<tech> [<connection>]] [--build] [-w <workspace>]; the area is sql without one (document for the document stores); --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
   ),
-  seed: sqlTask(
-    'sql.seed',
-    'Runs the SQL seeds of the application (of DEPLOY_ENV), a shortcut of leyyo run sql.seed: seed [--<tech> [<connection>]] [--build] [-w <workspace>]; --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
+  seed: areaTask(
+    'seed',
+    'Runs the seeds of the application (of DEPLOY_ENV), a shortcut of leyyo run <area>.seed: seed [<area>] [--<tech> [<connection>]] [--build] [-w <workspace>]; the area is sql without one (document for the document stores); --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
   ),
   add: {
     description:
@@ -1272,21 +1272,39 @@ function versionFilesOf(root: string, workspace: string): string[] {
  * goes to the task unchanged (`--mysql reports`), except the flags of `leyyo run` itself
  * (`--build`, `-w <workspace>`); the parser of the CLI never rejects the `--<tech>` flags.
  */
-function sqlTask(task: string, description: string): Command {
+/** An area of `@leyyo/migrate`: a kebab-case word (`sql`, `document`). */
+const AREA_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/**
+ * `leyyo migrate` and `leyyo seed`: the task `<area>.migrate` / `<area>.seed` of the application,
+ * the area its first word when it is no flag (`leyyo migrate document --mongodb`), `sql` without
+ * one (the user, 2026-11-18); the rest goes to the task as it was given.
+ * @throws {DeveloperError} `leyyo.cli.migrate.invalid-area` for an area that is no kebab-case word.
+ */
+function areaTask(kind: 'migrate' | 'seed', description: string): Command {
   return {
     description,
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
-      const app = runTask(
-        ctx.shell,
-        ctx.root,
-        task,
-        taskArgsOf(parsed.args, parsed.command, parsed.command),
-        {
-          isBuild: parsed.flags['build'] === 'true',
-          ...(workspace === undefined ? {} : { workspace }),
-        },
-      );
+      const args = taskArgsOf(parsed.args, parsed.command, parsed.command);
+      const [first] = args;
+      const hasArea = first !== undefined && !first.startsWith('-');
+      if (hasArea && !AREA_PATTERN.test(first)) {
+        throw new DeveloperError(
+          'leyyo.cli.migrate.invalid-area',
+          `${first} is no area of the migrations`,
+          {
+            area: first,
+            hint: 'The first word after the command names the area (sql, document); the connections follow as --<tech> [name].',
+            fix: `leyyo ${kind} document --mongodb, or leyyo ${kind} --postgres for the SQL area.`,
+          },
+        );
+      }
+      const task = `${hasArea ? first : 'sql'}.${kind}`;
+      const app = runTask(ctx.shell, ctx.root, task, hasArea ? args.slice(1) : args, {
+        isBuild: parsed.flags['build'] === 'true',
+        ...(workspace === undefined ? {} : { workspace }),
+      });
       log.info('task run', { app, task });
     },
   };

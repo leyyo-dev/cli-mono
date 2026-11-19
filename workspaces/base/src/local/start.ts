@@ -103,9 +103,15 @@ export interface StartOptions {
   readonly workspace?: string;
   /** Builds the application and runs its `start` script instead of `dev`. */
   readonly isProd?: boolean;
-  /** Runs the SQL migrations at bootstrap: `SQL_MIGRATE_ON_START=true` (`--migrate`). */
+  /**
+   * Runs the migrations of every area at bootstrap: `SQL_MIGRATE_ON_START=true` and
+   * `DOCUMENT_MIGRATE_ON_START=true` (`--migrate`).
+   */
   readonly isMigrate?: boolean;
-  /** Runs the SQL seeds at bootstrap: `SQL_SEED_ON_START=true` (`--seed`). */
+  /**
+   * Runs the seeds of every area at bootstrap: `SQL_SEED_ON_START=true` and
+   * `DOCUMENT_SEED_ON_START=true` (`--seed`).
+   */
   readonly isSeed?: boolean;
   /** More variables for the application (not its build); `leyyo dev` gives the OTLP endpoint. */
   readonly env?: Readonly<Record<string, string>>;
@@ -114,9 +120,10 @@ export interface StartOptions {
 /**
  * Starts the application of a project: its `dev` script (watching the sources), or with
  * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
- * several (a folder or package name). `isMigrate` and `isSeed` set `SQL_MIGRATE_ON_START` and
- * `SQL_SEED_ON_START` to `true` in the environment of the application (`@leyyo/sql-migrate`),
- * the same as setting them by hand; `env` adds more variables to it.
+ * several (a folder or package name). `isMigrate` and `isSeed` set the `*_MIGRATE_ON_START` and
+ * `*_SEED_ON_START` of every area of `@leyyo/migrate` (`SQL_`, `DOCUMENT_`) to `true` in the
+ * environment of the application, the same as setting them by hand (an area the application does
+ * not use reads nothing); `env` adds more variables to it.
  * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`,
  * `leyyo.cli.start.no-script`.
  */
@@ -129,8 +136,12 @@ export function start(shell: Shell, root: string, options: StartOptions = {}): s
       ? {
           ...process.env,
           ...options.env,
-          ...(options.isMigrate === true ? { SQL_MIGRATE_ON_START: 'true' } : {}),
-          ...(options.isSeed === true ? { SQL_SEED_ON_START: 'true' } : {}),
+          ...(options.isMigrate === true
+            ? { SQL_MIGRATE_ON_START: 'true', DOCUMENT_MIGRATE_ON_START: 'true' }
+            : {}),
+          ...(options.isSeed === true
+            ? { SQL_SEED_ON_START: 'true', DOCUMENT_SEED_ON_START: 'true' }
+            : {}),
         }
       : undefined;
   for (const script of scripts) {

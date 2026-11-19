@@ -267,7 +267,12 @@ export class RegistryShell implements Shell {
     if (env?.['LEYYO_TASK'] !== undefined) {
       this.tasks.push(`${env['LEYYO_TASK']} ${env['LEYYO_TASK_ARGS'] ?? ''}`);
     }
-    const sql = ['SQL_MIGRATE_ON_START', 'SQL_SEED_ON_START'].filter((k) => env?.[k] === 'true');
+    const sql = [
+      'SQL_MIGRATE_ON_START',
+      'DOCUMENT_MIGRATE_ON_START',
+      'SQL_SEED_ON_START',
+      'DOCUMENT_SEED_ON_START',
+    ].filter((k) => env?.[k] === 'true');
     if (sql.length > 0) {
       this.sqlOnStart.push(`${path.basename(cwd)}: ${line} ${sql.join(' ')}`);
     }

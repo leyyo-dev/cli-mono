@@ -459,8 +459,9 @@ powerful than `leyyo add`. `nest start --watch` runs the application.
 **What Leyyo offers.** `leyyo add <name[@range]>` adds the package in the right section with its
 missing `@leyyo` peers and prints how to attach a provider; it never edits `main.ts`.
 `leyyo start` runs the application's `dev` script, `--prod` builds and runs `start`;
-`--migrate` and `--seed` start it with `SQL_MIGRATE_ON_START=true` / `SQL_SEED_ON_START=true`,
-so the SQL migrations and seeds of `@leyyo/sql-migrate` run at bootstrap (2026-11-18).
+`--migrate` and `--seed` start it with the `*_MIGRATE_ON_START=true` / `*_SEED_ON_START=true`
+of every area (`SQL_`, `DOCUMENT_`), so the migrations and seeds of `@leyyo/sql-migrate` and
+`@leyyo/document-migrate` run at bootstrap (2026-11-18, the document area 2026-11-20).
 
 **What it brings.** The dependency rules (peer in components, one copy in the application) are
 followed without thinking about them.
@@ -521,6 +522,7 @@ leyyo run entity.schema
 leyyo run orders.import --count 5 -m note   # the words after the task are its own
 leyyo migrate --mysql reports               # leyyo run sql.migrate --mysql reports
 leyyo seed                                  # leyyo run sql.seed: every connection
+leyyo migrate document --mongodb            # leyyo run document.migrate --mongodb
 ```
 
 **What it brings.** Jobs run with the same config, connections and lifecycle as the application,

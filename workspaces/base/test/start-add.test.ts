@@ -113,11 +113,12 @@ describe('[8.1] start', () => {
       'api: npm run dev',
     ]);
     // The build never gets them; only the application that starts does.
+    // Every area of @leyyo/migrate reads its own: SQL and document.
     testMatch.same(shell.sqlOnStart, [
-      'api: npm run dev SQL_MIGRATE_ON_START',
-      'api: npm run dev SQL_SEED_ON_START',
-      'api: npm run start SQL_MIGRATE_ON_START SQL_SEED_ON_START',
-      'api: npm run dev SQL_SEED_ON_START',
+      'api: npm run dev SQL_MIGRATE_ON_START DOCUMENT_MIGRATE_ON_START',
+      'api: npm run dev SQL_SEED_ON_START DOCUMENT_SEED_ON_START',
+      'api: npm run start SQL_MIGRATE_ON_START DOCUMENT_MIGRATE_ON_START SQL_SEED_ON_START DOCUMENT_SEED_ON_START',
+      'api: npm run dev SQL_SEED_ON_START DOCUMENT_SEED_ON_START',
     ]);
   });
 });
@@ -301,5 +302,23 @@ describe('[8.3] run', () => {
     await cli.one(['seed'], root, shell);
     await cli.one(['seed', '--mssql', 'reports', '-w', 'api'], root, shell);
     testMatch.same(shell.tasks, ['sql.seed []', 'sql.seed ["--mssql","reports"]']);
+  });
+
+  test('[8.3.6] migrate and seed take the area first: document.migrate with its --<tech> [connection]', async () => {
+    const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
+    fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
+    const shell = new RegistryShell();
+    await cli.one(['migrate', 'document', '--mongodb', 'reports'], root, shell);
+    await cli.one(['seed', 'document', '-w', 'api'], root, shell);
+    await cli.one(['migrate', 'sql', '--postgres'], root, shell);
+    testMatch.same(shell.tasks, [
+      'document.migrate ["--mongodb","reports"]',
+      'document.seed []',
+      'sql.migrate ["--postgres"]',
+    ]);
+    await assert.rejects(
+      cli.one(['migrate', 'Document_Stores'], root, shell),
+      (e: DeveloperError) => e.params['$code'] === 'leyyo.cli.migrate.invalid-area',
+    );
   });
 });
