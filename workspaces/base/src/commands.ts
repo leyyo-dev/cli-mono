@@ -45,7 +45,8 @@ import { bump, readPackage, versionFiles } from './local/version.ts';
 import type { Project } from './project.ts';
 import { nodeShell, type Shell } from './shell.ts';
 
-const log = logger.named('leyyo.cli');
+const log = logger.named('leyyo.cli.Cli');
+const genLog = logger.named('leyyo.cli.Gen');
 
 /** The parts of a command line: the command, its words and its flags. */
 interface Parsed {
@@ -1383,13 +1384,12 @@ export const cli: Cli = new CliImpl();
  * `src` (the asset folder excluded), a quarter of a second after the last change; until stopped.
  */
 function watchTypes(dirs: readonly string[], pwd: string): Promise<void> {
-  const log = logger.named('leyyo.cli.Gen');
   for (const dir of dirs) {
     const workspace = path.relative(pwd, dir) || '.';
     let timer: ReturnType<typeof setTimeout> | undefined;
     const write = (): void => {
       const result = generateTypes(dir, dependencyManifests(dir), { isWrite: true });
-      log.info(result.isWritten ? 'written' : 'up to date', {
+      genLog.info(result.isWritten ? 'written' : 'up to date', {
         workspace,
         problems: result.problems.length,
       });
@@ -1401,7 +1401,7 @@ function watchTypes(dirs: readonly string[], pwd: string): Promise<void> {
       try {
         write();
       } catch (e) {
-        log.error('types could not be written', e, { workspace });
+        genLog.error('types could not be written', e, { workspace });
       }
     };
     fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
@@ -1412,7 +1412,7 @@ function watchTypes(dirs: readonly string[], pwd: string): Promise<void> {
       timer = setTimeout(rewrite, 250);
     }).on('error', (e) => {
       // `src` removed or renamed, too many open files: the watch of this package ends.
-      log.error('the watch failed', e, { workspace });
+      genLog.error('the watch failed', e, { workspace });
     });
   }
   return new Promise<void>(() => undefined);

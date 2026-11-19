@@ -2,7 +2,7 @@ import './guard.ts';
 import { logger } from '@leyyo/core';
 import { cli } from '@leyyo/cli';
 
-const log = logger.named('leyyo.create');
+const log = logger.named('leyyo.cli.Create');
 let isFormatSet = false;
 
 /**

@@ -3,7 +3,7 @@ import { logger } from '@leyyo/core';
 import { cli } from '@leyyo/cli';
 import { FetchProvider } from '@leyyo/http-fetch';
 
-const log = logger.named('leyyo.cli');
+const log = logger.named('leyyo.cli.Runner');
 let isFormatSet = false;
 let isHttpAttached = false;
 
