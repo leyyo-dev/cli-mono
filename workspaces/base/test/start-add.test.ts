@@ -113,12 +113,12 @@ describe('[8.1] start', () => {
       'api: npm run dev',
     ]);
     // The build never gets them; only the application that starts does.
-    // Every area of @leyyo/migrate reads its own: SQL, document and wide column.
+    // Every area of @leyyo/migrate reads its own: SQL and document.
     testMatch.same(shell.sqlOnStart, [
-      'api: npm run dev SQL_MIGRATE_ON_START DOCUMENT_MIGRATE_ON_START WIDECOLUMN_MIGRATE_ON_START',
-      'api: npm run dev SQL_SEED_ON_START DOCUMENT_SEED_ON_START WIDECOLUMN_SEED_ON_START',
-      'api: npm run start SQL_MIGRATE_ON_START DOCUMENT_MIGRATE_ON_START WIDECOLUMN_MIGRATE_ON_START SQL_SEED_ON_START DOCUMENT_SEED_ON_START WIDECOLUMN_SEED_ON_START',
-      'api: npm run dev SQL_SEED_ON_START DOCUMENT_SEED_ON_START WIDECOLUMN_SEED_ON_START',
+      'api: npm run dev SQL_MIGRATE_ON_START DOCUMENT_MIGRATE_ON_START',
+      'api: npm run dev SQL_SEED_ON_START DOCUMENT_SEED_ON_START',
+      'api: npm run start SQL_MIGRATE_ON_START DOCUMENT_MIGRATE_ON_START SQL_SEED_ON_START DOCUMENT_SEED_ON_START',
+      'api: npm run dev SQL_SEED_ON_START DOCUMENT_SEED_ON_START',
     ]);
   });
 });

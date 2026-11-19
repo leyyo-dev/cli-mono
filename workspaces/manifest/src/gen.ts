@@ -346,7 +346,7 @@ function shapesOf(
         class: '(shapes)',
         member: undefined,
         message:
-          'the package has no FQN prefix for its interfaces; write src/namespace.ts, or "leyyo": { "fqn": "..." } in a types-only package.json',
+          'the package has no FQN prefix for its interfaces; write src/fqn.ts, or "leyyo": { "fqn": "..." } in a types-only package.json',
       });
       return shapes;
     }

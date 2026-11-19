@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sourceNames } from '@leyyo/cli-manifest/names';
 
-/** The FQN prefix of a `src/namespace.ts`, read once per change of the file. */
+/** The FQN prefix of a `src/fqn.ts`, read once per change of the file. */
 interface CachedPrefix {
   readonly mtimeMs: number;
   readonly prefix: string | undefined;
@@ -10,15 +10,15 @@ interface CachedPrefix {
 
 /**
  * Where a linted file stands in its package: its path below the package (`src/orders/order.ts`)
- * and the FQN prefix of the package's `src/namespace.ts`. A package is the folder above the last `src/`
+ * and the FQN prefix of the package's `src/fqn.ts`. A package is the folder above the last `src/`
  * of the path, as the manifest reader reads `src` of a package.
  */
 export interface SourceFiles {
   /** The path relative to the package, starting with `src/`; `undefined` outside a `src` folder. */
   relativeOf(filename: string): string | undefined;
-  /** The `src/namespace.ts` of the package of a file; `undefined` outside a `src` folder. */
+  /** The `src/fqn.ts` of the package of a file; `undefined` outside a `src` folder. */
   fqnFileOf(filename: string): string | undefined;
-  /** The prefix of `defineNamespace('<prefix>')` in the package's `src/namespace.ts`, if it has one. */
+  /** The prefix of `defineFqnScope('<prefix>')` in the package's `src/fqn.ts`, if it has one. */
   fqnPrefixOf(filename: string): string | undefined;
   /** Whether the file is a test (`*.test.ts`, `*.spec.ts`). */
   isTest(filename: string): boolean;
@@ -42,7 +42,7 @@ class SourceFilesImpl implements SourceFiles {
       return undefined;
     }
     const file = filename.split(path.sep).join('/');
-    return `${file.slice(0, file.length - relative.length)}src/namespace.ts`;
+    return `${file.slice(0, file.length - relative.length)}src/fqn.ts`;
   }
 
   fqnPrefixOf(filename: string): string | undefined {

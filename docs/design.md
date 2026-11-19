@@ -78,7 +78,7 @@ Decided by the user on 2026-11-18 (todo [8]).
   template literal without expressions to quotes. A name others compare (a topic, a key whose words
   split) or an awaited import changes behaviour, so it is a suggestion. File names and folders are
   moves, so they get neither.
-- **Conservative FQN rule.** `prefer-fqn-of` checks only the package's own prefix of `src/namespace.ts`,
+- **Conservative FQN rule.** `prefer-fqn-of` checks only the package's own prefix of `src/fqn.ts`,
   only where an FQN is given (`@Fqn`, `@Config`, `@Settings`, `@Entity`, the definers, `builtin`,
   `token`, an `fqn:` property) and only `<prefix>.<Name>` with a PascalCase last segment, so text
   roots (`x.error`), developer error keys and other packages' FQNs are never flagged; it is `warn`.
@@ -132,7 +132,7 @@ The first step of the TypeScript plugin (todo [7], decided by the user on 2026-1
   one). The todo asked to export `fqnPrefix` from `@leyyo/cli`; the light `names` module was taken
   instead, because the plugin reads the prefix on every keystroke and `@leyyo/cli` (with
   `@leyyo/http`, `@leyyo/i18n`, terser) is loaded only for the quick fix. The prefix comes from the
-  program's `src/namespace.ts` (what the editor holds, saved or not), else from the disk. The manifest
+  program's `src/fqn.ts` (what the editor holds, saved or not), else from the disk. The manifest
   reader is not run in the editor: it builds a ts-morph project of its own, too slow per keystroke.
 - **What is checked.** The class name only where a class decorator gives the FQN: other
   definitions name their FQN in several ways (`ReportUnit` of `reportUnit`, `OrderStatus` of
@@ -142,7 +142,7 @@ The first step of the TypeScript plugin (todo [7], decided by the user on 2026-1
   284 packages of the leyyo repositories on 2026-11-18 it found five, all in
   playbook-mono's `orders.api.ts` (`@Fqn('leyyo.playbook.orders.Order')` on `OrderDto`).
 - **"Add FQN" as edits.** The fix runs `generate(dir, 'fqn', prefix, { isDryRun: true })` and
-  hands the editor a new `src/namespace.ts`; it never writes from tsserver, so the developer sees it and
+  hands the editor a new `src/fqn.ts`; it never writes from tsserver, so the developer sees it and
   undoes it like any edit. The prefix is `defaultFqnPrefix` of `@leyyo/cli`, the one `leyyo new`
   gives (`@velo/orders` → `velo.orders`). `@leyyo/cli` is an optional peer: without it the warning
   stays and names the command. A types-only package (`"leyyo": { "fqn" }`) is not warned.

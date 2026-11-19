@@ -61,7 +61,7 @@ function targetOf(relative: string): string {
 /**
  * The FQN prefix `leyyo new` gives a package, from its name: `@velo/orders` → `velo.orders`, a
  * name without a scope under `@leyyo` (`orders` → `leyyo.orders`), as `leyyo new` defaults the
- * scope. The quick fix of `@leyyo/cli-ts` that adds `src/namespace.ts` proposes it.
+ * scope. The quick fix of `@leyyo/cli-ts` that adds `src/fqn.ts` proposes it.
  */
 export function defaultFqnPrefix(packageName: string): string {
   const [scope, name] = packageName.startsWith('@')

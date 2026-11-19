@@ -8,7 +8,7 @@ import { stringNodes, type StringNode } from '../string-nodes.ts';
 
 /**
  * `leyyo/prefer-fqn-of`: an FQN of the package's own scope is not typed by hand. In a package with
- * `src/namespace.ts` (`export const FQN = defineNamespace('<prefix>')`), a string `'<prefix>.Name'` where
+ * `src/fqn.ts` (`export const FQN = defineFqnScope('<prefix>')`), a string `'<prefix>.Name'` where
  * an FQN is given (the arguments of `@Fqn`, `@Config`, `@Settings`, `@Entity`, `defineLiteral`,
  * `defineEnum`, `defineRule`, `defineUnit`, `defineAslRules`, `defineView`, `defineGroup`,
  * `builtin`, `token`, and an `fqn:` property) gets a suggestion `FQN.of('Name')`, which adds the
@@ -25,7 +25,7 @@ export const preferFqnOf: Rule.RuleModule = {
     },
     schema: [],
     messages: {
-      typed: "the FQN '{{fqn}}' is typed by hand; write FQN.of('{{rest}}') of src/namespace.ts",
+      typed: "the FQN '{{fqn}}' is typed by hand; write FQN.of('{{rest}}') of src/fqn.ts",
       useFqnOf: "Write FQN.of('{{rest}}')",
     },
   },

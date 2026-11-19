@@ -57,15 +57,15 @@ hand:
 ## FQNs
 
 In the forms `leyyo g` writes: `FQN.of('Name')` (config, settings, enum, type, rule, unit, error
-params), `@Fqn(FQN)` on a DTO and `src/namespace.ts` with `export const FQN = defineNamespace('<prefix>')`.
+params), `@Fqn(FQN)` on a DTO and `src/fqn.ts` with `export const FQN = defineFqnScope('<prefix>')`.
 
-| What              | Where                                                                                                                                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| completion        | in `FQN.of('…')`: the name it is given to (the decorated class, `defineEnum(OrderStatus, …)`, `defineLiteral(OrderStatusItems, …)`, `defineAslRules<T>`, `const reportUnit = defineUnit(…)` → `ReportUnit`), then the enclosing class and declaration                                      |
-| completion        | in `@Fqn('…')`: the prefix of `defineNamespace` and the class name, `velo.orders.OrderDto`                                                                                                                                                                                                 |
-| `leyyo.fqn.name`  | the FQN a class decorator gives (`@Fqn`, `@Config`, `@Settings`, `@Entity`, `@ErrorDef({ fqn })`) does not end with the class name; fix: put the class name in                                                                                                                             |
-| `leyyo.fqn.twice` | an FQN defined at two places of the package (the runtime fails with `leyyo.core.fqn.duplicated` once both load); uses (`ctx.fail(FQN.of('X'))`) do not count                                                                                                                               |
-| `leyyo.fqn.scope` | `FQN` is used, but `src/namespace.ts` has no `defineNamespace(...)`; fix "add FQN": `src/namespace.ts` as `leyyo generate fqn <prefix>` writes it, the prefix from the package name (`@velo/orders` → `velo.orders`). TypeScript's _Cannot find module './namespace.ts'_ gets the same fix |
+| What              | Where                                                                                                                                                                                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| completion        | in `FQN.of('…')`: the name it is given to (the decorated class, `defineEnum(OrderStatus, …)`, `defineLiteral(OrderStatusItems, …)`, `defineAslRules<T>`, `const reportUnit = defineUnit(…)` → `ReportUnit`), then the enclosing class and declaration                   |
+| completion        | in `@Fqn('…')`: the prefix of `defineFqnScope` and the class name, `velo.orders.OrderDto`                                                                                                                                                                               |
+| `leyyo.fqn.name`  | the FQN a class decorator gives (`@Fqn`, `@Config`, `@Settings`, `@Entity`, `@ErrorDef({ fqn })`) does not end with the class name; fix: put the class name in                                                                                                          |
+| `leyyo.fqn.twice` | an FQN defined at two places of the package (the runtime fails with `leyyo.core.fqn.duplicated` once both load); uses (`ctx.fail(FQN.of('X'))`) do not count                                                                                                            |
+| `leyyo.fqn.scope` | `FQN` is used, but `src/fqn.ts` has no `defineFqnScope(...)`; fix "add FQN": `src/fqn.ts` as `leyyo generate fqn <prefix>` writes it, the prefix from the package name (`@velo/orders` → `velo.orders`). TypeScript's _Cannot find module './fqn.ts'_ gets the same fix |
 
 The diagnostics are warnings with the code `97000` and the source `leyyo`, the rule at the end of
 the message. A fix changes the editor's buffers; nothing is written behind the editor's back.

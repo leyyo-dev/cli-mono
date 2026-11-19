@@ -141,7 +141,7 @@ npm create leyyo sales -- --scope @acme --github acme
 - The templates follow the root files of the leyyo monorepos, so a change there is a change of
   the templates, not of forty repositories by hand.
 
-**Why it is shaped this way.** `npm install` is not run (the developer's choice), and `namespace.ts` is
+**Why it is shaped this way.** `npm install` is not run (the developer's choice), and `fqn.ts` is
 not written, since an unused file would fail the unused-code check; the next steps print
 `leyyo g fqn <prefix> -w base`. An application template is planned (below).
 
@@ -597,9 +597,9 @@ settings and `cluster.yaml`, and `leyyo editor` maps them in VS Code and Intelli
 the project's own `@Settings` classes) and writes tasks and run configurations for `leyyo commit`,
 `bump`, `publish` and `leyyo-all`, merged into the developer's files. The TypeScript language
 service plugin `@leyyo/cli-ts` works inside the editor's own TypeScript: in `FQN.of('…')` it
-completes the class or definition name, in `@Fqn('…')` the prefix of `defineNamespace` with it; it
+completes the class or definition name, in `@Fqn('…')` the prefix of `defineFqnScope` with it; it
 warns when the FQN of a class ends with another name (with a fix), when an FQN is defined twice in
-the package (which fails only at runtime otherwise), and when `FQN` is used without `src/namespace.ts`,
+the package (which fails only at runtime otherwise), and when `FQN` is used without `src/fqn.ts`,
 with the quick fix "add FQN" that runs `leyyo generate fqn`; `leyyo editor` adds it to the tsconfig.
 An area package brings its own completions, diagnostics and fixes by naming a module in
 `"leyyo": { "editor" }`, loaded from the project's `node_modules`. The areas bring theirs (todo

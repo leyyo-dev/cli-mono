@@ -203,7 +203,7 @@ export interface Manifest {
    * from here (`systemInfo.project`), since its image has no monorepo; missing when none is given.
    */
   readonly project?: string;
-  /** The FQN prefix of `src/namespace.ts`. */
+  /** The FQN prefix of `src/fqn.ts`. */
   readonly fqnPrefix: string | undefined;
   readonly entries: readonly ManifestEntry[];
   /** The number of classes of each source file, relative to the package (`fil.1.4`). */

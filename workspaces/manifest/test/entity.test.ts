@@ -17,8 +17,8 @@ function makePackage(files: Readonly<Record<string, string>>): string {
 }
 
 const FILES: Readonly<Record<string, string>> = {
-  'namespace.ts':
-    "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.shop');\n",
+  'fqn.ts':
+    "import { defineFqnScope } from '@leyyo/core';\nexport const FQN = defineFqnScope('com.acme.shop');\n",
   'product-status.ts': `
 // samet-define:literal
 const ITEMS = ['draft', 'active'] as const;
@@ -27,7 +27,7 @@ export const ProductStatusItems: readonly [ProductStatus, ...ProductStatus[]] = 
 `,
   'literals.ts': `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './fqn.ts';
 import { ProductStatusItems } from './product-status.ts';
 defineLiteral(ProductStatusItems, FQN.of('ProductStatus'));
 `,
@@ -41,7 +41,7 @@ export abstract class Named {
   'entities/brand.ts': `
 import { Field } from '@leyyo/core';
 import { Entity, InPair } from '@leyyo/entity';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../fqn.ts';
 import { Named } from './named.ts';
 @Entity(FQN.of('Brand'), { pair: { color: (d) => (d.isActive ? 'green' : 'red') } })
 export class Brand extends Named {

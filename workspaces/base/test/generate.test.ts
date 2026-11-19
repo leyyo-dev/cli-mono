@@ -15,7 +15,7 @@ afterEach(() => {
 
 const keyOf = (e: unknown): unknown => (e as DeveloperError).params['$code'];
 
-/** A package with `src/index.ts` and, when `hasFqn`, `src/namespace.ts` of `com.acme.sales`. */
+/** A package with `src/index.ts` and, when `hasFqn`, `src/fqn.ts` of `com.acme.sales`. */
 function makePackage(keywords: readonly string[] = ['x-be-component'], hasFqn = true): string {
   const dir = testKit.tempFolder({}).path;
   fs.writeFileSync(
@@ -33,12 +33,10 @@ function makePackage(keywords: readonly string[] = ['x-be-component'], hasFqn = 
 const read = (dir: string, file: string): string => fs.readFileSync(path.join(dir, file), 'utf8');
 
 describe('[4.1] generate', () => {
-  test('[4.1.1] fqn writes src/namespace.ts and refuses a malformed prefix', () => {
+  test('[4.1.1] fqn writes src/fqn.ts and refuses a malformed prefix', () => {
     const dir = makePackage();
     assert.ok(
-      read(dir, 'src/namespace.ts').includes(
-        "export const FQN = defineNamespace('com.acme.sales');",
-      ),
+      read(dir, 'src/fqn.ts').includes("export const FQN = defineFqnScope('com.acme.sales');"),
     );
     assert.equal(
       keyOf(testTool.errorOf(() => generate(makePackage(undefined, false), 'fqn', 'Not Valid'))),
@@ -62,7 +60,7 @@ describe('[4.1] generate', () => {
     );
     const code = read(dir, 'src/errors/order-locked.error.ts');
     assert.ok(code.includes("import { ConflictError, ErrorDef } from '@leyyo/core';"));
-    assert.ok(code.includes("import { FQN } from '../namespace.ts';"));
+    assert.ok(code.includes("import { FQN } from '../fqn.ts';"));
     assert.ok(code.includes("message: 'Order locked: {{orderId}}, {{lockedBy}}',"));
     assert.ok(code.includes("fqn: FQN.of('OrderLockedError'),"));
     assert.ok(code.includes('export class OrderLockedError extends ConflictError {'));
@@ -281,7 +279,7 @@ describe('[4.1] generate', () => {
       'leyyo.cli.generate.unknown-workspace',
     );
     generate(root, 'fqn', 'com.acme.sales', { flags: { workspace: 'sales' } });
-    assert.equal(fs.existsSync(path.join(dir, 'src/namespace.ts')), true);
+    assert.equal(fs.existsSync(path.join(dir, 'src/fqn.ts')), true);
   });
 
   test('[4.1.11] leyyo g reads the flags of the command line', async () => {

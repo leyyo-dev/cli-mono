@@ -39,9 +39,9 @@ const PARENTS = new Set([
   'GatewayTimeoutError',
 ]);
 
-/** `src/namespace.ts`: `leyyo generate fqn com.acme.sales`. */
+/** `src/fqn.ts`: `leyyo generate fqn com.acme.sales`. */
 const fqn: Kind = {
-  description: 'src/namespace.ts with the FQN prefix of the project: fqn <prefix>',
+  description: 'src/fqn.ts with the FQN prefix of the project: fqn <prefix>',
   /**
    *
    */
@@ -49,12 +49,12 @@ const fqn: Kind = {
     // Fails with leyyo.core.fqn.invalid before anything is written.
     defineFqnScope(input.name);
     input.draft.create(
-      input.workspace.src('namespace.ts'),
+      input.workspace.src('fqn.ts'),
       [
-        `import { defineNamespace } from '@leyyo/core';`,
+        `import { defineFqnScope } from '@leyyo/core';`,
         '',
         '/** The FQN prefix of this project; never exported from the package. */',
-        `export const FQN = defineNamespace('${input.name}');`,
+        `export const FQN = defineFqnScope('${input.name}');`,
         '',
       ].join('\n'),
     );
