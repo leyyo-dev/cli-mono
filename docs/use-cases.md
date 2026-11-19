@@ -156,7 +156,7 @@ interceptors, resolvers and whole resources with a spec file, and schematics can
 For errors, DTOs, config, validators or literals they write nothing: an empty class at most, and
 no texts.
 
-**What Leyyo offers.** `leyyo generate <kind> <Name>` (`leyyo g`) knows 41 kinds, from `error`,
+**What Leyyo offers.** `leyyo generate <kind> <Name>` (`leyyo g`) knows 42 kinds, from `error`,
 `dto`, `config`, `validator`, `literal` and `enum` to `contract`, `controller`, `remote`, the
 messaging handlers and `workspace`. Each kind writes a definition that works, with its export,
 text and test:
@@ -233,6 +233,38 @@ DTO per message and a literal per enum. `leyyo proto` runs `buf generate` and `b
 
 - A contract in TypeScript is the source of truth, and the `.proto` follows it.
 - An existing `.proto` is still served and called with DTOs, not raw message types.
+
+## A GraphQL schema kept as it is: `leyyo g graphql --from` (2026-11-19)
+
+**Situation.** Velo's catalog runs on Apollo Server with an SDL its web shop and partners rely on,
+and it is a subgraph of the shop's supergraph. Moving it to Leyyo must not change a single type,
+field or argument the clients see, or the composition with the other subgraphs.
+
+**In NestJS.** `@nestjs/graphql` in schema-first mode reads the SDL at runtime and generates
+TypeScript typings (classes or interfaces) from it; the resolvers are written by hand, and nothing
+checks that they still answer every field of the SDL.
+
+**What Leyyo offers.** `leyyo g graphql Catalog --from schema.graphql` writes the code once: a DTO
+per object, interface and input type (`@GraphqlName` keeps each name), a literal per enum, the
+unions with their members told apart by `__typename` (`graphqlUnions.name`), a resolver of the root
+fields and one per type whose fields take arguments, the federation directives as the decorators of
+`@leyyo/graphql-federation` (a reference resolver for every resolvable `@key`), and a test that the
+schema of the code breaks nothing of the SDL (`graphqlSdl.breakingChanges`).
+
+**What it brings.**
+
+- The SDL stays the contract: its test fails on a field, an argument, a type or an enum value the
+  code no longer serves.
+- Scalars come back as formats (`graphqlScalars.typeOf`): `Long` is `bigint`, `Email`
+  `leyyo.core.Email`, `Int` an integer with GraphQL's 32-bit limits; a scalar no format names is
+  `unknown` with a `TODO(leyyo-sdl)`, never a silent `string`.
+- What the SDL cannot carry is listed after the run, never guessed: lengths and patterns, an enum
+  value that is not UPPER_SNAKE, a type that implements several interfaces, a nested `@key`.
+
+**Why it is shaped this way.** The resolver fields are nullable at their top (an error nulls only
+that field), so the test checks breaking changes, not printed equality (the user, 2026-11-19). The
+SDL is read by the project's own `graphql` and `@leyyo/graphql` in a process of their own, so the
+CLI depends on neither.
 
 ## `leyyo doctor` (2026-11-06)
 

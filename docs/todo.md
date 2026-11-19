@@ -101,7 +101,7 @@ Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
 - [18][mid] `workspaces/base/README.md` describes the cascade with `npm run version:bump` and `npm
 run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a commit and the
   publish of `local/release.ts` (with the load check).
-- [19][mid] `workspaces/base/README.md` says `generate` has 28 kinds; the code registers 41.
+- [19][mid] `workspaces/base/README.md` says `generate` has 28 kinds; the code registers 42.
 - [20][mid] `workspaces/runner/README.md` says `g test` writes `it.todo`; the code writes
   `test.todo`.
 - [21][mid] [6] and [17] speak of `leyyo build`, which is not a command: builds run `npm run build`,
@@ -125,14 +125,3 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
   same report and `TODO(leyyo-migrate)` marks; the converted schema is compared with the old one
   (no field added, removed or retyped), so its clients do not break. [3] itself is `low`: this item
   needs its base, or is built with it.
-- [24][hot] Generate Leyyo code from a GraphQL SDL (schema-first), like the `.proto` path of gRPC:
-  `leyyo generate graphql --from schema.graphql` writes the DTO classes, enums, unions and resolver
-  stubs, so an existing schema (an Apollo Server or another subgraph moving to Leyyo, or a contract
-  agreed first) stays exactly as it is.
-  - Custom scalars map to formats by a table (`DateTime`, `Email`, `URL`, ...); an unknown one is a
-    `TODO` with its name.
-  - SDL unions carry no discriminator: map them by `__typename` to the union model of the core.
-  - Federation directives (`@key`, `@external`, `@requires`, `@provides`, `@shareable`) map to the
-    decorators of leyyo/graphql-mono [7].
-  - Rules SDL cannot hold (lengths, patterns) are left to the developer, marked in the report.
-  - The schema of the generated code equals the source SDL; a test checks it.

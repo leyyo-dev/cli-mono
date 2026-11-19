@@ -2,6 +2,7 @@ import path from 'node:path';
 import { findClass } from './basic.kinds.ts';
 import { addTest, folderOf, needs, type Kind } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, sentenceOf } from './names.ts';
+import { sdlImport } from './sdl-import.ts';
 
 /**
  * A GraphQL resolver with one query to start from: `leyyo generate resolver Order`, or with the
@@ -55,5 +56,20 @@ const resolver: Kind = {
   },
 };
 
+/**
+ * Leyyo code from a GraphQL SDL (schema first): `leyyo generate graphql Catalog --from
+ * schema.graphql`.
+ */
+const graphql: Kind = {
+  description:
+    'Leyyo code from a GraphQL SDL: DTOs, literals, unions, resolver stubs and federation decorators, with a test that the schema keeps the SDL: --from schema.graphql [--dir catalog]',
+  /**
+   *
+   */
+  run: (input) => {
+    sdlImport.run(input);
+  },
+};
+
 /** The kinds of GraphQL. */
-export const graphqlKinds: Readonly<Record<string, Kind>> = { resolver };
+export const graphqlKinds: Readonly<Record<string, Kind>> = { resolver, graphql };

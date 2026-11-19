@@ -329,6 +329,7 @@ describe('[4.1] generate', () => {
       'grpc',
       'grpc-api',
       'resolver',
+      'graphql',
       'test',
       'workspace',
     ]);
@@ -1233,5 +1234,196 @@ describe('[4.1] generate', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  test('[4.1.34] graphql --from: DTOs, literals, unions, resolvers, federation and the schema test of an SDL', () => {
+    const dir = makePackage(['x-be-component'], false);
+    generate(dir, 'fqn', 'velo.catalog');
+    const named = (name: string): unknown => ({ kind: 'named', name });
+    const nonNull = (of: unknown): unknown => ({ kind: 'non-null', of });
+    const list = (of: unknown): unknown => ({ kind: 'list', of });
+    const field = (name: string, type: unknown, extra: object = {}): unknown => ({
+      name,
+      type,
+      args: [],
+      directives: [],
+      ...extra,
+    });
+    const arg = (name: string, type: unknown, extra: object = {}): unknown => ({
+      name,
+      type,
+      hasDefault: false,
+      directives: [],
+      ...extra,
+    });
+    const type = (kind: string, name: string, extra: object = {}): unknown => ({
+      kind,
+      name,
+      fields: [],
+      interfaces: [],
+      values: [],
+      members: [],
+      directives: [],
+      ...extra,
+    });
+    const image = {
+      types: [
+        type('interface', 'Product', {
+          fields: [field('id', nonNull(named('ID'))), field('name', nonNull(named('String')))],
+        }),
+        type('object', 'Bike', {
+          description: 'A bike of the Velo catalog.',
+          interfaces: ['Product'],
+          directives: [{ name: 'key', args: { fields: 'id' } }],
+          fields: [
+            field('id', nonNull(named('ID'))),
+            field('name', nonNull(named('String'))),
+            field('category', nonNull(named('BikeCategory'))),
+            field('weightKg', named('Float')),
+            field('price', named('Money')),
+            field('stock', nonNull(list(nonNull(named('StockLine')))), {
+              args: [arg('limit', named('Int'), { hasDefault: true, default: 20 })],
+            }),
+          ],
+        }),
+        type('object', 'Part', {
+          interfaces: ['Product'],
+          fields: [field('id', nonNull(named('ID'))), field('name', nonNull(named('String')))],
+        }),
+        type('object', 'StockLine', {
+          directives: [{ name: 'shareable', args: {} }],
+          fields: [field('count', nonNull(named('Int')))],
+        }),
+        type('enum', 'BikeCategory', {
+          values: [{ name: 'CITY' }, { name: 'E_BIKE' }, { name: 'cargoBike' }],
+        }),
+        type('union', 'SearchResult', { members: ['Bike', 'Part'] }),
+        type('input', 'BikeFilter', {
+          fields: [
+            arg('category', named('BikeCategory')),
+            arg('limit', named('Int'), { hasDefault: true, default: 10 }),
+          ],
+        }),
+        type('object', 'Query', {
+          fields: [
+            field('bike', named('Bike'), { args: [arg('id', nonNull(named('ID')))] }),
+            field('search', nonNull(list(nonNull(named('SearchResult'))))),
+            field('bikes', nonNull(list(nonNull(named('Bike')))), {
+              args: [arg('filter', named('BikeFilter'))],
+            }),
+          ],
+        }),
+        type('object', 'Mutation', {
+          fields: [
+            field('bike', nonNull(named('Bike')), { args: [arg('id', nonNull(named('ID')))] }),
+          ],
+        }),
+      ],
+      roots: {},
+      scalars: [
+        { name: 'ID', type: 'leyyo.core.PlainText | leyyo.core.Integer' },
+        { name: 'String', type: 'string' },
+        { name: 'Float', type: 'number' },
+        { name: 'Int', type: 'leyyo.core.Integer' },
+        { name: 'Money' },
+      ],
+    };
+    const asked: string[][] = [];
+    const shell = {
+      capture: (command: string, args: readonly string[]): string => {
+        asked.push([command, ...args]);
+        return JSON.stringify(image);
+      },
+      run: (): void => undefined,
+    };
+    const result = generate(dir, 'graphql', 'Catalog', {
+      flags: { from: 'schema.graphql' },
+      shell,
+    });
+    // The SDL is read by a Node.js process of its own, with the project's graphql packages.
+    assert.equal(asked[0]?.[0], 'node');
+    assert.equal(asked[0].at(-1), 'schema.graphql');
+    const bike = read(dir, 'src/catalog/bike.dto.ts');
+    for (const line of [
+      "import { GraphqlName } from '@leyyo/graphql';",
+      "import { ProductDto } from './product.dto.ts';",
+      "import type { BikeCategory } from './bike-category.ts';",
+      '/** A bike of the Velo catalog. */',
+      "@GraphqlName('Bike')",
+      'export class BikeDto extends ProductDto {',
+      "@Field('velo.catalog.BikeCategory') category!: BikeCategory;",
+      "@Field('number | undefined') weightKg?: number;",
+      '// TODO(leyyo-sdl): scalar Money has no format',
+      "@Field('unknown | undefined') price?: unknown;",
+    ]) {
+      assert.ok(bike.includes(line), line);
+    }
+    // Inherited fields stay in the interface; a field with arguments goes to the type's resolver.
+    assert.equal(bike.includes('name!'), false);
+    assert.equal(bike.includes('stock'), false);
+    assert.ok(read(dir, 'src/catalog/product.dto.ts').includes('@GraphqlInterface()'));
+    assert.ok(
+      read(dir, 'src/catalog/stock-line.dto.ts').includes(
+        "@Field('leyyo.core.Integer') @Integer({ min: -2147483648, max: 2147483647 }) count!: number;",
+      ),
+    );
+    assert.ok(read(dir, 'src/catalog/stock-line.dto.ts').includes('@GraphqlShareable()'));
+    assert.ok(
+      read(dir, 'src/catalog/bike-category.ts').includes(
+        "const ITEMS = ['city', 'e-bike', 'cargo-bike'] as const;",
+      ),
+    );
+    const filter = read(dir, 'src/catalog/bike-filter.dto.ts');
+    assert.ok(filter.includes("@GraphqlName('BikeFilter')"));
+    assert.ok(filter.includes('limit?: number = 10;'));
+    const unions = read(dir, 'src/catalog/unions.ts');
+    assert.ok(unions.includes("variants.define('__typename', undefined, {"));
+    assert.ok(unions.includes("graphqlUnions.name('SearchResult', [BikeDto, PartDto]);"));
+    const root = read(dir, 'src/catalog/catalog.resolver.ts');
+    assert.ok(root.startsWith("import './unions.ts';"));
+    assert.ok(
+      root.includes(
+        "  @Output('velo.catalog.BikeDto | undefined')\n  bike(input: QueryBikeArgsDto)",
+      ),
+    );
+    assert.ok(root.includes("  @Output('List<velo.catalog.BikeDto | velo.catalog.PartDto>')"));
+    // A mutation named like a query keeps its field name on another method.
+    assert.ok(root.includes("  @GraphqlMutation('bike')"));
+    assert.ok(root.includes('  bikeMutation(input: MutationBikeArgsDto): Promise<BikeDto> {'));
+    const resolver = read(dir, 'src/catalog/bike.resolver.ts');
+    assert.ok(resolver.includes('@GraphqlResolver(BikeDto)'));
+    assert.ok(resolver.includes('  @GraphqlField()\n  @Input(BikeStockArgsDto)'));
+    assert.ok(resolver.includes("  @GraphqlReference('id')\n  @Input(BikeKeyDto)"));
+    assert.ok(read(dir, 'src/catalog/bike-stock-args.dto.ts').includes('limit?: number = 20;'));
+    const test = read(dir, 'test/catalog.resolver.test.ts');
+    assert.ok(test.includes("new URL('../schema.graphql', import.meta.url)"));
+    assert.ok(
+      test.includes('graphqlSdl.breakingChanges(sdl, schemaBuilder.build(resolverClasses()))'),
+    );
+    assert.ok(test.includes("import '../src/catalog/bike.resolver.ts';"));
+    const notes = result.notes.join('\n');
+    assert.ok(notes.includes('schema.graphql: scalar Money: no format names it'));
+    assert.ok(
+      notes.includes('schema.graphql: enum BikeCategory: cargoBike is no UPPER_SNAKE name'),
+    );
+    assert.ok(notes.includes('@leyyo/graphql-federation'));
+  });
+
+  test('[4.1.35] graphql without --from, or with an SDL the project cannot read, says what to do', () => {
+    const dir = makePackage(['x-be-component'], false);
+    generate(dir, 'fqn', 'velo.catalog');
+    assert.equal(
+      keyOf(testTool.errorOf(() => generate(dir, 'graphql', 'Catalog'))),
+      'leyyo.cli.generate.no-sdl',
+    );
+    const shell = {
+      capture: (): string => 'LEYYO_SDL_FAILED:missing graphql',
+      run: (): void => undefined,
+    };
+    const error = testTool.errorOf(() =>
+      generate(dir, 'graphql', 'Catalog', { flags: { from: 'schema.graphql' }, shell }),
+    ) as DeveloperError;
+    assert.equal(keyOf(error), 'leyyo.cli.generate.sdl-unreadable');
+    assert.ok(String(error.params['fix']).includes('npm i @leyyo/graphql graphql'));
   });
 });
