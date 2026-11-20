@@ -444,7 +444,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   start: {
     description:
-      'Starts the application of the project: its dev script (watching the sources); --prod builds and runs start; --migrate and --seed run the migrations and seeds of every area at bootstrap (SQL_MIGRATE_ON_START=true, DOCUMENT_MIGRATE_ON_START=true, WIDECOLUMN_MIGRATE_ON_START=true, GRAPHDB_MIGRATE_ON_START=true, COLUMNAR_MIGRATE_ON_START=true, and the same for seeds) [--prod] [--migrate] [--seed] [-w <workspace>]',
+      'Starts the application of the project: its dev script (watching the sources); --prod builds and runs start; --migrate and --seed run the migrations and seeds of every area at bootstrap (SQL_MIGRATE_ON_START=true, DOCUMENT_MIGRATE_ON_START=true, WIDECOLUMN_MIGRATE_ON_START=true, GRAPHDB_MIGRATE_ON_START=true, COLUMNAR_MIGRATE_ON_START=true, SEARCH_MIGRATE_ON_START=true, and the same for seeds) [--prod] [--migrate] [--seed] [-w <workspace>]',
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
       const app = start(ctx.shell, ctx.root, {
@@ -493,11 +493,11 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   migrate: areaTask(
     'migrate',
-    'Runs the migrations of the application, a shortcut of leyyo run <area>.migrate: migrate [<area>] [--<tech> [<connection>]] [--build] [-w <workspace>]; the area is sql without one (document for the document stores, widecolumn for the wide column databases, graphdb for the graph databases, columnar for the columnar databases); --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
+    'Runs the migrations of the application, a shortcut of leyyo run <area>.migrate: migrate [<area>] [--<tech> [<connection>]] [--build] [-w <workspace>]; the area is sql without one (document for the document stores, widecolumn for the wide column databases, graphdb for the graph databases, columnar for the columnar databases, search for the search engines); --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
   ),
   seed: areaTask(
     'seed',
-    'Runs the seeds of the application (of DEPLOY_ENV), a shortcut of leyyo run <area>.seed: seed [<area>] [--<tech> [<connection>]] [--build] [-w <workspace>]; the area is sql without one (document for the document stores, widecolumn for the wide column databases, graphdb for the graph databases, columnar for the columnar databases); --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
+    'Runs the seeds of the application (of DEPLOY_ENV), a shortcut of leyyo run <area>.seed: seed [<area>] [--<tech> [<connection>]] [--build] [-w <workspace>]; the area is sql without one (document for the document stores, widecolumn for the wide column databases, graphdb for the graph databases, columnar for the columnar databases, search for the search engines); --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
   ),
   add: {
     description:

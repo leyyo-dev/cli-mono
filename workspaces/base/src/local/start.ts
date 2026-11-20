@@ -98,7 +98,7 @@ export function requireScripts(app: App, scripts: readonly string[]): void {
 }
 
 /** The areas of `@leyyo/migrate` whose `*_MIGRATE_ON_START` and `*_SEED_ON_START` start sets. */
-const MIGRATE_AREAS = ['SQL', 'DOCUMENT', 'WIDECOLUMN', 'GRAPHDB', 'COLUMNAR'] as const;
+const MIGRATE_AREAS = ['SQL', 'DOCUMENT', 'WIDECOLUMN', 'GRAPHDB', 'COLUMNAR', 'SEARCH'] as const;
 
 /** What `leyyo start` was given. */
 export interface StartOptions {
@@ -109,13 +109,13 @@ export interface StartOptions {
   /**
    * Runs the migrations of every area at bootstrap: `SQL_MIGRATE_ON_START=true` and
    * `DOCUMENT_MIGRATE_ON_START=true`, `WIDECOLUMN_MIGRATE_ON_START=true`, `GRAPHDB_MIGRATE_ON_START=true`,
-   * `COLUMNAR_MIGRATE_ON_START=true` (`--migrate`).
+   * `COLUMNAR_MIGRATE_ON_START=true`, `SEARCH_MIGRATE_ON_START=true` (`--migrate`).
    */
   readonly isMigrate?: boolean;
   /**
    * Runs the seeds of every area at bootstrap: `SQL_SEED_ON_START=true` and
    * `DOCUMENT_SEED_ON_START=true`, `WIDECOLUMN_SEED_ON_START=true`, `GRAPHDB_SEED_ON_START=true`,
-   * `COLUMNAR_SEED_ON_START=true` (`--seed`).
+   * `COLUMNAR_SEED_ON_START=true`, `SEARCH_SEED_ON_START=true` (`--seed`).
    */
   readonly isSeed?: boolean;
   /** More variables for the application (not its build); `leyyo dev` gives the OTLP endpoint. */
@@ -126,7 +126,7 @@ export interface StartOptions {
  * Starts the application of a project: its `dev` script (watching the sources), or with
  * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
  * several (a folder or package name). `isMigrate` and `isSeed` set the `*_MIGRATE_ON_START` and
- * `*_SEED_ON_START` of every area of `@leyyo/migrate` (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`, `GRAPHDB_`, `COLUMNAR_`) to `true` in the
+ * `*_SEED_ON_START` of every area of `@leyyo/migrate` (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`, `GRAPHDB_`, `COLUMNAR_`, `SEARCH_`) to `true` in the
  * environment of the application, the same as setting them by hand (an area the application does
  * not use reads nothing); `env` adds more variables to it.
  * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`,
