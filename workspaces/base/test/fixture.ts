@@ -272,10 +272,12 @@ export class RegistryShell implements Shell {
       'DOCUMENT_MIGRATE_ON_START',
       'WIDECOLUMN_MIGRATE_ON_START',
       'GRAPHDB_MIGRATE_ON_START',
+      'COLUMNAR_MIGRATE_ON_START',
       'SQL_SEED_ON_START',
       'DOCUMENT_SEED_ON_START',
       'WIDECOLUMN_SEED_ON_START',
       'GRAPHDB_SEED_ON_START',
+      'COLUMNAR_SEED_ON_START',
     ].filter((k) => env?.[k] === 'true');
     if (sql.length > 0) {
       this.sqlOnStart.push(`${path.basename(cwd)}: ${line} ${sql.join(' ')}`);
