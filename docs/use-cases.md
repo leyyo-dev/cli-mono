@@ -674,7 +674,7 @@ per package (`dist/bundle/assets/@leyyo/core/i18n/en.json`), which `packageAsset
 `leyyo new` makes library monorepos only. An application template comes with the first real
 leyyo application; until then `nest new` is ahead here.
 
-## `leyyo migrate nest` (planned, todo [3])
+## `leyyo convert nest` (built 2026-11-20; growing in todo [3])
 
 **Situation.** A team with NestJS services wants to move to Leyyo without rewriting them by hand.
 
@@ -682,7 +682,7 @@ leyyo application; until then `nest new` is ahead here.
 
 **What Leyyo plans.** A ts-morph codemod that turns a NestJS project into a Leyyo one. First
 `--dry-run`: a report of what converts and what does not, and where. What it cannot convert is
-marked `// TODO(leyyo-migrate): ...` and listed, never skipped silently. Mechanical parts:
+marked `// TODO(leyyo-convert): ...` and listed, never skipped silently. Mechanical parts:
 `@Injectable` and lifecycle hooks, controllers and route decorators, `@Exclude` / `@Expose`,
 constructor injection to `inject()`, `@Param` / `@Query` / `@Body` to one input DTO,
 class-validator to `@Field` and validators, `HttpException` to the core's error classes, guards,

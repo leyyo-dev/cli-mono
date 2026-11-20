@@ -110,3 +110,11 @@ export {
   type RaisedVersion,
   type ResetResult,
 } from './local/version.ts';
+export {
+  convertNest,
+  renderConvertReport,
+  type ConvertOptions,
+  type ConvertPlace,
+  type ConvertReport,
+} from './convert/nest-convert.ts';
+export { CONVERT_TODO } from './convert/nest-tables.ts';

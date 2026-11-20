@@ -89,6 +89,21 @@ registry:
 - `fillPackages(dirs, pwd, { isWrite, isUpdate }, shell)` runs `fillTypes` of `@leyyo/cli-manifest` on
   every package and formats the written files with Prettier. It is `leyyo fill`; `doctor` reports
   the same findings under `leyyo.cli.fill`.
+- `convertNest(dir, { isWrite, fqn })` is `leyyo convert nest`: it turns a NestJS project into a
+  Leyyo one with ts-morph and answers a `ConvertReport` (`renderConvertReport` writes it as text):
+  modules go (their controllers, providers and modules become imports for their side effects),
+  `@Injectable` keeps its name (`Scope.REQUEST` → `'call'`), constructor injection becomes
+  `@Inject(X) accessor` fields (`forwardRef` → `lazyRef`), the lifecycle hooks become `@OnBootstrap`,
+  `@OnReady`, `@OnDrain`, `@OnShutdown`, a controller gets `@Controller({ path })` of
+  `@leyyo/server` and an FQN, its routes the decorators of `@leyyo/common-http` and one input DTO
+  each (`@Param` → `@Path`, `@Query`, `@Headers('x')` → `@Header('x')`, a whole `@Body()` DTO
+  extended; `ParseIntPipe` → `leyyo.core.Integer`), class-validator DTOs `@Field` with the rules of
+  `@leyyo/rule-validator` and `@leyyo/rule-format`, the exceptions the errors of `@leyyo/core`, the
+  entry point `lifecycle.start()` with the `NodeHttpProvider`, relative imports the `.ts`
+  extension and tsconfig.json loses `experimentalDecorators` and `emitDecoratorMetadata`. What it
+  cannot convert (guards, interceptors, pipes, filters, string tokens, `@nestjs/config`, dynamic
+  modules, `@Req()`, Jest tests, the data layer) it marks with `// TODO(leyyo-convert): ...`
+  (`CONVERT_TODO`) and lists; nothing is skipped silently. Without `isWrite` no file is touched.
 - `start(shell, root, { workspace, isProd, isMigrate, isSeed })` runs the application's `dev`
   script (or `build` and `start`); `isMigrate` / `isSeed` (`leyyo start --migrate` / `--seed`)
   set the `*_MIGRATE_ON_START=true` / `*_SEED_ON_START=true` of every area of `@leyyo/migrate`

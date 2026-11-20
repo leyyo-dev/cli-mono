@@ -139,6 +139,7 @@ function addRuleTypes(dir: string): void {
       "export type Iban<O = undefined> = Format<'leyyo.rule.IsIban', O>;",
       "export type Email = Format<'leyyo.core.Email'>;",
       "export type PlainText<O = undefined> = Format<'leyyo.core.PlainText', O>;",
+      "export type Integer<O = undefined> = Format<'leyyo.core.Integer', O>;",
       '',
     ].join('\n'),
     'dist/markers.d.ts': [
@@ -151,6 +152,21 @@ function addRuleTypes(dir: string): void {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), text);
   }
+}
+
+/** Adds tags to the `@leyyo/rule-types` of `addRuleTypes`: `[name, fqn, hasOptions]`. */
+function addTags(dir: string, tags: readonly (readonly [string, string, boolean])[]): void {
+  const file = path.join(dir, 'node_modules', '@leyyo', 'rule-types', 'dist', 'tags.d.ts');
+  fs.appendFileSync(
+    file,
+    tags
+      .map(([name, fqn, hasOptions]) =>
+        hasOptions
+          ? `export interface ${name}<O> { readonly [ruleTag]?: { readonly fqn: '${fqn}'; readonly options: O } }\n`
+          : `export interface ${name} { readonly [ruleTag]?: { readonly fqn: '${fqn}' } }\n`,
+      )
+      .join(''),
+  );
 }
 
 describe('[14.2] what a type says beside it', () => {
@@ -223,6 +239,112 @@ export class Price {
     testMatch.same(result.file.types['com.acme.sales.Price']?.fields?.['cents'], {
       type: 'number',
       rules: [{ fqn: 'leyyo.rule.Multiply', options: 100 }],
+    });
+  });
+  test('[14.2.3] line, word and white-space tags of a string are its rules (site card string-rules)', () => {
+    const dir = makePackage({
+      'review.ts': `
+// leyyo-sample-start: cli#1
+import type { leyyo } from '@leyyo/rule-types';
+
+export interface CreateReview {
+  title: string & leyyo.IsTrimmed & leyyo.SingleLine & leyyo.MaxWords<8>;
+  body: string &
+    leyyo.MinWords<5> &
+    leyyo.MaxWords<50> &
+    leyyo.MaxLines<5> &
+    leyyo.NoEmptyLines &
+    leyyo.NoTabs;
+}
+// leyyo-sample-end
+`,
+    });
+    addRuleTypes(dir);
+    addTags(dir, [
+      ['IsTrimmed', 'leyyo.rule.IsTrimmed', false],
+      ['SingleLine', 'leyyo.rule.SingleLine', false],
+      ['MaxWords', 'leyyo.rule.MaxWords', true],
+      ['MinWords', 'leyyo.rule.MinWords', true],
+      ['MaxLines', 'leyyo.rule.MaxLines', true],
+      ['NoEmptyLines', 'leyyo.rule.NoEmptyLines', false],
+      ['NoTabs', 'leyyo.rule.NoTabs', false],
+    ]);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['com.acme.sales.CreateReview']?.fields, {
+      title: {
+        type: 'string',
+        rules: [
+          { fqn: 'leyyo.rule.IsTrimmed' },
+          { fqn: 'leyyo.rule.SingleLine' },
+          { fqn: 'leyyo.rule.MaxWords', options: 8 },
+        ],
+      },
+      body: {
+        type: 'string',
+        rules: [
+          { fqn: 'leyyo.rule.MinWords', options: 5 },
+          { fqn: 'leyyo.rule.MaxWords', options: 50 },
+          { fqn: 'leyyo.rule.MaxLines', options: 5 },
+          { fqn: 'leyyo.rule.NoEmptyLines' },
+          { fqn: 'leyyo.rule.NoTabs' },
+        ],
+      },
+    });
+  });
+
+  test('[14.2.4] format types with their options are the types of the fields (site card formats)', () => {
+    const dir = makePackage({
+      'refund.ts': `
+// leyyo-sample-start: cli#3
+import type { Email, Iban, Integer, PlainText } from '@leyyo/rule-types';
+
+export interface RefundRequest {
+  email: Email;
+  quantity: Integer<{ min: 1; max: 9 }>;
+  reason: PlainText<{ max: 80 }>;
+  iban: Iban<{ countries: ['TR'] }>;
+}
+// leyyo-sample-end
+`,
+    });
+    addRuleTypes(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['com.acme.sales.RefundRequest']?.fields, {
+      email: { type: 'leyyo.core.Email' },
+      quantity: { type: 'leyyo.core.Integer', options: { min: 1, max: 9 } },
+      reason: { type: 'leyyo.core.PlainText', options: { max: 80 } },
+      iban: { type: 'leyyo.rule.IsIban', options: { countries: ['TR'] } },
+    });
+  });
+
+  test('[14.2.5] a Pii tag, with or without its mask, is a rule of the field (site card pii)', () => {
+    const dir = makePackage({
+      'user.ts': `
+// leyyo-sample-start: cli#4
+import type { Email, leyyo } from '@leyyo/rule-types';
+
+export interface UserDto {
+  email: Email & leyyo.Pii;
+  phone: string & leyyo.Pii<{ mask: 'partial' }>;
+}
+// leyyo-sample-end
+`,
+    });
+    addRuleTypes(dir);
+    fs.appendFileSync(
+      path.join(dir, 'node_modules', '@leyyo', 'rule-types', 'dist', 'tags.d.ts'),
+      "export interface Pii<O = undefined> { readonly [ruleTag]?: { readonly fqn: 'leyyo.core.Pii'; readonly options: O } }\n",
+    );
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['com.acme.sales.UserDto']?.fields, {
+      email: { type: 'leyyo.core.Email', rules: [{ fqn: 'leyyo.core.Pii' }] },
+      phone: {
+        type: 'string',
+        rules: [{ fqn: 'leyyo.core.Pii', options: { mask: 'partial' } }],
+      },
     });
   });
 });
@@ -581,6 +703,36 @@ export class Abc {
         `${expected} in ${warnings.join(' | ')}`,
       );
     }
+  });
+  test('[14.3.12] key rules of a whole interface are rules of its record (site card cross-field-keys)', () => {
+    const dir = makePackage({
+      'refund-target.ts': `
+// leyyo-sample-start: cli#2
+import type { leyyo } from '@leyyo/rule-types';
+
+export interface RefundTarget
+  extends leyyo.RequiresAny<['cardId', 'iban']>,
+    leyyo.BanKeysEvery<['cardId', 'iban']> {
+  cardId?: string;
+  iban?: string;
+}
+// leyyo-sample-end
+`,
+    });
+    addRuleTypes(dir);
+    addTags(dir, [
+      ['RequiresAny', 'leyyo.rule.RequiresAny', true],
+      ['BanKeysEvery', 'leyyo.rule.BanKeysEvery', true],
+    ]);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['com.acme.sales.RefundTarget'], {
+      rules: [
+        { fqn: 'leyyo.rule.RequiresAny', options: ['cardId', 'iban'] },
+        { fqn: 'leyyo.rule.BanKeysEvery', options: ['cardId', 'iban'] },
+      ],
+      fields: { cardId: { type: 'string | undefined' }, iban: { type: 'string | undefined' } },
+    });
   });
 });
 

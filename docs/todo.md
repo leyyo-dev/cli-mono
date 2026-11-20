@@ -6,37 +6,30 @@
   (`apply`; the rules and their sessions do it now), `init`, `assets` (`copy-assets.cjs`), `minify`
   (terser, javascript-obfuscator) and the changelog writer.
 
-## `leyyo migrate nest` (user, 2026-11-08)
+## `leyyo convert nest` (user, 2026-11-08; named `convert` on 2026-11-20)
 
-- [3][mid] Write a codemod on ts-morph (already used by the manifest reader `@leyyo/cli-manifest`)
-  that turns a NestJS
-  project into a Leyyo one. After the refactor of the core, while its APIs stand still. Its first
-  user is the move of the NestJS projects to impala-rd: every fix done by hand there becomes a
-  rule of the codemod.
-  - First `--dry-run`: a report only, no file touched: what converts, what doesn't and where
-    ("82% converts by itself, 14 places by hand").
-  - What it can't convert it marks with `// TODO(leyyo-migrate): ...` and lists in the report;
-    never skipped silently.
-  - Expected: 70-90% of the work converted mechanically.
-  - The mapping:
-    | NestJS                                            | Leyyo                                   | Effort                    |
-    | ------------------------------------------------- | --------------------------------------- | ------------------------- |
-    | `@Injectable`, `OnModuleInit` and the other hooks | `@Injectable`, `@OnBootstrap`, ...      | easy                      |
-    | `@Controller`, `@Get`, `@Post`, ...               | the same names                          | easy                      |
-    | class-transformer `@Exclude` / `@Expose`          | `@Exclude` / `@Expose`                  | easy                      |
-    | legacy decorator options in tsconfig              | TC39 decorators                         | easy                      |
-    | constructor injection                             | `inject()` fields or `@Inject accessor` | medium, mechanical        |
-    | `@Param`, `@Query`, `@Body` parameters            | one input DTO (`@Input`), generated     | medium                    |
-    | class-validator (`@IsString`, `@IsEmail`, ...)    | `@Field` and the validators             | medium, a mapping table   |
-    | string tokens (`@Inject('X')`)                    | `token<T>(fqn)`                         | medium: a name and a type |
-    | `HttpException` and its subclasses                | the error classes of `@leyyo/core`      | medium                    |
-    | guards, interceptors, pipes                       | checks, interceptors, pipes             | medium                    |
-    | `@MessagePattern`, `@EventPattern`                | broker hosts                            | medium                    |
-    | `@nestjs/config`, `configService.get('X')`        | `@Config` DTOs                          | hard                      |
-    | modules, `forRoot` / `forRootAsync`               | loaders, `container.provide`            | hard                      |
-    | exception filters, request scope                  | none or different                       | by hand                   |
-    | Jest tests, `Test.createTestingModule`            | Vitest and the test kit                 | by hand                   |
-  - Out of scope: the data layer (TypeORM, Mongoose, Prisma); a guide instead.
+- [3][mid] Convert what `leyyo convert nest` (`workspaces/base/src/convert/`) still only marks with
+  `// TODO(leyyo-convert): ...`, and run it on the NestJS projects that move to impala-rd: every
+  fix done by hand there becomes a rule of the converter (`nest-tables.ts`). Expected: 70-90% of
+  the work converted mechanically (the Velo fixture of `convert.test.ts`: 78%).
+  - String tokens (`@Inject('X')`, `{ provide: 'X', useValue }`): declare `token<T>(fqn)` and the
+    `container.provide` call.
+  - Guards, interceptors, pipes, middleware: write the check, interceptor or pipe stereotype
+    (`leyyo g middleware --kind check|interceptor`, `leyyo g pipe`) and put it where
+    `@UseGuards` / `@UseInterceptors` stood.
+  - `@MessagePattern`, `@EventPattern`: listeners of the broker hosts.
+  - `@nestjs/config`, `configService.get('X')`: `@Config` DTOs.
+  - Dynamic modules (`forRoot` / `forRootAsync`) and factory providers: loaders, `container.provide`.
+  - Enums of `@IsEnum`: write `defineEnum(X, fqn)`; class-validator options `each: true`
+    (`.items(...)`) and `message` (the language files).
+  - The Logger of NestJS: `logger.named(fqn)` and its method names.
+  - Own exceptions: the `...Error` name and file (`err`); `HttpException` subclasses by status.
+  - `@Output` of arrays and lists (`X[]`, `HttpList`); routes with several paths; `@Req()`
+    through the handler context.
+  - package.json: the dependencies of the report and `"type": "module"`; Prettier of the project
+    over the written files.
+  - Exception filters, Jest tests (`Test.createTestingModule`) stay by hand; the data layer
+    (TypeORM, Mongoose, Prisma) gets a guide instead.
 
 ## Type reflection (user, 2026-11-15)
 
@@ -118,11 +111,11 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
 
 ## GraphQL migration and schema-first (user, 2026-11-18)
 
-- [23][mid] Convert `@nestjs/graphql` in `leyyo migrate nest` ([3]): `@Resolver`, `@Query`,
+- [23][mid] Convert `@nestjs/graphql` in `leyyo convert nest` ([3]): `@Resolver`, `@Query`,
   `@Mutation`, `@Subscription`, `@ResolveField`, `@Parent`, `@Args`, `@ObjectType`, `@InputType`,
   `@Field(() => Int)`, `@InterfaceType`, `createUnionType`, `registerEnumType` and the federation
   decorators of `@nestjs/graphql` to their Leyyo counterparts (leyyo/graphql-mono, its [7]), in the
-  same report and `TODO(leyyo-migrate)` marks; the converted schema is compared with the old one
+  same report and `TODO(leyyo-convert)` marks; the converted schema is compared with the old one
   (no field added, removed or retyped), so its clients do not break. It needs the base of [3],
   or is built with it.
 
@@ -132,3 +125,8 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
   `workspaces/manifest/src/gen.ts` answers `{}` for a class without `@Fqn` and says nothing, so its
   handlers get no record in `types.json`: no input check and no output whitelist from the
   signature, and no warning (test `[14.3.4]` always uses `@Fqn`).
+- [30][low] Write the first sentence of an entry's JSDoc into `leyyo.manifest.json` (`doc`) and
+  record the kinds the manifest misses today (services and entities registered without a decorator
+  it reads: 4 services, 2 entities, 1 type on 2026-11-20); both for the stereotypes menu of the
+  site (common-mono `docs/site-home.md`, "The stereotypes menu"; `@leyyo/build`, `leyyo-build
+manifest`).

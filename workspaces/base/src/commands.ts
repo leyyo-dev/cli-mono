@@ -32,6 +32,8 @@ import { protoTool } from './local/proto.ts';
 import { runTask } from './local/run-task.ts';
 import { exportTexts, sendTexts, TEXT_SERVER_TOKEN } from './local/texts.ts';
 import { CliCommandError } from './cli-command.error.ts';
+import { convertNest, renderConvertReport } from './convert/nest-convert.ts';
+import { CONVERT_TODO } from './convert/nest-tables.ts';
 import {
   contributionsOf,
   missingContribution,
@@ -195,7 +197,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `editor`, `fill`, `gen`, `codemod`, `start`, `dev`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `editor`, `fill`, `gen`, `codemod`, `convert`, `start`, `dev`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -637,6 +639,34 @@ const ONE: Readonly<Record<string, Command>> = {
         );
       }
       return undefined;
+    },
+  },
+  convert: {
+    description: `Converts a NestJS project into a Leyyo one (ts-morph): modules, providers and injection, controllers and routes, class-validator DTOs, exceptions, the entry point; what it cannot convert it marks with // ${CONVERT_TODO}: ... and lists: convert nest [<dir>] [--dry-run] [--fqn <prefix>] [--json]`,
+    run: (ctx, parsed) => {
+      const [from, target] = parsed.words;
+      if (from !== 'nest') {
+        throw new DeveloperError(
+          'leyyo.cli.convert.unknown',
+          `Cannot convert from ${String(from)}`,
+          {
+            from,
+            hint: 'leyyo convert names the framework a project comes from; NestJS is the one there is.',
+            fix: 'Run leyyo convert nest --dry-run in the NestJS project first, then leyyo convert nest.',
+          },
+        );
+      }
+      const dir = target === undefined ? nearestPackage(ctx.pwd) : path.resolve(ctx.pwd, target);
+      const fqn = parsed.flags['fqn'];
+      const report = convertNest(dir, {
+        isWrite: !parsed.isDryRun,
+        ...(fqn === undefined ? {} : { fqn }),
+      });
+      process.stdout.write(
+        parsed.flags['json'] === 'true'
+          ? `${JSON.stringify(report, undefined, 2)}\n`
+          : renderConvertReport(report),
+      );
     },
   },
   codemod: {
@@ -1200,6 +1230,30 @@ function printListing(ctx: Context, parsed: Parsed, word: string | undefined): v
       : emptyNoteOf(word, listing, installedOf(packageDirsOf(ctx, parsed)));
   if (note !== undefined) {
     process.stderr.write(`${note}\n`);
+  }
+}
+
+/**
+ * The nearest folder with a package.json from `pwd` upwards: the project `leyyo convert nest`
+ * converts when no folder is named.
+ * @throws {DeveloperError} `leyyo.cli.convert.no-project` when there is none.
+ */
+function nearestPackage(pwd: string): string {
+  for (let dir = path.resolve(pwd); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'package.json'))) {
+      return dir;
+    }
+    if (path.dirname(dir) === dir) {
+      throw new DeveloperError(
+        'leyyo.cli.convert.no-project',
+        `No package.json in ${pwd} or above`,
+        {
+          pwd,
+          hint: 'leyyo convert nest converts one NestJS project: the folder of its package.json.',
+          fix: 'Run it in the folder of the NestJS project, or name it: leyyo convert nest <dir>.',
+        },
+      );
+    }
   }
 }
 
