@@ -275,6 +275,7 @@ export class RegistryShell implements Shell {
       'COLUMNAR_MIGRATE_ON_START',
       'SEARCH_MIGRATE_ON_START',
       'VECTOR_MIGRATE_ON_START',
+      'TIMESERIES_MIGRATE_ON_START',
       'SQL_SEED_ON_START',
       'DOCUMENT_SEED_ON_START',
       'WIDECOLUMN_SEED_ON_START',
@@ -282,6 +283,7 @@ export class RegistryShell implements Shell {
       'COLUMNAR_SEED_ON_START',
       'SEARCH_SEED_ON_START',
       'VECTOR_SEED_ON_START',
+      'TIMESERIES_SEED_ON_START',
     ].filter((k) => env?.[k] === 'true');
     if (sql.length > 0) {
       this.sqlOnStart.push(`${path.basename(cwd)}: ${line} ${sql.join(' ')}`);
