@@ -733,6 +733,26 @@ describe('[18.1] convert nest', () => {
     const strip = (items: readonly ConvertItem[]): unknown[] => items.map((i) => ({ ...i }));
     testMatch.same(strip(dry.record.items), strip(written.record.items));
   });
+
+  test('[18.1.11] the report of a dry run opens with what changes and counts the open work (site card convert-nest)', () => {
+    const text = renderConvertReport(convertNest(makeNest()));
+    const summary =
+      // leyyo-sample-start: cli#5
+      `leyyo convert nest (dry run, nothing written): 36 new item(s), 19 open; 13 file(s) change
+FQN prefix: velo.rentals
+moved: src/rentals/bike-taken.exception.ts -> src/rentals/bike-taken.error.ts
+deleted: src/app.module.ts (its content moved to the entry point)
+Next: grep -rn "leyyo-convert" . ; leyyo doctor checks the markers; leyyo convert clear removes the notes once the work is done.`;
+    // leyyo-sample-end
+    const counts =
+      // leyyo-sample-start: cli#6
+      `- Open: 19 (manual 10, review 3, contract 2, config 2, unsupported 1, unknown 1)
+- Notes: 17 (replaced 7, new 4, moved 2, redundant 4)
+- Closed: 0`;
+    // leyyo-sample-end
+    assert.ok(text.startsWith(`${summary}\n`));
+    assert.ok(text.includes(`\n${counts}\n`));
+  });
 });
 
 describe('[18.2] leyyo convert', () => {
