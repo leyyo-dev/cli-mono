@@ -14,7 +14,7 @@ const at = { file: 'src/a.ts', line: 3, isExported: true };
 const entry = (kind: string, name: string, rest: Partial<ManifestEntry> = {}): ManifestEntry => ({
   kind,
   name,
-  fqn: `acme.${name}`,
+  fqn: `velo.${name}`,
   ...at,
   ...rest,
 });
@@ -22,7 +22,7 @@ const entry = (kind: string, name: string, rest: Partial<ManifestEntry> = {}): M
 const MANIFEST: Manifest = {
   version: 1,
   package: { name: '@acme/x', version: '1.0.0' },
-  fqnPrefix: 'acme',
+  fqnPrefix: 'velo',
   classes: {},
   entries: [
     entry('error', 'GoneError', { parent: 'GoneError', message: 'Gone' }),
@@ -138,9 +138,9 @@ describe('[6.1] every listing', () => {
       'BareError',
       '',
       '',
-      'acme.BareError',
+      'velo.BareError',
     ]);
-    testMatch.same(listOf('literals', [MANIFEST])?.rows[1], ['@acme/x', 'Open', '', 'acme.Open']);
+    testMatch.same(listOf('literals', [MANIFEST])?.rows[1], ['@acme/x', 'Open', '', 'velo.Open']);
     testMatch.same(
       listOf('controllers', [MANIFEST])?.rows.map((r) => r[2]),
       ['OrderApi', '/health', ''],
@@ -154,7 +154,7 @@ describe('[6.1] every listing', () => {
       'Mark',
       '',
       '',
-      'acme.Mark',
+      'velo.Mark',
     ]);
     testMatch.same(
       listOf('middleware', [MANIFEST])?.rows.map((r) => r[3]),
@@ -164,7 +164,7 @@ describe('[6.1] every listing', () => {
       '@acme/x',
       'IsOdd',
       '',
-      'acme.IsOdd',
+      'velo.IsOdd',
     ]);
     testMatch.same(
       listOf('services', [MANIFEST])?.rows.map((r) => r[2]),
@@ -196,11 +196,11 @@ describe('[6.1] every listing', () => {
       entries: [entry('entity', 'Bare'), entry('literal', 'Mode', { values: ['on'] })],
     };
     testMatch.same(listOf('entities', [manifest])?.rows, [
-      ['@acme/x', 'Bare', '', '', '', '', 'acme.Bare'],
+      ['@acme/x', 'Bare', '', '', '', '', 'velo.Bare'],
     ]);
     testMatch.same(listOf('models', [manifest])?.rows, [
-      ['@acme/x', 'entity', 'Bare', 'acme.Bare', 'src/a.ts:3'],
-      ['@acme/x', 'literal', 'Mode', 'acme.Mode', 'src/a.ts:3'],
+      ['@acme/x', 'entity', 'Bare', 'velo.Bare', 'src/a.ts:3'],
+      ['@acme/x', 'literal', 'Mode', 'velo.Mode', 'src/a.ts:3'],
     ]);
   });
 });

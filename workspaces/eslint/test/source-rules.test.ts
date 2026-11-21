@@ -26,7 +26,7 @@ function ruleOf(name: string): Rule.RuleModule {
 const SERVICE =
   "import { Injectable } from '@leyyo/core';\n@Injectable()\nexport class OrderService {}\n";
 const CONFIG =
-  "import { Config } from '@leyyo/core';\n@Config('com.acme.MoreConfig', { prefix: 'MORE' })\nexport class MoreConfig {}\n";
+  "import { Config } from '@leyyo/core';\n@Config('velo.MoreConfig', { prefix: 'MORE' })\nexport class MoreConfig {}\n";
 
 describe('[2.1] leyyo/file-name and leyyo/config-folder', () => {
   tester.run('leyyo/file-name', ruleOf('file-name'), {
@@ -74,7 +74,7 @@ describe('[2.1] leyyo/file-name and leyyo/config-folder', () => {
       },
       {
         // Context fields have no class: a file of them is *.ctx.ts.
-        code: "export const orderFields = defineAslRules('acme.Order', { tenant: 'text' });\n",
+        code: "export const orderFields = defineAslRules('velo.Order', { tenant: 'text' });\n",
         filename: 'pkg/src/order.ts',
         errors: [{ message: 'the asl orderFields lives in a file named *.ctx.ts' }],
       },
@@ -314,7 +314,7 @@ describe('[2.4] leyyo/developer-error-key and leyyo/developer-warning-key', () =
 describe('[2.5] leyyo/prefer-fqn-of', () => {
   const root = testKit.tempFolder({
     'src/namespace.ts':
-      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.sales');\n",
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
   }).path;
   const file = (name: string): string => path.join(root, name);
   const config = "import { Config } from '@leyyo/core';\n";
@@ -322,26 +322,26 @@ describe('[2.5] leyyo/prefer-fqn-of', () => {
     valid: [
       // Another package's FQN, a text root and a developer error key stay.
       {
-        code: `${config}@Config('leyyo.http.HttpConfig') export class A {}\nconst t = texts.find('com.acme.sales.error', 'X');\nthrow new DeveloperError('com.acme.sales.no-thing');`,
+        code: `${config}@Config('leyyo.http.HttpConfig') export class A {}\nconst t = texts.find('velo.sales.error', 'X');\nthrow new DeveloperError('velo.sales.no-thing');`,
         filename: file('src/config/a.config.ts'),
       },
       // The scope itself and tests.
       {
-        code: "export const FQN = defineNamespace('com.acme.sales');",
+        code: "export const FQN = defineNamespace('velo.sales');",
         filename: file('src/namespace.ts'),
       },
-      { code: `${config}@Config('com.acme.sales.A') class A {}`, filename: file('src/a.test.ts') },
+      { code: `${config}@Config('velo.sales.A') class A {}`, filename: file('src/a.test.ts') },
       // A package without src/namespace.ts.
-      { code: `${config}@Config('com.acme.sales.A') class A {}`, filename: 'other/src/a.ts' },
+      { code: `${config}@Config('velo.sales.A') class A {}`, filename: 'other/src/a.ts' },
     ],
     invalid: [
       {
-        code: `${config}@Config('com.acme.sales.OrdersConfig', { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
+        code: `${config}@Config('velo.sales.OrdersConfig', { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
         filename: file('src/config/orders.config.ts'),
         errors: [
           {
             message:
-              "the FQN 'com.acme.sales.OrdersConfig' is typed by hand; write FQN.of('OrdersConfig') of src/namespace.ts",
+              "the FQN 'velo.sales.OrdersConfig' is typed by hand; write FQN.of('OrdersConfig') of src/namespace.ts",
             suggestions: [
               {
                 messageId: 'useFqnOf',
@@ -352,7 +352,7 @@ describe('[2.5] leyyo/prefer-fqn-of', () => {
         ],
       },
       {
-        code: "import { FQN } from './namespace.ts';\n@ErrorDef({ fqn: 'com.acme.sales.OrderLockedError' })\nexport class OrderLockedError {}\n",
+        code: "import { FQN } from './namespace.ts';\n@ErrorDef({ fqn: 'velo.sales.OrderLockedError' })\nexport class OrderLockedError {}\n",
         filename: file('src/order-locked.error.ts'),
         errors: [
           {

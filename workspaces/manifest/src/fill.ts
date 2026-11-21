@@ -1862,7 +1862,7 @@ export function isShapeAlias(alias: TypeAliasDeclaration): boolean {
 
 /**
  * Writes the decorator of a `Discriminated<>` / `DiscriminatedKeys<>` field of a `@Field` class
- * (`@Discriminator('type', { cr: 'com.acme.Car' })`), whose type alone `@Field` cannot carry; a
+ * (`@Discriminator('type', { cr: 'velo.Car' })`), whose type alone `@Field` cannot carry; a
  * field that already has one is left as it is.
  */
 function addDiscriminator(

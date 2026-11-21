@@ -39,7 +39,7 @@ const PARENTS = new Set([
   'GatewayTimeoutError',
 ]);
 
-/** `src/namespace.ts`: `leyyo generate fqn com.acme.sales`. */
+/** `src/namespace.ts`: `leyyo generate fqn velo.sales`. */
 const fqn: Kind = {
   description: 'src/namespace.ts with the FQN prefix of the project: fqn <prefix>',
   /**

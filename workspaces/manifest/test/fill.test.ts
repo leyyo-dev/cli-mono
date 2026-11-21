@@ -7,11 +7,11 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { fillTypes, narrowsType, type Manifest } from '@leyyo/cli-manifest';
 
-/** A package `@acme/sales` (FQN prefix `com.acme.sales`) with the given files under `src`. */
+/** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
   const all: Record<string, string> = {
     'namespace.ts':
-      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.sales');\n",
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
     ...files,
   };
   const sources = Object.entries(all).map(([file, content]): [string, string] => [
@@ -85,7 +85,7 @@ export class A {
     fillTypes(dir, [COMPANY], { isWrite: true });
     const text = read(dir, 'a.ts');
     assert.ok(text.includes("@Field('Record<string, company.OrderObject>') orders"));
-    assert.ok(text.includes("@Field('com.acme.sales.Line[]') lines"));
+    assert.ok(text.includes("@Field('velo.sales.Line[]') lines"));
   });
 
   test('[9.1.3] optional fields, literals, Date and initializers', () => {
@@ -277,8 +277,8 @@ export class Missing {
     });
     const result = fillTypes(dir, []);
     testMatch.same(result.changes.map((c) => `${c.class}.${String(c.member)}: ${c.after}`).sort(), [
-      'Imported.status: com.acme.sales.Status',
-      'Line.next: com.acme.sales.Line | undefined',
+      'Imported.status: velo.sales.Status',
+      'Line.next: velo.sales.Line | undefined',
     ]);
     testMatch.same(result.problems.map((p) => `${p.class}.${String(p.member)}`).sort(), [
       'Local.status',
@@ -313,8 +313,8 @@ export class C {
     testMatch.same(
       result.changes.map((c) => `${c.decorator} ${String(c.member)}: ${c.after}`),
       [
-        'Input one: com.acme.sales.Line',
-        'Output one: com.acme.sales.Line[]',
+        'Input one: velo.sales.Line',
+        'Output one: velo.sales.Line[]',
         'Input maybe: string | undefined',
       ],
     );
@@ -329,9 +329,7 @@ export class C {
       ['none: none has no return type, the output @Output describes; write it'],
     );
     const text = read(dir, 'c.ts');
-    assert.ok(
-      text.includes("@Input('com.acme.sales.Line') @Out('com.acme.sales.Line[]') async one"),
-    );
+    assert.ok(text.includes("@Input('velo.sales.Line') @Out('velo.sales.Line[]') async one"));
     assert.ok(text.includes("@Input('number') @Out('string') bad"));
     fillTypes(dir, [], { isWrite: true, isUpdate: true });
     assert.ok(read(dir, 'c.ts').includes("@Input('string') @Out('boolean') bad"));
@@ -340,8 +338,8 @@ export class C {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 import type { Constrained, Format } from '@leyyo/rule-types';
-type TaxNumber = Format<'com.acme.IsTaxNumber'>;
-type Short<O = undefined> = Constrained<'com.acme.Short', O>;
+type TaxNumber = Format<'velo.IsTaxNumber'>;
+type Short<O = undefined> = Constrained<'velo.Short', O>;
 type Tax = TaxNumber;
 export class A {
   @Field()
@@ -356,7 +354,7 @@ export class A {
     const result = fillTypes(dir, [], { isWrite: true });
     testMatch.same(
       result.changes.map((c) => c.after),
-      ['com.acme.IsTaxNumber', 'com.acme.IsTaxNumber | undefined', 'com.acme.Short'],
+      ['velo.IsTaxNumber', 'velo.IsTaxNumber | undefined', 'velo.Short'],
     );
     testMatch.same(result.problems, []);
     testMatch.same(
@@ -421,11 +419,9 @@ export class Garage {
     const text = read(dir, 'garage.ts');
     assert.match(text, /import \{[^}]*\bDiscriminator\b[^}]*\} from '@leyyo\/core'/);
     assert.ok(
-      text.includes(
-        "@Discriminator('type', { cr: 'com.acme.sales.Car', tr: 'com.acme.sales.Truck' })",
-      ),
+      text.includes("@Discriminator('type', { cr: 'velo.sales.Car', tr: 'velo.sales.Truck' })"),
     );
-    assert.ok(text.includes("@Field('com.acme.sales.Car | com.acme.sales.Truck')"));
+    assert.ok(text.includes("@Field('velo.sales.Car | velo.sales.Truck')"));
     fillTypes(dir, [], { isWrite: true });
     assert.equal(read(dir, 'garage.ts').split('@Discriminator(').length, 2);
   });
@@ -457,7 +453,7 @@ interface CrudOptions {
   readonly entity: abstract new () => unknown;
 }
 
-export const Crud = defineRule('com.acme.sales.Crud', (o: CrudOptions, Base) => {
+export const Crud = defineRule('velo.sales.Crud', (o: CrudOptions, Base) => {
   class CrudBase extends Base {
     @Field() total!: number;
     @Field() item!: InstanceType<typeof o.entity>;
@@ -520,9 +516,9 @@ defineShape<Account>({ password: [Exclude()] });
     const result = fillTypes(dir, [], { isWrite: true });
     testMatch.same(
       result.changes.map((c) => c.after),
-      ['com.acme.sales.Account'],
+      ['velo.sales.Account'],
     );
-    assert.ok(read(dir, 'account.ts').includes("defineShape<Account>('com.acme.sales.Account', {"));
+    assert.ok(read(dir, 'account.ts').includes("defineShape<Account>('velo.sales.Account', {"));
   });
 
   test('[9.3.2] a written FQN that is not the one of its type is a mismatch', () => {
@@ -531,12 +527,12 @@ defineShape<Account>({ password: [Exclude()] });
 export interface Account {
   name: string;
 }
-defineShape<Account>('com.acme.Other', {});
+defineShape<Account>('velo.Other', {});
 `,
     });
     testMatch.same(
       fillTypes(dir, []).mismatches.map((m) => [m.before, m.after]),
-      [['com.acme.Other', 'com.acme.sales.Account']],
+      [['velo.Other', 'velo.sales.Account']],
     );
   });
 });

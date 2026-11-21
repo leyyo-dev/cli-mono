@@ -50,7 +50,7 @@ function project(files: Readonly<Record<string, string>> = {}, hasSchemas = true
     'package.json': JSON.stringify({ name: '@acme/sales', type: 'module' }),
     'src/price.settings.ts': [
       "import { Field, Settings } from '@leyyo/core';",
-      "@Settings('com.acme.sales.PriceSettings')",
+      "@Settings('velo.sales.PriceSettings')",
       'export class PriceSettings {',
       "  @Field('leyyo.core.Integer') roundTo = 2;",
       "  @Field('leyyo.core.PlainText') currency = 'EUR';",
@@ -117,7 +117,7 @@ describe('[17.1] leyyo editor', () => {
     testMatch.like(json(root, 'node_modules/.cache/leyyo/settings.schema.json'), {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       properties: {
-        'com.acme.sales.PriceSettings': {
+        'velo.sales.PriceSettings': {
           type: 'object',
           properties: {
             roundTo: { type: 'number', description: 'leyyo.core.Integer' },

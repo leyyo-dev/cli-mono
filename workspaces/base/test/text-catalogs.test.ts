@@ -35,21 +35,21 @@ function makeRepo(): string {
   write(
     path.join(orders, 'src/errors.ts'),
     [
-      "@ErrorDef({ message: 'Order {{orderId}} is locked', fqn: 'acme.orders.OrderLockedError' })",
+      "@ErrorDef({ message: 'Order {{orderId}} is locked', fqn: 'velo.orders.OrderLockedError' })",
       'export class OrderLockedError extends ConflictError {}',
-      "@ErrorDef({ message: 'Order {{orderId}} is gone', fqn: 'acme.orders.OrderGoneError' })",
+      "@ErrorDef({ message: 'Order {{orderId}} is gone', fqn: 'velo.orders.OrderGoneError' })",
       'export class OrderGoneError extends NotFoundError {}',
       '',
     ].join('\n'),
   );
   write(path.join(orders, 'src/assets/i18n/en.json'), {
-    'acme.orders.error': { OrderLockedError: 'Order {{orderId}} is locked' },
-    'acme.orders.OrderStatus': { open: 'Open', closed: 'Closed' },
-    'acme.orders.Order': { meta: { name: 'Order' }, property: { total: 'Total' } },
+    'velo.orders.error': { OrderLockedError: 'Order {{orderId}} is locked' },
+    'velo.orders.OrderStatus': { open: 'Open', closed: 'Closed' },
+    'velo.orders.Order': { meta: { name: 'Order' }, property: { total: 'Total' } },
   });
   write(path.join(orders, 'src/assets/i18n/tr.json'), {
-    'acme.orders.error': { OrderLockedError: 'Sipariş {{orderId}} kilitli' },
-    'acme.orders.OrderStatus': { open: 'Açık' },
+    'velo.orders.error': { OrderLockedError: 'Sipariş {{orderId}} kilitli' },
+    'velo.orders.OrderStatus': { open: 'Açık' },
   });
   return root;
 }
@@ -62,14 +62,14 @@ describe('[11.1] texts export', () => {
     await cli.one(['texts', 'export', '--languages', 'en,tr', '--out', 'out'], root);
     const out = path.join(root, 'out');
     testMatch.same(fs.readdirSync(out).sort(), [
-      'acme.orders#errors.json',
-      'acme.orders.Order#meta.json',
-      'acme.orders.Order#properties.json',
-      'acme.orders.OrderStatus.json',
+      'velo.orders#errors.json',
+      'velo.orders.Order#meta.json',
+      'velo.orders.Order#properties.json',
+      'velo.orders.OrderStatus.json',
     ]);
-    testMatch.same(read(path.join(out, 'acme.orders#errors.json')), {
+    testMatch.same(read(path.join(out, 'velo.orders#errors.json')), {
       version: textCatalogFiles.version,
-      name: 'acme.orders#errors',
+      name: 'velo.orders#errors',
       type: 'errors',
       data: {
         OrderLockedError: { en: 'Order {{orderId}} is locked', tr: 'Sipariş {{orderId}} kilitli' },
@@ -77,15 +77,15 @@ describe('[11.1] texts export', () => {
         OrderGoneError: { en: 'Order {{orderId}} is gone', tr: '' },
       },
     });
-    testMatch.like(read(path.join(out, 'acme.orders.OrderStatus.json')), {
+    testMatch.like(read(path.join(out, 'velo.orders.OrderStatus.json')), {
       type: 'enum',
       data: { open: { en: 'Open', tr: 'Açık' }, closed: { en: 'Closed', tr: '' } },
     });
-    testMatch.like(read(path.join(out, 'acme.orders.Order#properties.json')), {
+    testMatch.like(read(path.join(out, 'velo.orders.Order#properties.json')), {
       type: 'properties',
       data: { total: { en: 'Total', tr: '' } },
     });
-    testMatch.like(read(path.join(out, 'acme.orders.Order#meta.json')), { type: 'entity' });
+    testMatch.like(read(path.join(out, 'velo.orders.Order#meta.json')), { type: 'entity' });
   });
 
   test('[11.1.2] needs languages; texts takes export or send', async () => {
@@ -140,22 +140,22 @@ describe('[11.2] texts send', () => {
   test('[11.2.1] adds only what the server lacks, never overwriting a text', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en,tr', '--out', 'out'], root);
-    kept.set('acme.orders#errors', {
-      name: 'acme.orders#errors',
+    kept.set('velo.orders#errors', {
+      name: 'velo.orders#errors',
       type: 'errors',
       values: { OrderLockedError: { en: 'Edited on the server' } },
     });
     vi.stubEnv('LEYYO_TEXT_SERVER_TOKEN', 'secret');
     await cli.one(['texts', 'send', 'out', '--url', `${url}/`], root);
-    testMatch.same(kept.get('acme.orders#errors'), {
-      name: 'acme.orders#errors',
+    testMatch.same(kept.get('velo.orders#errors'), {
+      name: 'velo.orders#errors',
       type: 'errors',
       values: {
         OrderLockedError: { en: 'Edited on the server', tr: 'Sipariş {{orderId}} kilitli' },
         OrderGoneError: { en: 'Order {{orderId}} is gone' },
       },
     });
-    testMatch.like(kept.get('acme.orders.OrderStatus'), {
+    testMatch.like(kept.get('velo.orders.OrderStatus'), {
       values: { open: { en: 'Open', tr: 'Açık' }, closed: { en: 'Closed' } },
     });
     assert.equal(
@@ -173,7 +173,7 @@ describe('[11.2] texts send', () => {
     const root = makeRepo();
     write(path.join(root, 'old.json'), {
       version: '0.0',
-      name: 'acme.orders#errors',
+      name: 'velo.orders#errors',
       type: 'errors',
       data: {},
     });

@@ -709,7 +709,7 @@ function isApplication(dir: string): boolean {
   return keywords.includes('x-bare-app') || keywords.includes('x-nest-app');
 }
 
-/** The FQNs a type expression names (`com.acme.Order[] | undefined` → `com.acme.Order`). */
+/** The FQNs a type expression names (`velo.Order[] | undefined` → `velo.Order`). */
 function namesOf(expression: string): string[] {
   const out: string[] = [];
   const walk = (node: TypeNode): void => {

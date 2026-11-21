@@ -67,7 +67,7 @@ describe('[12.2] gen', () => {
       'package.json': JSON.stringify({ name: '@acme/orders', version: '1.0.0' }, null, 2),
       'src/order.dto.ts': `import { Fqn, Infer } from '@leyyo/core';
 @Infer()
-@Fqn('com.acme.orders.OrderDto')
+@Fqn('velo.orders.OrderDto')
 export class OrderDto {
   total!: number;
 }
@@ -83,7 +83,7 @@ export class OrderDto {
     const written = JSON.parse(
       fs.readFileSync(path.join(dir, 'src/assets/leyyo/types.json'), 'utf8'),
     ) as { types: Record<string, unknown> };
-    testMatch.same(Object.keys(written.types), ['com.acme.orders.OrderDto']);
+    testMatch.same(Object.keys(written.types), ['velo.orders.OrderDto']);
     await cli.one(['gen', '--check'], dir);
   });
 });

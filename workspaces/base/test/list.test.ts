@@ -30,11 +30,11 @@ function makeRepo(): string {
   write(path.join(orders, 'package.json'), { name: '@acme/orders', version: '1.2.0' });
   write(
     path.join(orders, 'src/errors/order-locked.error.ts'),
-    "@ErrorDef({ message: 'Locked', fqn: 'acme.orders.OrderLockedError' })\nexport class OrderLockedError extends ConflictError {}\n",
+    "@ErrorDef({ message: 'Locked', fqn: 'velo.orders.OrderLockedError' })\nexport class OrderLockedError extends ConflictError {}\n",
   );
   write(
     path.join(orders, 'src/config/orders.config.ts'),
-    "@Config('acme.orders.OrdersConfig', { prefix: 'ORDERS' })\nexport class OrdersConfig { @Field('integer') size = 5; }\n",
+    "@Config('velo.orders.OrdersConfig', { prefix: 'ORDERS' })\nexport class OrdersConfig { @Field('integer') size = 5; }\n",
   );
   write(
     path.join(orders, 'src/order.api.ts'),
@@ -69,7 +69,7 @@ describe('[10.1] listings', () => {
         error: 'OrderLockedError',
         extends: 'ConflictError',
         message: 'Locked',
-        fqn: 'acme.orders.OrderLockedError',
+        fqn: 'velo.orders.OrderLockedError',
       },
     ]);
     assert.ok(

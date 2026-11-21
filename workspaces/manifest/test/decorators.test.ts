@@ -19,22 +19,22 @@ function makePackage(name: string, files: Readonly<Record<string, string>>): str
 /** A library that defines decorators the way the core does. */
 const LIBRARY = makePackage('@acme/lib', {
   'decorators.ts': `
-const injectableDef = builtin('acme.lib.Injectable', () =>
-  registry.$leyyo.defineSystem({ fqn: 'acme.lib.Injectable', targets: ['class'] }),
+const injectableDef = builtin('velo.lib.Injectable', () =>
+  registry.$leyyo.defineSystem({ fqn: 'velo.lib.Injectable', targets: ['class'] }),
 );
 export const Injectable = injectableDef.factory(() => injectableDef.decorate());
-const onReadyDef = builtin('acme.lib.OnReady', () =>
-  registry.define({ fqn: 'acme.lib.OnReady', targets: ['method'], requiresClass: [injectableDef] }),
+const onReadyDef = builtin('velo.lib.OnReady', () =>
+  registry.define({ fqn: 'velo.lib.OnReady', targets: ['method'], requiresClass: [injectableDef] }),
 );
 export const OnReady = onReadyDef.factory(() => onReadyDef.decorate());
-const tagDef = registry.define({ fqn: 'acme.lib.Tag', targets: ['method', 'field'], repeat: 'multiple' });
+const tagDef = registry.define({ fqn: 'velo.lib.Tag', targets: ['method', 'field'], repeat: 'multiple' });
 export const Tag = tagDef.factory((label: string) => tagDef.decorate(label));
-const hiddenDef = registry.define({ fqn: 'acme.lib.Hidden', targets: ['field'] });
+const hiddenDef = registry.define({ fqn: 'velo.lib.Hidden', targets: ['field'] });
 export const Hidden = hiddenDef.factory(() => hiddenDef.decorate());
-const shownDef = registry.define({ fqn: 'acme.lib.Shown', targets: ['field'] });
+const shownDef = registry.define({ fqn: 'velo.lib.Shown', targets: ['field'] });
 export const Shown = shownDef.factory(() => shownDef.decorate());
 hiddenDef.conflicts(shownDef);
-export const NotEmpty = defineValidator({ fqn: 'acme.lib.NotEmpty', message: 'x', check: () => undefined });
+export const NotEmpty = defineValidator({ fqn: 'velo.lib.NotEmpty', message: 'x', check: () => undefined });
 `,
 });
 
@@ -44,7 +44,7 @@ describe('[4.1] decorators', () => {
     const byName = Object.fromEntries(lib.entries.map((e) => [e.name, e]));
     testMatch.like(byName['Injectable'], {
       kind: 'decorator',
-      fqn: 'acme.lib.Injectable',
+      fqn: 'velo.lib.Injectable',
       targets: ['class'],
       defVar: 'injectableDef',
     });
@@ -77,10 +77,10 @@ export class Child extends Service {
     testMatch.same(
       problems.map((p) => `${p.rule.replace('leyyo.core.decorator.', '')}: ${p.message}`).sort(),
       [
-        'conflict: @Hidden conflicts with acme.lib.Shown on Service.both',
+        'conflict: @Hidden conflicts with velo.lib.Shown on Service.both',
         'invalid-target: @Injectable on the field Service.wrong (line 12); it is for class',
         'repeated: @NotEmpty is used more than once on Service.twice',
-        'requires-class: @OnReady on Plain.ready needs the class to carry acme.lib.Injectable',
+        'requires-class: @OnReady on Plain.ready needs the class to carry velo.lib.Injectable',
       ].sort(),
     );
   });
@@ -132,7 +132,7 @@ export class Other extends EntityApi(Product) {
     const problems = decoratorProblems(readManifest(app), [readManifest(LIBRARY)]);
     testMatch.same(
       problems.map((p) => p.message),
-      ['@OnReady on Bad.ready needs the class to carry acme.lib.Injectable'],
+      ['@OnReady on Bad.ready needs the class to carry velo.lib.Injectable'],
     );
   });
 });
@@ -141,21 +141,21 @@ describe('[4.3] hosts, endpoints and aliases', () => {
   test('[4.3.1] aliases take the targets and repeat of their original; hosts are for classes', () => {
     const lib = makePackage('@acme/http', {
       'route.ts': `
-const routeDef = builtin('acme.http.Route', () => defineEndpoint({ fqn: 'acme.http.Route', context: 'http', repeat: 'multiple' }));
-const getDef = builtin('acme.http.Get', () => routeDef.alias({ fqn: 'acme.http.Get', defaults: { method: 'GET' } }));
+const routeDef = builtin('velo.http.Route', () => defineEndpoint({ fqn: 'velo.http.Route', context: 'http', repeat: 'multiple' }));
+const getDef = builtin('velo.http.Get', () => routeDef.alias({ fqn: 'velo.http.Get', defaults: { method: 'GET' } }));
 export const Get = getDef.factory((path = '') => getDef.decorate({ method: 'GET', path }));
-const controllerDef = builtin('acme.http.Controller', () => defineHost({ fqn: 'acme.http.Controller', context: 'http' }));
+const controllerDef = builtin('velo.http.Controller', () => defineHost({ fqn: 'velo.http.Controller', context: 'http' }));
 export const Controller = controllerDef.factory(() => controllerDef.decorate());
 `,
     });
     const manifest = readManifest(lib);
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
     testMatch.like(byName['Get'], {
-      fqn: 'acme.http.Get',
+      fqn: 'velo.http.Get',
       targets: ['method'],
       repeat: 'multiple',
     });
-    testMatch.like(byName['Controller'], { fqn: 'acme.http.Controller', targets: ['class'] });
+    testMatch.like(byName['Controller'], { fqn: 'velo.http.Controller', targets: ['class'] });
     const app = makePackage('@acme/app', {
       'api.ts': `
 import { Controller, Get } from '@acme/http';

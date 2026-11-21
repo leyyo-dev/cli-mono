@@ -20,7 +20,7 @@ function makePackage(files: Readonly<Record<string, string>>): string {
 
 const FILES: Readonly<Record<string, string>> = {
   'namespace.ts':
-    "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.sales');\n",
+    "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
   'errors/order-locked.error.ts': `
 import { ConflictError, ErrorDef } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
@@ -29,7 +29,7 @@ export class OrderLockedError extends ConflictError {}
 `,
   'config/orders.config.ts': `
 import { Config, Field, Secret } from '@leyyo/core';
-@Config('com.acme.sales.OrdersConfig', { prefix: 'ORDERS' })
+@Config('velo.sales.OrdersConfig', { prefix: 'ORDERS' })
 export class OrdersConfig {
   @Field('integer') timeoutMs = 3000;
   @Field('text') @Secret() apiKey!: string;
@@ -81,7 +81,7 @@ const tagDef = registry.define<string>({ fqn: FQN.of('Tag'), targets: ['method',
 export const Tag = tagDef.factory((label: string) => tagDef.decorate(label));
 `,
   'middleware/identify.ts': `
-const identifyDef = defineEnricher({ fqn: 'com.acme.sales.Identify', contexts: ['http', 'event'], callback: () => undefined });
+const identifyDef = defineEnricher({ fqn: 'velo.sales.Identify', contexts: ['http', 'event'], callback: () => undefined });
 export const Identify = identifyDef.factory(() => identifyDef.decorate());
 `,
   'validators/is-even.ts':
@@ -96,7 +96,7 @@ export class S3StorageProvider extends StorageProvider { static create() { retur
   'sales.ctx.ts':
     "export const salesCtx = defineAslRules<SalesCtx>(FQN.of('SalesCtx'), { tenantId: { type: 'leyyo.core.PlainText', setOnce: true }, roles: 'leyyo.core.PlainText[]' });\n",
   'payment.ts':
-    "export enum PaymentMethod { Card = 'card', Bank = 'bank' }\ndefineEnum(PaymentMethod, 'com.acme.sales.PaymentMethod');\n",
+    "export enum PaymentMethod { Card = 'card', Bank = 'bank' }\ndefineEnum(PaymentMethod, 'velo.sales.PaymentMethod');\n",
   'order.ts':
     "@Dto()\nexport class OrderDto { @Field('text') id!: string; @Field('integer') total?: number; }\n",
 };
@@ -105,7 +105,7 @@ describe('[1.1] manifest', () => {
   test('[1.1.1] reads the classes with a role and the definitions of a package', () => {
     const manifest = readManifest(makePackage(FILES));
     testMatch.same(manifest.package, { name: '@acme/sales', version: '1.2.3' });
-    assert.equal(manifest.fqnPrefix, 'com.acme.sales');
+    assert.equal(manifest.fqnPrefix, 'velo.sales');
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
     testMatch.same(
       manifest.entries.map((e) => `${e.kind} ${e.name}`).sort(),
@@ -130,7 +130,7 @@ describe('[1.1] manifest', () => {
       ].sort(),
     );
     testMatch.like(byName['OrderLockedError'], {
-      fqn: 'com.acme.sales.OrderLockedError',
+      fqn: 'velo.sales.OrderLockedError',
       parent: 'ConflictError',
       params: ['orderId', 'lockedBy'],
       file: 'src/errors/order-locked.error.ts',
@@ -162,7 +162,7 @@ describe('[1.1] manifest', () => {
       },
     ]);
     testMatch.like(byName['OrderStatus'], {
-      fqn: 'com.acme.sales.OrderStatus',
+      fqn: 'velo.sales.OrderStatus',
       values: ['draft', 'in-progress'],
     });
     testMatch.same(byName['PaymentMethod']?.values, ['card', 'bank']);
@@ -188,7 +188,7 @@ describe('[1.1] manifest', () => {
     assert.equal(byName['HealthController']?.path, '/health');
     testMatch.same(byName['OrderService']?.hooks, ['OnReady', 'OnShutdown']);
     testMatch.like(byName['Tag'], {
-      fqn: 'com.acme.sales.Tag',
+      fqn: 'velo.sales.Tag',
       targets: ['method', 'field'],
       repeat: 'multiple',
     });
@@ -321,7 +321,7 @@ describe('[1.2] listings', () => {
         error: 'OrderLockedError',
         extends: 'ConflictError',
         message: 'Order {{orderId}} is locked by {{lockedBy}}',
-        fqn: 'com.acme.sales.OrderLockedError',
+        fqn: 'velo.sales.OrderLockedError',
       },
     ]);
     assert.equal(renderListing(errors, 'md').split('\n')[1], '| --- | --- | --- | --- | --- |');
@@ -338,10 +338,10 @@ describe('[1.3] checks', () => {
       'container.ts':
         "export class Container {}\n@ErrorDef({ fqn: FQN.of('ProviderError') })\nexport class ProviderError extends BaseError {}\n",
       'orders-config.ts':
-        "@Config('com.acme.sales.MoreConfig', { prefix: 'MORE' })\nexport class MoreConfig {}\n",
+        "@Config('velo.sales.MoreConfig', { prefix: 'MORE' })\nexport class MoreConfig {}\n",
       'assets/i18n/en.json': JSON.stringify({
-        'com.acme.sales.error': { OrderLockedError: 'Order {{orderId}} is locked' },
-        'com.acme.sales.OrderStatus': { draft: 'Draft' },
+        'velo.sales.error': { OrderLockedError: 'Order {{orderId}} is locked' },
+        'velo.sales.OrderStatus': { draft: 'Draft' },
       }),
     });
     testMatch.same(
@@ -349,10 +349,10 @@ describe('[1.3] checks', () => {
         .map((p) => `${p.rule} ${p.file} ${p.message}`)
         .sort(),
       [
-        'txt.1.5 src/assets/i18n/en.json no text for validator IsEven under "com.acme.sales.error"',
-        'txt.1.5 src/assets/i18n/en.json no text for error ProviderError under "com.acme.sales.error"',
-        'txt.1.5 src/assets/i18n/en.json no text for OrderStatus values in-progress under "com.acme.sales.OrderStatus"',
-        'txt.1.5 src/assets/i18n/en.json no text for PaymentMethod values card, bank under "com.acme.sales.PaymentMethod"',
+        'txt.1.5 src/assets/i18n/en.json no text for validator IsEven under "velo.sales.error"',
+        'txt.1.5 src/assets/i18n/en.json no text for error ProviderError under "velo.sales.error"',
+        'txt.1.5 src/assets/i18n/en.json no text for OrderStatus values in-progress under "velo.sales.OrderStatus"',
+        'txt.1.5 src/assets/i18n/en.json no text for PaymentMethod values card, bank under "velo.sales.PaymentMethod"',
       ].sort(),
     );
   });

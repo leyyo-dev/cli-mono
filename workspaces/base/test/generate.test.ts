@@ -15,7 +15,7 @@ afterEach(() => {
 
 const keyOf = (e: unknown): unknown => (e as DeveloperError).params['$code'];
 
-/** A package with `src/index.ts` and, when `hasFqn`, `src/namespace.ts` of `com.acme.sales`. */
+/** A package with `src/index.ts` and, when `hasFqn`, `src/namespace.ts` of `velo.sales`. */
 function makePackage(keywords: readonly string[] = ['x-be-component'], hasFqn = true): string {
   const dir = testKit.tempFolder({}).path;
   fs.writeFileSync(
@@ -25,7 +25,7 @@ function makePackage(keywords: readonly string[] = ['x-be-component'], hasFqn = 
   fs.mkdirSync(path.join(dir, 'src'));
   fs.writeFileSync(path.join(dir, 'src/index.ts'), "import './guard.ts';\n");
   if (hasFqn) {
-    generate(dir, 'fqn', 'com.acme.sales');
+    generate(dir, 'fqn', 'velo.sales');
   }
   return dir;
 }
@@ -36,9 +36,7 @@ describe('[4.1] generate', () => {
   test('[4.1.1] fqn writes src/namespace.ts and refuses a malformed prefix', () => {
     const dir = makePackage();
     assert.ok(
-      read(dir, 'src/namespace.ts').includes(
-        "export const FQN = defineNamespace('com.acme.sales');",
-      ),
+      read(dir, 'src/namespace.ts').includes("export const FQN = defineNamespace('velo.sales');"),
     );
     assert.equal(
       keyOf(testTool.errorOf(() => generate(makePackage(undefined, false), 'fqn', 'Not Valid'))),
@@ -73,7 +71,7 @@ describe('[4.1] generate', () => {
       "import './guard.ts';\n\nexport { OrderLockedError } from './errors/order-locked.error.ts';\n",
     );
     testMatch.same(JSON.parse(read(dir, 'src/assets/i18n/en.json')), {
-      'com.acme.sales.error': { OrderLockedError: 'Order locked: {{orderId}}, {{lockedBy}}' },
+      'velo.sales.error': { OrderLockedError: 'Order locked: {{orderId}}, {{lockedBy}}' },
     });
     const test = read(dir, 'test/order-locked.error.test.ts');
     assert.ok(test.includes("import { OrderLockedError } from '@acme/sales';"));
@@ -153,7 +151,7 @@ describe('[4.1] generate', () => {
     assert.ok(code.includes('export const IsEven = defineValidator<number>({'));
     assert.ok(code.includes("message: 'Must be even',"));
     testMatch.same(JSON.parse(read(dir, 'src/assets/i18n/en.json')), {
-      'com.acme.sales.error': { IsEven: 'Must be even' },
+      'velo.sales.error': { IsEven: 'Must be even' },
     });
     assert.ok(
       read(dir, 'test/is-even.test.ts').includes("@Field('unknown') @IsEven(1) value: unknown;"),
@@ -187,7 +185,7 @@ describe('[4.1] generate', () => {
     assert.ok(controller.includes("import type { OrderDto } from './order.dto.ts';"));
     assert.ok(controller.includes('export class OrderController extends OrderApi {'));
     assert.ok(controller.includes('override list(): Promise<HttpList<OrderDto>> {'));
-    assert.ok(controller.includes("'com.acme.sales.order.not-implemented'"));
+    assert.ok(controller.includes("'velo.sales.order.not-implemented'"));
 
     generate(dir, 'remote', 'Order', { flags: { timeout: '3000' } });
     const remote = read(dir, 'src/order.remote.ts');
@@ -273,14 +271,14 @@ describe('[4.1] generate', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: '@acme/sales' }));
     assert.equal(
-      keyOf(testTool.errorOf(() => generate(root, 'fqn', 'com.acme.sales'))),
+      keyOf(testTool.errorOf(() => generate(root, 'fqn', 'velo.sales'))),
       'leyyo.cli.generate.no-workspace',
     );
     assert.equal(
       keyOf(testTool.errorOf(() => generate(root, 'fqn', 'x.y', { flags: { workspace: 'nope' } }))),
       'leyyo.cli.generate.unknown-workspace',
     );
-    generate(root, 'fqn', 'com.acme.sales', { flags: { workspace: 'sales' } });
+    generate(root, 'fqn', 'velo.sales', { flags: { workspace: 'sales' } });
     assert.equal(fs.existsSync(path.join(dir, 'src/namespace.ts')), true);
   });
 
@@ -368,14 +366,14 @@ describe('[4.1] generate', () => {
       ].join('\n'),
     );
     const texts = JSON.parse(read(dir, 'src/assets/i18n/en.json')) as Record<string, object>;
-    testMatch.same(Object.keys(texts['com.acme.sales.OrderStatus'] ?? {}), [
+    testMatch.same(Object.keys(texts['velo.sales.OrderStatus'] ?? {}), [
       'draft',
       'in-progress',
       'closed',
     ]);
     assert.ok(
       read(dir, 'test/order-status.test.ts').includes(
-        "assert.equal(getFqn(OrderStatusItems), 'com.acme.sales.OrderStatus');",
+        "assert.equal(getFqn(OrderStatusItems), 'velo.sales.OrderStatus');",
       ),
     );
   });
@@ -707,7 +705,7 @@ describe('[4.1] generate', () => {
     assert.ok(resolver.includes('@GraphqlResolver()'));
     assert.ok(resolver.includes('export class OrderResolver {'));
     assert.ok(resolver.includes('order(): Promise<string> {'));
-    assert.ok(resolver.includes("'com.acme.sales.order.not-implemented'"));
+    assert.ok(resolver.includes("'velo.sales.order.not-implemented'"));
     assert.ok(
       read(dir, 'src/index.ts').includes("export { OrderResolver } from './order.resolver.ts';"),
     );
@@ -1139,8 +1137,8 @@ describe('[4.1] generate', () => {
     assert.ok(api.includes('  watchLines(input: GetOrderRequestDto): AsyncIterable<LineDto> {'));
     const order = read(dir, 'src/shop/order.dto.ts');
     assert.ok(order.includes("@Field('leyyo.core.Integer') id!: number;"));
-    assert.ok(order.includes("@Field('com.acme.sales.OrderStatus') status!: OrderStatus;"));
-    assert.ok(order.includes("@Field('List<com.acme.sales.LineDto>') lines!: LineDto[];"));
+    assert.ok(order.includes("@Field('velo.sales.OrderStatus') status!: OrderStatus;"));
+    assert.ok(order.includes("@Field('List<velo.sales.LineDto>') lines!: LineDto[];"));
     assert.ok(
       order.includes(
         "@Field('Map<leyyo.core.PlainText, leyyo.core.PlainText>') labels!: Record<string, string>;",

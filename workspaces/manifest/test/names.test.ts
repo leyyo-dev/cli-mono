@@ -92,20 +92,14 @@ describe('[17.1] source names', () => {
 
   test('[17.1.4] FQNs of the own scope', () => {
     assert.equal(
-      sourceNames.fqnPrefixOf("export const FQN = defineNamespace('com.acme.sales');"),
-      'com.acme.sales',
+      sourceNames.fqnPrefixOf("export const FQN = defineNamespace('velo.sales');"),
+      'velo.sales',
     );
-    assert.equal(
-      sourceNames.fqnRestOf('com.acme.sales.OrderStatus', 'com.acme.sales'),
-      'OrderStatus',
-    );
-    assert.equal(
-      sourceNames.fqnRestOf('com.acme.sales.suite.Tenant', 'com.acme.sales'),
-      'suite.Tenant',
-    );
-    assert.equal(sourceNames.fqnRestOf('com.acme.sales.error', 'com.acme.sales'), undefined);
-    assert.equal(sourceNames.fqnRestOf('com.acme.sales.no-type', 'com.acme.sales'), undefined);
-    assert.equal(sourceNames.fqnRestOf('leyyo.http.HttpConfig', 'com.acme.sales'), undefined);
+    assert.equal(sourceNames.fqnRestOf('velo.sales.OrderStatus', 'velo.sales'), 'OrderStatus');
+    assert.equal(sourceNames.fqnRestOf('velo.sales.suite.Tenant', 'velo.sales'), 'suite.Tenant');
+    assert.equal(sourceNames.fqnRestOf('velo.sales.error', 'velo.sales'), undefined);
+    assert.equal(sourceNames.fqnRestOf('velo.sales.no-type', 'velo.sales'), undefined);
+    assert.equal(sourceNames.fqnRestOf('leyyo.http.HttpConfig', 'velo.sales'), undefined);
   });
 
   test('[17.1.5] an FQN named after another class or definition', () => {

@@ -161,7 +161,7 @@ export class Workspace {
   }
 
   /**
-   * The FQN prefix of `src/namespace.ts` (`defineNamespace('com.acme.sales')` → `com.acme.sales`), read
+   * The FQN prefix of `src/namespace.ts` (`defineNamespace('velo.sales')` → `velo.sales`), read
    * by `sourceNames.fqnPrefixOf` of `@leyyo/cli-manifest/names`, as `@leyyo/cli-eslint`,
    * `@leyyo/cli-ts` and the manifest reader read it.
    * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` without the file or its prefix.
@@ -176,7 +176,7 @@ export class Workspace {
         {
           file,
           hint: 'Generated code names its classes by FQN, whose prefix comes from defineNamespace(...) in src/namespace.ts.',
-          fix: "Create the file: leyyo generate fqn com.acme.sales; or write export const FQN = defineNamespace('com.acme.sales'); in src/namespace.ts.",
+          fix: "Create the file: leyyo generate fqn velo.sales; or write export const FQN = defineNamespace('velo.sales'); in src/namespace.ts.",
         },
       );
     }

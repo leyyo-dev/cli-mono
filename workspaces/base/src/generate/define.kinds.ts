@@ -612,7 +612,7 @@ const unit: Kind = {
         '',
         `/** ${docOf(input, [...words, 'unit']).replace(/\.$/, '')}: \`await ${name}.load(...)\`. */`,
         `export const ${name} = defineUnit(FQN.of('${type}'), {`,
-        "  // By the FQN of each target: 'com.acme.sales.ReportService': () => import('./report.service.ts').",
+        "  // By the FQN of each target: 'velo.sales.ReportService': () => import('./report.service.ts').",
         '  entries: {},',
         '});',
       ],

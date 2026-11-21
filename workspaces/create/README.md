@@ -27,10 +27,10 @@ ESLint, Prettier, Vitest, knip, the commit hook) and its base workspace `workspa
 
 | Flag                 | Default                                  |
 | -------------------- | ---------------------------------------- |
-| `--scope @acme`      | `@leyyo`                                 |
-| `--github acme-dev`  | `leyyonet`                               |
+| `--scope @velo`      | `@leyyo`                                 |
+| `--github velo-dev`  | `leyyonet`                               |
 | `--doc "<sentence>"` | `The <name> packages of Leyyo`           |
-| `--fqn com.acme.x`   | `<scope>.<name>`                         |
+| `--fqn velo.x`       | `<scope>.<name>`                         |
 | `--author "<name>"`  | `git config user.name`                   |
 | `--core ^4.1.44`     | the latest `@leyyo/core` of the registry |
 | `--no-git`           | runs `git init`                          |

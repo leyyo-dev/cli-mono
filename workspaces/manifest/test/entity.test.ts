@@ -18,7 +18,7 @@ function makePackage(files: Readonly<Record<string, string>>): string {
 
 const FILES: Readonly<Record<string, string>> = {
   'namespace.ts':
-    "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.shop');\n",
+    "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.shop');\n",
   'product-status.ts': `
 // samet-define:literal
 const ITEMS = ['draft', 'active'] as const;
@@ -53,7 +53,7 @@ import { Field } from '@leyyo/core';
 import { Entity, Enum, Filterable, InPair, Relation, Search, Sortable } from '@leyyo/entity';
 import { ProductStatusItems } from '../product-status.ts';
 import { Brand } from './brand.ts';
-@Entity('com.acme.shop.Product', { isolation: ['tenant'], mode: 'current' })
+@Entity('velo.shop.Product', { isolation: ['tenant'], mode: 'current' })
 export class Product {
   @Field('text') @InPair('name') @Search('high') title!: string;
   @Field('text') @Search('middle') @Filterable() code!: string;
@@ -86,14 +86,14 @@ describe('[8.1] entity models', () => {
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
     const product = byName['Product'];
     assert.equal(product?.kind, 'entity');
-    assert.equal(product.fqn, 'com.acme.shop.Product');
+    assert.equal(product.fqn, 'velo.shop.Product');
     assert.equal(product.file, 'src/entities/product.ts');
     testMatch.same(product.model, {
       isolation: ['tenant'],
       pair: { name: 'title' },
       portion: ['brand', 'status'],
       relations: [
-        { field: 'brand', target: 'Brand', fqn: 'com.acme.shop.Brand', isMany: false },
+        { field: 'brand', target: 'Brand', fqn: 'velo.shop.Brand', isMany: false },
         { field: 'tags', target: 'Tag', isMany: true },
       ],
       enums: [{ field: 'status', literal: 'ProductStatus', isMany: false }],
@@ -104,7 +104,7 @@ describe('[8.1] entity models', () => {
     });
     // The fields of the classes it extends count; the name field fills the pair's name.
     const brand = byName['Brand'];
-    assert.equal(brand?.fqn, 'com.acme.shop.Brand');
+    assert.equal(brand?.fqn, 'velo.shop.Brand');
     testMatch.same(brand.model, {
       isolation: [],
       pair: { icon: 'logo', name: 'name', color: null },
@@ -119,7 +119,7 @@ describe('[8.1] entity models', () => {
     assert.equal(byName['Named']?.kind, 'dto');
     assert.equal(byName['Named'].model, undefined);
     assert.equal(byName['ProductStatus']?.kind, 'literal');
-    assert.equal(byName['ProductStatus'].fqn, 'com.acme.shop.ProductStatus');
+    assert.equal(byName['ProductStatus'].fqn, 'velo.shop.ProductStatus');
   });
 
   test('[8.1.2] leyyo list entities and models', () => {
@@ -142,7 +142,7 @@ describe('[8.1] entity models', () => {
         'icon=logo, name, color (computed)',
         '',
         'name (high)',
-        'com.acme.shop.Brand',
+        'velo.shop.Brand',
       ],
       [
         '@acme/shop',
@@ -151,7 +151,7 @@ describe('[8.1] entity models', () => {
         'name=title',
         'brand, status',
         'title (high), code (middle), brand.name (middle)',
-        'com.acme.shop.Product',
+        'velo.shop.Product',
       ],
     ]);
     testMatch.same(

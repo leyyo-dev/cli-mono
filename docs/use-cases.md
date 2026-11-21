@@ -132,7 +132,7 @@ templates of the CLI, runs `git init` with the hooks folder set and writes the b
 installing the CLI: `npm create @leyyo <name>` or `npm create leyyo <name>`.
 
 ```bash
-npm create leyyo sales -- --scope @acme --github acme
+npm create leyyo sales -- --scope @velo --github velo
 ```
 
 **What it brings.**
@@ -397,14 +397,14 @@ exported shapes and handler signatures.
 @Infer()
 @Fqn(FQN.of('Order'))
 export class Order<T> {
-  tax!: TaxNumber; // Format<'com.acme.IsTaxNumber'>
+  tax!: TaxNumber; // Format<'velo.IsTaxNumber'>
   note?: string;
   lines!: OrderLine[];
   meta!: T;
 }
-// types.json: "com.acme.sales.Order": { params: ['T'], fields: {
-//   tax: { type: 'com.acme.IsTaxNumber' }, note: { type: 'string | undefined' },
-//   lines: { type: 'com.acme.sales.OrderLine[]' }, meta: { type: 'T' } } }
+// types.json: "velo.sales.Order": { params: ['T'], fields: {
+//   tax: { type: 'velo.IsTaxNumber' }, note: { type: 'string | undefined' },
+//   lines: { type: 'velo.sales.OrderLine[]' }, meta: { type: 'T' } } }
 ```
 
 **What it brings.**

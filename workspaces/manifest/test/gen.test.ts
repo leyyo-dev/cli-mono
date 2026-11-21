@@ -6,11 +6,11 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { generateTypes, TYPES_FILE, typesText } from '@leyyo/cli-manifest';
 
-/** A package `@acme/sales` (FQN prefix `com.acme.sales`) with the given files under `src`. */
+/** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
   const all: Record<string, string> = {
     'namespace.ts':
-      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.sales');\n",
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
     ...files,
   };
   return testKit.tempFolder({
@@ -23,7 +23,7 @@ const ORDER = `import { Fqn, Infer } from '@leyyo/core';
 import type { Format } from '@leyyo/rule-types';
 import { FQN } from './namespace.ts';
 
-type TaxNumber = Format<'com.acme.IsTaxNumber'>;
+type TaxNumber = Format<'velo.IsTaxNumber'>;
 
 @Infer()
 @Fqn(FQN.of('OrderLine'))
@@ -57,16 +57,16 @@ describe('[14.1] leyyo gen', () => {
       packages: {},
       versions: {},
       types: {
-        'com.acme.sales.Order': {
+        'velo.sales.Order': {
           params: ['T'],
           fields: {
-            tax: { type: 'com.acme.IsTaxNumber' },
+            tax: { type: 'velo.IsTaxNumber' },
             note: { type: 'string | undefined' },
-            lines: { type: 'com.acme.sales.OrderLine[]' },
+            lines: { type: 'velo.sales.OrderLine[]' },
             meta: { type: 'T' },
           },
         },
-        'com.acme.sales.OrderLine': {
+        'velo.sales.OrderLine': {
           fields: { sku: { type: 'string' }, quantity: { type: 'number' } },
         },
       },
@@ -198,7 +198,7 @@ export class Order {
     addRuleTypes(dir);
     const result = generateTypes(dir, []);
     testMatch.same(result.problems, []);
-    testMatch.same(result.file.types['com.acme.sales.Order']?.fields, {
+    testMatch.same(result.file.types['velo.sales.Order']?.fields, {
       id: { type: 'string', serverSet: true },
       name: {
         type: 'string',
@@ -206,8 +206,8 @@ export class Order {
       },
       iban: { type: 'leyyo.rule.IsIban', options: { countries: ['TR'] } },
       token: { type: 'string | undefined', secret: true },
-      patch: { type: 'Partial<com.acme.sales.Line>' },
-      picked: { type: "Pick<com.acme.sales.Line, 'sku'>" },
+      patch: { type: 'Partial<velo.sales.Line>' },
+      picked: { type: "Pick<velo.sales.Line, 'sku'>" },
       later: { type: 'string' },
     });
   });
@@ -236,7 +236,7 @@ export class Price {
       result.problems.map((p) => p.member),
       ['names'],
     );
-    testMatch.same(result.file.types['com.acme.sales.Price']?.fields?.['cents'], {
+    testMatch.same(result.file.types['velo.sales.Price']?.fields?.['cents'], {
       type: 'number',
       rules: [{ fqn: 'leyyo.rule.Multiply', options: 100 }],
     });
@@ -271,7 +271,7 @@ export interface CreateReview {
     ]);
     const result = generateTypes(dir, []);
     testMatch.same(result.problems, []);
-    testMatch.same(result.file.types['com.acme.sales.CreateReview']?.fields, {
+    testMatch.same(result.file.types['velo.sales.CreateReview']?.fields, {
       title: {
         type: 'string',
         rules: [
@@ -311,7 +311,7 @@ export interface RefundRequest {
     addRuleTypes(dir);
     const result = generateTypes(dir, []);
     testMatch.same(result.problems, []);
-    testMatch.same(result.file.types['com.acme.sales.RefundRequest']?.fields, {
+    testMatch.same(result.file.types['velo.sales.RefundRequest']?.fields, {
       email: { type: 'leyyo.core.Email' },
       quantity: { type: 'leyyo.core.Integer', options: { min: 1, max: 9 } },
       reason: { type: 'leyyo.core.PlainText', options: { max: 80 } },
@@ -339,7 +339,7 @@ export interface UserDto {
     );
     const result = generateTypes(dir, []);
     testMatch.same(result.problems, []);
-    testMatch.same(result.file.types['com.acme.sales.UserDto']?.fields, {
+    testMatch.same(result.file.types['velo.sales.UserDto']?.fields, {
       email: { type: 'leyyo.core.Email', rules: [{ fqn: 'leyyo.core.Pii' }] },
       phone: {
         type: 'string',
@@ -381,19 +381,19 @@ export type Id = string;
     testMatch.same(result.problems, []);
     const types = result.file.types;
     testMatch.same(Object.keys(types).sort(), [
-      'com.acme.sales.Base',
-      'com.acme.sales.Contact',
-      'com.acme.sales.Labeled',
-      'com.acme.sales.Point',
+      'velo.sales.Base',
+      'velo.sales.Contact',
+      'velo.sales.Labeled',
+      'velo.sales.Point',
     ]);
-    testMatch.same(types['com.acme.sales.Contact'], {
-      extends: ['com.acme.sales.Base'],
+    testMatch.same(types['velo.sales.Contact'], {
+      extends: ['velo.sales.Base'],
       extra: 'reject',
       rules: [{ fqn: 'leyyo.rule.RequiresAny', options: ['email', 'phone'] }],
       fields: { email: { type: 'string | undefined' }, phone: { type: 'string | undefined' } },
     });
-    testMatch.same(types['com.acme.sales.Labeled'], {
-      extends: ['com.acme.sales.Point'],
+    testMatch.same(types['velo.sales.Labeled'], {
+      extends: ['velo.sales.Point'],
       fields: { label: { type: 'string' } },
     });
     assert.ok(result.warnings.some((w) => w.member === 'notify'));
@@ -417,12 +417,12 @@ export type Loose = Card | Other;
 `,
     });
     const result = generateTypes(dir, []);
-    testMatch.same(result.file.types['com.acme.sales.Payment'], {
-      alias: 'com.acme.sales.Card | com.acme.sales.Transfer',
+    testMatch.same(result.file.types['velo.sales.Payment'], {
+      alias: 'velo.sales.Card | velo.sales.Transfer',
     });
     testMatch.same(
       result.problems.map((p) => p.class),
-      ['com.acme.sales.Loose'],
+      ['velo.sales.Loose'],
     );
   });
 
@@ -430,11 +430,11 @@ export type Loose = Card | Other;
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({
         name: '@acme/sales-types',
-        leyyo: { fqn: 'com.acme.sales' },
+        leyyo: { fqn: 'velo.sales' },
       }),
       'src/index.ts': 'export interface Order {\n  id: string;\n}\n',
     }).path;
-    testMatch.same(Object.keys(generateTypes(dir, []).file.types), ['com.acme.sales.Order']);
+    testMatch.same(Object.keys(generateTypes(dir, []).file.types), ['velo.sales.Order']);
   });
 
   test('[14.3.4] the signatures of the routes are recorded by class FQN and method', () => {
@@ -458,9 +458,9 @@ export class OrderController {
 `,
     });
     testMatch.same(generateTypes(dir, []).file.handlers, {
-      'com.acme.sales.OrderController.create': {
-        input: 'com.acme.sales.CreateOrder',
-        output: 'com.acme.sales.Order',
+      'velo.sales.OrderController.create': {
+        input: 'velo.sales.CreateOrder',
+        output: 'velo.sales.Order',
       },
     });
   });
@@ -488,17 +488,17 @@ export class Garage {
 `,
     });
     const result = generateTypes(dir, []);
-    const fields = result.file.types['com.acme.sales.Garage']?.fields;
+    const fields = result.file.types['velo.sales.Garage']?.fields;
     testMatch.same(fields?.['vehicle'], {
-      type: 'com.acme.sales.Car | com.acme.sales.Truck',
+      type: 'velo.sales.Car | velo.sales.Truck',
       discriminator: {
         field: 'type',
-        map: { cr: 'com.acme.sales.Car', tr: 'com.acme.sales.Truck' },
+        map: { cr: 'velo.sales.Car', tr: 'velo.sales.Truck' },
       },
     });
     testMatch.same(fields?.['other'], {
-      type: 'com.acme.sales.Car | com.acme.sales.Truck',
-      discriminatorKeys: { model: 'com.acme.sales.Car', load: 'com.acme.sales.Truck' },
+      type: 'velo.sales.Car | velo.sales.Truck',
+      discriminatorKeys: { model: 'velo.sales.Car', load: 'velo.sales.Truck' },
     });
     assert.ok(result.problems.some((p) => p.member === 'bad'));
   });
@@ -544,7 +544,7 @@ export class Garage {
     assert.ok(messages.some((m) => m.includes('both have type "car"')));
     assert.ok(messages.some((m) => m.includes('missing van')));
     assert.ok(messages.some((m) => m.includes('the key passengers is given to')));
-    assert.ok(!messages.some((m) => m.includes('Bus | com.acme.sales.Van')));
+    assert.ok(!messages.some((m) => m.includes('Bus | velo.sales.Van')));
   });
 
   test('[14.3.7] a type alias written as Discriminated keeps its map', () => {
@@ -562,11 +562,11 @@ export type Vehicle = Discriminated<'type', { cr: Car; tr: Truck }>;
     });
     const result = generateTypes(dir, []);
     testMatch.same(result.problems, []);
-    testMatch.same(result.file.types['com.acme.sales.Vehicle'], {
-      alias: 'com.acme.sales.Car | com.acme.sales.Truck',
+    testMatch.same(result.file.types['velo.sales.Vehicle'], {
+      alias: 'velo.sales.Car | velo.sales.Truck',
       discriminator: {
         field: 'type',
-        map: { cr: 'com.acme.sales.Car', tr: 'com.acme.sales.Truck' },
+        map: { cr: 'velo.sales.Car', tr: 'velo.sales.Truck' },
       },
     });
   });
@@ -590,7 +590,7 @@ export type Fleet = Car | Truck;
     });
     const result = generateTypes(dir, []);
     testMatch.same(result.problems, []);
-    testMatch.same(result.file.types['com.acme.sales.Car']?.fields?.['type'], { type: "'car'" });
+    testMatch.same(result.file.types['velo.sales.Car']?.fields?.['type'], { type: "'car'" });
   });
 
   test('[14.3.9] a union member another member holds is a problem', () => {
@@ -669,13 +669,13 @@ export class Def {
       'rules.ts': `import { defineValidator, ruleRelations } from '@leyyo/core';
 
 export const IsTrimmed = defineValidator({
-  fqn: 'com.acme.sales.IsTrimmed',
+  fqn: 'velo.sales.IsTrimmed',
   message: 'Must be trimmed',
   check: () => undefined,
   sameAs: ['leyyo.rule.Trim'],
 });
 
-ruleRelations.equate('com.acme.sales.NoEdges', 'leyyo.rule.Trim');
+ruleRelations.equate('velo.sales.NoEdges', 'leyyo.rule.Trim');
 `,
       'abc.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { leyyo, PlainText } from '@leyyo/rule-types';
@@ -696,7 +696,7 @@ export class Abc {
     for (const expected of [
       'name: leyyo.rule.Trim: the format leyyo.core.PlainText already covers it',
       'title: leyyo.rule.MaxLength: max of leyyo.core.PlainText gives the same limit',
-      'note: @IsTrimmed(): the format leyyo.core.PlainText already covers com.acme.sales.IsTrimmed',
+      'note: @IsTrimmed(): the format leyyo.core.PlainText already covers velo.sales.IsTrimmed',
     ]) {
       assert.ok(
         warnings.some((w) => w.startsWith(expected)),
@@ -726,7 +726,7 @@ export interface RefundTarget
     ]);
     const result = generateTypes(dir, []);
     testMatch.same(result.problems, []);
-    testMatch.same(result.file.types['com.acme.sales.RefundTarget'], {
+    testMatch.same(result.file.types['velo.sales.RefundTarget'], {
       rules: [
         { fqn: 'leyyo.rule.RequiresAny', options: ['cardId', 'iban'] },
         { fqn: 'leyyo.rule.BanKeysEvery', options: ['cardId', 'iban'] },
@@ -744,7 +744,7 @@ describe('[14.4] settings, notes and JSDoc', () => {
         leyyo: { fill: { replace: { Decimal: 'string' }, ignore: ['Opaque', 'Never'] } },
       }),
       'src/namespace.ts':
-        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.sales');\n",
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'src/price.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Decimal, Opaque } from 'some-lib';
 import { FQN } from './namespace.ts';
@@ -759,7 +759,7 @@ export class Price {
     }).path;
     const result = generateTypes(dir, []);
     testMatch.same(result.problems, []);
-    testMatch.same(result.file.types['com.acme.sales.Price']?.fields, {
+    testMatch.same(result.file.types['velo.sales.Price']?.fields, {
       amount: { type: 'string' },
     });
     testMatch.same(
@@ -774,8 +774,8 @@ export class Price {
 import type { Format } from '@leyyo/rule-types';
 import { FQN } from './namespace.ts';
 
-export type Url = Format<'com.acme.IsUrl'>;
-type Code = Format<'com.acme.IsCode'>;
+export type Url = Format<'velo.IsUrl'>;
+type Code = Format<'velo.IsCode'>;
 
 /**
  * An old one.
@@ -791,7 +791,7 @@ export class Doc {
 `,
     });
     const result = generateTypes(dir, []);
-    const record = result.file.types['com.acme.sales.Doc'];
+    const record = result.file.types['velo.sales.Doc'];
     testMatch.same([record?.deprecated, record?.since], ['use Next', '2.1.0']);
     testMatch.same(record?.fields?.['link']?.example, 'https://x.y');
     const notes = result.warnings.map((w) => w.message);
@@ -810,7 +810,7 @@ describe('[14.5] other packages and applications', () => {
         dependencies: { '@acme/geo-types': '^1.0.0' },
       }),
       'src/namespace.ts':
-        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.shop');\n",
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.shop');\n",
       'src/customer.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Address } from '@acme/geo-types';
 import { FQN } from './namespace.ts';
@@ -830,9 +830,9 @@ export class Customer {
         package: { name: '@acme/geo-types' },
         packages: {},
         types: {
-          'com.acme.geo.Address': { fields: { country: { type: 'com.acme.geo.Country' } } },
-          'com.acme.geo.Country': { fields: { code: { type: 'string' } } },
-          'com.acme.geo.Unused': { fields: { a: { type: 'string' } } },
+          'velo.geo.Address': { fields: { country: { type: 'velo.geo.Country' } } },
+          'velo.geo.Country': { fields: { code: { type: 'string' } } },
+          'velo.geo.Unused': { fields: { a: { type: 'string' } } },
         },
         handlers: {},
       }),
@@ -843,10 +843,10 @@ export class Customer {
   test('[14.5.1] a shape of another package is found by its types.json and noted in packages', () => {
     const result = generateTypes(makeShop(['x-be-component']), []);
     testMatch.same(result.problems, []);
-    testMatch.same(result.file.types['com.acme.shop.Customer']?.fields, {
-      address: { type: 'com.acme.geo.Address' },
+    testMatch.same(result.file.types['velo.shop.Customer']?.fields, {
+      address: { type: 'velo.geo.Address' },
     });
-    testMatch.same(result.file.packages, { 'com.acme.geo': '@acme/geo-types' });
+    testMatch.same(result.file.packages, { 'velo.geo': '@acme/geo-types' });
     testMatch.same(result.file.versions, { '@acme/geo-types': '1.4.2' });
     assert.equal(result.file.merged, undefined);
   });
@@ -855,9 +855,9 @@ export class Customer {
     const result = generateTypes(makeShop(['x-bare-app']), []);
     assert.equal(result.file.merged, true);
     testMatch.same(Object.keys(result.file.types).sort(), [
-      'com.acme.geo.Address',
-      'com.acme.geo.Country',
-      'com.acme.shop.Customer',
+      'velo.geo.Address',
+      'velo.geo.Country',
+      'velo.shop.Customer',
     ]);
   });
 });

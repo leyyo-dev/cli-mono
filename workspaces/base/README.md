@@ -204,7 +204,7 @@ Two files override it, each the same shape, the second over the first:
     "typesense": { "image": "typesense/typesense:29.0", "ports": { "8108": 8108 } }
   },
   "drivers": {
-    "@acme/sql-extra": {
+    "@velo/sql-extra": {
       "server": "postgres",
       "env": {
         "EXTRA_URL": "postgres://{{user}}:{{passwordUrl}}@{{host}}:{{port:5432}}/{{database}}"

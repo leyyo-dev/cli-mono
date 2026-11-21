@@ -8,11 +8,11 @@ import { testKit } from '@leyyo/test';
 import { runBuild } from '@leyyo/build';
 import { unfilledFields } from '@leyyo/cli-manifest';
 
-/** A package `@acme/sales` (FQN prefix `com.acme.sales`) with the given files under `src`. */
+/** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
   const all: Record<string, string> = {
     'namespace.ts':
-      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('com.acme.sales');\n",
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
     ...files,
   };
   const sources = Object.entries(all).map(([file, content]): [string, string] => [

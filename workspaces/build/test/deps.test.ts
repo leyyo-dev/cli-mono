@@ -29,21 +29,21 @@ function makeRepo(): { readonly root: string; readonly app: string } {
   });
   write(
     path.join(app, 'src/errors.ts'),
-    ERROR('LockedError', 'acme.lib.LockedError') + ERROR('OwnError', 'acme.app.OwnError'),
+    ERROR('LockedError', 'velo.lib.LockedError') + ERROR('OwnError', 'velo.app.OwnError'),
   );
   write(path.join(lib, 'package.json'), { name: '@acme/lib' });
-  write(path.join(lib, 'src/errors.ts'), ERROR('LockedError', 'acme.lib.LockedError'));
+  write(path.join(lib, 'src/errors.ts'), ERROR('LockedError', 'velo.lib.LockedError'));
   fs.mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
   fs.symlinkSync(lib, path.join(root, 'node_modules/@acme/lib'));
   const remote: Manifest = {
     version: 1,
     package: { name: '@acme/remote', version: '1.0.0' },
-    fqnPrefix: 'acme.remote',
+    fqnPrefix: 'velo.remote',
     entries: [
       {
         kind: 'error',
         name: 'GoneError',
-        fqn: 'acme.remote.GoneError',
+        fqn: 'velo.remote.GoneError',
         file: 'src/a.ts',
         line: 1,
         isExported: true,

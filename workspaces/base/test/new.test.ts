@@ -91,7 +91,7 @@ describe('[5.1] new', () => {
       scope: '@acme',
       github: 'acme-dev',
       description: 'Billing of Acme',
-      fqn: 'com.acme.billing',
+      fqn: 'velo.billing',
       core: '^4.1.44',
       isGitInit: false,
     });
@@ -105,7 +105,7 @@ describe('[5.1] new', () => {
     assert.ok(
       read('workspaces/base/src/guard.ts').includes("packageGuard.register('@acme/billing'"),
     );
-    assert.ok(read('CONTRIBUTING.md').includes('prefix `com.acme.billing`'));
+    assert.ok(read('CONTRIBUTING.md').includes('prefix `velo.billing`'));
   });
 
   test('[5.1.3] a wrong name or an existing folder fails', async () => {
