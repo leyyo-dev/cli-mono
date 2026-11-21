@@ -20,6 +20,13 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/cli-schemas
 
 JSON schemas (draft 2020-12) of the Leyyo files, for completion and checks in VS Code and

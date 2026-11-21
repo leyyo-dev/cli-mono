@@ -12,6 +12,16 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 eslint
+🟩 eslint-plugin
+🟩 eslintplugin
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/cli-eslint
 
 The ESLint plugin of the Leyyo rules: the size of classes and the naming rules of single files

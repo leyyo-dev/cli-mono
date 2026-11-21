@@ -22,6 +22,16 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 create
+🟩 scaffold
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # create-leyyo
 
 npm create leyyo <name>: the same as npm create @leyyo <name>, a new Leyyo monorepo

@@ -12,6 +12,15 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 typescript-plugin
+🟩 language-service
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/cli-ts
 
 The TypeScript language service plugin of Leyyo: completions, diagnostics and quick fixes in VS

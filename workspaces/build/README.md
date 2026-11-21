@@ -12,6 +12,13 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/build
 
 The `leyyo-build` bin of a Leyyo package: `leyyo-build manifest [dir]` writes
