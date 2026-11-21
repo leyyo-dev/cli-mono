@@ -42,6 +42,31 @@ export const RESET_FILE = 'leyyo-reset';
 
 const log = logger.named('leyyo.cli.Guard');
 
+/** The file of the commit message `leyyo stage` keeps for the next commit, in the git folder. */
+export const STAGED_FILE = 'leyyo-staged';
+
+/**
+ * The git folder of `root` without running git: `.git` itself, or the folder a `.git` file points
+ * to (`gitdir: ...`) in a linked worktree or a submodule; `undefined` outside a repository.
+ */
+export function gitDirOf(root: string): string | undefined {
+  const dotGit = path.join(root, '.git');
+  if (!fs.existsSync(dotGit)) {
+    return undefined;
+  }
+  if (fs.statSync(dotGit).isDirectory()) {
+    return dotGit;
+  }
+  const match = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+  return match?.[1] === undefined ? undefined : path.resolve(root, match[1].trim());
+}
+
+/** The path of `STAGED_FILE` in the git folder of `root`; `undefined` outside a repository. */
+export function stagedFileOf(root: string): string | undefined {
+  const dir = gitDirOf(root);
+  return dir === undefined ? undefined : path.join(dir, STAGED_FILE);
+}
+
 /** The path of `RESET_FILE` in the git folder of `root`; `undefined` outside a repository. */
 export function resetFileOf(shell: Shell, root: string): string | undefined {
   const dir = tryGit(shell, root, 'rev-parse', '--git-dir');

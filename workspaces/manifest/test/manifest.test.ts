@@ -282,6 +282,24 @@ export class OrderResolver {
       ],
     );
   });
+
+  test('[1.1.4] a config section without a prefix reads the fields under their own keys', () => {
+    const dir = makePackage({
+      'config/platform.config.ts': `
+import { Config, Field } from '@leyyo/core';
+@Config('velo.shop.PlatformConfig', { prefix: '' })
+export class PlatformConfig {
+  @Field('leyyo.core.PlainText') nodeEnv = 'development';
+  @Field('integer') deployRetries = 3;
+}
+`,
+    });
+    const entry = readManifest(dir).entries.find((e) => e.name === 'PlatformConfig');
+    testMatch.same(
+      entry?.fields?.map((f) => f.env),
+      ['NODE_ENV', 'DEPLOY_RETRIES'],
+    );
+  });
 });
 
 describe('[1.2] listings', () => {

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { stagedFileOf } from './local/git.ts';
 import { compareSemver, leaves } from './local/version.ts';
 import type { Shell } from './shell.ts';
 
@@ -187,10 +188,7 @@ export class Project {
   }
 
   private get _stagedFile(): string | undefined {
-    const git = path.join(this.pwd, '.git');
-    return fs.existsSync(git) && fs.statSync(git).isDirectory()
-      ? path.join(git, 'leyyo-staged')
-      : undefined;
+    return stagedFileOf(this.pwd);
   }
 }
 

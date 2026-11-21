@@ -32,6 +32,8 @@ import {
   reset,
   resetCommit,
   resetFileOf,
+  gitDirOf,
+  stagedFileOf,
   satisfies,
   takeReset,
   versionFiles,
@@ -1001,5 +1003,24 @@ describe('[3.4] publish', () => {
       [],
     );
     assert.ok(shell.runs.includes('store-mono: npm run build'));
+  });
+
+  test('[3.4.4] a linked worktree keeps the staged message in its own git folder', async () => {
+    const root = makeRepo();
+    const tree = path.join(testKit.tempFolder({}).path, 'tree');
+    git(root, 'worktree', 'add', '-q', '-b', 'side', tree);
+    const gitDir = gitDirOf(tree);
+    assert.ok(gitDir !== undefined && fs.statSync(gitDir).isDirectory());
+    assert.equal(stagedFileOf(root), path.join(root, '.git', 'leyyo-staged'));
+    assert.equal(stagedFileOf(path.join(root, 'workspaces')), undefined);
+    const project = new Project(tree);
+    project.stage('from the worktree');
+    assert.equal(project.staged, 'from the worktree');
+    assert.equal(new Project(root).staged, undefined);
+    write(path.join(tree, 'workspaces/a/x.txt'), 'x');
+    git(tree, 'add', '-A');
+    await cli.one(['commit'], tree);
+    assert.equal(git(tree, 'log', '-1', '--format=%s'), 'from the worktree');
+    assert.equal(project.staged, undefined);
   });
 });

@@ -337,7 +337,11 @@ class Extractor {
           isOptional: p.hasQuestionToken() || /\|\s*undefined\b/.test(stringOf(first) ?? ''),
           isSecret: p.getDecorator('Secret') !== undefined,
           ...sourceOf(p),
-          ...(prefix === undefined ? {} : { env: `${prefix}_${upperSnake(name)}` }),
+          // A section without a prefix reads the field's own key (`NODE_ENV`), as the config
+          // engine of @leyyo/core does; never `_NODE_ENV`.
+          ...(prefix === undefined
+            ? {}
+            : { env: prefix === '' ? upperSnake(name) : `${prefix}_${upperSnake(name)}` }),
         },
       ];
     });

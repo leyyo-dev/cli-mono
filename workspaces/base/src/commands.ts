@@ -25,7 +25,14 @@ import { cacheTool } from './local/cache.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
 import { newProject } from './new/new-project.ts';
-import { changedVersionFiles, cleanCheck, gitRoot, guard, headVersions } from './local/git.ts';
+import {
+  changedVersionFiles,
+  cleanCheck,
+  gitRoot,
+  guard,
+  headVersions,
+  stagedFileOf,
+} from './local/git.ts';
 import { installGuard } from './local/hook.ts';
 import { minify } from './local/minify.ts';
 import { protoTool } from './local/proto.ts';
@@ -1455,14 +1462,19 @@ function taskArgsOf(args: readonly string[], command: string, task: string | und
   return out;
 }
 
-/** The message staged in `.git/leyyo-staged`, if any. */
+/** The message staged in the git folder (`leyyo stage`), if any; also in a linked worktree. */
 function stagedMessage(root: string): string | undefined {
-  const file = path.join(root, '.git', 'leyyo-staged');
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() || undefined : undefined;
+  const file = stagedFileOf(root);
+  return file !== undefined && fs.existsSync(file)
+    ? fs.readFileSync(file, 'utf8').trim() || undefined
+    : undefined;
 }
 
 function clearStaged(root: string): void {
-  fs.rmSync(path.join(root, '.git', 'leyyo-staged'), { force: true });
+  const file = stagedFileOf(root);
+  if (file !== undefined) {
+    fs.rmSync(file, { force: true });
+  }
 }
 
 function rowOf(project: Project, isFull: boolean): Record<string, unknown> {
