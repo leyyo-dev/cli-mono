@@ -100,7 +100,7 @@ export function takeReset(
     return undefined;
   }
   if (token !== given) {
-    log.warn(`${RESET_ENV} is set, but no leyyo reset makes this commit; it is ignored`, {
+    log.warn('LEYYO_RESET is set, but no leyyo reset makes this commit; it is ignored', {
       reset: given,
       hint: `Only leyyo reset sets ${RESET_ENV}, for its own commit; one left in the shell would let any commit pass as a reset.`,
       fix: `unset ${RESET_ENV}`,
