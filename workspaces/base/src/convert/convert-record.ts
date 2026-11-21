@@ -103,20 +103,47 @@ function fieldParts(fields: ConvertFields): string[] {
     (k) => `${k}: ${k === 'was' ? shortText(fields[k] ?? '') : oneLine(fields[k] ?? '')}`,
   );
 }
-
 /**
  * Writes and reads the markers of `leyyo convert`: `leyyo-convert#N:start <kind> [reason]` with
  * `> key: value` lines and `leyyo-convert#N:end` around code, and one-line notes
  * `leyyo-convert#N:<kind> [reason] > key: value > ...`.
  */
-class ConvertMarkersImpl {
+export interface ConvertMarkers {
   /** The comment of a file: `#` for YAML and `.env`, `//` for the rest. */
+  commentOf(file: string): string;
+  /** The lines that open a region, without indentation. */
+  start(
+    id: number,
+    kind: ConvertKind,
+    reason: ConvertReason | undefined,
+    fields: ConvertFields,
+    comment?: unknown,
+  ): string[];
+  /** The line that closes a region. */
+  end(id: number, comment?: unknown): string;
+  /** A one-line note. */
+  note(
+    id: number,
+    kind: ConvertKind,
+    reason: ConvertReason | undefined,
+    fields: ConvertFields,
+    summary?: string,
+    comment?: unknown,
+  ): string;
+  /** The markers of a text. */
+  parse(text: string, file: string): ConvertMarker[];
+  /** The files of a project that may hold markers, relative: code, YAML and `.env` files. */
+  files(dir: string): string[];
+  /** Every marker of a project. */
+  scan(dir: string): ConvertMarker[];
+}
+
+class ConvertMarkersImpl implements ConvertMarkers {
   commentOf(file: string): string {
     const base = path.basename(file);
     return /\.ya?ml$/.test(base) || base.startsWith('.env') ? '#' : '//';
   }
 
-  /** The lines that open a region, without indentation. */
   start(
     id: number,
     kind: ConvertKind,
@@ -130,12 +157,10 @@ class ConvertMarkersImpl {
     ];
   }
 
-  /** The line that closes a region. */
   end(id: number, comment = '//'): string {
     return `${comment} ${CONVERT_TAG}#${String(id)}:end`;
   }
 
-  /** A one-line note. */
   note(
     id: number,
     kind: ConvertKind,
@@ -148,7 +173,6 @@ class ConvertMarkersImpl {
     return `${comment} ${CONVERT_TAG}#${String(id)}:${kind}${reason === undefined ? '' : ` ${reason}`}${parts.map((p) => ` > ${p}`).join('')}`;
   }
 
-  /** The markers of a text. */
   parse(text: string, file: string): ConvertMarker[] {
     const lines = text.split('\n');
     const found: ConvertMarker[] = [];
@@ -213,7 +237,6 @@ class ConvertMarkersImpl {
     return found;
   }
 
-  /** The files of a project that may hold markers, relative: code, YAML and `.env` files. */
   files(dir: string): string[] {
     const found: string[] = [];
     const walk = (folder: string): void => {
@@ -232,7 +255,6 @@ class ConvertMarkersImpl {
     return found.sort();
   }
 
-  /** Every marker of a project. */
   scan(dir: string): ConvertMarker[] {
     return this.files(dir).flatMap((f) => {
       const text = fs.readFileSync(path.join(dir, f), 'utf8');
@@ -242,7 +264,7 @@ class ConvertMarkersImpl {
 }
 
 /** The markers of `leyyo convert`. */
-export const convertMarkers = new ConvertMarkersImpl();
+export const convertMarkers: ConvertMarkers = new ConvertMarkersImpl();
 
 /** Whether an item is still open. */
 export function isOpen(item: ConvertItem): boolean {
