@@ -75,10 +75,10 @@ describe('[5.1] new', () => {
       read('tsconfig.base.json').includes('"customConditions": ["@leyyo/sales-report-mono"]'),
     );
     assert.ok(read('CONTRIBUTING.md').includes('leyyo g fqn leyyo.sales-report -w base'));
-    // The to-do list is private (tdo.3): written, never committed.
-    assert.ok(result.files.includes('docs/private/todo.md'));
-    assert.ok(!result.files.includes('docs/todo.md'));
-    assert.ok(read('.gitignore').includes('docs/private/'));
+    // The to-do list is a committed document of the project (tdo.2).
+    assert.ok(result.files.includes('docs/todo.md'));
+    assert.ok(!result.files.includes('docs/private/todo.md'));
+    assert.ok(!read('.gitignore').includes('docs/private/'));
     assert.notEqual(fs.statSync(path.join(result.dir, '.githooks/pre-commit')).mode & 0o111, 0);
     testMatch.same(shell.runs, ['git init -b main', 'git config core.hooksPath .githooks']);
     assert.equal(result.next[0], 'cd sales-report-mono');
