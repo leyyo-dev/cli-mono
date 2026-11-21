@@ -1,4 +1,5 @@
 import './guard.ts';
+import './literals.ts';
 
 export { CLUSTER_FILE, Cluster, type PublishOptions, type PublishSummary } from './cluster.ts';
 export { ClusterFileDto, ClusterRegistryDto, parseClusterFile } from './cluster-file.ts';
@@ -113,8 +114,30 @@ export {
 export {
   convertNest,
   renderConvertReport,
+  type ConvertMove,
   type ConvertOptions,
-  type ConvertPlace,
   type ConvertReport,
 } from './convert/nest-convert.ts';
-export { CONVERT_TODO } from './convert/nest-tables.ts';
+export {
+  CONVERT_JSON,
+  CONVERT_MD,
+  CONVERT_TAG,
+  convertMarkers,
+  readConvertRecord,
+  renderConvertRecord,
+  type ConvertFields,
+  type ConvertItem,
+  type ConvertMarker,
+  type ConvertRecord,
+} from './convert/convert-record.ts';
+export {
+  checkConvert,
+  clearConvert,
+  renderConvertFinding,
+  type ConvertCheck,
+  type ConvertClear,
+  type ConvertFinding,
+} from './convert/convert-check.ts';
+export { ConvertKindItems, type ConvertKind } from './convert/convert-kind.ts';
+export { ConvertKeyItems, type ConvertKey } from './convert/convert-key.ts';
+export { ConvertReasonItems, type ConvertReason } from './convert/convert-reason.ts';

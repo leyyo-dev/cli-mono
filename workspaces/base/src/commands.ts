@@ -32,8 +32,8 @@ import { protoTool } from './local/proto.ts';
 import { runTask } from './local/run-task.ts';
 import { exportTexts, sendTexts, TEXT_SERVER_TOKEN } from './local/texts.ts';
 import { CliCommandError } from './cli-command.error.ts';
+import { checkConvert, clearConvert, renderConvertFinding } from './convert/convert-check.ts';
 import { convertNest, renderConvertReport } from './convert/nest-convert.ts';
-import { CONVERT_TODO } from './convert/nest-tables.ts';
 import {
   contributionsOf,
   missingContribution,
@@ -642,9 +642,28 @@ const ONE: Readonly<Record<string, Command>> = {
     },
   },
   convert: {
-    description: `Converts a NestJS project into a Leyyo one (ts-morph): modules, providers and injection, controllers and routes, class-validator DTOs, exceptions, the entry point; what it cannot convert it marks with // ${CONVERT_TODO}: ... and lists: convert nest [<dir>] [--dry-run] [--fqn <prefix>] [--json]`,
+    description:
+      'Converts a NestJS project into a Leyyo one (ts-morph) and records every place in leyyo-convert.json (leyyo-convert.md for people), marked // leyyo-convert#N in the code: convert nest [<dir>] [--dry-run] [--fqn <prefix>] [--json] [--check]; convert clear [<dir>] [--dry-run] removes the notes (replaced, new, moved, redundant), and the record once nothing is open',
     run: (ctx, parsed) => {
       const [from, target] = parsed.words;
+      const dir = target === undefined ? nearestPackage(ctx.pwd) : path.resolve(ctx.pwd, target);
+      if (from === 'clear') {
+        const result = clearConvert(dir, { isWrite: !parsed.isDryRun });
+        for (const r of result.removed) {
+          log.info(parsed.isDryRun ? 'would remove' : 'removed', {
+            file: `${r.file}:${String(r.line)}`,
+            id: r.id,
+          });
+        }
+        log.info(
+          result.isRecordDeleted ? 'done: no open item, record removed' : 'open items left',
+          {
+            open: result.open,
+            closed: result.closed.length,
+          },
+        );
+        return;
+      }
       if (from !== 'nest') {
         throw new DeveloperError(
           'leyyo.cli.convert.unknown',
@@ -656,15 +675,19 @@ const ONE: Readonly<Record<string, Command>> = {
           },
         );
       }
-      const dir = target === undefined ? nearestPackage(ctx.pwd) : path.resolve(ctx.pwd, target);
+      if (parsed.flags['check'] === 'true') {
+        runConvertCheck(dir);
+        return;
+      }
       const fqn = parsed.flags['fqn'];
       const report = convertNest(dir, {
         isWrite: !parsed.isDryRun,
+        shell: ctx.shell,
         ...(fqn === undefined ? {} : { fqn }),
       });
       process.stdout.write(
         parsed.flags['json'] === 'true'
-          ? `${JSON.stringify(report, undefined, 2)}\n`
+          ? `${JSON.stringify(report.record, undefined, 2)}\n`
           : renderConvertReport(report),
       );
     },
@@ -1230,6 +1253,37 @@ function printListing(ctx: Context, parsed: Parsed, word: string | undefined): v
       : emptyNoteOf(word, listing, installedOf(packageDirsOf(ctx, parsed)));
   if (note !== undefined) {
     process.stderr.write(`${note}\n`);
+  }
+}
+
+/**
+ * `leyyo convert nest --check`: the check `leyyo doctor` runs on a converted project, alone.
+ * @throws {DeveloperError} `leyyo.cli.convert.open` while manual, unsupported or unknown items
+ * are open or the markers are broken.
+ */
+function runConvertCheck(dir: string): void {
+  const check = checkConvert(dir);
+  if (check === undefined) {
+    log.info('no conversion here', { dir });
+    return;
+  }
+  for (const id of check.closed) {
+    log.info('closed: its marker is gone', { id });
+  }
+  for (const f of check.findings) {
+    log.warn(renderConvertFinding(f), f.isWarning ? { recommendation: true } : {});
+  }
+  const errors = check.findings.filter((f) => !f.isWarning).length;
+  if (errors > 0) {
+    throw new DeveloperError(
+      'leyyo.cli.convert.open',
+      `${String(errors)} open items of the conversion in ${dir}`,
+      {
+        count: errors,
+        hint: 'manual, unsupported and unknown items do not compile; review, contract and config are warnings.',
+        fix: 'Finish each place marked leyyo-convert#N (grep -rn "leyyo-convert" .), remove its marker, and run the check again.',
+      },
+    );
   }
 }
 

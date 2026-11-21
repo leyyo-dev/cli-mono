@@ -89,21 +89,36 @@ registry:
 - `fillPackages(dirs, pwd, { isWrite, isUpdate }, shell)` runs `fillTypes` of `@leyyo/cli-manifest` on
   every package and formats the written files with Prettier. It is `leyyo fill`; `doctor` reports
   the same findings under `leyyo.cli.fill`.
-- `convertNest(dir, { isWrite, fqn })` is `leyyo convert nest`: it turns a NestJS project into a
-  Leyyo one with ts-morph and answers a `ConvertReport` (`renderConvertReport` writes it as text):
-  modules go (their controllers, providers and modules become imports for their side effects),
-  `@Injectable` keeps its name (`Scope.REQUEST` → `'call'`), constructor injection becomes
-  `@Inject(X) accessor` fields (`forwardRef` → `lazyRef`), the lifecycle hooks become `@OnBootstrap`,
-  `@OnReady`, `@OnDrain`, `@OnShutdown`, a controller gets `@Controller({ path })` of
-  `@leyyo/server` and an FQN, its routes the decorators of `@leyyo/common-http` and one input DTO
-  each (`@Param` → `@Path`, `@Query`, `@Headers('x')` → `@Header('x')`, a whole `@Body()` DTO
-  extended; `ParseIntPipe` → `leyyo.core.Integer`), class-validator DTOs `@Field` with the rules of
-  `@leyyo/rule-validator` and `@leyyo/rule-format`, the exceptions the errors of `@leyyo/core`, the
-  entry point `lifecycle.start()` with the `NodeHttpProvider`, relative imports the `.ts`
-  extension and tsconfig.json loses `experimentalDecorators` and `emitDecoratorMetadata`. What it
-  cannot convert (guards, interceptors, pipes, filters, string tokens, `@nestjs/config`, dynamic
-  modules, `@Req()`, Jest tests, the data layer) it marks with `// TODO(leyyo-convert): ...`
-  (`CONVERT_TODO`) and lists; nothing is skipped silently. Without `isWrite` no file is touched.
+- `convertNest(dir, { isWrite, fqn, shell })` is `leyyo convert nest`: it turns a NestJS project
+  into a Leyyo one with ts-morph and answers a `ConvertReport` (`renderConvertReport` writes it as
+  text): module files go (their controllers and providers are imported by the entry point, the
+  module file is deleted unless something of it is left), `@Injectable` keeps its name
+  (`Scope.REQUEST` → `'call'`), constructor injection becomes `@Inject(X) accessor` fields
+  (`forwardRef` → `lazyRef`), the lifecycle hooks become `@OnBootstrap`, `@OnReady`, `@OnDrain`,
+  `@OnShutdown`, a controller gets `@Controller({ path })` of `@leyyo/server` and an FQN, its routes
+  the decorators of `@leyyo/common-http` and one input DTO each (`@Param` → `@Path`, `@Query`,
+  `@Headers('x')` → `@Header('x')`, a whole `@Body()` DTO extended; `ParseIntPipe` →
+  `leyyo.core.Integer`), class-validator DTOs `@Field` with the rules of `@leyyo/rule-validator`
+  and `@leyyo/rule-format`, the enums of `@IsEnum` a `defineEnum`, the exceptions the errors of
+  `@leyyo/core` (an own `XException` renamed `XError` and its `x.exception.ts` moved to
+  `x.error.ts` with ts-morph `move()`, written as `git mv` in a git repository), the entry point
+  `lifecycle.start()` with the `NodeHttpProvider` (`enableCors()` → `cors`), relative imports the
+  `.ts` extension and tsconfig.json loses `experimentalDecorators` and `emitDecoratorMetadata`.
+  Every place is an item of `leyyo-convert.json` (`{ version: 1, source, items }`, the source of
+  truth; `leyyo-convert.md` is generated from it) with a marker in the code, one prefix for one
+  search: `// leyyo-convert#N:start <kind> [reason]` with `// > key: value` lines and
+  `// leyyo-convert#N:end` around code, or a one-line note `// leyyo-convert#N:<kind> [reason] >
+key: value` (`#` in YAML and `.env`). The ten kinds (`ConvertKindItems`): the notes `replaced`
+  (one summary per file), `new`, `moved`, `redundant`, and the open kinds `manual`,
+  `unsupported`, `unknown` (the original code stays live in its region, so it fails `tsc` once
+  `@nestjs/*` is gone), `review`, `contract` (the new code in its region, the old as `> was:`) and
+  `config`; the reason codes (`ConvertReasonItems`) and the keys (`ConvertKeyItems`) are fixed
+  literals. Ids are unique in the project and never reused; a second run leaves the regions as
+  they are. Without `isWrite` nothing is written. `checkConvert(dir)` (`leyyo convert nest
+--check`, and `leyyo doctor` as `leyyo.cli.convert`) checks the pairs, the ids and the record,
+  closes the items whose marker is gone, reports manual, unsupported and unknown as errors and
+  review, contract and config as warnings; `clearConvert(dir, { isWrite })` (`leyyo convert
+clear`) removes the notes and, once nothing is open, the record.
 - `start(shell, root, { workspace, isProd, isMigrate, isSeed })` runs the application's `dev`
   script (or `build` and `start`); `isMigrate` / `isSeed` (`leyyo start --migrate` / `--seed`)
   set the `*_MIGRATE_ON_START=true` / `*_SEED_ON_START=true` of every area of `@leyyo/migrate`

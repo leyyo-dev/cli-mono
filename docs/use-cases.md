@@ -674,23 +674,36 @@ per package (`dist/bundle/assets/@leyyo/core/i18n/en.json`), which `packageAsset
 `leyyo new` makes library monorepos only. An application template comes with the first real
 leyyo application; until then `nest new` is ahead here.
 
-## `leyyo convert nest` (built 2026-11-20; growing in todo [3])
+## `leyyo convert nest` (built 2026-11-20, markers and records 2026-11-21; growing in todo [3])
 
 **Situation.** A team with NestJS services wants to move to Leyyo without rewriting them by hand.
 
 **In NestJS.** No tool leaves Nest; frameworks rarely help users leave.
 
-**What Leyyo plans.** A ts-morph codemod that turns a NestJS project into a Leyyo one. First
-`--dry-run`: a report of what converts and what does not, and where. What it cannot convert is
-marked `// TODO(leyyo-convert): ...` and listed, never skipped silently. Mechanical parts:
-`@Injectable` and lifecycle hooks, controllers and route decorators, `@Exclude` / `@Expose`,
-constructor injection to `inject()`, `@Param` / `@Query` / `@Body` to one input DTO,
-class-validator to `@Field` and validators, `HttpException` to the core's error classes, guards,
-interceptors and pipes, message patterns to broker hosts. Config, modules and `forRoot` are hard;
-exception filters, request scope and Jest tests stay manual. The data layer is out of scope.
+**What Leyyo does.** A ts-morph codemod that turns a NestJS project into a Leyyo one. First
+`--dry-run`: the same report and record a real run writes, without writing anything. Every place
+is an item of `leyyo-convert.json` (the source of truth; `leyyo-convert.md` is generated from it)
+and a marker in the code with one prefix, so one search shows everything: `grep -rn
+leyyo-convert .`. Ten kinds: what converted (`replaced`, `new`, `moved`, `redundant`; notes that
+`leyyo convert clear` removes) and what is open (`manual`, `unsupported`, `unknown`: the original
+code stays live in a `start` / `end` region and fails `tsc` once `@nestjs/*` is gone, so nothing
+goes missing silently; `review` and `contract`: the new code in a region with the old one as
+`> was:`; `config`: env keys, packages, deploy). Mechanical parts: `@Injectable` and lifecycle
+hooks, controllers and route decorators, `@Exclude` / `@Expose`, constructor injection to
+`@Inject` accessors, `@Param` / `@Query` / `@Body` to one input DTO, class-validator to `@Field`
+and validators, the enums of `@IsEnum` registered, the exceptions to the core's error classes (own
+ones renamed and moved with `git mv`), module files into the entry point, `main.ts`. Redundant
+code (a `ValidationPipe` without options, `enableShutdownHooks`, `ConfigModule.forRoot()`,
+`ParseUUIDPipe`) is deleted and noted; with options that change behaviour it is a `review`.
+Guards, interceptors, pipes, string tokens, `@nestjs/config`, dynamic modules, exception filters
+and Jest tests are `manual`; sessions and host routing are what Leyyo lacks (`unsupported`).
+`leyyo doctor` (or `leyyo convert nest --check`) checks the markers against the record and
+reports the open work; the data layer is out of scope.
 
 **What it brings.** An expected 70-90% of a migration done mechanically, with an honest list of
-the rest. Its first user is the move of the existing NestJS projects; every fix done by hand there
+the rest: what to tell the clients (contract), what the deploy needs (config), what Leyyo lacks
+(unsupported, for leyyo's todo) and what the codemod did not understand (unknown, for its next
+version). Its first user is the move of the existing NestJS projects; every fix done by hand there
 becomes a rule of the codemod.
 
 ## At parity with NestJS

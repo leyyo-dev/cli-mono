@@ -2,8 +2,7 @@
 // it comes from. Kept apart from the converter, so a fix done by hand in a converted project
 // becomes a row here (cli-mono todo [3]).
 
-/** The marker of a place the converter cannot convert; every one is listed in the report. */
-export const CONVERT_TODO = 'TODO(leyyo-convert)';
+import type { ConvertReason } from './convert-reason.ts';
 
 /** The Leyyo packages the converted code imports from. */
 export const LEYYO = {
@@ -245,16 +244,77 @@ export const MAPPED_TYPES: ReadonlySet<string> = new Set([
   'IntersectionType',
 ]);
 
-/** The classes of the request pipeline and what each becomes, for the marks of the report. */
-export const PIPELINE_FACES: Readonly<Record<string, string>> = {
-  CanActivate:
-    'a guard becomes a check: defineCheck (leyyo g middleware <Name> --kind check), put on the class or method that used @UseGuards',
-  NestInterceptor:
-    'an interceptor becomes defineInterceptor (leyyo g middleware <Name> --kind interceptor), or defineMethodInterceptor for a service method',
-  PipeTransform:
-    'a pipe becomes a field pipe (definePipe, leyyo g pipe <Name>) on the fields of the input DTO',
-  NestMiddleware:
-    'a middleware becomes an enricher or a check (leyyo g middleware <Name> --kind enricher|check), added with pipeline.use',
-  ExceptionFilter:
-    'an exception filter has no counterpart: an error class per case (leyyo g error <Name>), or @ErrorFilter of @leyyo/server to change an answer',
+/** A place the converter leaves to the developer: its reason code and the fix. */
+export interface ManualFix {
+  readonly reason: ConvertReason;
+  readonly fix: string;
+}
+
+/** The classes of the request pipeline (by the interface they implement) and what each becomes. */
+export const PIPELINE_FACES: Readonly<Record<string, ManualFix>> = {
+  CanActivate: {
+    reason: 'guard',
+    fix: 'a check: defineCheck (leyyo g middleware <Name> --kind check), put on the class or method that used @UseGuards',
+  },
+  NestInterceptor: {
+    reason: 'interceptor',
+    fix: 'defineInterceptor (leyyo g middleware <Name> --kind interceptor), or defineMethodInterceptor for a service method',
+  },
+  PipeTransform: {
+    reason: 'pipe',
+    fix: 'a field pipe (definePipe, leyyo g pipe <Name>) on the fields of the input DTO',
+  },
+  NestMiddleware: {
+    reason: 'middleware',
+    fix: 'an enricher or a check (leyyo g middleware <Name> --kind enricher|check), added with pipeline.use',
+  },
+  ExceptionFilter: {
+    reason: 'exception-filter',
+    fix: 'an error class per case (leyyo g error <Name>), or @ErrorFilter of @leyyo/server to change an answer',
+  },
+};
+
+/** The decorators of NestJS on a class or a method that the converter leaves, and their fix. */
+export const PIPELINE_DECORATORS: Readonly<Record<string, ManualFix>> = {
+  UseGuards: {
+    reason: 'guard',
+    fix: 'a check (defineCheck, leyyo g middleware <Name> --kind check) on the class or the method',
+  },
+  UseInterceptors: {
+    reason: 'interceptor',
+    fix: 'an interceptor (defineInterceptor, leyyo g middleware <Name> --kind interceptor)',
+  },
+  UsePipes: {
+    reason: 'pipe',
+    fix: 'the fields of the input DTO cast and validate; a field pipe (definePipe) for the rest',
+  },
+  UseFilters: {
+    reason: 'exception-filter',
+    fix: 'an error class per case, or @ErrorFilter of @leyyo/server',
+  },
+  SetMetadata: {
+    reason: 'reflect-metadata',
+    fix: 'an own decorator (leyyo g decorator <Name>) read by the check',
+  },
+  MessagePattern: {
+    reason: 'microservice',
+    fix: 'a listener of a broker host (leyyo g listener <Name>, leyyo/broker-mono)',
+  },
+  EventPattern: {
+    reason: 'microservice',
+    fix: 'a listener of a broker host (leyyo g listener <Name>, leyyo/broker-mono)',
+  },
+  Header: {
+    reason: 'response-decorator',
+    fix: 'set the header on the answer in the handler (the handler context)',
+  },
+  Redirect: {
+    reason: 'response-decorator',
+    fix: 'answer a redirect of @leyyo/server from the handler',
+  },
+  Render: {
+    reason: 'response-decorator',
+    fix: 'render with @leyyo/server-render and answer the text',
+  },
+  Sse: { reason: 'response-decorator', fix: '@EventStream of @leyyo/common-http' },
 };

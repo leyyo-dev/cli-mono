@@ -1,12 +1,10 @@
-import { CONVERT_TODO } from './nest-tables.ts';
-
 /** One change of a text: the range `[start, end)` replaced with `text`. */
 interface TextEdit {
   readonly start: number;
   readonly end: number;
   readonly text: string;
-  /** The order it was added in; equal positions keep it. */
-  readonly seq: number;
+  /** The order it was added in; equal positions keep it (the ends of regions the other way). */
+  readonly rank: number;
 }
 
 /**
@@ -35,13 +33,17 @@ export class TextEdits {
     if (overlaps) {
       return false;
     }
-    this._edits.push({ start, end, text, seq: this._edits.length });
+    this._edits.push({ start, end, text, rank: this._edits.length });
     return true;
   }
 
-  /** Inserts `text` at `pos`; insertions at one place keep the order they were added in. */
-  insert(pos: number, text: string): void {
-    this._edits.push({ start: pos, end: pos, text, seq: this._edits.length });
+  /**
+   * Inserts `text` at `pos`; insertions at one place keep the order they were added in, the ends
+   * of regions (`isEnd`) the reverse one and before the others, so regions nest.
+   */
+  insert(pos: number, text: string, isEnd = false): void {
+    const seq = this._edits.length + 1;
+    this._edits.push({ start: pos, end: pos, text, rank: isEnd ? -seq : seq });
   }
 
   /** Removes `[start, end)`, with its line when nothing else stands on it. */
@@ -57,10 +59,25 @@ export class TextEdits {
     return this.replace(start, end + spaces, '');
   }
 
-  /** Writes `// TODO(leyyo-convert): message` on its own line above the line of `pos`. */
-  todo(pos: number, message: string): void {
-    const lineStart = this.lineStartOf(pos);
-    this.insert(lineStart, `${this.indentOf(pos)}// ${CONVERT_TODO}: ${message}\n`);
+  /** Writes `lines` (without indentation) above the line of `pos`, indented like it. */
+  above(pos: number, lines: readonly string[]): void {
+    const indent = this.indentOf(pos);
+    this.insert(this.lineStartOf(pos), lines.map((l) => `${indent}${l}\n`).join(''));
+  }
+
+  /**
+   * Wraps the lines from the one of `start` to the one of `end` in `open` and `close` (without
+   * indentation), indented like the line of `start`.
+   */
+  wrap(start: number, end: number, open: readonly string[], close: string): void {
+    this.above(start, open);
+    this.insert(this.lineEndOf(end), `\n${this.indentOf(start)}${close}`, true);
+  }
+
+  /** The position where the line of `pos` ends (its newline, or the end of the text). */
+  lineEndOf(pos: number): number {
+    const at = this.text.indexOf('\n', pos);
+    return at === -1 ? this.text.length : at;
   }
 
   /** The position where the line of `pos` starts. */
@@ -103,7 +120,7 @@ export class TextEdits {
       const at = this.lineStartOf(outer.start);
       return { ...e, start: at, end: at };
     });
-    const ordered = placed.sort((a, b) => b.start - a.start || b.end - a.end || b.seq - a.seq);
+    const ordered = placed.sort((a, b) => b.start - a.start || b.end - a.end || b.rank - a.rank);
     let text = this.text;
     for (const edit of ordered) {
       text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);

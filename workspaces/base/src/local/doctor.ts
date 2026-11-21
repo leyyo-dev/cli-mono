@@ -10,6 +10,7 @@ import {
   manifestProblems,
   readManifest,
 } from '@leyyo/cli-manifest';
+import { checkConvert } from '../convert/convert-check.ts';
 import { writeBanner } from './files.ts';
 
 /** A rule a project breaks, found by `doctor`. */
@@ -592,6 +593,7 @@ export function doctor(root: string, options: { readonly isFix?: boolean } = {})
   if (json !== undefined && !isSite) {
     findings.push(...checkBuildTool(root, json, workspaces));
   }
+  findings.push(...['', ...workspaces].flatMap((w) => convertFindings(root, w)));
   const fixed: DoctorProblem[] = [];
   const problems: DoctorProblem[] = [];
   for (const { fix, ...problem } of findings) {
@@ -603,6 +605,25 @@ export function doctor(root: string, options: { readonly isFix?: boolean } = {})
     }
   }
   return { problems, fixed };
+}
+
+/**
+ * The markers and the record of a `leyyo convert` in a package (`leyyo-convert.json`): broken
+ * markers and open manual, unsupported and unknown items are problems, open review, contract and
+ * config items warnings; items whose marker is gone are marked closed in the record.
+ */
+function convertFindings(root: string, folder: string): Finding[] {
+  const dir = path.join(root, folder);
+  if (folder.includes('*') || !fs.existsSync(path.join(dir, 'leyyo-convert.json'))) {
+    return [];
+  }
+  return (checkConvert(dir)?.findings ?? []).map((f) => ({
+    rule: 'leyyo.cli.convert',
+    file: path.join(folder, f.line > 0 ? `${f.file}:${String(f.line)}` : f.file),
+    message: f.message,
+    isFixable: false,
+    ...(f.isWarning ? { isWarning: true as const } : {}),
+  }));
 }
 
 /**
