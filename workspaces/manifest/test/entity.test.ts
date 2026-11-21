@@ -20,7 +20,7 @@ const FILES: Readonly<Record<string, string>> = {
   'namespace.ts':
     "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.shop');\n",
   'product-status.ts': `
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['draft', 'active'] as const;
 export type ProductStatus = (typeof ITEMS)[number];
 export const ProductStatusItems: readonly [ProductStatus, ...ProductStatus[]] = ITEMS;

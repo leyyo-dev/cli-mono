@@ -213,7 +213,7 @@ describe('[7.1] doctor', () => {
     write(
       path.join(src, 'order-status.ts'),
       [
-        '// samet-define:literal',
+        '// leyyo-define:literal',
         'const ITEMS = [',
         ...Array.from({ length: 12 }, (_, i) => `  'status-${String(i)}',`),
         '] as const;',

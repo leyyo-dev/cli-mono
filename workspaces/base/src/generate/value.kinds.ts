@@ -3,7 +3,7 @@ import { parseFields } from './fields.ts';
 import { addTest, docOf, fqnImport, type Kind, type KindInput } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, sentenceOf, wordsOf } from './names.ts';
 
-const MARKER = '// samet-define:literal';
+const MARKER = '// leyyo-define:literal';
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** The values of `--values`, checked to be kebab-case (`lit.2.4`). */

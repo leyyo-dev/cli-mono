@@ -37,7 +37,7 @@ export class OrdersConfig {
 }
 `,
   'order-status.ts': `
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['draft', 'in-progress'] as const;
 export type OrderStatus = (typeof ITEMS)[number];
 export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;

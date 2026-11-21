@@ -305,7 +305,7 @@ function sourceFiles(dir: string): string[] {
 
 /**
  * The literals and enums of a package without a registration (`lit.1.1`, `lit.1.5`): a list
- * after `// samet-define:literal` that no `defineLiteral(...)` of the package names, an enum that
+ * after `// leyyo-define:literal` that no `defineLiteral(...)` of the package names, an enum that
  * no `defineEnum(...)` names. A `{name}-types` package registers nothing (`lit.1.4`).
  */
 function registrationProblems(root: string, folder: string, name: string): Finding[] {
@@ -320,10 +320,10 @@ function registrationProblems(root: string, folder: string, name: string): Findi
     new RegExp(`${call}\\(\\s*(\\[\\s*\\.\\.\\.\\s*)?${value}\\b`).test(all);
   const found: Finding[] = [];
   for (const { file, text } of files) {
-    for (const marker of text.matchAll(/\/\/ samet-define:literal\n/g)) {
+    for (const marker of text.matchAll(/\/\/ leyyo-define:literal\n/g)) {
       // The declarations of the literal: up to the next marker, so a long list counts too.
       const block =
-        text.slice(marker.index + marker[0].length).split('// samet-define:literal')[0] ?? '';
+        text.slice(marker.index + marker[0].length).split('// leyyo-define:literal')[0] ?? '';
       const items = /export const (\w+Items)\b/.exec(block)?.[1];
       if (items !== undefined && !isNamed('defineLiteral', items)) {
         found.push({

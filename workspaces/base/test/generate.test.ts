@@ -341,7 +341,7 @@ describe('[4.1] generate', () => {
     assert.equal(
       read(dir, 'src/order-status.ts'),
       [
-        '// samet-define:literal',
+        '// leyyo-define:literal',
         "const ITEMS = ['draft', 'in-progress', 'closed'] as const;",
         '/** Order status. */',
         'export type OrderStatus = (typeof ITEMS)[number];',
@@ -384,7 +384,7 @@ describe('[4.1] generate', () => {
     generate(dir, 'literal', 'Channel', { flags: { values: 'web,mobile', 'no-type': 'true' } });
     const constants = read(dir, 'src/constants.ts');
     assert.ok(constants.includes("export const PriorityItems = ['low', 'high'] as const;"));
-    assert.equal(constants.split('// samet-define:literal').length, 3);
+    assert.equal(constants.split('// leyyo-define:literal').length, 3);
     assert.ok(
       read(dir, 'src/literals.ts').includes(
         "import { ChannelItems, PriorityItems } from './constants.ts';",
