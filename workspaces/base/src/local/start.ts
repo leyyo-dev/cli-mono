@@ -1,8 +1,8 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { NO_TIMEOUT, type Shell } from '../shell.ts';
 import { packageDirs } from './files.ts';
+import { jsonFile } from './json-file.ts';
 
 /** The package types that are applications started by `leyyo start`. */
 const APPS = ['x-bare-app', 'x-nest-app'];
@@ -19,18 +19,10 @@ export interface App {
   readonly json: AppJson;
 }
 
-function readJson(file: string): AppJson | undefined {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as AppJson;
-  } catch {
-    return undefined;
-  }
-}
-
 /** The applications of a project: its workspaces (or itself) of an application type. */
 function appsOf(root: string): App[] {
   return packageDirs(root).flatMap((dir) => {
-    const json = readJson(path.join(dir, 'package.json'));
+    const json = jsonFile.read(path.join(dir, 'package.json')) as AppJson | undefined;
     return json?.keywords?.some((k) => APPS.includes(k)) === true ? [{ dir, json }] : [];
   });
 }

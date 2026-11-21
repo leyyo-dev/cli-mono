@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Shell } from '../shell.ts';
 import { packageDirs } from './files.ts';
 import { leaves } from './version.ts';
+import { jsonFile } from './json-file.ts';
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
 type DependencyKind = (typeof KINDS)[number];
@@ -60,16 +61,6 @@ export interface UpdateOptions extends DependencyOptions {
   readonly isInstall?: boolean;
 }
 
-type Json = Record<string, unknown>;
-
-function readJson(file: string): Json | undefined {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as Json;
-  } catch {
-    return undefined;
-  }
-}
-
 /** The package.json files of the project: the root and every workspace. */
 function packageFiles(root: string): string[] {
   const dirs = new Set([root, ...packageDirs(root)]);
@@ -94,7 +85,7 @@ function copiesOf(root: string, scope: string): Map<string, DependencyCopy[]> {
           continue;
         }
         seen.add(real);
-        const json = readJson(path.join(dir, 'package.json'));
+        const json = jsonFile.read(path.join(dir, 'package.json'));
         const name = json?.['name'];
         if (typeof name === 'string' && name.startsWith(`${scope}/`)) {
           const copy = { version: String(json?.['version']), dir: path.relative(root, dir) };
@@ -144,10 +135,12 @@ export function dependencyInfo(
 ): DependencyInfo[] {
   const scope = options.scope ?? '@leyyo';
   const files = packageFiles(root);
-  const own = new Set(files.map((f) => readJson(f)?.['name']).filter((n) => typeof n === 'string'));
+  const own = new Set(
+    files.map((f) => jsonFile.read(f)?.['name']).filter((n) => typeof n === 'string'),
+  );
   const uses = new Map<string, DependencyUse[]>();
   for (const file of files) {
-    const json = readJson(file) ?? {};
+    const json = jsonFile.read(file) ?? {};
     for (const kind of KINDS) {
       for (const [name, range] of Object.entries((json[kind] ?? {}) as Record<string, string>)) {
         if (name.startsWith(`${scope}/`)) {
@@ -207,7 +200,7 @@ export function updateDependencies(
   }
   for (const file of new Set(changes.map((c) => c.file))) {
     const full = path.join(root, file);
-    const json = readJson(full) ?? {};
+    const json = jsonFile.read(full) ?? {};
     for (const change of changes.filter((c) => c.file === file)) {
       (json[change.kind] as Record<string, string>)[change.name] = change.next;
     }

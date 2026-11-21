@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { Workspace } from '../generate/workspace.ts';
 import type { Shell } from '../shell.ts';
+import { jsonFile } from './json-file.ts';
 
 /** A dependency `addPackage` wrote. */
 export interface AddedDependency {
@@ -34,14 +35,6 @@ type Json = Record<string, unknown>;
 const SPEC = /^(@[a-z0-9-]+\/[a-z0-9.-]+|[a-z0-9][a-z0-9.-]*)(?:@(.+))?$/;
 /** How deep the peers of added packages are followed. */
 const MAX_ROUNDS = 3;
-
-function readJson(file: string): Json | undefined {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as Json;
-  } catch {
-    return undefined;
-  }
-}
 
 /** The root of the monorepo of a package, or the package itself. */
 function rootOf(dir: string): string {
@@ -141,7 +134,7 @@ export function addPackage(
     );
   let wanted: (readonly [string, string | undefined])[] = [[first, firstRange]];
   for (let round = 0; round < MAX_ROUNDS && wanted.length > 0; round++) {
-    const json = readJson(file) ?? {};
+    const json = jsonFile.read(file) ?? {};
     const fresh = wanted.filter(([name]) => !uses(json, name) && name !== json['name']);
     for (const [name, given] of fresh) {
       const range = rangeOf(name, given);
@@ -164,7 +157,7 @@ export function addPackage(
     shell.run('npm', ['install'], root);
     wanted = fresh.flatMap(([name]) =>
       Object.keys(
-        (readJson(path.join(installedDir(workspace.dir, root, name) ?? '', 'package.json'))?.[
+        (jsonFile.read(path.join(installedDir(workspace.dir, root, name) ?? '', 'package.json'))?.[
           'peerDependencies'
         ] ?? {}) as Json,
       )

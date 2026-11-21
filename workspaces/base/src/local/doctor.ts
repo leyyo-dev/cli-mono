@@ -12,6 +12,7 @@ import {
 } from '@leyyo/cli-manifest';
 import { checkConvert } from '../convert/convert-check.ts';
 import { writeBanner } from './files.ts';
+import { jsonFile } from './json-file.ts';
 
 /** A rule a project breaks, found by `doctor`. */
 export interface DoctorProblem {
@@ -87,22 +88,10 @@ const SITE_SCRIPTS: Record<string, string> = {
 };
 const PRE_COMMIT = '#!/bin/sh\nexec leyyo guard\n';
 
-function readJson(file: string): Json | undefined {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as Json;
-  } catch {
-    return undefined;
-  }
-}
-
-function writeJson(file: string, json: Json): void {
-  fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
-}
-
 /** The scripts of the templates of `leyyo new`: the root's and a workspace's. */
 function canonicalScripts(): { root: Record<string, string>; workspace: Record<string, string> } {
   const read = (file: string): Record<string, string> =>
-    (readJson(path.join(TEMPLATES, file))?.['scripts'] ?? {}) as Record<string, string>;
+    (jsonFile.read(path.join(TEMPLATES, file))?.['scripts'] ?? {}) as Record<string, string>;
   return { root: read('package.json.tpl'), workspace: read('workspaces/base/package.json.tpl') };
 }
 
@@ -125,7 +114,7 @@ function checkPackage(
   const dir = path.join(root, folder);
   const file = path.join(folder, 'package.json');
   const full = path.join(root, file);
-  const json = readJson(full);
+  const json = jsonFile.read(full);
   if (json === undefined) {
     return [{ rule: 'mon', file, message: 'no package.json', isFixable: false }];
   }
@@ -137,9 +126,9 @@ function checkPackage(
       message,
       isFixable: true,
       fix: () => {
-        const current = readJson(full) ?? {};
+        const current = jsonFile.read(full) ?? {};
         apply(current);
-        writeJson(full, current);
+        jsonFile.write(full, current);
       },
     });
   };
@@ -532,7 +521,7 @@ function checkRoot(root: string, json: Json | undefined, isSite: boolean): Findi
  * their own, so the build tool's version is not the CLI's; the newest of the major installs.
  */
 function buildRange(): string {
-  const json = readJson(fileURLToPath(new URL('../../package.json', import.meta.url)));
+  const json = jsonFile.read(fileURLToPath(new URL('../../package.json', import.meta.url)));
   const major = /^(\d+)\./.exec(textOf(json?.['version']) ?? '')?.[1] ?? '4';
   return `^${major}.0.0`;
 }
@@ -543,7 +532,7 @@ function buildRange(): string {
  */
 function checkBuildTool(root: string, json: Json, workspaces: readonly string[]): Finding[] {
   const own = workspaces.some(
-    (w) => readJson(path.join(root, w, 'package.json'))?.['name'] === '@leyyo/build',
+    (w) => jsonFile.read(path.join(root, w, 'package.json'))?.['name'] === '@leyyo/build',
   );
   const dev = (json['devDependencies'] ?? {}) as Record<string, string>;
   if (own || dev['@leyyo/build'] !== undefined) {
@@ -557,7 +546,7 @@ function checkBuildTool(root: string, json: Json, workspaces: readonly string[])
       message: '@leyyo/build is a dev dependency at the root (leyyo-build manifest in the build)',
       isFixable: true,
       fix: () => {
-        const current = readJson(file) ?? {};
+        const current = jsonFile.read(file) ?? {};
         const devDependencies = {
           ...(current['devDependencies'] as Json | undefined),
           '@leyyo/build': buildRange(),
@@ -565,7 +554,7 @@ function checkBuildTool(root: string, json: Json, workspaces: readonly string[])
         current['devDependencies'] = Object.fromEntries(
           Object.entries(devDependencies).sort(([a], [b]) => a.localeCompare(b)),
         );
-        writeJson(file, current);
+        jsonFile.write(file, current);
       },
     },
   ];
@@ -577,7 +566,7 @@ function checkBuildTool(root: string, json: Json, workspaces: readonly string[])
  * `isFix`, fixes what it can and answers the rest.
  */
 export function doctor(root: string, options: { readonly isFix?: boolean } = {}): DoctorResult {
-  const json = readJson(path.join(root, 'package.json'));
+  const json = jsonFile.read(path.join(root, 'package.json'));
   const workspaces = (json?.['workspaces'] ?? []) as string[];
   const isMonorepo = workspaces.length > 0;
   const github = githubOf(json);

@@ -41,6 +41,7 @@ import {
   type Shell,
 } from '@leyyo/cli';
 import { FakeShell, makeCluster } from './fixture.ts';
+import { jsonFile } from '../src/local/json-file.ts';
 
 afterEach(() => {
   logger.$testReset();
@@ -832,6 +833,20 @@ describe('[3.3] files', () => {
       fs.readFileSync(path.join(root, 'workspaces/a/dist/assets/raw.js'), 'utf8'),
       'const  keep = 1;',
     );
+  });
+
+  test('[3.3.4] jsonFile reads a missing or broken file as undefined and writes like npm', () => {
+    const dir = testKit.tempFolder({}).path;
+    const file = path.join(dir, 'package.json');
+    assert.equal(jsonFile.read(file), undefined);
+    fs.writeFileSync(file, '{ not json');
+    assert.equal(jsonFile.read(file), undefined);
+    jsonFile.write(file, { name: '@velo/rentals', version: '1.0.0' });
+    assert.equal(
+      fs.readFileSync(file, 'utf8'),
+      '{\n  "name": "@velo/rentals",\n  "version": "1.0.0"\n}\n',
+    );
+    testMatch.same(jsonFile.read(file), { name: '@velo/rentals', version: '1.0.0' });
   });
 });
 
