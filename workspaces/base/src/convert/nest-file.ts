@@ -53,7 +53,6 @@ import {
   isPubsubNew,
   isPubsubType,
   iteratorTriggerOf,
-  PUBSUB_ITERATOR_FILE,
   PUBSUB_MODULES,
   resolverTypeOf,
 } from './nest-pubsub.ts';
@@ -181,10 +180,18 @@ interface SubscriptionSource {
   readonly receiver: string;
   /** The `return pubSub.asyncIterableIterator(...)` statement. */
   readonly statement: Node;
-  /** The text of the `filter` option, a function of the payload and the arguments. */
-  readonly filter?: string;
-  /** The text of the `resolve` option. */
-  readonly resolve?: string;
+  /** The `filter` option, a function of the payload and the arguments. */
+  readonly filter?: SubscriptionFunction;
+  /** The `resolve` option, a function of the payload and the arguments. */
+  readonly resolve?: SubscriptionFunction;
+}
+
+/** A `filter` or `resolve` of a `@Subscription`: an arrow function or a function expression. */
+interface SubscriptionFunction {
+  readonly text: string;
+  /** How many parameters it takes: the payload, then the arguments. */
+  readonly params: number;
+  readonly isAsync: boolean;
 }
 
 /** The header of a class as it is written again: its decorators, `extends` and `implements`. */
@@ -282,8 +289,6 @@ export class NestFile {
   readonly needs = new Map<string, Set<string>>();
   /** Whether the file is left out of the project (a module file that moved to the entry point). */
   isDeleted = false;
-  /** Whether a converted subscription reads `pubsubIterator` of `src/pubsub-iterator.ts`. */
-  usesPubsubIterator = false;
   /** The triggers of a PubSub of NestJS converted here, and their channels. */
   readonly channels = new Map<string, string>();
   private readonly _sf: SourceFile;
@@ -2964,7 +2969,7 @@ export class NestFile {
       if ('problem' in found) {
         keep(
           `${shortText(operation.getText())}: ${found.problem}`,
-          'an async * method with @GraphqlSubscription() and @Output of one event: yield* pubsubIterator.events(channel, { signal: ctx.get(GRAPHQL_SIGNAL), variables: input, filter, resolve }) of src/pubsub-iterator.ts, served over @leyyo/graphql-ws; publish with pubsubs.get().publish(channel, { data }) of @leyyo/pubsub',
+          'an async * method with @GraphqlSubscription() and @Output of one event: for await (const { data } of await pubsubs.get().iterate(channel, { signal: ctx.get(GRAPHQL_SIGNAL) })) yield what resolve makes of data, when filter passes; served over @leyyo/graphql-ws; publish with pubsubs.get().publish(channel, { data }) of @leyyo/pubsub',
         );
         return;
       }
@@ -3192,7 +3197,9 @@ export class NestFile {
       };
     }
     const options = operation.getArguments().find((a) => Node.isObjectLiteralExpression(a));
-    const fn = (key: 'filter' | 'resolve'): string | { problem: string } | undefined => {
+    const fn = (
+      key: 'filter' | 'resolve',
+    ): SubscriptionFunction | { problem: string } | undefined => {
       if (options === undefined || !Node.isObjectLiteralExpression(options)) {
         return undefined;
       }
@@ -3214,14 +3221,18 @@ export class NestFile {
           problem: `its ${key} reads this, the resolver of NestJS; a converted ${key} takes the payload and the arguments`,
         };
       }
-      return init.getText();
+      return {
+        text: init.getText(),
+        params: init.getParameters().length,
+        isAsync: init.isAsync(),
+      };
     };
     const filter = fn('filter');
     const resolve = fn('resolve');
-    if (typeof filter === 'object') {
+    if (filter !== undefined && 'problem' in filter) {
       return filter;
     }
-    if (typeof resolve === 'object') {
+    if (resolve !== undefined && 'problem' in resolve) {
       return resolve;
     }
     return {
@@ -3236,7 +3247,10 @@ export class NestFile {
 
   /**
    * Writes a converted subscription: an `async *` method answering `AsyncIterable<T>` with the
-   * handler context, its body the events of its channel through `pubsubIterator`.
+   * handler context, its body a loop over the events of its channel (`iterate` of `@leyyo/pubsub`,
+   * ended by the signal of the subscription). A payload of a PubSub of NestJS is untyped, so the
+   * loop reads it as `any`; `filter` and `resolve` keep their text and are called on it, so their
+   * parameters take the types of the payload and the arguments.
    */
   private _subscriptionBody(
     method: MethodDeclaration,
@@ -3253,13 +3267,22 @@ export class NestFile {
     const field = graphqlName ?? method.getName();
     const indent = this._edits.indentOf(sub.statement.getStart());
     const wrap = (t: string): string => (/[ |]/.test(t) ? `(${t})` : t);
+    const call = (fn: SubscriptionFunction): string =>
+      `${fn.isAsync ? 'await ' : ''}(${fn.text})(${['data', variables ?? '{}'].slice(0, fn.params).join(', ')})`;
+    const value =
+      sub.resolve === undefined
+        ? `data${IDENTIFIER.test(field) ? `.${field}` : `['${field}']`}`
+        : call(sub.resolve);
     const lines = [
-      `yield* pubsubIterator.events<${typed.ts}>('${sub.channel}', {`,
+      '// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a payload of a PubSub of NestJS is untyped',
+      `const events = await pubsubs.get().iterate<any>('${sub.channel}', {`,
       '  signal: ctx.get(GRAPHQL_SIGNAL),',
-      ...(variables === undefined ? [] : [`  variables: ${variables},`]),
-      ...(sub.filter === undefined ? [] : [`  filter: ${sub.filter},`]),
-      `  resolve: ${sub.resolve ?? `(payload) => payload${IDENTIFIER.test(field) ? `.${field}` : `['${field}']`}`},`,
       '});',
+      'for await (const { data } of events) {',
+      ...(sub.filter === undefined
+        ? [`  yield ${value};`]
+        : [`  if (${call(sub.filter)}) {`, `    yield ${value};`, '  }']),
+      '}',
     ];
     this._edits.replace(
       sub.statement.getStart(),
@@ -3274,8 +3297,7 @@ export class NestFile {
     });
     this._need(LEYYO.core, 'HandlerContext');
     this._need(LEYYO.graphql, 'GRAPHQL_SIGNAL');
-    this._needLocal(PUBSUB_ITERATOR_FILE, 'pubsubIterator');
-    this.usesPubsubIterator = true;
+    this._need(LEYYO.pubsub, 'pubsubs');
     this.channels.set(sub.trigger, sub.channel);
     this._pubsubDone.set(sub.receiver, (this._pubsubDone.get(sub.receiver) ?? 0) + 1);
     this._done(
@@ -3602,7 +3624,7 @@ export class NestFile {
         reason: 'pubsub',
         fields: {
           problem: `${shortText(statement.getText())}: a PubSub of NestJS that code the converter left still uses`,
-          fix: 'pubsubs.get() of @leyyo/pubsub (the main connection): publish(channel, { data }), and pubsubIterator.events(channel, ...) of src/pubsub-iterator.ts in a subscription; delete it once nothing uses it',
+          fix: 'pubsubs.get() of @leyyo/pubsub (the main connection): publish(channel, { data }), and iterate(channel, { signal }) in a subscription; delete it once nothing uses it',
         },
       });
     }

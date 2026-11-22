@@ -6,7 +6,6 @@ const ITEMS = [
   'config-class',
   'graphql-schema',
   'enum-registration',
-  'pubsub-iterator',
   // moved
   'module-file',
   'exception-file',

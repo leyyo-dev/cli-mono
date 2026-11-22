@@ -1843,23 +1843,22 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
     );
     assert.ok(
       resolver.includes(
-        "  @GraphqlSubscription()\n  @Input(ReviewReviewAddedArgs)\n  @Output('velo.reviews.Review')\n  async *reviewAdded(input: ReviewReviewAddedArgs, ctx: HandlerContext): AsyncIterable<Review> {\n    yield* pubsubIterator.events<Review>('reviews.review-added', {\n      signal: ctx.get(GRAPHQL_SIGNAL),\n      variables: input,\n      filter: (payload, variables) => payload.reviewAdded.bikeId === variables.bikeId,\n      resolve: (payload) => payload.reviewAdded,\n    });\n  }",
+        "  @GraphqlSubscription()\n  @Input(ReviewReviewAddedArgs)\n  @Output('velo.reviews.Review')\n  async *reviewAdded(input: ReviewReviewAddedArgs, ctx: HandlerContext): AsyncIterable<Review> {\n    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a payload of a PubSub of NestJS is untyped\n    const events = await pubsubs.get().iterate<any>('reviews.review-added', {\n      signal: ctx.get(GRAPHQL_SIGNAL),\n    });\n    for await (const { data } of events) {\n      if (((payload, variables) => payload.reviewAdded.bikeId === variables.bikeId)(data, input)) {\n        yield data.reviewAdded;\n      }\n    }\n  }",
       ),
     );
     assert.ok(
       resolver.includes(
-        "  @GraphqlSubscription('starsGiven')\n  @Output('leyyo.core.Integer')\n  async *stars(_input: unknown, ctx: HandlerContext): AsyncIterable<number> {\n    yield* pubsubIterator.events<number>('reviews.review-added', {\n      signal: ctx.get(GRAPHQL_SIGNAL),\n      resolve: (value) => value.reviewAdded.stars,\n    });\n  }",
+        "  @GraphqlSubscription('starsGiven')\n  @Output('leyyo.core.Integer')\n  async *stars(_input: unknown, ctx: HandlerContext): AsyncIterable<number> {\n    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a payload of a PubSub of NestJS is untyped\n    const events = await pubsubs.get().iterate<any>('reviews.review-added', {\n      signal: ctx.get(GRAPHQL_SIGNAL),\n    });\n    for await (const { data } of events) {\n      yield ((value) => value.reviewAdded.stars)(data);\n    }\n  }",
       ),
     );
-    assert.ok(resolver.includes("import { pubsubIterator } from './pubsub-iterator.ts';"));
+    assert.ok(!resolver.includes('pubsub-iterator'));
     assert.ok(resolver.includes("import { pubsubs } from '@leyyo/pubsub';"));
-    const helper = itemOf(report.items, 'new', 'pubsub-iterator');
-    assert.equal(helper.file, 'src/pubsub-iterator.ts');
-    const iterator = read(dir, helper.file);
-    assert.ok(
-      iterator.includes('export const pubsubIterator: PubsubIterator = new PubsubIteratorImpl();'),
+    assert.ok(!report.items.some((i) => i.file === 'src/pubsub-iterator.ts'));
+    assert.ok(!fs.existsSync(path.join(dir, 'src/pubsub-iterator.ts')));
+    testMatch.same(
+      report.dependencies.add.filter((d) => d === '@leyyo/pubsub'),
+      ['@leyyo/pubsub'],
     );
-    assert.ok(iterator.includes('await subscription.stop();'));
     testMatch.like(itemOf(report.items, 'config', 'pubsub-connection'), {
       file: 'package.json',
       isMarked: false,
@@ -1971,5 +1970,29 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
       (i.problem ?? '').includes('resolveReference'),
     );
     assert.match(none?.problem ?? '', /Review has no resolvable @key/);
+  });
+
+  test('[18.5.8] an async filter or resolve is awaited; a subscription without arguments passes them {}', () => {
+    const dir = makeReviews({
+      'src/review.resolver.ts': REVIEW_RESOLVER.replace(
+        'filter: (payload, variables) =>',
+        'filter: async (payload, variables) =>',
+      ).replace(
+        'resolve: (value) => value.reviewAdded.stars',
+        'resolve: async (value, args) => value.reviewAdded.stars + args.bonus',
+      ),
+    });
+    convertNest(dir, { isWrite: true, shell: noGit });
+    const resolver = read(dir, 'src/review.resolver.ts');
+    assert.ok(
+      resolver.includes(
+        '      if (await (async (payload, variables) => payload.reviewAdded.bikeId === variables.bikeId)(data, input)) {',
+      ),
+    );
+    assert.ok(
+      resolver.includes(
+        '      yield await (async (value, args) => value.reviewAdded.stars + args.bonus)(data, {});',
+      ),
+    );
   });
 });

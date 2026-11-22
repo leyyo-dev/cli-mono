@@ -33,7 +33,6 @@
     "config-class": "Config section",
     "graphql-schema": "GraphQL schema",
     "enum-registration": "Enum registration",
-    "pubsub-iterator": "PubSub iterator",
     "module-file": "Module file",
     "exception-file": "Exception file",
     "types-file": "Types file",

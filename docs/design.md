@@ -224,13 +224,18 @@ openGuardDef.factory(...)`, so every import stays and `@UseGuards(OpenGuard)` is
 - **Subscriptions.** A `@Subscription` whose body is one `return pubSub.asyncIterableIterator('t')`
   (or `asyncIterator`) of a PubSub declared in the file (`const pubSub = new PubSub()` of
   `graphql-subscriptions` or `graphql-redis-subscriptions`) becomes an `async *` method with
-  `@GraphqlSubscription` and `@Output` of one event: `yield* pubsubIterator.events(channel, {
-signal: ctx.get(GRAPHQL_SIGNAL), variables: input, filter, resolve })`. `@leyyo/pubsub` has no
-  async iterator, so the converter writes `src/pubsub-iterator.ts` once (subscribe, hold at most
-  1000 events, stop on the signal); the user chose this over a review on 2026-11-22, a
-  `pubsub.iterate` of leyyo/pubsub-mono would replace it. `filter` and `resolve` keep their text
-  when they are functions of the payload and the arguments; without `resolve` the payload's field of
-  the subscription's name is sent, as NestJS does. One that reads `this` or a third parameter (the
+  `@GraphqlSubscription` and `@Output` of one event, its body a loop over `iterate` of
+  `@leyyo/pubsub`: `const events = await pubsubs.get().iterate<any>(channel, { signal:
+ctx.get(GRAPHQL_SIGNAL) }); for await (const { data } of events) { if (filter) yield resolve }`.
+  The payload of a PubSub of NestJS is untyped, so the loop reads it as `any` (one
+  `eslint-disable-next-line` with its reason); `filter` and `resolve` are called in place on it,
+  `(filter)(data, input)`, so their parameters take its type and the type of the arguments, and
+  `await` is written only before an `async` one. `iterate` holds at most `maxHeld` events (the
+  connection's `maxPending`, 1000) and stops its subscription when the signal aborts. Until
+  2026-11-22 the converter wrote a helper `src/pubsub-iterator.ts` into the project, since
+  `@leyyo/pubsub` had no iterator; `pubsub.iterate` of leyyo/pubsub-mono replaced it. `filter`
+  and `resolve` keep their text when they are functions of the payload and the arguments; without
+  `resolve` the payload's field of the subscription's name is sent, as NestJS does. One that reads `this` or a third parameter (the
   context, the info), a PubSub injected into the class, and a trigger that is no string literal stay
   `manual`.
 - **PubSub publishes.** Every PubSub of NestJS is the main connection, `pubsubs.get()` (user,
