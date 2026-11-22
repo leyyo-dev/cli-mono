@@ -90,13 +90,6 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
   their logs merged in one terminal, each line with its service. v1 runs one service (design in
   `docs/design.md`).
 
-## GraphQL migration and schema-first (user, 2026-11-18)
-
-- [23][mid] Convert what `leyyo convert nest` leaves of `@nestjs/graphql`: `@Subscription` (a
-  PubSub iterator of NestJS → an `async *` method over `@leyyo/graphql-ws`, published through
-  leyyo/pubsub-mono) and `@ResolveReference` (→ `@GraphqlReference` with the key fields of the
-  type's `@key` as its input DTO).
-
 ## From the card check against NestJS 12.5 (user, 2026-11-20)
 
 - [29][mid] Report a controller without an FQN in `leyyo gen`: `handlersOf` of

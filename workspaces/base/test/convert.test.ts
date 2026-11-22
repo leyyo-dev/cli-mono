@@ -722,6 +722,105 @@ function makeCatalog(): string {
   }).path;
 }
 
+/** The package.json of Velo's reviews, a GraphQL subgraph with subscriptions. */
+const REVIEWS_PACKAGE = JSON.stringify({
+  name: '@velo/reviews',
+  dependencies: {
+    '@nestjs/common': '^11.1.0',
+    '@nestjs/core': '^11.1.0',
+    '@nestjs/graphql': '^13.1.0',
+    graphql: '^16.11.0',
+    'graphql-subscriptions': '^3.0.0',
+  },
+});
+
+const REVIEW = `import { Directive, Field, ID, Int, ObjectType } from '@nestjs/graphql';
+
+@ObjectType()
+@Directive('@key(fields: "id")')
+@Directive('@key(fields: "bikeId stars")')
+@Directive('@key(fields: "text", resolvable: false)')
+export class Review {
+  @Field(() => ID)
+  id: string;
+
+  @Field()
+  bikeId: string;
+
+  @Field(() => Int)
+  stars: number;
+
+  @Field()
+  text: string;
+}
+`;
+
+const REVIEW_RESOLVER = `import { Args, Int, Mutation, Resolver, ResolveReference, Subscription } from '@nestjs/graphql';
+import { PubSub } from 'graphql-subscriptions';
+import { Review } from './review.model';
+
+const pubSub = new PubSub();
+
+@Resolver(() => Review)
+export class ReviewResolver {
+  @Mutation(() => Review)
+  async addReview(@Args('bikeId') bikeId: string, @Args('stars', { type: () => Int }) stars: number): Promise<Review> {
+    const review = { id: '1', bikeId, stars, text: '' };
+    await pubSub.publish('reviewAdded', { reviewAdded: review });
+    return review;
+  }
+
+  @Subscription(() => Review, {
+    filter: (payload, variables) => payload.reviewAdded.bikeId === variables.bikeId,
+  })
+  reviewAdded(@Args('bikeId') bikeId: string) {
+    return pubSub.asyncIterableIterator('reviewAdded');
+  }
+
+  @Subscription(() => Int, { name: 'starsGiven', resolve: (value) => value.reviewAdded.stars })
+  stars() {
+    return pubSub.asyncIterator('reviewAdded');
+  }
+
+  @ResolveReference()
+  resolveReference(reference: { __typename: string; id: string }): Review {
+    return { id: reference.id, bikeId: '', stars: 0, text: '' };
+  }
+}
+`;
+
+const FEED_RESOLVER = `import { Inject } from '@nestjs/common';
+import { Resolver, Subscription } from '@nestjs/graphql';
+import { PubSub } from 'graphql-subscriptions';
+import { Review } from './review.model';
+
+@Resolver(() => Review)
+export class FeedResolver {
+  constructor(@Inject('PUB_SUB') private readonly pubSub: PubSub) {}
+
+  @Subscription(() => Review, { filter(this: FeedResolver, payload) { return payload !== undefined; } })
+  reviewFlagged() {
+    return this.pubSub.asyncIterableIterator('reviewFlagged');
+  }
+
+  async flag(review: Review): Promise<void> {
+    await this.pubSub.publish('reviewFlagged', { reviewFlagged: review });
+  }
+}
+`;
+
+/** Velo's reviews: subscriptions over a PubSub of NestJS and a reference resolver. */
+function makeReviews(files: Record<string, string> = {}): string {
+  return testKit.tempFolder({
+    'package.json': REVIEWS_PACKAGE,
+    'src/main.ts': CATALOG_MAIN,
+    'src/review.model.ts': REVIEW,
+    'src/review.resolver.ts': REVIEW_RESOLVER,
+    'src/feed.resolver.ts': FEED_RESOLVER,
+    ...files,
+  }).path;
+}
+
 const read = (dir: string, file: string): string => fs.readFileSync(path.join(dir, file), 'utf8');
 
 /** The items of a report of one kind and reason. */
@@ -1729,5 +1828,148 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
       file: 'package.json',
     });
     assert.ok(!fs.existsSync(path.join(bare, 'test/graphql-schema.test.ts')));
+  });
+
+  test('[18.5.4] a subscription over a PubSub declared in the file iterates its channel; its publishes go to @leyyo/pubsub', () => {
+    const dir = makeReviews();
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const resolver = read(dir, 'src/review.resolver.ts');
+    assert.ok(!resolver.includes('graphql-subscriptions'));
+    assert.ok(!resolver.includes('new PubSub()'));
+    assert.ok(
+      resolver.includes(
+        "    await pubsubs.get().publish('reviews.review-added', { data: { reviewAdded: review } });",
+      ),
+    );
+    assert.ok(
+      resolver.includes(
+        "  @GraphqlSubscription()\n  @Input(ReviewReviewAddedArgs)\n  @Output('velo.reviews.Review')\n  async *reviewAdded(input: ReviewReviewAddedArgs, ctx: HandlerContext): AsyncIterable<Review> {\n    yield* pubsubIterator.events<Review>('reviews.review-added', {\n      signal: ctx.get(GRAPHQL_SIGNAL),\n      variables: input,\n      filter: (payload, variables) => payload.reviewAdded.bikeId === variables.bikeId,\n      resolve: (payload) => payload.reviewAdded,\n    });\n  }",
+      ),
+    );
+    assert.ok(
+      resolver.includes(
+        "  @GraphqlSubscription('starsGiven')\n  @Output('leyyo.core.Integer')\n  async *stars(_input: unknown, ctx: HandlerContext): AsyncIterable<number> {\n    yield* pubsubIterator.events<number>('reviews.review-added', {\n      signal: ctx.get(GRAPHQL_SIGNAL),\n      resolve: (value) => value.reviewAdded.stars,\n    });\n  }",
+      ),
+    );
+    assert.ok(resolver.includes("import { pubsubIterator } from './pubsub-iterator.ts';"));
+    assert.ok(resolver.includes("import { pubsubs } from '@leyyo/pubsub';"));
+    const helper = itemOf(report.items, 'new', 'pubsub-iterator');
+    assert.equal(helper.file, 'src/pubsub-iterator.ts');
+    const iterator = read(dir, helper.file);
+    assert.ok(
+      iterator.includes('export const pubsubIterator: PubsubIterator = new PubsubIteratorImpl();'),
+    );
+    assert.ok(iterator.includes('await subscription.stop();'));
+    testMatch.like(itemOf(report.items, 'config', 'pubsub-connection'), {
+      file: 'package.json',
+      isMarked: false,
+    });
+    assert.match(
+      itemOf(report.items, 'config', 'pubsub-connection').problem ?? '',
+      /reviewAdded → reviews\.review-added/,
+    );
+    assert.ok(report.dependencies.add.includes('@leyyo/pubsub'));
+    // The feed still imports graphql-subscriptions, so the package stays.
+    assert.ok(!report.dependencies.remove.includes('graphql-subscriptions'));
+  });
+
+  test('[18.5.5] an injected PubSub, a filter that reads this and a computed trigger stay in precise regions', () => {
+    const dir = makeReviews();
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const feed = read(dir, 'src/feed.resolver.ts');
+    const manual = itemsOf(report.items, 'manual').filter((i) => i.file === 'src/feed.resolver.ts');
+    const subscription = manual.find((i) => i.reason === 'graphql');
+    assert.match(
+      subscription?.problem ?? '',
+      /reviewFlagged: @Subscription.*it iterates this\.pubSub, no PubSub declared in this file/,
+    );
+    const publish = manual.find((i) => i.reason === 'pubsub');
+    assert.match(publish?.problem ?? '', /a PubSub of NestJS injected into the class/);
+    assert.match(
+      publish?.fix ?? '',
+      /pubsubs\.get\(\)\.publish\('reviews\.review-flagged', \{ data: \{ reviewFlagged: review \} \}\)/,
+    );
+    assert.ok(feed.includes("await this.pubSub.publish('reviewFlagged'"));
+    const dynamic = makeReviews({
+      'src/review.resolver.ts': REVIEW_RESOLVER.replace(
+        "pubSub.publish('reviewAdded'",
+        'pubSub.publish(`review.${bikeId}`',
+      ).replace(
+        'filter: (payload, variables) => payload.reviewAdded.bikeId === variables.bikeId,',
+        'filter: function (this: ReviewResolver, payload) { return this !== undefined && payload !== undefined; },',
+      ),
+    });
+    const second = convertNest(dynamic, { isWrite: true, shell: noGit });
+    const resolver = read(dynamic, 'src/review.resolver.ts');
+    const left = itemsOf(second.items, 'manual', 'pubsub').filter(
+      (i) => i.file === 'src/review.resolver.ts',
+    );
+    assert.equal(left.length, 2);
+    assert.match(left[0]?.problem ?? '', /its trigger is no string literal/);
+    assert.match(left[1]?.problem ?? '', /const pubSub = new PubSub\(\).*still uses/);
+    const filter = itemsOf(second.items, 'manual', 'graphql').find((i) =>
+      (i.problem ?? '').includes('reviewAdded'),
+    );
+    assert.match(filter?.problem ?? '', /its filter reads this, the resolver of NestJS/);
+    assert.ok(resolver.includes('const pubSub = new PubSub();'));
+    assert.ok(resolver.includes("import { PubSub } from 'graphql-subscriptions';"));
+  });
+
+  test('[18.5.6] @ResolveReference becomes @GraphqlReference with a DTO of the key fields', () => {
+    const dir = makeReviews();
+    convertNest(dir, { isWrite: true, shell: noGit });
+    const resolver = read(dir, 'src/review.resolver.ts');
+    assert.ok(
+      resolver.includes(
+        "@Fqn('velo.reviews.ReviewKey')\nclass ReviewKey {\n  @Field('leyyo.core.PlainText | leyyo.core.Integer | undefined') id?: string;\n  @Field('leyyo.core.PlainText | undefined') bikeId?: string;\n  @Field('leyyo.core.Integer | undefined') stars?: number;\n}",
+      ),
+    );
+    assert.ok(
+      resolver.includes(
+        "  @GraphqlReference(['id', 'bikeId stars'])\n  @Input(ReviewKey)\n  @Output('velo.reviews.Review')\n  resolveReference(reference: ReviewKey): Review {",
+      ),
+    );
+    assert.ok(resolver.includes("import { GraphqlReference } from '@leyyo/graphql-federation';"));
+    assert.ok(!resolver.includes('ResolveReference'));
+  });
+
+  test('[18.5.7] a reference that reads __typename is a review; one without a resolvable key or with a nested key stays', () => {
+    const typename = makeReviews({
+      'src/review.resolver.ts': REVIEW_RESOLVER.replace(
+        "text: '' };\n  }\n}",
+        'text: reference.__typename };\n  }\n}',
+      ),
+    });
+    const report = convertNest(typename, { isWrite: true, shell: noGit });
+    const review = itemsOf(report.items, 'review', 'graphql').find(
+      (i) => i.file === 'src/review.resolver.ts',
+    );
+    assert.match(review?.why ?? '', /reference\.__typename is no field of ReviewKey/);
+    assert.ok(read(typename, 'src/review.resolver.ts').includes('@GraphqlReference('));
+    const nested = makeReviews({
+      'src/review.model.ts': REVIEW.replace(
+        '@key(fields: "bikeId stars")',
+        '@key(fields: "bikeId owner { id }")',
+      ),
+    });
+    const second = convertNest(nested, { isWrite: true, shell: noGit });
+    const kept = itemsOf(second.items, 'manual', 'graphql').find((i) =>
+      (i.problem ?? '').includes('resolveReference'),
+    );
+    assert.match(
+      kept?.problem ?? '',
+      /the key "bikeId owner \{ id \}" of Review has a nested selection/,
+    );
+    const keyless = makeReviews({
+      'src/review.model.ts': REVIEW.replace(
+        /@Directive\('@key\(fields: "(id|bikeId stars)"\)'\)\n/g,
+        '',
+      ),
+    });
+    const third = convertNest(keyless, { isWrite: true, shell: noGit });
+    const none = itemsOf(third.items, 'manual', 'graphql').find((i) =>
+      (i.problem ?? '').includes('resolveReference'),
+    );
+    assert.match(none?.problem ?? '', /Review has no resolvable @key/);
   });
 });

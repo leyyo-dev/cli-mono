@@ -16,6 +16,7 @@ export const LEYYO = {
   broker: '@leyyo/broker',
   graphql: '@leyyo/graphql',
   federation: '@leyyo/graphql-federation',
+  pubsub: '@leyyo/pubsub',
 } as const;
 
 /** A topic of a broker (`nam.9.1`): `<domain>.<event-name>`, kebab-case segments. */

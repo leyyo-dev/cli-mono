@@ -6,6 +6,7 @@ const ITEMS = [
   'config-class',
   'graphql-schema',
   'enum-registration',
+  'pubsub-iterator',
   // moved
   'module-file',
   'exception-file',
@@ -26,6 +27,7 @@ const ITEMS = [
   'middleware',
   'exception-filter',
   'graphql',
+  'pubsub',
   'data-layer',
   'custom-provider',
   'dynamic-module',
@@ -84,6 +86,7 @@ const ITEMS = [
   // config
   'packages',
   'env-keys',
+  'pubsub-connection',
 ] as const;
 /**
  * The reason code of an item of `leyyo convert`, written after its kind

@@ -221,4 +221,30 @@ openGuardDef.factory(...)`, so every import stays and `@UseGuards(OpenGuard)` is
   name. The test of the schema checks both directions with `graphqlSdl.breakingChanges` (the SDL
   against the code finds removed and retyped fields, the code against the SDL the added ones); it is
   written only when the `autoSchemaFile` exists, else a `review` asks to write it first.
-  Subscriptions (a PubSub iterator of NestJS) and `@ResolveReference` stay `manual`.
+- **Subscriptions.** A `@Subscription` whose body is one `return pubSub.asyncIterableIterator('t')`
+  (or `asyncIterator`) of a PubSub declared in the file (`const pubSub = new PubSub()` of
+  `graphql-subscriptions` or `graphql-redis-subscriptions`) becomes an `async *` method with
+  `@GraphqlSubscription` and `@Output` of one event: `yield* pubsubIterator.events(channel, {
+signal: ctx.get(GRAPHQL_SIGNAL), variables: input, filter, resolve })`. `@leyyo/pubsub` has no
+  async iterator, so the converter writes `src/pubsub-iterator.ts` once (subscribe, hold at most
+  1000 events, stop on the signal); the user chose this over a review on 2026-11-22, a
+  `pubsub.iterate` of leyyo/pubsub-mono would replace it. `filter` and `resolve` keep their text
+  when they are functions of the payload and the arguments; without `resolve` the payload's field of
+  the subscription's name is sent, as NestJS does. One that reads `this` or a third parameter (the
+  context, the info), a PubSub injected into the class, and a trigger that is no string literal stay
+  `manual`.
+- **PubSub publishes.** Every PubSub of NestJS is the main connection, `pubsubs.get()` (user,
+  2026-11-22): the converter does not pick a driver, a `config pubsub-connection` item asks for one
+  at bootstrap. A trigger becomes a channel `{type plural}.{trigger in kebab-case}` from the type of
+  the resolver that iterates it (`commentAdded` of `@Resolver(() => Comment)` →
+  `comments.comment-added`; user, 2026-11-22), a trigger that is a channel already stays; the map is
+  made over the whole project first, so a publish in a service finds the channel of its
+  subscription. `pubSub.publish('t', p)` → `pubsubs.get().publish(channel, { data: p })`; the
+  declaration goes once every use converted, else it stays in a `manual` region. A publish on an
+  injected PubSub stays `manual`, its `fix` naming the exact call.
+- **Reference resolvers.** `@ResolveReference` → `@GraphqlReference` with the field sets of the
+  type's resolvable keys (`@Directive('@key(...)')` or an already written `@GraphqlKey`), its one
+  parameter typed with a DTO `{Type}Key` of the key fields (a field missing from a key is optional),
+  `@Output` the type. A nested field set, a type without a resolvable key or a resolver without a
+  type stay `manual`; a read of `__typename` is a `review` (the input pipeline drops what the DTO
+  does not declare).

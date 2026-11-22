@@ -25,6 +25,12 @@ import { collectConfig, configClassText, type ConfigFacts } from './nest-config.
 import { moveDtos, typesIndex, typesTargetOf, type TypesTarget } from './nest-types.ts';
 import { GRAPHQL_TYPES, schemaTestText } from './nest-graphql.ts';
 import { pipelinePlan, type PipelineKind } from './nest-pipeline.ts';
+import {
+  channelsOf,
+  PUBSUB_ITERATOR_FILE,
+  PUBSUB_MODULES,
+  pubsubIteratorText,
+} from './nest-pubsub.ts';
 import { literalTypeOf, tokenOf, tokensText, TOKENS_FILE, type TokenFact } from './nest-tokens.ts';
 import { EXCEPTIONS, isNestModule, MAPPED_TYPES, NEST } from './nest-tables.ts';
 
@@ -153,6 +159,7 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     ids,
     moduleBlocks: [] as ModuleBlock[],
     config: configFacts,
+    channels: channelsOf(sources),
     moves: new Map(
       moves.map((m) => [
         path.join(dir, m.to),
@@ -219,6 +226,8 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
   }
   const deleted: string[] = [];
   const add = new Set<string>();
+  let usesPubsubIterator = false;
+  const channels = new Map<string, string>();
   const order = (sf: SourceFile): number =>
     known.moduleFiles.has(sf.getFilePath()) ? 0 : sf.getFilePath() === known.entry ? 2 : 1;
   for (const sf of [...sources].sort((a, b) => order(a) - order(b))) {
@@ -232,12 +241,17 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
       !sf.getFullText().includes('NestFactory') &&
       !file.hasEnumToRegister &&
       !file.hasTokenToDeclare &&
+      !file.hasPubsub &&
       !facts.moves.has(sf.getFilePath())
     ) {
       continue;
     }
     const after = file.run();
     drafts.push(...file.items);
+    usesPubsubIterator ||= file.usesPubsubIterator;
+    for (const [trigger, channel] of file.channels) {
+      channels.set(trigger, channel);
+    }
     if (file.isDeleted) {
       deleted.push(relative(dir, originals.get(sf)?.path ?? sf.getFilePath()));
       continue;
@@ -308,8 +322,33 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     );
   }
   drafts.push(...graphqlSchemaTest(dir, known, ids, texts, hasRecord('graphql-schema')));
+  drafts.push(...pubsubFiles(dir, project, ids, texts, usesPubsubIterator));
+  if (usesPubsubIterator) {
+    add.add('@leyyo/pubsub');
+  }
+  if (channels.size > 0 && !hasRecord('pubsub-connection')) {
+    const item = draft(ids, 'config', 'pubsub-connection', 'package.json', {
+      problem: `the PubSub of NestJS is the main connection of @leyyo/pubsub (pubsubs.get()); its triggers are channels now: ${[
+        ...channels,
+      ]
+        .map(([t, c]) => `${t} → ${c}`)
+        .join(', ')}`,
+      fix: 'configure a driver at bootstrap: PubsubRedis.configure(PUBSUB_REDIS_CONFIG) of @leyyo/pubsub-redis (several pods), PubsubNats or PubsubPostgres; PubsubMemory of @leyyo/pubsub/testing keeps the one-process PubSub of NestJS',
+      deploy: 'the PUBSUB_{DRIVER}_* keys of the chosen driver in every environment',
+    });
+    item.isMarked = false;
+    drafts.push(item);
+  }
+  // A PubSub package of NestJS goes once no file imports it any more.
+  const pubsubLeft = Object.keys(deps).filter(
+    (d) =>
+      d in PUBSUB_MODULES &&
+      project.getSourceFiles().some((sf) => sf.getFullText().includes(`'${d}'`)),
+  );
   const remove = Object.keys(deps)
-    .filter((d) => isNestModule(d) || d === 'rxjs')
+    .filter(
+      (d) => isNestModule(d) || d === 'rxjs' || (d in PUBSUB_MODULES && !pubsubLeft.includes(d)),
+    )
     .sort();
   const pkgText = packageText(pkgFile, remove, typesMoves.length === 0 ? undefined : typesTarget);
   if (pkgText !== undefined) {
@@ -578,6 +617,32 @@ function graphqlSchemaTest(
       convertMarkers.note(item.id, 'new', 'graphql-schema', item.fields),
     ),
   );
+  return [item];
+}
+
+/**
+ * The helper a converted subscription reads its events from (`src/pubsub-iterator.ts`), written
+ * once: a later run keeps the file it finds.
+ */
+function pubsubFiles(
+  dir: string,
+  project: Project,
+  ids: { next(): number },
+  texts: Map<string, string>,
+  isUsed: boolean,
+): DraftItem[] {
+  const file = path.join(dir, PUBSUB_ITERATOR_FILE);
+  if (!isUsed || project.getSourceFile(file) !== undefined || fs.existsSync(file)) {
+    return [];
+  }
+  const item = draft(ids, 'new', 'pubsub-iterator', PUBSUB_ITERATOR_FILE, {
+    why: '@leyyo/pubsub has no async iterator; the converted subscriptions read the events of their channel through pubsubIterator.events',
+  });
+  const text = pubsubIteratorText(
+    convertMarkers.note(item.id, 'new', 'pubsub-iterator', item.fields),
+  );
+  project.createSourceFile(file, text);
+  texts.set(PUBSUB_ITERATOR_FILE, text);
   return [item];
 }
 

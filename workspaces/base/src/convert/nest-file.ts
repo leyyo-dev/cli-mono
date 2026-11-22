@@ -48,6 +48,15 @@ import {
   graphqlTypeOf,
   type GraphqlType,
 } from './nest-graphql.ts';
+import {
+  channelOf,
+  isPubsubNew,
+  isPubsubType,
+  iteratorTriggerOf,
+  PUBSUB_ITERATOR_FILE,
+  PUBSUB_MODULES,
+  resolverTypeOf,
+} from './nest-pubsub.ts';
 import { TOKENS_FILE, type TokenFact } from './nest-tokens.ts';
 import { TextEdits } from './text-edits.ts';
 
@@ -109,6 +118,8 @@ export interface ConvertFacts {
   readonly config: ConfigFacts;
   /** The GraphQL unions of `createUnionType`, by name: their members. */
   readonly unions: ReadonlyMap<string, readonly string[]>;
+  /** The channels of `@leyyo/pubsub` of the triggers the subscriptions iterate, by trigger. */
+  readonly channels: ReadonlyMap<string, string>;
   /** The module files converted so far, in their order; the entry point writes them. */
   readonly moduleBlocks: ModuleBlock[];
   /** The files moved before the conversion: the new absolute path and the old relative one. */
@@ -162,6 +173,20 @@ type PartOf =
   /** Read from the handler context: `const <local> = ctx.get(CALL_REQUEST)<suffix>`. */
   | { readonly context: { readonly local: string; readonly suffix: string } };
 
+/** The source of a converted `@Subscription`: its trigger, channel, PubSub and options. */
+interface SubscriptionSource {
+  readonly trigger: string;
+  readonly channel: string;
+  /** The name of the PubSub declared in the file. */
+  readonly receiver: string;
+  /** The `return pubSub.asyncIterableIterator(...)` statement. */
+  readonly statement: Node;
+  /** The text of the `filter` option, a function of the payload and the arguments. */
+  readonly filter?: string;
+  /** The text of the `resolve` option. */
+  readonly resolve?: string;
+}
+
 /** The header of a class as it is written again: its decorators, `extends` and `implements`. */
 interface ClassHeader {
   decorators: string[];
@@ -172,7 +197,12 @@ interface ClassHeader {
 /** An identifier a TypeScript property can be written as without quotes. */
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 /** The packages whose imports a converted pipeline class may leave unused. */
-const FRAMEWORK_TYPES = new Set(['rxjs', 'rxjs/operators', 'express']);
+const FRAMEWORK_TYPES = new Set([
+  'rxjs',
+  'rxjs/operators',
+  'express',
+  ...Object.keys(PUBSUB_MODULES),
+]);
 /** The options of `ConfigModule.forRoot` that change nothing in Leyyo. */
 const PLAIN_CONFIG_OPTIONS = new Set(['isGlobal', 'cache', 'expandVariables']);
 
@@ -252,6 +282,10 @@ export class NestFile {
   readonly needs = new Map<string, Set<string>>();
   /** Whether the file is left out of the project (a module file that moved to the entry point). */
   isDeleted = false;
+  /** Whether a converted subscription reads `pubsubIterator` of `src/pubsub-iterator.ts`. */
+  usesPubsubIterator = false;
+  /** The triggers of a PubSub of NestJS converted here, and their channels. */
+  readonly channels = new Map<string, string>();
   private readonly _sf: SourceFile;
   private readonly _rel: string;
   private readonly _facts: ConvertFacts;
@@ -274,6 +308,10 @@ export class NestFile {
   private readonly _definedEnums = new Set<string>();
   /** Whether the controller being converted holds only message patterns (a broker listener). */
   private _isListener = false;
+  /** The PubSubs of NestJS declared in the file (`const pubSub = new PubSub()`), by name. */
+  private readonly _pubsubs = new Map<string, Node>();
+  /** The uses of each PubSub of `_pubsubs` that converted. */
+  private readonly _pubsubDone = new Map<string, number>();
 
   constructor(sf: SourceFile, rel: string, facts: ConvertFacts) {
     this._sf = sf;
@@ -288,6 +326,26 @@ export class NestFile {
       }
     }
     this._findRegions();
+    for (const s of sf.getVariableStatements()) {
+      if (s.isExported() || this._inRegion(s.getStart())) {
+        continue;
+      }
+      for (const v of s.getDeclarations()) {
+        if (isPubsubNew(v.getInitializer())) {
+          this._pubsubs.set(v.getName(), s);
+        }
+      }
+    }
+  }
+
+  /** Whether the file declares a PubSub of NestJS or calls one injected into a class. */
+  get hasPubsub(): boolean {
+    return (
+      this._pubsubs.size > 0 ||
+      this._sf
+        .getDescendantsOfKind(SyntaxKind.CallExpression)
+        .some((c) => this._pubsubCallee(c) !== undefined)
+    );
   }
 
   /** Whether the file imports anything of NestJS or its validation libraries. */
@@ -323,6 +381,7 @@ export class NestFile {
       return this._entry();
     }
     this._tokenDeclarations();
+    this._pubsubPublishes();
     const isNest = this.isNest;
     if (isNest) {
       for (const cls of this._sf.getClasses()) {
@@ -333,6 +392,7 @@ export class NestFile {
       this._exceptions();
       this._statements();
     }
+    this._pubsubDeclarations();
     this._enums();
     if (this.isDeleted) {
       return undefined;
@@ -1669,6 +1729,14 @@ export class NestFile {
       this._graphqlMethod(cls, method, operation);
       return;
     }
+    const reference = decorators.find((d) => {
+      const n = this._nest(d.getName());
+      return n?.module === NEST.graphql && n.name === 'ResolveReference';
+    });
+    if (reference !== undefined && body !== undefined) {
+      this._referenceMethod(cls, method, reference);
+      return;
+    }
     if (pattern !== undefined && body !== undefined && isController && this._isListener) {
       this._patternMethod(method, pattern);
       return;
@@ -2362,18 +2430,21 @@ export class NestFile {
     decorators: readonly string[],
     params: readonly string[],
     prologue: readonly string[],
+    generator?: { readonly ret: string },
   ): void {
     const body = method.getBodyOrThrow();
     const indent = this._edits.indentOf(method.getStart());
     const modifiers = method
       .getModifiers()
       .filter((m) => !Node.isDecorator(m))
-      .map((m) => m.getText());
+      .map((m) => m.getText())
+      .filter((m) => generator === undefined || m !== 'async');
     const typeParams = method.getTypeParameters().map((t) => t.getText());
-    const ret = method.getReturnTypeNode()?.getText();
+    const ret = generator?.ret ?? method.getReturnTypeNode()?.getText();
     const signature = [
       ...modifiers,
-      `${method.isGenerator() ? '*' : ''}${method.getName()}${typeParams.length > 0 ? `<${typeParams.join(', ')}>` : ''}(${params.join(', ')})${ret === undefined ? '' : `: ${ret}`} {`,
+      ...(generator === undefined ? [] : ['async']),
+      `${method.isGenerator() || generator !== undefined ? '*' : ''}${method.getName()}${typeParams.length > 0 ? `<${typeParams.join(', ')}>` : ''}(${params.join(', ')})${ret === undefined ? '' : `: ${ret}`} {`,
     ].join(' ');
     const firstStatement = Node.isBlock(body) ? body.getStatements()[0] : undefined;
     const bodyIndent =
@@ -2887,12 +2958,17 @@ export class NestFile {
         fields: { problem: `${name}: ${problem}`, fix },
       });
     };
+    let sub: SubscriptionSource | undefined;
     if (op === 'Subscription') {
-      keep(
-        `${shortText(operation.getText())}: a subscription answers an AsyncIterator of a PubSub of NestJS`,
-        'an async * method with @GraphqlSubscription() and @Output of one event, served over @leyyo/graphql-ws; publish through a pub/sub of leyyo/pubsub-mono',
-      );
-      return;
+      const found = this._subscriptionSource(cls, method, operation);
+      if ('problem' in found) {
+        keep(
+          `${shortText(operation.getText())}: ${found.problem}`,
+          'an async * method with @GraphqlSubscription() and @Output of one event: yield* pubsubIterator.events(channel, { signal: ctx.get(GRAPHQL_SIGNAL), variables: input, filter, resolve }) of src/pubsub-iterator.ts, served over @leyyo/graphql-ws; publish with pubsubs.get().publish(channel, { data }) of @leyyo/pubsub',
+        );
+        return;
+      }
+      sub = found;
     }
     const args = graphqlArgsOf(operation.getArguments());
     const out: string[] = [];
@@ -2922,12 +2998,15 @@ export class NestFile {
     // The output: the type thunk, else the return type.
     const ret = method.getReturnTypeNode()?.getText() ?? '';
     const inner = /^(?:Promise|Observable)<(.+)>$/.exec(ret)?.[1] ?? ret;
+    const typed =
+      args.thunk === undefined
+        ? undefined
+        : graphqlTypeOf(args.thunk, args.options.get('nullable'), (n) => this._graphqlNamed(n));
     const output =
       args.thunk === undefined
         ? (this._typeOf(inner) ?? this._graphqlNamed(inner)?.leyyo)
-        : graphqlTypeOf(args.thunk, args.options.get('nullable'), (n) => this._graphqlNamed(n))
-            ?.leyyo;
-    if (output === undefined) {
+        : typed?.leyyo;
+    if (output === undefined || (sub !== undefined && typed === undefined)) {
       keep(
         `${shortText(operation.getText())}: its type ${args.thunk ?? inner} has no Leyyo type the converter knows`,
         "@Output('<type>') of @leyyo/core with the type of the field",
@@ -2955,7 +3034,7 @@ export class NestFile {
         );
         return;
       }
-      if (nest.name === 'Parent' || nest.name === 'Root') {
+      if ((nest.name === 'Parent' || nest.name === 'Root') && sub === undefined) {
         parent = { local: p.getName(), type: tsType };
         continue;
       }
@@ -3005,6 +3084,7 @@ export class NestFile {
     }
     const params: string[] = [];
     const prologue: string[] = [];
+    let variables: string | undefined;
     if (parts.length > 0) {
       const owner = (cls.getName() ?? '').replace(/Resolver$/, '');
       const input = `${owner}${pascal(name)}Args`;
@@ -3042,6 +3122,7 @@ export class NestFile {
       const local = ['input', 'args', 'callInput'].find((n) => !taken.has(n)) ?? 'callInput';
       out.push(`@Input(${input})`);
       params.push(`${local}: ${input}`);
+      variables = local;
       const names = parts.map((p) => (p.key === p.local ? p.key : `${p.key}: ${p.local}`));
       prologue.push(
         `const { ${[...names, ...(whole === undefined ? [] : [`...${whole.local}`])].join(', ')} } = ${local};`,
@@ -3049,12 +3130,17 @@ export class NestFile {
     } else if (whole !== undefined) {
       out.push(`@Input(${whole.type})`);
       params.push(`${whole.local}: ${whole.type}`);
+      variables = whole.local;
     }
     if (parts.length > 0 || whole !== undefined) {
       this._need(LEYYO.core, 'Input');
     }
     out.push(`@Output('${output}')`);
     this._need(LEYYO.core, 'Output');
+    if (sub !== undefined && typed !== undefined) {
+      this._subscriptionBody(method, operation, out, params, sub, typed, variables, args.name);
+      return;
+    }
     if (parent !== undefined) {
       if (params.length === 0) {
         params.push('_input: unknown');
@@ -3066,6 +3152,460 @@ export class NestFile {
     }
     this._writeMethodHead(method, out, params, prologue);
     this._done(method.getStart(), `${shortText(operation.getText())} → @${decorator}`, 'route');
+  }
+
+  /**
+   * The source of a `@Subscription`: one `return pubSub.asyncIterableIterator('<trigger>')` of a
+   * PubSub declared in the file, its channel, and its `filter` and `resolve` when they are plain
+   * functions of the payload and the arguments; else what keeps it.
+   */
+  private _subscriptionSource(
+    cls: ClassDeclaration,
+    method: MethodDeclaration,
+    operation: Decorator,
+  ): SubscriptionSource | { readonly problem: string } {
+    const body = method.getBody();
+    const statements = body !== undefined && Node.isBlock(body) ? body.getStatements() : [];
+    const [only] = statements;
+    const call =
+      statements.length === 1 && only !== undefined && Node.isReturnStatement(only)
+        ? only.getExpression()
+        : undefined;
+    const trigger = call === undefined ? undefined : iteratorTriggerOf(call);
+    if (call === undefined || trigger === undefined || !Node.isCallExpression(call)) {
+      return {
+        problem:
+          "its body is not one return of pubSub.asyncIterableIterator('<trigger>') with a string trigger",
+      };
+    }
+    const callee = call.getExpression();
+    const receiver = Node.isPropertyAccessExpression(callee) ? callee.getExpression() : undefined;
+    if (receiver === undefined || !this._pubsubs.has(receiver.getText())) {
+      return {
+        problem: `it iterates ${receiver?.getText() ?? 'a PubSub'}, no PubSub declared in this file (const pubSub = new PubSub()); an injected or shared PubSub is left to the developer`,
+      };
+    }
+    const channel = this._facts.channels.get(trigger) ?? channelOf(trigger, resolverTypeOf(cls));
+    if (channel === undefined) {
+      return {
+        problem: `the trigger '${trigger}' gets no channel: the resolver names no type`,
+      };
+    }
+    const options = operation.getArguments().find((a) => Node.isObjectLiteralExpression(a));
+    const fn = (key: 'filter' | 'resolve'): string | { problem: string } | undefined => {
+      if (options === undefined || !Node.isObjectLiteralExpression(options)) {
+        return undefined;
+      }
+      const prop = options.getProperty(key);
+      if (prop === undefined) {
+        return undefined;
+      }
+      const init = Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined;
+      if (init === undefined || !(Node.isArrowFunction(init) || Node.isFunctionExpression(init))) {
+        return { problem: `its ${key} is no arrow function or function expression` };
+      }
+      if (init.getParameters().length > 2) {
+        return {
+          problem: `its ${key} reads the context or the info of NestJS (a third parameter); a converted ${key} takes the payload and the arguments`,
+        };
+      }
+      if (init.getDescendantsOfKind(SyntaxKind.ThisKeyword).length > 0) {
+        return {
+          problem: `its ${key} reads this, the resolver of NestJS; a converted ${key} takes the payload and the arguments`,
+        };
+      }
+      return init.getText();
+    };
+    const filter = fn('filter');
+    const resolve = fn('resolve');
+    if (typeof filter === 'object') {
+      return filter;
+    }
+    if (typeof resolve === 'object') {
+      return resolve;
+    }
+    return {
+      trigger,
+      channel,
+      receiver: receiver.getText(),
+      statement: only as Node,
+      ...(filter === undefined ? {} : { filter }),
+      ...(resolve === undefined ? {} : { resolve }),
+    };
+  }
+
+  /**
+   * Writes a converted subscription: an `async *` method answering `AsyncIterable<T>` with the
+   * handler context, its body the events of its channel through `pubsubIterator`.
+   */
+  private _subscriptionBody(
+    method: MethodDeclaration,
+    operation: Decorator,
+    decorators: readonly string[],
+    head: readonly string[],
+    sub: SubscriptionSource,
+    typed: GraphqlType,
+    variables: string | undefined,
+    graphqlName: string | undefined,
+  ): void {
+    const params = head.length === 0 ? ['_input: unknown'] : [...head];
+    params.push('ctx: HandlerContext');
+    const field = graphqlName ?? method.getName();
+    const indent = this._edits.indentOf(sub.statement.getStart());
+    const wrap = (t: string): string => (/[ |]/.test(t) ? `(${t})` : t);
+    const lines = [
+      `yield* pubsubIterator.events<${typed.ts}>('${sub.channel}', {`,
+      '  signal: ctx.get(GRAPHQL_SIGNAL),',
+      ...(variables === undefined ? [] : [`  variables: ${variables},`]),
+      ...(sub.filter === undefined ? [] : [`  filter: ${sub.filter},`]),
+      `  resolve: ${sub.resolve ?? `(payload) => payload${IDENTIFIER.test(field) ? `.${field}` : `['${field}']`}`},`,
+      '});',
+    ];
+    this._edits.replace(
+      sub.statement.getStart(),
+      sub.statement.getEnd(),
+      lines.join(`\n${indent}`),
+    );
+    this._writeMethodHead(method, decorators, params, [], {
+      ret: `AsyncIterable<${wrap(typed.ts)}>`.replace(
+        /^AsyncIterable<\((.*)\)>$/,
+        'AsyncIterable<$1>',
+      ),
+    });
+    this._need(LEYYO.core, 'HandlerContext');
+    this._need(LEYYO.graphql, 'GRAPHQL_SIGNAL');
+    this._needLocal(PUBSUB_ITERATOR_FILE, 'pubsubIterator');
+    this.usesPubsubIterator = true;
+    this.channels.set(sub.trigger, sub.channel);
+    this._pubsubDone.set(sub.receiver, (this._pubsubDone.get(sub.receiver) ?? 0) + 1);
+    this._done(
+      method.getStart(),
+      `${shortText(operation.getText())} → @GraphqlSubscription over the channel ${sub.channel}`,
+      'route',
+    );
+  }
+
+  /**
+   * A `@ResolveReference` method: `@GraphqlReference` with the key fields of the type's resolvable
+   * `@key`s, its parameter typed with a DTO of those fields (written before the resolver), its
+   * `@Output` the type; a read of `__typename` is a `review` region, since the input pipeline drops
+   * what the DTO does not declare.
+   */
+  private _referenceMethod(
+    cls: ClassDeclaration,
+    method: MethodDeclaration,
+    reference: Decorator,
+  ): void {
+    const name = method.getName();
+    const keep = (problem: string): void => {
+      this._keepNode(method);
+      this._wrap(method.getStart(), method.getEnd(), {
+        kind: 'manual',
+        reason: 'graphql',
+        fields: {
+          problem: `${name}: ${problem}`,
+          fix: "@GraphqlReference('<key fields>') of @leyyo/graphql-federation, its @Input a DTO of the key fields, its @Output the type",
+        },
+      });
+    };
+    const type = resolverTypeOf(cls);
+    const entity =
+      type === undefined
+        ? undefined
+        : this._sf
+            .getProject()
+            .getSourceFiles()
+            .map((f) => f.getClass(type))
+            .find((c) => c !== undefined);
+    if (type === undefined || entity === undefined) {
+      keep('the resolver names no type of the project (@Resolver(() => Type))');
+      return;
+    }
+    const keys = this._keysOf(entity);
+    if (keys.length === 0) {
+      keep(`${type} has no resolvable @key (@Directive('@key(fields: "id")'))`);
+      return;
+    }
+    const nested = keys.find((k) => !/^\w+(\s+\w+)*$/.test(k.trim()));
+    if (nested !== undefined) {
+      keep(
+        `the key "${nested}" of ${type} has a nested selection; its input DTO is written by hand`,
+      );
+      return;
+    }
+    const sets = keys.map((k) => k.trim().split(/\s+/));
+    const fields: { key: string; type: GraphqlType; isOptional: boolean }[] = [];
+    for (const key of [...new Set(sets.flat())]) {
+      const prop = entity.getProperty(key);
+      const t = prop === undefined ? undefined : this._keyFieldType(prop);
+      if (t === undefined) {
+        keep(`the key field ${type}.${key} has no type the converter knows`);
+        return;
+      }
+      fields.push({ key, type: t, isOptional: !sets.every((s) => s.includes(key)) });
+    }
+    const params = method.getParameters();
+    const [param] = params;
+    if (param === undefined || params.length > 1 || param.getDecorators().length > 0) {
+      keep('a reference resolver takes the representation of the entity as its one parameter');
+      return;
+    }
+    const taken = new Set(
+      this._sf
+        .getProject()
+        .getSourceFiles()
+        .flatMap((f) => f.getClasses().map((c) => c.getName() ?? '')),
+    );
+    const input = [`${type}Key`, `${type}Reference`, `${type}KeyInput`].find((n) => !taken.has(n));
+    if (input === undefined) {
+      keep(`the names ${type}Key and ${type}Reference are taken`);
+      return;
+    }
+    const start = cls.getStart(true);
+    const indent = this._edits.indentOf(start);
+    const lines = [
+      this._noteLine({
+        kind: 'new',
+        reason: 'input-dto',
+        fields: {
+          derived: `the key fields of ${type} (@key ${keys.map((k) => `"${k}"`).join(', ')})`,
+        },
+      }),
+      `@Fqn('${this._fqn(input)}')`,
+      `class ${input} {`,
+      ...fields.map(
+        (f) =>
+          `  @Field('${f.type.leyyo}${f.isOptional && !f.type.leyyo.endsWith('| undefined') ? ' | undefined' : ''}') ${f.key}${f.isOptional ? '?' : '!'}: ${f.type.ts};`,
+      ),
+      '}',
+      '',
+      '',
+    ];
+    this._need(LEYYO.core, 'Fqn', 'Field', 'Input', 'Output');
+    this._need(LEYYO.federation, 'GraphqlReference');
+    this._edits.insert(
+      this._edits.lineStartOf(start),
+      lines.map((l) => (l === '' ? l : `${indent}${l}`)).join('\n'),
+    );
+    const out = [
+      `@GraphqlReference(${keys.length === 1 ? `'${keys[0] ?? ''}'` : `[${keys.map((k) => `'${k}'`).join(', ')}]`})`,
+      `@Input(${input})`,
+      `@Output('${this._fqn(type)}')`,
+    ];
+    for (const d of method.getDecorators()) {
+      if (d !== reference) {
+        out.push(...this._methodDecorator(d));
+      }
+    }
+    this._writeMethodHead(method, out, [`${param.getName()}: ${input}`], []);
+    const typename = method
+      .getBodyOrThrow()
+      .getDescendantsOfKind(SyntaxKind.PropertyAccessExpression)
+      .some((p) => p.getName() === '__typename');
+    if (typename) {
+      this._wrap(method.getStart(), method.getEnd(), {
+        kind: 'review',
+        reason: 'graphql',
+        fields: {
+          why: `${param.getName()}.__typename is no field of ${input}: the input pipeline drops what the DTO does not declare; the type is always ${type} here`,
+          was: shortText(reference.getText()),
+        },
+      });
+    }
+    this._done(method.getStart(), `${shortText(reference.getText())} → @GraphqlReference`, 'route');
+  }
+
+  /** The field sets of the resolvable keys of an entity: `@Directive('@key(...)')` or `@GraphqlKey`. */
+  private _keysOf(entity: ClassDeclaration): string[] {
+    const keys: string[] = [];
+    for (const d of entity.getDecorators()) {
+      const [arg] = d.getArguments();
+      if (arg === undefined || !Node.isStringLiteral(arg)) {
+        continue;
+      }
+      const text =
+        d.getName() === 'GraphqlKey'
+          ? d.getText()
+          : d.getName() === 'Directive'
+            ? federationOf(arg.getLiteralText())
+            : undefined;
+      const match = text === undefined ? null : /^@GraphqlKey\('([^']*)'(.*)\)$/s.exec(text);
+      if (match !== null && !/resolvable\s*:\s*false/.test(match[2] ?? '')) {
+        keys.push(match[1] ?? '');
+      }
+    }
+    return keys;
+  }
+
+  /** The type of a key field of an entity: its `@Field` (a thunk or a converted type), else its TypeScript type. */
+  private _keyFieldType(prop: PropertyDeclaration): GraphqlType | undefined {
+    const ts = prop.getTypeNode()?.getText();
+    for (const d of prop.getDecorators()) {
+      if (d.getName() !== 'Field') {
+        continue;
+      }
+      const [first] = d.getArguments();
+      if (first !== undefined && Node.isStringLiteral(first)) {
+        return ts === undefined ? undefined : { leyyo: first.getLiteralText(), ts };
+      }
+      const args = graphqlArgsOf(d.getArguments());
+      if (args.thunk !== undefined) {
+        const t = graphqlTypeOf(args.thunk, undefined, (n) => this._graphqlNamed(n));
+        return t === undefined ? undefined : { leyyo: t.leyyo, ts: ts ?? t.ts };
+      }
+    }
+    const leyyo = ts === undefined ? undefined : this._typeOf(ts);
+    return leyyo === undefined || ts === undefined ? undefined : { leyyo, ts };
+  }
+
+  // ----- PubSub of NestJS (graphql-subscriptions) -----
+
+  /** The PubSub a call is made on: a declared one by its name, an injected one as `this.x`. */
+  private _pubsubCallee(
+    call: Node,
+  ): { readonly local?: string; readonly text: string } | undefined {
+    if (!Node.isCallExpression(call)) {
+      return undefined;
+    }
+    const callee = call.getExpression();
+    if (!Node.isPropertyAccessExpression(callee)) {
+      return undefined;
+    }
+    const receiver = callee.getExpression();
+    if (Node.isIdentifier(receiver) && this._pubsubs.has(receiver.getText())) {
+      return { local: receiver.getText(), text: receiver.getText() };
+    }
+    if (
+      Node.isPropertyAccessExpression(receiver) &&
+      receiver.getExpression().getKind() === SyntaxKind.ThisKeyword
+    ) {
+      const cls = call.getFirstAncestorByKind(SyntaxKind.ClassDeclaration);
+      const member = receiver.getName();
+      const type =
+        cls?.getProperty(member)?.getTypeNode()?.getText() ??
+        cls
+          ?.getConstructors()[0]
+          ?.getParameters()
+          .find((p) => p.getName() === member)
+          ?.getTypeNode()
+          ?.getText();
+      return isPubsubType(this._sf, type) ? { text: receiver.getText() } : undefined;
+    }
+    return undefined;
+  }
+
+  /**
+   * `pubSub.publish('<trigger>', payload)` → `pubsubs.get().publish('<channel>', { data: payload })`
+   * for a PubSub declared in the file; a publish on an injected PubSub, or of a trigger without a
+   * channel, is a `manual` region naming the call to write.
+   */
+  private _pubsubPublishes(): void {
+    const wrapped = new Set<Node>();
+    for (const call of this._sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+      const callee = call.getExpression();
+      const on = this._pubsubCallee(call);
+      if (
+        on === undefined ||
+        !Node.isPropertyAccessExpression(callee) ||
+        callee.getName() !== 'publish' ||
+        this._inRegion(call.getStart())
+      ) {
+        continue;
+      }
+      const [first, payload, ...more] = call.getArguments();
+      const trigger =
+        first !== undefined &&
+        (Node.isStringLiteral(first) || Node.isNoSubstitutionTemplateLiteral(first))
+          ? first.getLiteralText()
+          : undefined;
+      const channel =
+        trigger === undefined
+          ? undefined
+          : (this._facts.channels.get(trigger) ?? channelOf(trigger, undefined));
+      const text =
+        channel === undefined || payload === undefined || more.length > 0
+          ? undefined
+          : `pubsubs.get().publish('${channel}', { data: ${payload.getText()} })`;
+      if (on.local !== undefined && text !== undefined && trigger !== undefined) {
+        this._edits.replace(call.getStart(), call.getEnd(), text);
+        this._need(LEYYO.pubsub, 'pubsubs');
+        this.channels.set(trigger, channel ?? '');
+        this._pubsubDone.set(on.local, (this._pubsubDone.get(on.local) ?? 0) + 1);
+        this._done(
+          call.getStart(),
+          `${on.text}.publish('${trigger}') → pubsubs.get().publish('${channel ?? ''}')`,
+          'publish',
+        );
+        continue;
+      }
+      const statement =
+        call.getFirstAncestor(
+          (a) =>
+            Node.isExpressionStatement(a) ||
+            Node.isReturnStatement(a) ||
+            Node.isVariableStatement(a),
+        ) ?? call;
+      if (wrapped.has(statement)) {
+        continue;
+      }
+      wrapped.add(statement);
+      this._wrap(statement.getStart(), statement.getEnd(), {
+        kind: 'manual',
+        reason: 'pubsub',
+        fields: {
+          problem:
+            on.local === undefined
+              ? `${shortText(call.getText())}: a PubSub of NestJS injected into the class`
+              : `${shortText(call.getText())}: its trigger is no string literal with a channel (no subscription iterates it, and it is no <domain>.<event-name>)`,
+          fix:
+            text === undefined
+              ? "pubsubs.get().publish('<domain>.<event-name>', { data }) of @leyyo/pubsub, on the channel the subscription reads"
+              : `${text} of @leyyo/pubsub (the main connection); drop the PubSub provider and its injection`,
+        },
+      });
+    }
+  }
+
+  /**
+   * The declarations of the PubSubs of the file: deleted when every use converted, else a `manual`
+   * region (the subscriptions and publishes left still use it).
+   */
+  private _pubsubDeclarations(): void {
+    const done = new Set<Node>();
+    for (const [name, statement] of this._pubsubs) {
+      if (done.has(statement)) {
+        continue;
+      }
+      done.add(statement);
+      const names = [...this._pubsubs].filter(([, s]) => s === statement).map(([n]) => n);
+      const isDone = names.every((n) => {
+        const uses = this._sf
+          .getDescendantsOfKind(SyntaxKind.Identifier)
+          .filter(
+            (id) =>
+              id.getText() === n &&
+              id.getFirstAncestorByKind(SyntaxKind.VariableStatement) !== statement,
+          ).length;
+        return uses > 0 && (this._pubsubDone.get(n) ?? 0) === uses;
+      });
+      if (isDone) {
+        this._edits.remove(statement.getStart(true), statement.getEnd());
+        this._done(
+          statement.getStart(),
+          `${name}: the PubSub of NestJS → pubsubs.get()`,
+          'statement',
+        );
+        continue;
+      }
+      this._wrap(statement.getStart(), statement.getEnd(), {
+        kind: 'manual',
+        reason: 'pubsub',
+        fields: {
+          problem: `${shortText(statement.getText())}: a PubSub of NestJS that code the converter left still uses`,
+          fix: 'pubsubs.get() of @leyyo/pubsub (the main connection): publish(channel, { data }), and pubsubIterator.events(channel, ...) of src/pubsub-iterator.ts in a subscription; delete it once nothing uses it',
+        },
+      });
+    }
   }
 
   /**

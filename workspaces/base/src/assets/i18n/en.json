@@ -33,6 +33,7 @@
     "config-class": "Config section",
     "graphql-schema": "GraphQL schema",
     "enum-registration": "Enum registration",
+    "pubsub-iterator": "PubSub iterator",
     "module-file": "Module file",
     "exception-file": "Exception file",
     "types-file": "Types file",
@@ -50,6 +51,7 @@
     "middleware": "Middleware",
     "exception-filter": "Exception filter",
     "graphql": "GraphQL",
+    "pubsub": "PubSub",
     "data-layer": "Data layer",
     "custom-provider": "Custom provider",
     "dynamic-module": "Dynamic module",
@@ -102,6 +104,7 @@
     "empty-status": "Status of an empty answer",
     "exception-body": "Exception body",
     "packages": "Packages",
-    "env-keys": "Environment keys"
+    "env-keys": "Environment keys",
+    "pubsub-connection": "Pub/sub connection"
   }
 }
