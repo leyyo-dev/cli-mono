@@ -15,11 +15,13 @@ import type { ConvertKind } from './convert-kind.ts';
 import type { ConvertReason } from './convert-reason.ts';
 import { convertMarkers, shortText, type ConvertFields } from './convert-record.ts';
 import {
+  CONTEXT_PARAMS,
   EXCEPTIONS,
   isNestModule,
   LEYYO,
   LIFECYCLE,
   LIFECYCLE_FACES,
+  LOG_METHODS,
   MAPPED_TYPES,
   NEST,
   PARAM_PIPES,
@@ -31,9 +33,22 @@ import {
   SAME_NAMES,
   SCOPES,
   STATUS_ERRORS,
+  TOPIC,
   TYPE_DECORATORS,
   VALIDATORS,
 } from './nest-tables.ts';
+import { pipelinePlan, type PipelineKind } from './nest-pipeline.ts';
+import { configReadOf, type ConfigFacts } from './nest-config.ts';
+import {
+  federationOf,
+  GRAPHQL_OPERATIONS,
+  GRAPHQL_TYPES,
+  graphqlArgsOf,
+  graphqlEnumName,
+  graphqlTypeOf,
+  type GraphqlType,
+} from './nest-graphql.ts';
+import { TOKENS_FILE, type TokenFact } from './nest-tokens.ts';
 import { TextEdits } from './text-edits.ts';
 
 /** An item of a conversion while it is made; its line is read from the written text. */
@@ -60,6 +75,10 @@ export interface ModuleBlock {
   readonly targets: string[];
   /** The lines (notes) written with the block in the entry point. */
   readonly notes: string[];
+  /** The named imports the statements need: the absolute file (without extension) and names. */
+  readonly imports: { readonly target: string; readonly names: string[] }[];
+  /** The statements written in the entry point before the start (`container.provide`, `pipeline.use`). */
+  readonly statements: string[];
   /** Whether the module file is left (with the regions of what did not convert). */
   isKept: boolean;
 }
@@ -80,10 +99,23 @@ export interface ConvertFacts {
   readonly entry: string | undefined;
   /** The files with a `@Module` class, absolute. */
   readonly moduleFiles: ReadonlySet<string>;
+  /** The pipeline classes that become Leyyo middleware or pipes, by name (same name in Leyyo). */
+  readonly pipeline: ReadonlyMap<string, PipelineKind>;
+  /** The tokens of `src/tokens.ts`, by the string key they replace. */
+  readonly tokens: ReadonlyMap<string, TokenFact>;
+  /** The constants used as keys (`const TIME_ZONE = 'TIME_ZONE'`), declared again as tokens. */
+  readonly idTokens: ReadonlyMap<string, TokenFact>;
+  /** The config sections that replace the keys of `@nestjs/config`. */
+  readonly config: ConfigFacts;
+  /** The GraphQL unions of `createUnionType`, by name: their members. */
+  readonly unions: ReadonlyMap<string, readonly string[]>;
   /** The module files converted so far, in their order; the entry point writes them. */
   readonly moduleBlocks: ModuleBlock[];
   /** The files moved before the conversion: the new absolute path and the old relative one. */
-  readonly moves: ReadonlyMap<string, { readonly from: string; readonly was?: string }>;
+  readonly moves: ReadonlyMap<
+    string,
+    { readonly from: string; readonly was?: string; readonly reason?: 'types-file' }
+  >;
 }
 
 /** Where a local name of a file was imported from. */
@@ -113,6 +145,8 @@ interface InputPart {
   readonly pipeType: string | undefined;
   /** The built-in pipes it had, dropped (`ParseUUIDPipe`). */
   readonly pipes: readonly string[];
+  /** The own pipes it had, now field pipes of Leyyo (`@ParseSlugPipe()`). */
+  readonly fieldPipes: readonly string[];
   readonly isUuid: boolean;
   /** The header name of `@Headers('x-tenant')`. */
   readonly header?: string;
@@ -124,7 +158,9 @@ type PartOf =
   /** Kept in the signature as it is, the method wrapped. */
   | { readonly raw: Flag }
   /** The whole parameter list kept as it is, the method wrapped. */
-  | { readonly keep: Flag };
+  | { readonly keep: Flag }
+  /** Read from the handler context: `const <local> = ctx.get(CALL_REQUEST)<suffix>`. */
+  | { readonly context: { readonly local: string; readonly suffix: string } };
 
 /** The header of a class as it is written again: its decorators, `extends` and `implements`. */
 interface ClassHeader {
@@ -135,6 +171,8 @@ interface ClassHeader {
 
 /** An identifier a TypeScript property can be written as without quotes. */
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+/** The packages whose imports a converted pipeline class may leave unused. */
+const FRAMEWORK_TYPES = new Set(['rxjs', 'rxjs/operators', 'express']);
 /** The options of `ConfigModule.forRoot` that change nothing in Leyyo. */
 const PLAIN_CONFIG_OPTIONS = new Set(['isGlobal', 'cache', 'expandVariables']);
 
@@ -147,6 +185,48 @@ function pascal(name: string): string {
 function routePath(literal: string): string {
   const trimmed = literal.replace(/^\/+|\/+$/g, '');
   return trimmed === '' ? '' : `/${trimmed}`;
+}
+
+/**
+ * The `super(message, status)` call of a class extending `HttpException`, when its status is one
+ * the converter maps (`HttpStatus.CONFLICT`, `409`) and its message is no object: the error class
+ * of the status and the message text.
+ */
+export function httpSuperCall(
+  cls: ClassDeclaration,
+): { readonly call: Node; readonly message: string; readonly error: string } | undefined {
+  const body = cls.getConstructors()[0]?.getBody();
+  if (body === undefined || !Node.isBlock(body)) {
+    return undefined;
+  }
+  for (const s of body.getStatements()) {
+    const call = Node.isExpressionStatement(s) ? s.getExpression() : undefined;
+    if (
+      call === undefined ||
+      !Node.isCallExpression(call) ||
+      call.getExpression().getKind() !== SyntaxKind.SuperKeyword
+    ) {
+      continue;
+    }
+    const [message, status] = call.getArguments();
+    const error = STATUS_ERRORS[status?.getText().split('.').at(-1) ?? ''];
+    if (message === undefined || error === undefined || Node.isObjectLiteralExpression(message)) {
+      return undefined;
+    }
+    return { call, message: message.getText(), error };
+  }
+  return undefined;
+}
+
+/** The class a pipeline decorator or pipe names: `A` or `new A()`; `undefined` for others. */
+function middlewareName(node: Node): string | undefined {
+  if (Node.isIdentifier(node)) {
+    return node.getText();
+  }
+  if (Node.isNewExpression(node) && node.getArguments().length === 0) {
+    return node.getExpression().getText();
+  }
+  return undefined;
 }
 
 /** The plural of a unit of the summary of a `replaced` note. */
@@ -183,9 +263,17 @@ export class NestFile {
   private readonly _kept = new Set<string>();
   /** What converted: the line of the source, what and its unit (`field`, `route`, ...). */
   private readonly _changes: { line: number; what: string; unit: string }[] = [];
+  /** The names to import from files of the project: the absolute file (with `.ts`) and names. */
+  private readonly _localNeeds = new Map<string, Set<string>>();
+  /** Changes made only when the constructor they belong to converts. */
+  private _pending: { start: number; end: number; text: string }[] = [];
   /** The ranges of the regions already in the file. */
   private readonly _regions: [number, number][] = [];
   private _isModuleFile = false;
+  /** The enums `registerEnumType` registered here already. */
+  private readonly _definedEnums = new Set<string>();
+  /** Whether the controller being converted holds only message patterns (a broker listener). */
+  private _isListener = false;
 
   constructor(sf: SourceFile, rel: string, facts: ConvertFacts) {
     this._sf = sf;
@@ -218,11 +306,23 @@ export class NestFile {
       );
   }
 
+  /** Whether the file declares a constant used as a key of a provider, still a string or symbol. */
+  get hasTokenToDeclare(): boolean {
+    return this._sf
+      .getVariableDeclarations()
+      .some(
+        (v) =>
+          this._facts.idTokens.has(v.getName()) &&
+          !(v.getInitializer()?.getText() ?? '').startsWith('token<'),
+      );
+  }
+
   /** Converts the file; the new text, or `undefined` when nothing changed. */
   run(): string | undefined {
     if (this._sf.getFullText().includes('NestFactory')) {
       return this._entry();
     }
+    this._tokenDeclarations();
     const isNest = this.isNest;
     if (isNest) {
       for (const cls of this._sf.getClasses()) {
@@ -332,6 +432,10 @@ export class NestFile {
       return;
     }
     const face = faces.find((f) => f !== undefined && f in PIPELINE_FACES);
+    if (face !== undefined && face !== 'ExceptionFilter' && !nestNames.includes('Catch')) {
+      this._pipelineClass(cls, face);
+      return;
+    }
     if (face !== undefined || nestNames.includes('Catch')) {
       const fix = PIPELINE_FACES[face ?? 'ExceptionFilter'];
       const reason =
@@ -347,6 +451,18 @@ export class NestFile {
         },
       });
       this._keepNode(cls);
+      return;
+    }
+    const graphql = cls.getDecorators().map((d) => {
+      const n = this._nest(d.getName());
+      return n?.module === NEST.graphql ? n.name : undefined;
+    });
+    if (graphql.some((n) => n !== undefined && GRAPHQL_TYPES.has(n))) {
+      this._graphqlType(cls);
+      return;
+    }
+    if (graphql.includes('Resolver')) {
+      this._graphqlResolver(cls);
       return;
     }
     const foreign = this._foreignKind(cls);
@@ -373,6 +489,34 @@ export class NestFile {
     }
   }
 
+  /**
+   * A guard, interceptor, pipe or middleware: the check, interceptor, pipe or enricher of
+   * `@leyyo/core` with the same name (`@UseGuards(BranchGuard)` becomes `@BranchGuard()`), or a
+   * `manual` region around the class when its body reads what Leyyo does not give.
+   */
+  private _pipelineClass(cls: ClassDeclaration, face: string): void {
+    const name = cls.getName() ?? 'default';
+    const plan = pipelinePlan(cls, face, this._fqn(name), (n) => this._nest(n) !== undefined);
+    if ('kind' in plan) {
+      for (const e of plan.edits) {
+        if (e.text === '') {
+          this._edits.remove(e.start, e.end);
+        } else {
+          this._edits.replace(e.start, e.end, e.text);
+        }
+      }
+      this._need(LEYYO.core, ...plan.needs);
+      this._done(cls.getStart(), `${face} ${name} → ${plan.kind} ${name}`, 'middleware');
+      return;
+    }
+    this._wrap(cls.getStart(), cls.getEnd(), {
+      kind: 'manual',
+      reason: plan.reason,
+      fields: { problem: plan.problem, fix: PIPELINE_FACES[face]?.fix ?? '' },
+    });
+    this._keepNode(cls);
+  }
+
   /** What a class of another NestJS area is, and where it goes; `undefined` for none. */
   private _foreignKind(cls: ClassDeclaration): Flag | undefined {
     const name = cls.getName() ?? 'default';
@@ -394,7 +538,7 @@ export class NestFile {
           reason: 'data-layer',
           fields: {
             problem: `${name} is an entity of ${imported.module}; the data layer is not converted`,
-            fix: 'move it to a leyyo data area (sql-mono, document-mono)',
+            fix: 'move it to a leyyo data area (sql-mono, document-mono): "The data layer" of the README of @leyyo/cli-runner',
           },
         };
       }
@@ -423,7 +567,15 @@ export class NestFile {
     const name = cls.getName() ?? 'default';
     const entry = this._facts.entry;
     const where = entry === undefined ? this._rel : this._relOf(entry);
-    const block: ModuleBlock = { file: this._rel, targets: [], notes: [], isKept: false };
+    const block: ModuleBlock = {
+      file: this._rel,
+      targets: [],
+      notes: [],
+      imports: [],
+      statements: [],
+      isKept: false,
+    };
+    const members = this._moduleMembers(cls, block);
     const left = new Map<string, string[]>();
     const meta = cls
       .getDecorators()
@@ -489,7 +641,9 @@ export class NestFile {
                   options
                     .getProperties()
                     .every(
-                      (p) => Node.isPropertyAssignment(p) && PLAIN_CONFIG_OPTIONS.has(p.getName()),
+                      (p) =>
+                        Node.isPropertyAssignment(p) &&
+                        (PLAIN_CONFIG_OPTIONS.has(p.getName()) || this._isLoaded(p)),
                     ));
               if (plain) {
                 block.notes.push(
@@ -524,10 +678,15 @@ export class NestFile {
               kind: isNest ? 'manual' : 'unknown',
               reason: isNest ? 'dynamic-module' : 'unknown-module',
               fields: isNest
-                ? {
-                    problem: `${shortText(text)} is a dynamic module of NestJS`,
-                    fix: 'the provider or the config of its leyyo area (a loader, container.provide); its options become @Config sections in src/config/',
-                  }
+                ? owner === 'GraphQLModule'
+                  ? {
+                      problem: `${shortText(text)} serves the GraphQL schema of NestJS`,
+                      fix: 'graphqlEngine of @leyyo/graphql on the HTTP server (GraphqlConfig, the GRAPHQL_* keys) and @leyyo/graphql-ws for subscriptions; the schema comes from the resolvers (test/graphql-schema.test.ts compares it with the one NestJS wrote)',
+                    }
+                  : {
+                      problem: `${shortText(text)} is a dynamic module of NestJS`,
+                      fix: 'the provider or the config of its leyyo area (a loader, container.provide); its options become @Config sections in src/config/',
+                    }
                 : { problem: `${shortText(text)} is a dynamic module the converter does not know` },
             });
             continue;
@@ -538,12 +697,24 @@ export class NestFile {
               provide !== undefined && Node.isPropertyAssignment(provide)
                 ? (provide.getInitializer()?.getText() ?? '')
                 : '';
+            const provided = this._provider(item, block);
+            if (provided !== undefined) {
+              block.statements.push(provided);
+              if (entry === undefined) {
+                this._done(item.getStart(), `provider of ${token} → container.provide`, 'provider');
+              }
+              continue;
+            }
+            const fact = this._facts.tokens.get(token.replace(/^['"]|['"]$/g, ''));
             leave(key, text, {
               kind: 'manual',
               reason: 'custom-provider',
               fields: {
-                problem: `a custom provider of ${token}`,
-                fix: `container.provide(KEY, ...) of @leyyo/core at the start of the application, with a typed key: const KEY = token<T>('${this._fqn(token.replace(/^['"]|['"]$/g, ''))}')`,
+                problem: `a custom provider of ${token} with options the converter does not know`,
+                fix:
+                  fact === undefined
+                    ? `container.provide(KEY, ...) of @leyyo/core at the start of the application, with a typed key: const KEY = token<T>('${this._fqn(token.replace(/^['"]|['"]$/g, ''))}')`
+                    : `container.provide(${fact.name}, { useValue | useClass | useFactory, deps, scope }) of @leyyo/core in the entry point; ${fact.name} is in src/tokens.ts`,
               },
             });
             continue;
@@ -565,13 +736,23 @@ export class NestFile {
       block.targets.length = 0;
       block.notes.length = 0;
     }
-    if (left.size > 0) {
+    if (entry === undefined && block.statements.length > 0) {
+      // No entry point: the statements stay in the module file, after its imports.
+      out.push(...block.statements);
+      block.statements.length = 0;
+    }
+    if (left.size > 0 || members.length > 0) {
       block.isKept = true;
       out.push('@Module({');
       for (const [key, lines] of left) {
         out.push(`  ${key}: [`, ...lines.map((l) => `    ${l}`), '  ],');
       }
-      out.push('})', `export class ${name} {}`);
+      out.push(
+        '})',
+        members.length === 0
+          ? `export class ${name} {}`
+          : [`export class ${name} {`, ...members.map((l) => `  ${l}`), '}'].join(`\n${indent}`),
+      );
     }
     this._edits.replace(start, cls.getEnd(), out.join(`\n${indent}`));
     if (entry !== undefined) {
@@ -606,6 +787,204 @@ export class NestFile {
     }
   }
 
+  /**
+   * The members of a module class: `configure(consumer)` with `consumer.apply(A).forRoutes('*')`
+   * of enrichers becomes `pipeline.use(registry.get(A))` in the entry point; what does not
+   * convert stays, in a region (the lines answered, without indentation).
+   */
+  private _moduleMembers(cls: ClassDeclaration, block: ModuleBlock): string[] {
+    const kept: string[] = [];
+    for (const m of cls.getMembers()) {
+      const uses =
+        Node.isMethodDeclaration(m) && m.getName() === 'configure'
+          ? this._consumerUses(m)
+          : undefined;
+      if (uses !== undefined) {
+        for (const n of uses) {
+          block.statements.push(`pipeline.use(registry.get(${n}));`);
+          const target = this._targetOf(n);
+          if (target?.startsWith('/') === true) {
+            block.imports.push({ target, names: [n] });
+          }
+        }
+        this._need(LEYYO.core, 'pipeline', 'registry');
+        if (this._facts.entry === undefined) {
+          this._done(m.getStart(), `configure: ${uses.join(', ')} → pipeline.use`, 'statement');
+        }
+        continue;
+      }
+      this._keepNode(m);
+      const lines = m.getText().split('\n');
+      const isConfigure = Node.isMethodDeclaration(m) && m.getName() === 'configure';
+      kept.push(
+        ...this._region(
+          isConfigure
+            ? {
+                kind: 'manual',
+                reason: 'middleware',
+                fields: {
+                  problem: `${shortText(m.getText())}: middleware of some routes, or of a kind the converter does not know`,
+                  fix: 'put the enricher or check on the controller or the method (@Name()), or add it for every handler with pipeline.use(registry.get(Name))',
+                },
+              }
+            : {
+                kind: 'unknown',
+                reason: 'unknown-provider',
+                fields: { problem: `${shortText(m.getText())}: a member of the module class` },
+              },
+          lines.map((l, index) => (index === 0 ? l : l.replace(/^ {2}/, ''))),
+        ),
+      );
+    }
+    return kept;
+  }
+
+  /** The enrichers of `consumer.apply(A, B).forRoutes('*')` statements; `undefined` for others. */
+  private _consumerUses(m: MethodDeclaration): string[] | undefined {
+    const consumer = m.getParameters()[0]?.getName();
+    const statements = m.getBody()?.getChildSyntaxList()?.getChildren() ?? [];
+    if (consumer === undefined || statements.length === 0) {
+      return undefined;
+    }
+    const names: string[] = [];
+    const all =
+      /^forRoutes\((?:'\*'|"\*"|'\/\*'|\{\s*path:\s*['"]\/?\*['"]\s*,\s*method:\s*RequestMethod\.ALL\s*\})\)$/;
+    for (const s of statements) {
+      const match = new RegExp(
+        `^${consumer}\\s*\\.apply\\(([^)]*)\\)\\s*\\.(forRoutes\\([^;]*\\));?$`,
+      ).exec(s.getText().replace(/\s*\n\s*/g, ''));
+      if (match === null || !all.test(match[2] ?? '')) {
+        return undefined;
+      }
+      for (const n of (match[1] ?? '').split(',').map((a) => a.trim())) {
+        if (this._facts.pipeline.get(n) !== 'enricher') {
+          return undefined;
+        }
+        names.push(n);
+      }
+    }
+    return names;
+  }
+
+  /**
+   * `container.provide(KEY, { ... })` of a custom provider of a module, with the imports it needs
+   * added to the block; `undefined` when the provider has options the converter does not know.
+   */
+  private _provider(item: Node, block: ModuleBlock): string | undefined {
+    if (!Node.isObjectLiteralExpression(item)) {
+      return undefined;
+    }
+    const props = new Map<string, string>();
+    for (const p of item.getProperties()) {
+      if (!Node.isPropertyAssignment(p)) {
+        return undefined;
+      }
+      props.set(p.getName(), p.getInitializer()?.getText() ?? '');
+    }
+    const provide = item.getProperty('provide');
+    const keyNode =
+      provide !== undefined && Node.isPropertyAssignment(provide)
+        ? provide.getInitializer()
+        : undefined;
+    let key: string | undefined;
+    const root = this._root();
+    const imports: { target: string; names: string[] }[] = [];
+    if (keyNode !== undefined && Node.isStringLiteral(keyNode)) {
+      key = this._facts.tokens.get(keyNode.getLiteralText())?.name;
+      if (key !== undefined) {
+        imports.push({ target: path.join(root, TOKENS_FILE).replace(/\.ts$/, ''), names: [key] });
+      }
+    } else if (keyNode !== undefined && Node.isIdentifier(keyNode)) {
+      key = keyNode.getText();
+    }
+    if (key === undefined) {
+      return undefined;
+    }
+    const known = new Set([
+      'provide',
+      'useValue',
+      'useClass',
+      'useFactory',
+      'useExisting',
+      'inject',
+      'scope',
+    ]);
+    if ([...props.keys()].some((k) => !known.has(k))) {
+      return undefined;
+    }
+    const scope = props.get('scope')?.split('.').at(-1);
+    const mapped = scope === undefined ? undefined : SCOPES[scope];
+    if (scope !== undefined && !(scope in SCOPES)) {
+      return undefined;
+    }
+    const parts: string[] = [];
+    const useValue = props.get('useValue');
+    const useClass = props.get('useClass');
+    const useFactory = props.get('useFactory');
+    const useExisting = props.get('useExisting');
+    if (useValue !== undefined) {
+      parts.push(`useValue: ${useValue}`);
+    } else if (useClass !== undefined) {
+      parts.push(`useClass: ${useClass}`);
+    } else if (useFactory !== undefined) {
+      parts.push(`useFactory: ${useFactory}`);
+      const inject = props.get('inject');
+      if (inject !== undefined) {
+        parts.push(`deps: ${inject}`);
+      }
+    } else if (useExisting !== undefined) {
+      parts.push('useFactory: (value: unknown) => value', `deps: [${useExisting}]`);
+    } else {
+      return undefined;
+    }
+    if (mapped !== undefined) {
+      parts.push(`scope: '${mapped}'`);
+    }
+    // The names of the module file the provider uses move with it to the entry point.
+    for (const id of item.getDescendantsOfKind(SyntaxKind.Identifier)) {
+      const name = id.getText();
+      const parent = id.getParent();
+      if (
+        (Node.isPropertyAccessExpression(parent) && parent.getNameNode() === id) ||
+        (Node.isPropertyAssignment(parent) && parent.getNameNode() === id)
+      ) {
+        continue;
+      }
+      if (this._nest(name) !== undefined) {
+        return undefined;
+      }
+      const target = this._targetOf(name);
+      if (target === 'local') {
+        return undefined;
+      }
+      if (
+        target !== undefined &&
+        !imports.some((i) => i.target === target && i.names.includes(name))
+      ) {
+        imports.push({ target, names: [name] });
+      }
+    }
+    block.imports.push(...imports);
+    this._need(LEYYO.core, 'container');
+    if (keyNode !== undefined && Node.isStringLiteral(keyNode)) {
+      this._needLocal(TOKENS_FILE, key);
+    }
+    return `container.provide(${key}, { ${parts.join(', ')} });`;
+  }
+
+  /** Whether `load: [a, b]` of `ConfigModule.forRoot` names only `registerAs` that became sections. */
+  private _isLoaded(p: Node): boolean {
+    if (!Node.isPropertyAssignment(p) || p.getName() !== 'load') {
+      return false;
+    }
+    const list = p.getInitializer();
+    return (
+      list !== undefined &&
+      Node.isArrayLiteralExpression(list) &&
+      list.getElements().every((e) => this._facts.config.registered.has(e.getText()))
+    );
+  }
+
   /** The absolute file a name of the module file comes from, a package name, or `local`. */
   private _targetOf(name: string): string | undefined {
     const decl = this._sf
@@ -625,13 +1004,23 @@ export class NestFile {
 
   private _errorClass(cls: ClassDeclaration, base: string): void {
     const name = cls.getName() ?? 'default';
-    const mapped = EXCEPTIONS[base];
+    const superCall = base === 'HttpException' ? httpSuperCall(cls) : undefined;
+    const mapped = EXCEPTIONS[base] ?? superCall?.error;
+    if (superCall !== undefined && mapped !== undefined) {
+      // `super(message, HttpStatus.CONFLICT)`: the class of the status takes the message.
+      this._edits.replace(
+        superCall.call.getStart(),
+        superCall.call.getEnd(),
+        `super(${superCall.message})`,
+      );
+      this._kept.delete('HttpStatus');
+    }
     if (mapped === undefined) {
       this._wrap(cls.getStart(), cls.getEnd(), {
         kind: 'manual',
         reason: 'http-exception',
         fields: {
-          problem: `${name} extends HttpException, whose status is a value`,
+          problem: `${name} extends HttpException with a status or a body the converter cannot read`,
           fix: 'extend the error class of its status (NotFoundError, ConflictError, ...) of @leyyo/core with @ErrorDef',
         },
       });
@@ -658,6 +1047,22 @@ export class NestFile {
   private _controller(cls: ClassDeclaration): void {
     const name = cls.getName() ?? 'default';
     const header = this._header(cls);
+    // A controller of only message patterns is a listener of a broker host.
+    const named = (m: MethodDeclaration): (string | undefined)[] =>
+      m.getDecorators().map((d) => this._nest(d.getName())?.name);
+    this._isListener =
+      cls
+        .getMethods()
+        .some((m) => named(m).some((n) => n === 'EventPattern' || n === 'MessagePattern')) &&
+      !cls
+        .getMethods()
+        .some((m) =>
+          named(m).some(
+            (n) =>
+              n !== undefined &&
+              (ROUTE_METHODS.has(n) || ['All', 'Options', 'Head', 'Search'].includes(n)),
+          ),
+        );
     if (!cls.getDecorators().some((d) => d.getName() === 'Fqn')) {
       header.decorators.unshift(`@Fqn('${this._fqn(name)}')`);
       this._need(LEYYO.core, 'Fqn');
@@ -711,10 +1116,19 @@ export class NestFile {
       const args = d.getArguments();
       switch (nest.name) {
         case 'Controller':
-          header.decorators.push(...this._controllerDecorator(d));
+          if (this._isListener) {
+            this._need(LEYYO.broker, 'Listener');
+            this._done(d.getStart(), `${shortText(d.getText())} → @Listener()`, 'decorator');
+            header.decorators.push('@Listener()');
+          } else {
+            header.decorators.push(...this._controllerDecorator(d));
+          }
           break;
         case 'Injectable':
           header.decorators.push(...this._injectableDecorator(d));
+          break;
+        case 'Resolver':
+          header.decorators.push(this._resolverDecorator(d));
           break;
         case 'ApiTags':
           for (const a of args) {
@@ -723,11 +1137,42 @@ export class NestFile {
           this._need(LEYYO.doc, 'Tag');
           this._done(d.getStart(), `${d.getText()} → @Tag`, 'decorator');
           break;
-        default:
+        default: {
+          const used = this._useDecorator(d);
+          if (used !== undefined) {
+            header.decorators.push(...used);
+            break;
+          }
           this._keepNode(d);
           header.decorators.push(...this._region(this._decoratorFlag(d), [d.getText()]));
+        }
       }
     }
+  }
+
+  /**
+   * `@UseGuards(A)` / `@UseInterceptors(A)` of classes that became Leyyo middleware: `@A()`, one
+   * per class; `undefined` when one of them did not convert.
+   */
+  private _useDecorator(d: Decorator): string[] | undefined {
+    const nest = this._nest(d.getName())?.name;
+    const want = nest === 'UseGuards' ? 'check' : nest === 'UseInterceptors' ? 'interceptor' : '';
+    if (want === '') {
+      return undefined;
+    }
+    const names = d.getArguments().map((a) => middlewareName(a));
+    if (
+      names.length === 0 ||
+      !names.every((n) => n !== undefined && this._facts.pipeline.get(n) === want)
+    ) {
+      return undefined;
+    }
+    this._done(
+      d.getStart(),
+      `${shortText(d.getText())} → ${names.map((n) => `@${n ?? ''}()`).join(' ')}`,
+      'decorator',
+    );
+    return names.map((n) => `@${n ?? ''}()`);
   }
 
   private _controllerDecorator(d: Decorator): string[] {
@@ -860,6 +1305,7 @@ export class NestFile {
     if (ctor !== undefined && !this._inRegion(ctor.getStart())) {
       this._constructor(cls, ctor);
     }
+    const loggers = new Set<string>();
     for (const prop of cls.getProperties()) {
       const init = prop.getInitializer();
       if (
@@ -868,20 +1314,77 @@ export class NestFile {
         Node.isNewExpression(init) &&
         this._nest(init.getExpression().getText())?.name === 'Logger'
       ) {
-        this._wrap(prop.getStart(), prop.getEnd(), {
-          kind: 'manual',
-          reason: 'nest-logger',
-          fields: {
-            problem: 'the Logger of NestJS',
-            fix: `logger.named('${this._fqn(cls.getName() ?? '')}') of @leyyo/core (log → info, verbose → debug)`,
-          },
-        });
-        this._kept.add(init.getExpression().getText());
+        // One logger per class, named by its FQN; the context NestJS took is the name.
+        this._edits.replace(
+          init.getStart(),
+          init.getEnd(),
+          `logger.named('${this._fqn(cls.getName() ?? '')}')`,
+        );
+        this._need(LEYYO.core, 'logger');
+        this._done(prop.getStart(), `${shortText(init.getText())} → logger.named`, 'logger');
+        loggers.add(prop.getName());
       }
     }
+    this._logCalls(cls, loggers);
     for (const method of cls.getMethods()) {
       if (!this._inRegion(method.getStart())) {
         this._method(cls, method, isController);
+      }
+    }
+  }
+
+  /**
+   * The calls of the NestJS loggers of a class (`this.logger.log(...)`, `Logger.warn(...)`): the
+   * method names of Leyyo (`log` → `info`, `verbose` → `debug`); a call whose message is no fixed
+   * text, or that passes a context or a stack, is wrapped in a `review` region.
+   */
+  private _logCalls(cls: ClassDeclaration, loggers: ReadonlySet<string>): void {
+    for (const call of cls.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+      const callee = call.getExpression();
+      if (!Node.isPropertyAccessExpression(callee) || this._inRegion(call.getStart())) {
+        continue;
+      }
+      const owner = callee.getExpression().getText();
+      const isStatic = this._nest(owner)?.name === 'Logger';
+      const prop = /^this\.(\w+)$/.exec(owner)?.[1];
+      if (!isStatic && (prop === undefined || !loggers.has(prop))) {
+        continue;
+      }
+      const statement = call.getFirstAncestor((a) => Node.isStatement(a)) ?? call;
+      const method = LOG_METHODS[callee.getName()];
+      if (method === undefined) {
+        this._wrap(statement.getStart(), statement.getEnd(), {
+          kind: 'manual',
+          reason: 'nest-logger',
+          fields: {
+            problem: `${shortText(call.getText())}: a method of the Logger of NestJS`,
+            fix: 'logger.named(fqn) of @leyyo/core: trace, debug, info, warn, error, fatal; levels by LOG_LEVEL',
+          },
+        });
+        this._kept.add(owner);
+        continue;
+      }
+      const text = isStatic ? `logger.${method}` : `${owner}.${method}`;
+      if (!this._edits.replace(callee.getStart(), callee.getEnd(), text)) {
+        continue;
+      }
+      if (isStatic) {
+        this._need(LEYYO.core, 'logger');
+      }
+      this._done(call.getStart(), `${callee.getText()} → ${text}`, 'logger');
+      const [message, ...more] = call.getArguments();
+      const isFixed =
+        message !== undefined &&
+        (Node.isStringLiteral(message) || Node.isNoSubstitutionTemplateLiteral(message));
+      if (!isFixed || more.length > 0) {
+        this._wrap(statement.getStart(), statement.getEnd(), {
+          kind: 'review',
+          reason: 'log-message',
+          fields: {
+            why: "a Leyyo log message is a fixed sentence, the variable parts go in the fields (log.info('rental booked', { id })) and an error is the second argument of error (log.error('save failed', e, { id })); NestJS took a context or a stack there",
+            was: shortText(call.getText()),
+          },
+        });
       }
     }
   }
@@ -898,11 +1401,14 @@ export class NestFile {
     const indent = this._edits.indentOf(ctor.getStart());
     const fields: string[] = [];
     const flags: Flag[] = [];
+    this._pending = [];
     const renames = new Map<string, ParameterDeclaration>();
     for (const p of params) {
       const field = this._injected(p);
       if (typeof field === 'string') {
         fields.push(field);
+      } else if (Array.isArray(field)) {
+        fields.push(...field);
       } else {
         flags.push(field);
       }
@@ -935,6 +1441,10 @@ export class NestFile {
       }
       return;
     }
+    for (const e of this._pending) {
+      this._edits.replace(e.start, e.end, e.text);
+    }
+    this._pending = [];
     const statements = body.getStatements();
     let bodyText = '';
     if (statements.length > 0) {
@@ -981,8 +1491,60 @@ export class NestFile {
     return text;
   }
 
+  /**
+   * The `@InjectConfig` accessors that replace a `ConfigService` of a class: one per section its
+   * `this.<config>.get('KEY')` calls read, each call now a field (`this.databaseConfig.url`);
+   * `undefined` when the service is used otherwise or reads a key the converter does not know.
+   */
+  private _configAccessors(p: ParameterDeclaration): string[] | undefined {
+    const cls = p.getFirstAncestorByKind(SyntaxKind.ClassDeclaration);
+    if (cls === undefined || !p.isParameterProperty()) {
+      return undefined;
+    }
+    const name = p.getName();
+    const reads: { node: Node; cls: string; field: string }[] = [];
+    for (const access of cls.getDescendantsOfKind(SyntaxKind.PropertyAccessExpression)) {
+      if (
+        access.getExpression().getKind() !== SyntaxKind.ThisKeyword ||
+        access.getName() !== name
+      ) {
+        continue;
+      }
+      const call = access.getParent()?.getParent();
+      const read = call === undefined ? undefined : configReadOf(call);
+      const at = read === undefined ? undefined : this._facts.config.keys.get(read.key);
+      if (call === undefined || at === undefined || this._inRegion(call.getStart())) {
+        return undefined;
+      }
+      reads.push({ node: call, cls: at.cls, field: at.field });
+    }
+    if (reads.length === 0) {
+      // Never read: nothing takes its place.
+      return [];
+    }
+    const scope = p.getScope() ?? 'private';
+    const accessors = new Map<string, string>();
+    for (const r of reads) {
+      const accessor = `${r.cls.charAt(0).toLowerCase()}${r.cls.slice(1)}`;
+      accessors.set(r.cls, accessor);
+      this._pending.push({
+        start: r.node.getStart(),
+        end: r.node.getEnd(),
+        text: `this.${accessor}.${r.field}`,
+      });
+    }
+    this._need(LEYYO.core, 'InjectConfig');
+    return [...accessors].map(([c, a]) => {
+      const file = this._facts.config.classes.get(c)?.file;
+      if (file !== undefined) {
+        this._needLocal(file, c);
+      }
+      return `@InjectConfig(${c}) ${scope} accessor ${a}!: ${c};`;
+    });
+  }
+
   /** The `@Inject` accessor of a constructor parameter, or why it stays. */
-  private _injected(p: ParameterDeclaration): string | Flag {
+  private _injected(p: ParameterDeclaration): string | string[] | Flag {
     const name = p.getName();
     const type = p.getTypeNode()?.getText();
     let key = type !== undefined && IDENTIFIER.test(type) ? type : undefined;
@@ -993,6 +1555,16 @@ export class NestFile {
       }
       const [arg] = d.getArguments();
       if (nest.name === 'Inject' && arg !== undefined) {
+        const fact = Node.isStringLiteral(arg)
+          ? this._facts.tokens.get(arg.getLiteralText())
+          : this._facts.idTokens.get(arg.getText());
+        if (fact !== undefined) {
+          if (Node.isStringLiteral(arg)) {
+            this._needLocal(TOKENS_FILE, fact.name);
+          }
+          key = fact.name;
+          continue;
+        }
         if (
           Node.isStringLiteral(arg) ||
           (Node.isIdentifier(arg) && !/^[A-Z][a-z]/.test(arg.getText()))
@@ -1005,6 +1577,18 @@ export class NestFile {
               fix: `a typed key: const KEY = token<${type ?? 'T'}>('${this._fqn(name)}'), provided with container.provide(KEY, ...), injected with @Inject(KEY) accessor`,
             },
           };
+        }
+        const registered =
+          Node.isPropertyAccessExpression(arg) && arg.getName() === 'KEY'
+            ? this._facts.config.registered.get(arg.getExpression().getText())
+            : undefined;
+        if (registered !== undefined) {
+          const file = this._facts.config.classes.get(registered)?.file;
+          if (file !== undefined) {
+            this._needLocal(file, registered);
+          }
+          this._need(LEYYO.core, 'InjectConfig');
+          return `@InjectConfig(${registered}) ${p.getScope() ?? 'private'} accessor ${name}!: ${registered};`;
         }
         if (Node.isCallExpression(arg) && arg.getExpression().getText() === 'forwardRef') {
           const fn = arg.getArguments()[0]?.getText() ?? '';
@@ -1028,12 +1612,16 @@ export class NestFile {
           reason: 'data-layer',
           fields: {
             problem: `${shortText(d.getText())} ${name}: the data layer is not converted`,
-            fix: 'a repository of a leyyo data area (sql-mono, document-mono)',
+            fix: 'a repository of a leyyo data area (sql-mono, document-mono): "The data layer" of the README of @leyyo/cli-runner',
           },
         };
       }
     }
     if (type !== undefined && this._imports.get(type)?.module === NEST.config) {
+      const accessors = this._configAccessors(p);
+      if (accessors !== undefined) {
+        return accessors;
+      }
       return {
         kind: 'manual',
         reason: 'config-service',
@@ -1070,6 +1658,21 @@ export class NestFile {
       );
     });
     const hook = LIFECYCLE[name];
+    const pattern = decorators.find((d) =>
+      ['EventPattern', 'MessagePattern'].includes(this._nest(d.getName())?.name ?? ''),
+    );
+    const operation = decorators.find((d) => {
+      const n = this._nest(d.getName());
+      return n?.module === NEST.graphql && n.name in GRAPHQL_OPERATIONS;
+    });
+    if (operation !== undefined && body !== undefined) {
+      this._graphqlMethod(cls, method, operation);
+      return;
+    }
+    if (pattern !== undefined && body !== undefined && isController && this._isListener) {
+      this._patternMethod(method, pattern);
+      return;
+    }
     if (body === undefined || (route === undefined && hook === undefined)) {
       for (const d of decorators) {
         if (this._nest(d.getName()) !== undefined) {
@@ -1090,7 +1693,7 @@ export class NestFile {
       out.push(...this._methodDecorator(d));
     }
     let params = method.getParameters().map((p) => p.getText());
-    let prologue: string | undefined;
+    let prologue: string[] = [];
     if (route !== undefined && isController) {
       const input = this._input(cls, method);
       if ('keep' in input) {
@@ -1125,6 +1728,89 @@ export class NestFile {
     }
   }
 
+  /**
+   * A method of `@EventPattern('topic')` (or of a `@MessagePattern` that answers nothing): an
+   * `@OnEvent` handler of a broker listener, its `@Payload()` the `@Input`; a pattern that answers
+   * a value (request-reply) or reads the context stays in a `manual` region.
+   */
+  private _patternMethod(method: MethodDeclaration, pattern: Decorator): void {
+    const name = method.getName();
+    const isMessage = this._nest(pattern.getName())?.name === 'MessagePattern';
+    const returns = method.getReturnTypeNode()?.getText();
+    const [topicArg] = pattern.getArguments();
+    const keep = (problem: string, fix: string): void => {
+      this._keepNode(method);
+      this._wrap(method.getStart(), method.getEnd(), {
+        kind: 'manual',
+        reason: 'microservice',
+        fields: { problem: `${name}: ${problem}`, fix },
+      });
+    };
+    if (isMessage && returns !== 'void' && returns !== 'Promise<void>') {
+      keep(
+        `${shortText(pattern.getText())} answers its caller (request-reply), which a broker listener does not`,
+        'an HTTP route, or a gRPC method (leyyo g grpc-api <Name>); a listener for the events that need no answer',
+      );
+      return;
+    }
+    if (topicArg === undefined || !Node.isStringLiteral(topicArg)) {
+      keep(
+        `${shortText(pattern.getText())}: the pattern is no topic name`,
+        "@OnEvent('<domain>.<event-name>') of @leyyo/broker",
+      );
+      return;
+    }
+    let input: string | undefined;
+    const params: string[] = [];
+    for (const p of method.getParameters()) {
+      const [d, ...more] = p.getDecorators();
+      const nest = d === undefined ? undefined : this._nest(d.getName())?.name;
+      if (
+        nest !== 'Payload' ||
+        more.length > 0 ||
+        (d?.getArguments().length ?? 0) > 0 ||
+        input !== undefined
+      ) {
+        keep(
+          `the parameter ${shortText(p.getText())} reads what a listener does not give`,
+          'the message is the input DTO (@Input); its key and headers come from the handler context',
+        );
+        return;
+      }
+      input = p.getTypeNode()?.getText();
+      params.push(`${p.getName()}: ${input ?? 'unknown'}`);
+    }
+    const topic = topicArg.getLiteralText();
+    const out: string[] = [];
+    for (const d of method.getDecorators()) {
+      if (d !== pattern) {
+        out.push(...this._methodDecorator(d));
+      }
+    }
+    out.push(`@OnEvent('${topic}')`);
+    this._need(LEYYO.broker, 'OnEvent');
+    if (input !== undefined && /^\w+$/.test(input)) {
+      out.push(`@Input(${input})`);
+      this._need(LEYYO.core, 'Input');
+    }
+    this._done(
+      method.getStart(),
+      `${shortText(pattern.getText())} → @OnEvent('${topic}')`,
+      'route',
+    );
+    this._writeMethodHead(method, out, params, []);
+    if (!TOPIC.test(topic)) {
+      this._wrap(method.getStart(), method.getEnd(), {
+        kind: 'review',
+        reason: 'listener-topic',
+        fields: {
+          why: `a topic is <domain>.<event-name> in kebab-case (orders.order-created); ${topic} is kept so the producers still reach it: rename it with them`,
+          was: pattern.getText(),
+        },
+      });
+    }
+  }
+
   /** The Leyyo decorators (and regions) of a method decorator of NestJS. */
   private _methodDecorator(d: Decorator): string[] {
     const nest = this._nest(d.getName());
@@ -1143,6 +1829,22 @@ export class NestFile {
         const route = routePath(arg.getLiteralText());
         this._done(d.getStart(), `route ${d.getText()}`, 'route');
         return [route === '' ? `@${nest.name}()` : `@${nest.name}('${route}')`];
+      }
+      if (
+        Node.isArrayLiteralExpression(arg) &&
+        arg.getElements().length > 0 &&
+        arg
+          .getElements()
+          .every((e) => Node.isStringLiteral(e) || Node.isNoSubstitutionTemplateLiteral(e))
+      ) {
+        // The route decorators of Leyyo repeat: one per path, on the same method.
+        const paths = arg.getElements().map((e) => routePath(e.getText().slice(1, -1)));
+        this._done(
+          d.getStart(),
+          `route ${shortText(d.getText())}: one decorator per path`,
+          'route',
+        );
+        return paths.map((p) => (p === '' ? `@${nest.name}()` : `@${nest.name}('${p}')`));
       }
       if (Node.isArrayLiteralExpression(arg)) {
         return this._region(
@@ -1204,9 +1906,14 @@ export class NestFile {
           );
           return [];
         }
-        this._keepNode(d);
-        return this._region(this._decoratorFlag(d), [d.getText()]);
+        return this._useDecorator(d) ?? this._keepDecorator(d);
     }
+  }
+
+  /** A decorator of NestJS left where it is, in its region. */
+  private _keepDecorator(d: Decorator): string[] {
+    this._keepNode(d);
+    return this._region(this._decoratorFlag(d), [d.getText()]);
   }
 
   /** The item of a decorator of NestJS the converter leaves where it is. */
@@ -1216,6 +1923,19 @@ export class NestFile {
     const fix = PIPELINE_DECORATORS[nest?.name ?? ''];
     if (fix !== undefined) {
       return { kind: 'manual', reason: fix.reason, fields: { problem: text, fix: fix.fix } };
+    }
+    if (nest?.module === NEST.graphql) {
+      return {
+        kind: 'manual',
+        reason: 'graphql',
+        fields: {
+          problem: `${text} of @nestjs/graphql`,
+          fix:
+            nest.name === 'ResolveReference'
+              ? "@GraphqlReference('<key fields>') of @leyyo/graphql-federation, its @Input a DTO of the key fields"
+              : 'the decorators of @leyyo/graphql (@GraphqlResolver, @GraphqlQuery, @GraphqlField, ...); leyyo/graphql-mono',
+        },
+      };
     }
     if (nest?.module === NEST.swagger) {
       return {
@@ -1246,7 +1966,7 @@ export class NestFile {
     | {
         decorators: string[];
         params: string[];
-        prologue: string | undefined;
+        prologue: string[];
         notes: string[];
         raws: Flag[];
       }
@@ -1255,8 +1975,17 @@ export class NestFile {
     const wholes: InputPart[] = [];
     const raws: Flag[] = [];
     const rawParams: string[] = [];
+    const contexts: { readonly local: string; readonly suffix: string }[] = [];
     for (const p of method.getParameters()) {
       const of = this._inputPart(p);
+      if ('context' in of) {
+        contexts.push(of.context);
+        const flag = this._requestUse(method, of.context.local, of.context.suffix);
+        if (flag !== undefined) {
+          raws.push(flag);
+        }
+        continue;
+      }
       if ('keep' in of) {
         for (const q of method.getParameters()) {
           this._keepNode(q);
@@ -1302,9 +2031,30 @@ export class NestFile {
       ),
     );
     const whole = wholes[0];
+    const taken = new Set(method.getParameters().map((p) => p.getName()));
+    const ctxName = taken.has('ctx') ? 'handlerContext' : 'ctx';
+    const ctxParams = contexts.length === 0 ? [] : [`${ctxName}: HandlerContext`];
+    const ctxLines = contexts.map(
+      (c) => `const ${c.local} = ${ctxName}.get(CALL_REQUEST)${c.suffix};`,
+    );
+    if (contexts.length > 0) {
+      this._need(LEYYO.core, 'HandlerContext', 'CALL_REQUEST');
+      this._done(
+        method.getStart(),
+        `route ${method.getName()}: ${contexts.map((c) => c.local).join(', ')} from the handler context`,
+        'route',
+      );
+    }
+    rawParams.unshift(...ctxParams);
     if (parts.length === 0) {
       if (whole === undefined) {
-        return { decorators: [], params: rawParams, prologue: undefined, notes, raws };
+        return {
+          decorators: [],
+          params: contexts.length === 0 ? rawParams : ['_input: unknown', ...rawParams],
+          prologue: ctxLines,
+          notes,
+          raws,
+        };
       }
       this._need(LEYYO.core, 'Input');
       this._done(
@@ -1315,7 +2065,7 @@ export class NestFile {
       return {
         decorators: [`@Input(${whole.type ?? ''})`],
         params: [`${whole.local}: ${whole.type ?? 'unknown'}`, ...rawParams],
-        prologue: undefined,
+        prologue: ctxLines,
         notes,
         raws,
       };
@@ -1345,9 +2095,45 @@ export class NestFile {
     return {
       decorators: [`@Input(${inputName})`],
       params: [`${local}: ${inputName}`, ...rawParams],
-      prologue: `const { ${names.join(', ')} } = ${local};`,
+      prologue: [`const { ${names.join(', ')} } = ${local};`, ...ctxLines],
       notes,
       raws,
+    };
+  }
+
+  /**
+   * Why a request read from the handler context does not do: the method reads more of it than
+   * the headers, the query and the address of the client (`req.user`, `req.body`).
+   */
+  private _requestUse(method: MethodDeclaration, local: string, suffix: string): Flag | undefined {
+    if (suffix !== '') {
+      return undefined;
+    }
+    const others = new Set<string>();
+    for (const id of method.getBody()?.getDescendantsOfKind(SyntaxKind.Identifier) ?? []) {
+      if (id.getText() !== local) {
+        continue;
+      }
+      const parent = id.getParent();
+      if (Node.isPropertyAccessExpression(parent) && parent.getExpression() === id) {
+        const name = parent.getName();
+        if (!['headers', 'query', 'ip'].includes(name)) {
+          others.add(name);
+        }
+      } else {
+        others.add('(the whole request)');
+      }
+    }
+    if (others.size === 0) {
+      return undefined;
+    }
+    return {
+      kind: 'manual',
+      reason: 'raw-request',
+      fields: {
+        problem: `${method.getName()} reads ${[...others].join(', ')} of the request; CALL_REQUEST has only the headers, the query and the ip`,
+        fix: 'the body and the parameters are fields of the input DTO; the caller comes from the call context (an enricher, callScope().find(...))',
+      },
     };
   }
 
@@ -1390,6 +2176,10 @@ export class NestFile {
         },
       };
     }
+    const fromContext = CONTEXT_PARAMS[nest.name];
+    if (fromContext !== undefined && d.getArguments().length === 0) {
+      return { context: { local: p.getName(), suffix: fromContext } };
+    }
     if (RAW_PARAMS.has(nest.name)) {
       const isResponse = nest.name === 'Res' || nest.name === 'Response';
       const isUpload = nest.name.startsWith('Uploaded');
@@ -1430,6 +2220,7 @@ export class NestFile {
     let pipeType: string | undefined;
     let isUuid = false;
     const dropped: string[] = [];
+    const fieldPipes: string[] = [];
     for (const pipe of pipes) {
       const pipeName = (Node.isNewExpression(pipe) ? pipe.getExpression() : pipe).getText();
       const known = this._nest(pipeName)?.name ?? pipeName;
@@ -1441,6 +2232,11 @@ export class NestFile {
         pipeType = PARAM_PIPES[known];
         isUuid ||= known === 'ParseUUIDPipe';
         dropped.push(known);
+      } else if (
+        key !== undefined &&
+        this._facts.pipeline.get(middlewareName(pipe) ?? '') === 'pipe'
+      ) {
+        fieldPipes.push(middlewareName(pipe) ?? '');
       } else {
         return {
           keep: {
@@ -1488,6 +2284,7 @@ export class NestFile {
         initializer: p.getInitializer()?.getText(),
         pipeType,
         pipes: dropped,
+        fieldPipes,
         isUuid,
         ...(source === 'Header' && key !== undefined ? { header: key } : {}),
       },
@@ -1524,6 +2321,7 @@ export class NestFile {
         decorators.push('@IsUuid()');
         this._need(LEYYO.validator, 'IsUuid');
       }
+      decorators.push(...part.fieldPipes.map((p) => `@${p}()`));
       const tsType =
         part.pipeType === undefined
           ? (part.type ?? 'string')
@@ -1550,14 +2348,20 @@ export class NestFile {
       return undefined;
     }
     const inner = /^(?:Promise|Observable)<(.+)>$/.exec(text)?.[1] ?? text;
-    return this._facts.dtos.has(inner) ? inner : undefined;
+    if (this._facts.dtos.has(inner)) {
+      return inner;
+    }
+    // A list of DTOs keeps its shape on the wire: an array of the DTO's type.
+    const item =
+      /^(\w+)\[\]$/.exec(inner)?.[1] ?? /^(?:readonly\s+)?Array<(\w+)>$/.exec(inner)?.[1];
+    return item !== undefined && this._facts.dtos.has(item) ? `'${this._fqn(item)}[]'` : undefined;
   }
 
   private _writeMethodHead(
     method: MethodDeclaration,
     decorators: readonly string[],
     params: readonly string[],
-    prologue: string | undefined,
+    prologue: readonly string[],
   ): void {
     const body = method.getBodyOrThrow();
     const indent = this._edits.indentOf(method.getStart());
@@ -1578,7 +2382,7 @@ export class NestFile {
         : this._edits.indentOf(firstStatement.getStart());
     const text =
       [...decorators, signature].join(`\n${indent}`) +
-      (prologue === undefined ? '' : `\n${bodyIndent}${prologue}`);
+      prologue.map((l) => `\n${bodyIndent}${l}`).join('');
     this._edits.replace(method.getStart(), body.getStart() + 1, text);
   }
 
@@ -1597,6 +2401,8 @@ export class NestFile {
     const kept: string[] = [];
     const notes: string[] = [];
     const wraps: Flag[] = [];
+    let graphql: ReturnType<typeof graphqlArgsOf> | undefined;
+    let isHidden = false;
     for (const d of prop.getDecorators()) {
       const nest = this._nest(d.getName());
       if (nest === undefined) {
@@ -1604,10 +2410,52 @@ export class NestFile {
         continue;
       }
       const args = d.getArguments();
+      if (nest.module === NEST.graphql) {
+        const fed = this._federation(d);
+        if (nest.name === 'Field') {
+          graphql = graphqlArgsOf(args);
+          continue;
+        }
+        if (nest.name === 'HideField') {
+          isHidden = true;
+          continue;
+        }
+        if (fed !== undefined) {
+          rules.push(fed);
+          continue;
+        }
+      }
       const options = args.at(-1);
       const optionsObject =
         options !== undefined && Node.isObjectLiteralExpression(options) ? options : undefined;
-      if (optionsObject?.getProperty('each') !== undefined && !(nest.name in TYPE_DECORATORS)) {
+      const isEach = optionsObject?.getProperty('each') !== undefined;
+      if (optionsObject?.getProperty('message') !== undefined) {
+        wraps.push({
+          kind: 'review',
+          reason: 'validation-message',
+          fields: {
+            why: 'Leyyo has no message per field: the text of a rule is one per rule (and its variants) in the language files (src/assets/i18n); keep the text of the rule, or make an own rule for this case (leyyo g validator <Name> -m "<message>")',
+            was: d.getText(),
+          },
+        });
+      }
+      const eachRule = isEach ? VALIDATORS[nest.name] : undefined;
+      if (eachRule !== undefined || (isEach && nest.name === 'Length')) {
+        // A rule of each item: the `.items` form of the same rule.
+        const args2 = args.filter((a) => a !== optionsObject).map((a) => a.getText());
+        if (eachRule !== undefined) {
+          rules.push(`@${eachRule.name}.items(${eachRule.keepsArgs ? args2.join(', ') : ''})`);
+          this._need(eachRule.module, eachRule.name);
+        } else {
+          rules.push(`@MinLength.items(${args2[0] ?? '0'})`);
+          if (args2[1] !== undefined) {
+            rules.push(`@MaxLength.items(${args2[1]})`);
+          }
+          this._need(LEYYO.validator, 'MinLength', 'MaxLength');
+        }
+        continue;
+      }
+      if (isEach && !(nest.name in TYPE_DECORATORS)) {
         this._keepNode(d);
         kept.push(
           ...this._region(
@@ -1623,16 +2471,6 @@ export class NestFile {
           ),
         );
         continue;
-      }
-      if (optionsObject?.getProperty('message') !== undefined) {
-        wraps.push({
-          kind: 'review',
-          reason: 'validation-message',
-          fields: {
-            why: 'the message of the rule goes to the language file of the rule (src/assets/i18n), not to the decorator',
-            was: d.getText(),
-          },
-        });
       }
       if (nest.name in TYPE_DECORATORS) {
         hint ??= TYPE_DECORATORS[nest.name];
@@ -1717,6 +2555,23 @@ export class NestFile {
       );
     }
     let type = this._typeOf(typeText ?? '') ?? hint;
+    const docs: string[] = [];
+    let graphqlInit: string | undefined;
+    if (graphql !== undefined) {
+      const nullable = graphql.options.get('nullable');
+      isOptional ||= nullable === 'true' || nullable === "'itemsAndList'";
+      const inner =
+        nullable === "'itemsAndList'" ? "'items'" : nullable === 'true' ? undefined : nullable;
+      type =
+        graphql.thunk === undefined
+          ? type
+          : graphqlTypeOf(graphql.thunk, inner, (n) => this._graphqlNamed(n))?.leyyo;
+      const description = graphql.options.get('description');
+      if (description !== undefined && /^(['"]).*\1$/.test(description)) {
+        docs.push(`/** ${description.slice(1, -1)} */`);
+      }
+      graphqlInit = graphql.options.get('defaultValue');
+    }
     if (type === 'number' && isInt) {
       type = 'leyyo.core.Integer';
     } else if (type === 'number[]' && isInt) {
@@ -1725,7 +2580,7 @@ export class NestFile {
     if (typeText !== undefined && /\|\s*undefined/.test(typeText)) {
       isOptional = true;
     }
-    if (type === undefined) {
+    if (type === undefined && !isHidden) {
       wraps.push({
         kind: 'unknown',
         reason: 'unknown-type',
@@ -1734,8 +2589,12 @@ export class NestFile {
         },
       });
     }
+    if (isHidden) {
+      type = undefined;
+    }
     const decorators = [
       ...notes,
+      ...docs,
       ...(type === undefined ? [] : [`@Field('${type}${isOptional ? ' | undefined' : ''}')`]),
       ...rules,
       ...kept,
@@ -1748,7 +2607,7 @@ export class NestFile {
       .filter((m) => !Node.isDecorator(m))
       .map((m) => `${m.getText()} `)
       .join('');
-    const init = prop.getInitializer()?.getText();
+    const init = prop.getInitializer()?.getText() ?? graphqlInit;
     const mark = isOptional ? '?' : init === undefined ? '!' : '';
     const indent = this._edits.indentOf(prop.getStart());
     const declaration = `${modifiers}${name}${mark}${typeText === undefined ? '' : `: ${typeText}`}${init === undefined ? '' : ` = ${init}`};`;
@@ -1814,6 +2673,27 @@ export class NestFile {
       }
       const name = this._nest(first.getText())?.name ?? '';
       const fix = PIPELINE_DECORATORS[name];
+      const section =
+        name === 'registerAs'
+          ? [...this._facts.config.classes.values()].find((c) => c.from === this._rel)
+          : undefined;
+      if (name === 'registerEnumType' || name === 'createUnionType') {
+        if (this._graphqlStatement(s, name)) {
+          continue;
+        }
+      }
+      if (section !== undefined) {
+        this._wrap(s.getStart(), s.getEnd(), {
+          kind: 'manual',
+          reason: 'config-service',
+          fields: {
+            problem: `${shortText(s.getText())}: its keys are ${section.name} in ${section.file} now`,
+            fix: `delete it once nothing imports it; read the keys with @InjectConfig(${section.name})`,
+          },
+        });
+        this._keepNode(s);
+        continue;
+      }
       this._wrap(
         s.getStart(),
         s.getEnd(),
@@ -1842,6 +2722,472 @@ export class NestFile {
     }
   }
 
+  // ----- GraphQL (@nestjs/graphql, todo [23]) -----
+
+  /** The Leyyo type of a name of the project in a type thunk: a DTO, an enum or a union. */
+  private _graphqlNamed(name: string): GraphqlType | undefined {
+    const members = this._facts.unions.get(name);
+    if (members !== undefined) {
+      return { leyyo: members.map((m) => this._fqn(m)).join(' | '), ts: members.join(' | ') };
+    }
+    return this._facts.dtos.has(name) || this._facts.enums.has(name)
+      ? { leyyo: this._fqn(name), ts: name }
+      : undefined;
+  }
+
+  /** The decorator of `@Directive('@key(fields: "id")')`, when it is a federation directive. */
+  private _federation(d: Decorator): string | undefined {
+    if (this._nest(d.getName())?.name !== 'Directive') {
+      return undefined;
+    }
+    const [arg] = d.getArguments();
+    const text =
+      arg !== undefined && Node.isStringLiteral(arg)
+        ? federationOf(arg.getLiteralText())
+        : undefined;
+    const name = text === undefined ? undefined : /^@(\w+)/.exec(text)?.[1];
+    if (name !== undefined) {
+      this._need(LEYYO.federation, name);
+      this._done(d.getStart(), `${shortText(d.getText())} → ${text ?? ''}`, 'decorator');
+    }
+    return text;
+  }
+
+  /**
+   * An `@ObjectType`, `@InputType`, `@ArgsType` or `@InterfaceType` class: a DTO with its
+   * `@GraphqlName` (and `@GraphqlInterface`), its `@Field`s typed from the type thunks, the
+   * federation directives as decorators; options the converter cannot map are a `review` region.
+   */
+  private _graphqlType(cls: ClassDeclaration): void {
+    const name = cls.getName() ?? 'default';
+    const header = this._header(cls);
+    let graphqlName = name;
+    let isInterface = false;
+    let isArgs = false;
+    let description: string | undefined;
+    const others: string[] = [];
+    const odd: string[] = [];
+    for (const d of cls.getDecorators()) {
+      const nest = this._nest(d.getName());
+      if (nest === undefined) {
+        others.push(d.getText());
+        continue;
+      }
+      if (nest.module === NEST.graphql && GRAPHQL_TYPES.has(nest.name)) {
+        const args = graphqlArgsOf(d.getArguments());
+        graphqlName = args.name ?? name;
+        isInterface = nest.name === 'InterfaceType';
+        isArgs = nest.name === 'ArgsType';
+        const text = args.options.get('description');
+        description =
+          text !== undefined && /^(['"]).*\1$/.test(text) ? text.slice(1, -1) : undefined;
+        odd.push(...[...args.options.keys()].filter((k) => !['name', 'description'].includes(k)));
+        if (args.isOdd) {
+          odd.push('an argument');
+        }
+        continue;
+      }
+      const fed = this._federation(d);
+      if (fed !== undefined) {
+        others.push(fed);
+        continue;
+      }
+      this._keepNode(d);
+      others.push(...this._region(this._decoratorFlag(d), [d.getText()]));
+    }
+    this._need(LEYYO.core, 'Fqn');
+    if (!isArgs) {
+      this._need(LEYYO.graphql, 'GraphqlName');
+    }
+    if (isInterface) {
+      this._need(LEYYO.graphql, 'GraphqlInterface');
+    }
+    header.decorators = [
+      ...(description === undefined || cls.getJsDocs().length > 0 ? [] : [`/** ${description} */`]),
+      ...(isInterface ? ['@GraphqlInterface()'] : []),
+      ...(isArgs ? [] : [`@GraphqlName('${graphqlName}')`]),
+      `@Fqn('${this._fqn(name)}')`,
+      ...others,
+    ];
+    if (odd.length > 0) {
+      header.decorators = this._region(
+        {
+          kind: 'review',
+          reason: 'graphql-schema',
+          fields: {
+            why: `${odd.join(', ')} of the type have no option in Leyyo: an interface is a base class (extends), a resolveType is told by the class or __typename; check the schema test`,
+            was: shortText(
+              cls
+                .getDecorators()
+                .map((d) => d.getText())
+                .join(' '),
+            ),
+          },
+        },
+        header.decorators,
+      );
+    }
+    this._writeHeader(cls, header);
+    this._done(cls.getStart(), `GraphQL type ${graphqlName} → DTO ${name}`, 'class');
+    for (const prop of cls.getProperties()) {
+      this._field(prop);
+    }
+  }
+
+  /** `@Resolver(() => Order)` / `@Resolver(Order)` / `@Resolver()` as `@GraphqlResolver(...)`. */
+  private _resolverDecorator(d: Decorator): string {
+    this._need(LEYYO.graphql, 'GraphqlResolver');
+    const [arg] = d.getArguments();
+    let type: string | undefined;
+    if (arg !== undefined && Node.isArrowFunction(arg) && !Node.isBlock(arg.getBody())) {
+      type = arg.getBody().getText();
+    } else if (arg !== undefined && Node.isIdentifier(arg)) {
+      type = arg.getText();
+    } else if (
+      arg !== undefined &&
+      Node.isStringLiteral(arg) &&
+      this._facts.dtos.has(arg.getLiteralText())
+    ) {
+      type = arg.getLiteralText();
+    }
+    this._done(d.getStart(), `${shortText(d.getText())} → @GraphqlResolver`, 'decorator');
+    return `@GraphqlResolver(${type ?? ''})`;
+  }
+
+  /** A resolver: `@GraphqlResolver` with an FQN, its injections and its operations. */
+  private _graphqlResolver(cls: ClassDeclaration): void {
+    const header = this._header(cls);
+    if (!cls.getDecorators().some((d) => d.getName() === 'Fqn')) {
+      header.decorators.push(`@Fqn('${this._fqn(cls.getName() ?? 'default')}')`);
+      this._need(LEYYO.core, 'Fqn');
+    }
+    this._classDecorators(cls, header);
+    this._dropLifecycleFaces(header);
+    this._writeHeader(cls, header);
+    this._members(cls, false);
+  }
+
+  /**
+   * A `@Query`, `@Mutation` or `@ResolveField` method: the operation of `@leyyo/graphql` with its
+   * `@Output`, its `@Args` as one input DTO (written before the resolver), its `@Parent` from the
+   * handler context; a subscription or a parameter of another kind stays in a `manual` region.
+   */
+  private _graphqlMethod(
+    cls: ClassDeclaration,
+    method: MethodDeclaration,
+    operation: Decorator,
+  ): void {
+    const op = this._nest(operation.getName())?.name ?? '';
+    const name = method.getName();
+    const keep = (problem: string, fix: string): void => {
+      this._keepNode(method);
+      this._wrap(method.getStart(), method.getEnd(), {
+        kind: 'manual',
+        reason: 'graphql',
+        fields: { problem: `${name}: ${problem}`, fix },
+      });
+    };
+    if (op === 'Subscription') {
+      keep(
+        `${shortText(operation.getText())}: a subscription answers an AsyncIterator of a PubSub of NestJS`,
+        'an async * method with @GraphqlSubscription() and @Output of one event, served over @leyyo/graphql-ws; publish through a pub/sub of leyyo/pubsub-mono',
+      );
+      return;
+    }
+    const args = graphqlArgsOf(operation.getArguments());
+    const out: string[] = [];
+    const description = args.options.get('description');
+    if (
+      description !== undefined &&
+      /^(['"]).*\1$/.test(description) &&
+      method.getJsDocs().length === 0
+    ) {
+      out.push(`/** ${description.slice(1, -1)} */`);
+    }
+    const decorator = GRAPHQL_OPERATIONS[op] ?? 'GraphqlQuery';
+    this._need(LEYYO.graphql, decorator);
+    out.push(
+      `@${decorator}(${args.name !== undefined && args.name !== name ? `'${args.name}'` : ''})`,
+    );
+    for (const d of method.getDecorators()) {
+      if (d === operation) {
+        continue;
+      }
+      out.push(this._federation(d) ?? '');
+      if (out.at(-1) === '') {
+        out.pop();
+        out.push(...this._methodDecorator(d));
+      }
+    }
+    // The output: the type thunk, else the return type.
+    const ret = method.getReturnTypeNode()?.getText() ?? '';
+    const inner = /^(?:Promise|Observable)<(.+)>$/.exec(ret)?.[1] ?? ret;
+    const output =
+      args.thunk === undefined
+        ? (this._typeOf(inner) ?? this._graphqlNamed(inner)?.leyyo)
+        : graphqlTypeOf(args.thunk, args.options.get('nullable'), (n) => this._graphqlNamed(n))
+            ?.leyyo;
+    if (output === undefined) {
+      keep(
+        `${shortText(operation.getText())}: its type ${args.thunk ?? inner} has no Leyyo type the converter knows`,
+        "@Output('<type>') of @leyyo/core with the type of the field",
+      );
+      return;
+    }
+    // The parameters: @Args, @Parent.
+    const parts: {
+      key: string;
+      local: string;
+      type: GraphqlType;
+      init: string | undefined;
+      isOptional: boolean;
+    }[] = [];
+    let whole: { local: string; type: string } | undefined;
+    let parent: { local: string; type: string } | undefined;
+    for (const p of method.getParameters()) {
+      const [d, ...more] = p.getDecorators();
+      const nest = d === undefined ? undefined : this._nest(d.getName());
+      const tsType = p.getTypeNode()?.getText() ?? 'unknown';
+      if (d === undefined || more.length > 0 || nest?.module !== NEST.graphql) {
+        keep(
+          `the parameter ${shortText(p.getText())} is no @Args or @Parent`,
+          'the arguments are fields of the input DTO; the caller and the request come from the handler context (the second argument)',
+        );
+        return;
+      }
+      if (nest.name === 'Parent' || nest.name === 'Root') {
+        parent = { local: p.getName(), type: tsType };
+        continue;
+      }
+      if (nest.name !== 'Args') {
+        keep(
+          `${shortText(d.getText())} of @nestjs/graphql`,
+          'the handler context (the second argument): the request with CALL_REQUEST, the caller from the call context',
+        );
+        return;
+      }
+      const a = graphqlArgsOf(d.getArguments());
+      if (a.name === undefined) {
+        if (whole !== undefined || !/^\w+$/.test(tsType)) {
+          keep(
+            `${shortText(p.getText())}: several whole arguments`,
+            'one @ArgsType class per operation',
+          );
+          return;
+        }
+        whole = { local: p.getName(), type: tsType };
+        continue;
+      }
+      const nullable = a.options.get('nullable');
+      const type =
+        a.thunk === undefined
+          ? (() => {
+              const t = this._typeOf(tsType);
+              return t === undefined ? undefined : { leyyo: t, ts: tsType };
+            })()
+          : graphqlTypeOf(a.thunk, nullable === 'true' ? undefined : nullable, (n) =>
+              this._graphqlNamed(n),
+            );
+      if (type === undefined || !IDENTIFIER.test(a.name)) {
+        keep(
+          `${shortText(p.getText())}: an argument of a type the converter does not know`,
+          "a field of the input DTO with its @Field('<type>')",
+        );
+        return;
+      }
+      parts.push({
+        key: a.name,
+        local: p.getName(),
+        type,
+        init: a.options.get('defaultValue'),
+        isOptional: nullable === 'true' || p.hasQuestionToken() || a.options.has('defaultValue'),
+      });
+    }
+    const params: string[] = [];
+    const prologue: string[] = [];
+    if (parts.length > 0) {
+      const owner = (cls.getName() ?? '').replace(/Resolver$/, '');
+      const input = `${owner}${pascal(name)}Args`;
+      const start = cls.getStart(true);
+      const indent = this._edits.indentOf(start);
+      const lines = [
+        this._noteLine({
+          kind: 'new',
+          reason: 'input-dto',
+          fields: { derived: `the arguments of ${cls.getName() ?? ''}.${name}` },
+        }),
+        `@Fqn('${this._fqn(input)}')`,
+        `class ${input}${whole === undefined ? '' : ` extends ${whole.type}`} {`,
+        ...parts.map(
+          (p) =>
+            `  @Field('${p.type.leyyo}${p.isOptional && !p.type.leyyo.endsWith('| undefined') ? ' | undefined' : ''}') ${p.key}${
+              p.init !== undefined
+                ? `: ${p.type.ts} = ${p.init}`
+                : `${p.isOptional ? '?' : '!'}: ${p.type.ts}`
+            };`,
+        ),
+        '}',
+        '',
+        '',
+      ];
+      this._need(LEYYO.core, 'Fqn', 'Field');
+      this._edits.insert(
+        this._edits.lineStartOf(start),
+        lines.map((l) => (l === '' ? l : `${indent}${l}`)).join('\n'),
+      );
+      const taken = new Set([
+        ...parts.map((p) => p.local),
+        ...(whole === undefined ? [] : [whole.local]),
+      ]);
+      const local = ['input', 'args', 'callInput'].find((n) => !taken.has(n)) ?? 'callInput';
+      out.push(`@Input(${input})`);
+      params.push(`${local}: ${input}`);
+      const names = parts.map((p) => (p.key === p.local ? p.key : `${p.key}: ${p.local}`));
+      prologue.push(
+        `const { ${[...names, ...(whole === undefined ? [] : [`...${whole.local}`])].join(', ')} } = ${local};`,
+      );
+    } else if (whole !== undefined) {
+      out.push(`@Input(${whole.type})`);
+      params.push(`${whole.local}: ${whole.type}`);
+    }
+    if (parts.length > 0 || whole !== undefined) {
+      this._need(LEYYO.core, 'Input');
+    }
+    out.push(`@Output('${output}')`);
+    this._need(LEYYO.core, 'Output');
+    if (parent !== undefined) {
+      if (params.length === 0) {
+        params.push('_input: unknown');
+      }
+      params.push('ctx: HandlerContext');
+      prologue.push(`const ${parent.local} = graphqlEngine.parentOf(ctx) as ${parent.type};`);
+      this._need(LEYYO.core, 'HandlerContext');
+      this._need(LEYYO.graphql, 'graphqlEngine');
+    }
+    this._writeMethodHead(method, out, params, prologue);
+    this._done(method.getStart(), `${shortText(operation.getText())} → @${decorator}`, 'route');
+  }
+
+  /**
+   * `registerEnumType(Status, { name })` → `defineEnum(Status, fqn)`, with a `contract` region when
+   * the GraphQL names of its values change (NestJS publishes the keys, Leyyo the values);
+   * `createUnionType({ name, types })` → a type of its members and `graphqlUnions.name(...)`.
+   * Whether the statement converted.
+   */
+  private _graphqlStatement(s: Node, name: string): boolean {
+    const call = s
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .find((c) => c.getExpression().getText() === name);
+    const [first, second] = call?.getArguments() ?? [];
+    if (call === undefined || first === undefined) {
+      return false;
+    }
+    const indent = this._edits.indentOf(s.getStart());
+    if (name === 'registerEnumType') {
+      const enumName = first.getText();
+      const decl = this._sf
+        .getProject()
+        .getSourceFiles()
+        .map((f) => f.getEnum(enumName))
+        .find((e) => e !== undefined);
+      if (decl === undefined) {
+        return false;
+      }
+      const changed: string[] = [];
+      for (const m of decl.getMembers()) {
+        const value = m.getInitializer();
+        const graphqlName =
+          value !== undefined && Node.isStringLiteral(value)
+            ? graphqlEnumName(value.getLiteralText())
+            : undefined;
+        if (graphqlName !== m.getName()) {
+          changed.push(
+            `${m.getName()} → ${graphqlName ?? `(${value?.getText() ?? 'no value'}: no name)`}`,
+          );
+        }
+      }
+      this._definedEnums.add(enumName);
+      this._need(LEYYO.core, 'defineEnum');
+      const line = `defineEnum(${enumName}, '${this._fqn(enumName)}');`;
+      const named =
+        second !== undefined && Node.isObjectLiteralExpression(second)
+          ? second.getProperty('name')
+          : undefined;
+      const odd =
+        named !== undefined &&
+        Node.isPropertyAssignment(named) &&
+        named.getInitializer()?.getText().slice(1, -1) !== enumName;
+      const lines =
+        changed.length === 0 && !odd
+          ? [line]
+          : this._region(
+              {
+                kind: 'contract',
+                reason: 'graphql-schema',
+                fields: {
+                  clients: `${odd ? `the enum is published as ${enumName}; ` : ''}${changed.length === 0 ? '' : `the GraphQL names of ${enumName} change, NestJS published its keys, Leyyo its values: ${changed.join(', ')}`}`,
+                  was: shortText(s.getText()),
+                },
+              },
+              [line],
+            );
+      this._edits.replace(s.getStart(), s.getEnd(), lines.join(`\n${indent}`));
+      this._done(s.getStart(), `registerEnumType(${enumName}) → defineEnum`, 'statement');
+      return true;
+    }
+    // createUnionType
+    const decl = call.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
+    const members = decl === undefined ? undefined : this._facts.unions.get(decl.getName());
+    if (decl === undefined || members === undefined || !Node.isObjectLiteralExpression(first)) {
+      return false;
+    }
+    const unionName = decl.getName();
+    const isExported = s.getText().startsWith('export ');
+    this._need(LEYYO.graphql, 'graphqlUnions');
+    const lines = [
+      `${isExported ? 'export ' : ''}type ${unionName} = ${members.join(' | ')};`,
+      `graphqlUnions.name('${unionName}', [${members.join(', ')}]);`,
+    ];
+    const hasResolve = first.getProperty('resolveType') !== undefined;
+    const text = hasResolve
+      ? this._region(
+          {
+            kind: 'review',
+            reason: 'graphql-schema',
+            fields: {
+              why: 'Leyyo tells the members of a union apart by their class (a resolver answers instances) or by __typename (variants.define); resolveType is gone',
+              was: shortText(s.getText()),
+            },
+          },
+          lines,
+        )
+      : lines;
+    this._edits.replace(s.getStart(), s.getEnd(), text.join(`\n${indent}`));
+    this._done(s.getStart(), `createUnionType(${unionName}) → graphqlUnions.name`, 'statement');
+    return true;
+  }
+
+  // ----- tokens -----
+
+  /** The constants used as keys of providers, declared again as typed tokens. */
+  private _tokenDeclarations(): void {
+    for (const v of this._sf.getVariableDeclarations()) {
+      const fact = this._facts.idTokens.get(v.getName());
+      const init = v.getInitializer();
+      if (
+        fact === undefined ||
+        init === undefined ||
+        init.getText().startsWith('token<') ||
+        this._inRegion(v.getStart())
+      ) {
+        continue;
+      }
+      this._edits.replace(init.getStart(), init.getEnd(), `token<${fact.type}>('${fact.fqn}')`);
+      this._need(LEYYO.core, 'token');
+      this._done(v.getStart(), `${shortText(v.getText())} → a typed token`, 'token');
+    }
+  }
+
   // ----- enums -----
 
   /** Registers the enums of the file that `@IsEnum` names with `defineEnum` (a `new` note). */
@@ -1850,6 +3196,7 @@ export class NestFile {
     for (const e of this._sf.getEnums()) {
       const name = e.getName();
       if (
+        this._definedEnums.has(name) ||
         !this._facts.usedEnums.has(name) ||
         text.includes(`defineEnum(${name}`) ||
         this._inRegion(e.getStart())
@@ -2004,6 +3351,74 @@ export class NestFile {
     }
   }
 
+  /**
+   * `app.useGlobalPipes(new ValidationPipe({ ... }))`: Leyyo casts and validates every input and
+   * drops the fields a DTO does not declare, so `whitelist` and `transform` are redundant;
+   * `forbidNonWhitelisted` becomes `INPUT_EXTRA=reject`, written as code in a `review` region (to
+   * move to the environment); other options are a `review` note.
+   */
+  private _validationPipe(text: string, arg: string): string[] {
+    const options = /^new\s+ValidationPipe\(\s*(\{[\s\S]*\})?\s*\)$/.exec(arg)?.[1];
+    const pairs = (options ?? '')
+      .replace(/^\{|\}$/g, '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter((p) => p !== '')
+      .map((p) => /^(\w+)\s*:\s*(true|false)$/.exec(p));
+    const known = new Set(['whitelist', 'transform', 'forbidNonWhitelisted']);
+    const isPlain =
+      pairs.every((p) => p !== null && known.has(p[1] ?? '')) &&
+      !pairs.some((p) => p?.[1] === 'whitelist' && p[2] === 'false');
+    if (!isPlain) {
+      return [
+        this._noteLine({
+          kind: 'review',
+          reason: 'validation-options',
+          fields: {
+            why: 'every @Input is cast and validated by its @Field and rules, and the fields a DTO does not declare are dropped (INPUT_EXTRA=strip; reject or allow per DTO with @Dto({ extra })); the other options of the pipe have no switch',
+            was: text,
+          },
+        }),
+      ];
+    }
+    const isReject = pairs.some((p) => p?.[1] === 'forbidNonWhitelisted' && p[2] === 'true');
+    if (!isReject) {
+      return [
+        this._noteLine({
+          kind: 'redundant',
+          reason: 'validation-pipe',
+          fields: {
+            was: text,
+            why: 'every @Input is cast and validated by its @Field and rules; the fields a DTO does not declare are dropped',
+          },
+        }),
+      ];
+    }
+    return this._region(
+      {
+        kind: 'review',
+        reason: 'validation-options',
+        fields: {
+          why: 'forbidNonWhitelisted is INPUT_EXTRA=reject of InputConfig (an input with a field its DTO does not declare fails); set it in the environment of every deploy and remove this line, or keep it here',
+          was: text,
+        },
+      },
+      ["process.env['INPUT_EXTRA'] ??= 'reject';"],
+    );
+  }
+
+  /**
+   * The classes of `app.useGlobalGuards(new A(), new B())` when every one became Leyyo middleware
+   * of the kind; `undefined` otherwise.
+   */
+  private _globalMiddleware(args: string, kind: PipelineKind): string[] | undefined {
+    const names = args.split(',').map((a) => /^new\s+(\w+)\(\s*\)$/.exec(a.trim())?.[1]);
+    return names.length > 0 &&
+      names.every((n) => n !== undefined && this._facts.pipeline.get(n) === kind)
+      ? (names as string[])
+      : undefined;
+  }
+
   /** Writes the entry point (`main.ts`) of the application anew: the side effects and the start. */
   private _entry(): string {
     const create = this._sf
@@ -2032,9 +3447,62 @@ export class NestFile {
     const keep = (flag: Flag, text: string): void => {
       body.push(...this._region(flag, [text]));
     };
+    const loggers = new Set<string>();
+    let isRootLogger = false;
+    const coreNames = new Set<string>(['lifecycle']);
     for (const s of statements) {
       const text = s.getText();
       if (create !== undefined && s.getDescendants().includes(create)) {
+        continue;
+      }
+      const made = /^(?:const|let)\s+(\w+)\s*=\s*new\s+(\w+)\([^)]*\);?$/.exec(text);
+      if (made?.[1] !== undefined && this._nest(made[2] ?? '')?.name === 'Logger') {
+        loggers.add(made[1]);
+        isRootLogger = true;
+        body.push(`const ${made[1]} = rootLogger.named('${this._fqn('Main')}');`);
+        this._done(s.getStart(), `${shortText(text)} → logger.named`, 'logger');
+        continue;
+      }
+      const logCall = /^(\w+)\.(\w+)\(([\s\S]*)\);?$/.exec(text);
+      const owner = logCall?.[1] ?? '';
+      if (logCall !== null && (loggers.has(owner) || this._nest(owner)?.name === 'Logger')) {
+        const method = LOG_METHODS[logCall[2] ?? ''];
+        const target = loggers.has(owner) ? owner : 'rootLogger';
+        isRootLogger ||= target === 'rootLogger';
+        if (method === undefined) {
+          keep(
+            {
+              kind: 'manual',
+              reason: 'nest-logger',
+              fields: {
+                problem: `${shortText(text)}: a method of the Logger of NestJS`,
+                fix: 'logger.named(fqn) of @leyyo/core: trace, debug, info, warn, error, fatal',
+              },
+            },
+            text,
+          );
+          this._keepNode(s);
+          continue;
+        }
+        const line = `${target}.${method}(${logCall[3] ?? ''});`;
+        this._done(s.getStart(), `${shortText(text)} → ${target}.${method}`, 'logger');
+        if (/^\s*(['"])[^'"]*\1\s*$/.test(logCall[3] ?? '')) {
+          body.push(line);
+        } else {
+          body.push(
+            ...this._region(
+              {
+                kind: 'review',
+                reason: 'log-message',
+                fields: {
+                  why: "a Leyyo log message is a fixed sentence, the variable parts go in the fields (log.info('listening', { port })); NestJS took a context there",
+                  was: shortText(text),
+                },
+              },
+              [line],
+            ),
+          );
+        }
         continue;
       }
       const call = new RegExp(`^(?:await\\s+)?${app}\\.(\\w+)\\(([\\s\\S]*)\\);?$`).exec(text);
@@ -2050,28 +3518,7 @@ export class NestFile {
         cors = "{ origins: '*' }";
         this._done(s.getStart(), `${shortText(text)} → cors: { origins: '*' }`, 'statement');
       } else if (method === 'useGlobalPipes' && /^new\s+ValidationPipe\(/.test(arg)) {
-        const isPlain = /^new\s+ValidationPipe\(\s*\)$/.test(arg);
-        body.push(
-          this._noteLine(
-            isPlain
-              ? {
-                  kind: 'redundant',
-                  reason: 'validation-pipe',
-                  fields: {
-                    was: text,
-                    why: 'every @Input is cast and validated by its @Field and rules',
-                  },
-                }
-              : {
-                  kind: 'review',
-                  reason: 'validation-options',
-                  fields: {
-                    why: 'every @Input is cast and validated by its @Field and rules; the options of the pipe (whitelist, forbidNonWhitelisted, transform) have no switch: check how unknown fields are treated (@Dto({ extra }))',
-                    was: text,
-                  },
-                },
-          ),
-        );
+        body.push(...this._validationPipe(text, arg));
       } else if (
         method === 'useGlobalInterceptors' &&
         /^new\s+ClassSerializerInterceptor\(/.test(arg)
@@ -2098,6 +3545,19 @@ export class NestFile {
                 },
           ),
         );
+      } else if (
+        (method === 'useGlobalGuards' || method === 'useGlobalInterceptors') &&
+        this._globalMiddleware(arg, method === 'useGlobalGuards' ? 'check' : 'interceptor') !==
+          undefined
+      ) {
+        const names =
+          this._globalMiddleware(arg, method === 'useGlobalGuards' ? 'check' : 'interceptor') ?? [];
+        for (const n of names) {
+          body.push(`pipeline.use(registry.get(${n}));`);
+        }
+        coreNames.add('pipeline');
+        coreNames.add('registry');
+        this._done(s.getStart(), `${shortText(text)} → pipeline.use`, 'statement');
       } else if (method === 'enableShutdownHooks') {
         body.push(
           this._noteLine({
@@ -2144,10 +3604,31 @@ export class NestFile {
       .getImportDeclarations()
       .filter((d) => d !== moduleImport && !isNestModule(d.getModuleSpecifierValue()))
       .map((d) => d.getText());
-    const blocks = this._facts.moduleBlocks.flatMap((b) => [
-      ...b.notes,
-      ...b.targets.map((t) => `import '${this._specOf(t)}';`),
-    ]);
+    const blocks = [
+      ...new Set(
+        this._facts.moduleBlocks.flatMap((b) => [
+          ...b.notes,
+          ...b.targets.map((t) => `import '${this._specOf(t)}';`),
+        ]),
+      ),
+    ];
+    const named = new Map<string, Set<string>>();
+    for (const i of this._facts.moduleBlocks.flatMap((b) => b.imports)) {
+      const set = named.get(i.target) ?? new Set<string>();
+      i.names.forEach((n) => set.add(n));
+      named.set(i.target, set);
+    }
+    for (const [target, names] of named) {
+      blocks.push(
+        `import { ${[...names].sort((a, b) => a.localeCompare(b)).join(', ')} } from '${this._specOf(target)}';`,
+      );
+    }
+    const moduleStatements = this._facts.moduleBlocks.flatMap((b) => b.statements);
+    for (const n of ['container', 'pipeline', 'registry']) {
+      if (moduleStatements.some((s) => new RegExp(`\\b${n}\\.`).test(s))) {
+        coreNames.add(n);
+      }
+    }
     const options = [
       `port: ${port}`,
       ...(contextPath === undefined ? [] : [`contextPath: '${contextPath}'`]),
@@ -2160,9 +3641,10 @@ export class NestFile {
       ...(this._facts.moduleBlocks.length === 0 && moduleImport !== undefined
         ? [`import '${moduleImport.getModuleSpecifierValue()}';`]
         : blocks),
-      "import { lifecycle } from '@leyyo/core';",
+      `import { ${[...coreNames, ...(isRootLogger ? ['logger as rootLogger'] : [])].sort((a, b) => a.localeCompare(b)).join(', ')} } from '@leyyo/core';`,
       "import { NodeHttpProvider } from '@leyyo/server-node';",
       '',
+      ...moduleStatements,
       ...body,
       this._noteLine({
         kind: 'contract',
@@ -2188,6 +3670,9 @@ export class NestFile {
 
   /** The import specifier of an absolute file (without extension) from this file. */
   private _specOf(target: string): string {
+    if (!path.isAbsolute(target)) {
+      return target;
+    }
     let spec = path
       .relative(path.dirname(this._sf.getFilePath()), target)
       .split(path.sep)
@@ -2239,6 +3724,18 @@ export class NestFile {
         decl.remove();
         continue;
       }
+      if (FRAMEWORK_TYPES.has(spec)) {
+        // The types of rxjs and Express a converted pipeline class no longer uses.
+        for (const named of decl.getNamedImports()) {
+          if (!used.has(named.getAliasNode()?.getText() ?? named.getName())) {
+            named.remove();
+          }
+        }
+        if (decl.getNamedImports().length === 0 && decl.getDefaultImport() === undefined) {
+          decl.remove();
+        }
+        continue;
+      }
       if (isNestModule(spec)) {
         for (const named of decl.getNamedImports()) {
           const local = named.getAliasNode()?.getText() ?? named.getName();
@@ -2262,7 +3759,33 @@ export class NestFile {
         }
         continue;
       }
-      const named = decl.getNamedImports();
+      let named = decl.getNamedImports();
+      if (spec.startsWith('.') && named.length > 0) {
+        // A union of createUnionType that only a type thunk named.
+        for (const n of named) {
+          const local = n.getAliasNode()?.getText() ?? n.getName();
+          if (this._facts.unions.has(n.getName()) && !used.has(local)) {
+            n.remove();
+          }
+        }
+        named = decl.getNamedImports();
+        if (named.length === 0 && decl.getDefaultImport() === undefined) {
+          decl.remove();
+          continue;
+        }
+      }
+      const defaultName = decl.getDefaultImport()?.getText();
+      if (
+        defaultName !== undefined &&
+        spec.startsWith('.') &&
+        named.length === 0 &&
+        !used.has(defaultName) &&
+        this._facts.config.registered.has(defaultName)
+      ) {
+        // The registerAs result is a section now, imported by its class name.
+        decl.remove();
+        continue;
+      }
       if (
         this._isModuleFile &&
         this._facts.entry === undefined &&
@@ -2297,6 +3820,26 @@ export class NestFile {
         existing.addNamedImports(wanted.filter((n) => !have.has(n)));
       }
     }
+    for (const [file, names] of this._localNeeds) {
+      const wanted = [...names].filter((n) => used.has(n)).sort((a, b) => a.localeCompare(b));
+      if (wanted.length === 0 || file === this._sf.getFilePath()) {
+        continue;
+      }
+      let spec = path
+        .relative(path.dirname(this._sf.getFilePath()), file)
+        .split(path.sep)
+        .join('/');
+      if (!spec.startsWith('.')) {
+        spec = `./${spec}`;
+      }
+      const existing = this._sf.getImportDeclaration((d) => d.getModuleSpecifierValue() === spec);
+      if (existing === undefined) {
+        this._sf.addImportDeclaration({ moduleSpecifier: spec, namedImports: wanted });
+      } else {
+        const have = new Set(existing.getNamedImports().map((n) => n.getName()));
+        existing.addNamedImports(wanted.filter((n) => !have.has(n)));
+      }
+    }
     this._extensions();
     // Removed classes leave blank lines behind; at most one in a row, one newline at the end.
     let out = `${this._sf
@@ -2309,20 +3852,46 @@ export class NestFile {
       top.push(
         this._noteLine({
           kind: 'moved',
-          reason: 'exception-file',
+          reason: moved.reason ?? 'exception-file',
           fields: { from: moved.from, ...(moved.was === undefined ? {} : { was: moved.was }) },
         }),
       );
     }
     if (this._changes.length > 0) {
-      const item = this._item('replaced', undefined, {});
+      // A file an earlier run changed keeps one note: its id, its counts and the new ones.
+      const earlier = /^\/\/ leyyo-convert#(\d+):replaced > \d+ changes?: ([^\n]*)\n/m.exec(out);
       const units = new Map<string, number>();
+      let total = this._changes.length;
+      let item: DraftItem;
+      if (earlier === null) {
+        item = this._item('replaced', undefined, {});
+      } else {
+        out = out.replace(earlier[0], '');
+        item = {
+          id: Number(earlier[1]),
+          kind: 'replaced',
+          reason: undefined,
+          file: this._rel,
+          fields: {},
+        };
+        this.items.push(item);
+        for (const [, count, unit] of (earlier[2] ?? '').matchAll(/(\d+) (\w+)/g)) {
+          const word = unit ?? '';
+          // The units were written in the plural only for a count above one (`plural`).
+          const one =
+            Number(count) === 1
+              ? word
+              : word.endsWith('ses')
+                ? word.slice(0, -2)
+                : word.replace(/s$/, '');
+          units.set(one, (units.get(one) ?? 0) + Number(count));
+          total += Number(count);
+        }
+      }
       for (const c of this._changes) {
         units.set(c.unit, (units.get(c.unit) ?? 0) + 1);
       }
-      item.summary = `${String(this._changes.length)} ${plural('change', this._changes.length)}: ${[
-        ...units,
-      ]
+      item.summary = `${String(total)} ${plural('change', total)}: ${[...units]
         .sort(([, a], [, b]) => b - a)
         .map(([u, n]) => `${String(n)} ${plural(u, n)}`)
         .join(', ')}`;
@@ -2403,6 +3972,22 @@ export class NestFile {
     for (const n of names) {
       set.add(n);
     }
+  }
+
+  /** A name to import from a file of the project (relative to it). */
+  private _needLocal(rel: string, name: string): void {
+    const file = path.join(this._root(), rel);
+    let set = this._localNeeds.get(file);
+    if (set === undefined) {
+      set = new Set();
+      this._localNeeds.set(file, set);
+    }
+    set.add(name);
+  }
+
+  /** The project folder. */
+  private _root(): string {
+    return this._sf.getFilePath().slice(0, -this._rel.length);
   }
 
   private _rebind(module: string, name: string): void {

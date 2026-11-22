@@ -2,10 +2,14 @@
 const ITEMS = [
   // new
   'input-dto',
+  'token-file',
+  'config-class',
+  'graphql-schema',
   'enum-registration',
   // moved
   'module-file',
   'exception-file',
+  'types-file',
   // redundant
   'empty-module',
   'config-module',
@@ -71,6 +75,8 @@ const ITEMS = [
   'route-path',
   'serializer-options',
   'api-property-options',
+  'log-message',
+  'listener-topic',
   // contract
   'error-body',
   'empty-status',

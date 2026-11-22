@@ -8,32 +8,9 @@
 
 ## `leyyo convert nest` (user, 2026-11-08; named `convert` on 2026-11-20)
 
-- [3][mid] Convert what `leyyo convert nest` (`workspaces/base/src/convert/`) still leaves as
-  `manual` or `unknown` items (`// leyyo-convert#N` regions, `leyyo-convert.json`), and run it on
-  the NestJS projects that move to impala-rd: every fix done by hand there becomes a rule of the
-  converter (`nest-tables.ts`), the counts of `unknown` per reason feed its next version.
-  - String tokens (`@Inject('X')`, `{ provide: 'X', useValue }`): declare `token<T>(fqn)` and the
-    `container.provide` call.
-  - Guards, interceptors, pipes, middleware: write the check, interceptor or pipe stereotype
-    (`leyyo g middleware --kind check|interceptor`, `leyyo g pipe`) and put it where
-    `@UseGuards` / `@UseInterceptors` stood.
-  - `@MessagePattern`, `@EventPattern`: listeners of the broker hosts.
-  - `@nestjs/config`, `configService.get('X')`, `registerAs` files: `@Config` DTOs in
-    `src/config/` (the `forRoot` options of a module there too); the `.env` keys read by them.
-  - Dynamic modules (`forRoot` / `forRootAsync`) and factory providers: loaders, `container.provide`
-    at the app's attach (module files move to the entry point today only for their classes).
-  - class-validator options `each: true` (`.items(...)`) and `message` (the language files).
-  - The Logger of NestJS: `logger.named(fqn)` and its method names.
-  - `HttpException` subclasses by status; `@Output` of arrays and lists (`X[]`, `HttpList`);
-    routes with several paths; `@Req()` through the handler context.
-  - In a monorepo, move the DTOs shared with a front end to `{name}-types`.
-  - `"type": "module"` in package.json and the dependencies of the `packages` config item;
-    Prettier of the project over the written files.
-  - A `review` region instead of a one-line note when a redundant option (`ValidationPipe({
-whitelist })`) has new code to wrap; merge the `replaced` note of a file that a later run
-    changes again (it gets a second note today).
-  - Exception filters, Jest tests (`Test.createTestingModule`) stay by hand; the data layer
-    (TypeORM, Mongoose, Prisma) gets a guide instead.
+- [3][mid] Run `leyyo convert nest` (`workspaces/base/src/convert/`) on the NestJS projects that
+  move to impala-rd: every fix done by hand there becomes a rule of the converter (`nest-tables.ts`
+  and its helpers), the counts of `manual` and `unknown` per reason feed its next version.
 
 ## Type reflection (user, 2026-11-15)
 
@@ -115,13 +92,10 @@ run publish:<registry>`; `cluster.ts` now runs `npm install`, `npm run check`, a
 
 ## GraphQL migration and schema-first (user, 2026-11-18)
 
-- [23][mid] Convert `@nestjs/graphql` in `leyyo convert nest` ([3]): `@Resolver`, `@Query`,
-  `@Mutation`, `@Subscription`, `@ResolveField`, `@Parent`, `@Args`, `@ObjectType`, `@InputType`,
-  `@Field(() => Int)`, `@InterfaceType`, `createUnionType`, `registerEnumType` and the federation
-  decorators of `@nestjs/graphql` to their Leyyo counterparts (leyyo/graphql-mono, its [7]), in the
-  same report, record (`leyyo-convert.json`) and `leyyo-convert#N` markers; the converted schema is compared with the old one
-  (no field added, removed or retyped), so its clients do not break. It needs the base of [3],
-  or is built with it.
+- [23][mid] Convert what `leyyo convert nest` leaves of `@nestjs/graphql`: `@Subscription` (a
+  PubSub iterator of NestJS → an `async *` method over `@leyyo/graphql-ws`, published through
+  leyyo/pubsub-mono) and `@ResolveReference` (→ `@GraphqlReference` with the key fields of the
+  type's `@key` as its input DTO).
 
 ## From the card check against NestJS 12.5 (user, 2026-11-20)
 

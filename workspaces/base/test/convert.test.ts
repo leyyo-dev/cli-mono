@@ -51,7 +51,7 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix('api');
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
   app.enableCors();
   app.enableShutdownHooks();
   app.set('trust proxy', 1);
@@ -77,7 +77,12 @@ import { BranchClock } from './branch-clock';
 
 @Module({
   controllers: [RentalsController],
-  providers: [RentalsService, BranchClock, { provide: 'MAX_RENTAL_DAYS', useValue: 14 }],
+  providers: [
+    RentalsService,
+    BranchClock,
+    { provide: 'MAX_RENTAL_DAYS', useValue: 14 },
+    { provide: 'BRANCH_NAME', useValue: 'main', durable: true },
+  ],
   exports: [RentalsService],
 })
 export class RentalsModule {}
@@ -209,6 +214,14 @@ export class BranchClock {
   now(): number {
     return Date.now();
   }
+
+  openHour(): number {
+    return this.config.get<number>('BRANCH_OPEN_HOUR', 9);
+  }
+
+  label(): string {
+    return \`\${this.config.getOrThrow<string>('BRANCH_LABEL')} \${this.config.get('PORT') ?? ''}\`;
+  }
 }
 `;
 
@@ -286,7 +299,7 @@ const GUARD = `import { CanActivate, ExecutionContext, Injectable } from '@nestj
 @Injectable()
 export class BranchGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    return context.switchToHttp().getRequest() !== undefined;
+    return context.getHandler() !== undefined;
   }
 }
 `;
@@ -324,6 +337,388 @@ function makeNest(): string {
     'src/rentals/rentals.service.spec.ts': SPEC,
     'src/current-user.decorator.ts': USER,
     '.env.example': 'RENTALS_MAX_DAYS=14\n',
+  }).path;
+}
+
+/** The package.json of Velo's shop service, for the pipeline, the config and the tokens. */
+const SHOP_PACKAGE = JSON.stringify({
+  name: '@velo/shop',
+  dependencies: {
+    '@nestjs/common': '^11.1.0',
+    '@nestjs/core': '^11.1.0',
+    '@nestjs/config': '^4.0.0',
+    '@nestjs/microservices': '^11.1.0',
+    rxjs: '^7.8.2',
+  },
+});
+
+const SHOP_MAIN = `import { NestFactory } from '@nestjs/core';
+import { Logger } from '@nestjs/common';
+import { AppModule } from './app.module';
+import { TimingInterceptor } from './timing.interceptor';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  const logger = new Logger('Bootstrap');
+  app.useGlobalInterceptors(new TimingInterceptor());
+  await app.listen(3000);
+  logger.log('started');
+  logger.log(\`port \${3000}\`);
+}
+bootstrap();
+`;
+
+const SHOP_MODULE = `import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { ShopController } from './shop.controller';
+import { OrdersListener } from './orders.listener';
+import { TenantMiddleware } from './tenant.middleware';
+import { Clock } from './clock';
+import { Mailer } from './mailer';
+import { SHOP_NAME } from './shop.tokens';
+import mailConfig from './config/mail.config';
+
+@Module({
+  imports: [ConfigModule.forRoot({ isGlobal: true, load: [mailConfig] })],
+  controllers: [ShopController, OrdersListener],
+  providers: [Clock, Mailer, { provide: SHOP_NAME, useFactory: (clock: Clock) => (clock.open() ? 'Velo' : ''), inject: [Clock] }],
+})
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(TenantMiddleware).forRoutes('*');
+  }
+}
+`;
+
+const SHOP_CLOCK = `import { Injectable } from '@nestjs/common';
+
+@Injectable()
+export class Clock {
+  open(): boolean {
+    return true;
+  }
+}
+`;
+
+const OPEN_GUARD = `import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Clock } from './clock';
+
+@Injectable()
+export class OpenGuard implements CanActivate {
+  constructor(private readonly clock: Clock) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest();
+    if (req.headers['x-key'] === undefined) {
+      throw new UnauthorizedException('No key');
+    }
+    return this.clock.open();
+  }
+}
+`;
+
+const ROLE_GUARD = `import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+
+@Injectable()
+export class RoleGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    return this.reflector.get<string[]>('roles', context.getHandler()) !== undefined;
+  }
+}
+`;
+
+const TIMING = `import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
+
+@Injectable()
+export class TimingInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const started = Date.now();
+    return next.handle().pipe(map((data) => ({ data, ms: Date.now() - started })));
+  }
+}
+`;
+
+const SLUG_PIPE = `import { Injectable, PipeTransform } from '@nestjs/common';
+
+@Injectable()
+export class SlugPipe implements PipeTransform {
+  transform(value: string): string {
+    return value.trim().toLowerCase();
+  }
+}
+`;
+
+const TENANT = `import { Injectable, NestMiddleware } from '@nestjs/common';
+import { NextFunction, Request, Response } from 'express';
+
+@Injectable()
+export class TenantMiddleware implements NestMiddleware {
+  use(req: Request, res: Response, next: NextFunction) {
+    const tenant = req.headers['x-tenant'];
+    void tenant;
+    next();
+  }
+}
+`;
+
+const SHOP_CONTROLLER = `import { Controller, Get, Logger, Param, Req, UseGuards, UseInterceptors } from '@nestjs/common';
+import { OpenGuard } from './open.guard';
+import { RoleGuard } from './role.guard';
+import { SlugPipe } from './slug.pipe';
+import { TimingInterceptor } from './timing.interceptor';
+import { ShopDto } from './shop.dto';
+
+@Controller('shops')
+@UseGuards(OpenGuard)
+export class ShopController {
+  private readonly logger = new Logger(ShopController.name);
+
+  @Get(['by-slug/:slug', 'slug/:slug'])
+  @UseInterceptors(TimingInterceptor)
+  @UseGuards(RoleGuard)
+  one(@Param('slug', SlugPipe) slug: string, @Req() req: { headers: Record<string, string> }): ShopDto {
+    this.logger.log('one shop');
+    this.logger.verbose(\`shop \${slug}\`);
+    return { slug, tenant: req.headers['x-tenant'] ?? '' };
+  }
+
+  @Get()
+  all(): Promise<ShopDto[]> {
+    return Promise.resolve([]);
+  }
+}
+`;
+
+const SHOP_DTO = `import { IsString, MaxLength } from 'class-validator';
+
+export class ShopDto {
+  @IsString()
+  @MaxLength(40, { each: true })
+  slug: string;
+
+  @IsString()
+  tenant: string;
+}
+`;
+
+const SHOP_ERROR = `import { HttpException, HttpStatus } from '@nestjs/common';
+
+export class ShopClosedException extends HttpException {
+  constructor() {
+    super('The shop is closed', HttpStatus.CONFLICT);
+  }
+}
+`;
+
+const MAIL_CONFIG = `import { registerAs } from '@nestjs/config';
+
+export default registerAs('mail', () => ({
+  host: process.env.MAIL_HOST ?? 'localhost',
+  port: parseInt(process.env.MAIL_PORT ?? '25', 10),
+  sender: process.env.MAIL_FROM,
+}));
+`;
+
+const MAILER = `import { Inject, Injectable } from '@nestjs/common';
+import { ConfigType } from '@nestjs/config';
+import mailConfig from './config/mail.config';
+import { SHOP_NAME } from './shop.tokens';
+
+@Injectable()
+export class Mailer {
+  constructor(
+    @Inject(mailConfig.KEY) private readonly mail: ConfigType<typeof mailConfig>,
+    @Inject(SHOP_NAME) private readonly shopName: string,
+  ) {}
+
+  sender(): string {
+    return \`\${this.shopName} <\${this.mail.sender ?? this.mail.host}>\`;
+  }
+}
+`;
+
+const SHOP_TOKENS = `export const SHOP_NAME = 'SHOP_NAME';
+`;
+
+const ORDERS_LISTENER = `import { Controller } from '@nestjs/common';
+import { EventPattern, MessagePattern, Payload } from '@nestjs/microservices';
+import { ShopDto } from './shop.dto';
+
+@Controller()
+export class OrdersListener {
+  @EventPattern('orders.order-created')
+  created(@Payload() order: ShopDto): void {
+    void order;
+  }
+
+  @EventPattern('order_paid')
+  paid(@Payload() order: ShopDto): void {
+    void order;
+  }
+
+  @MessagePattern('orders.count')
+  count(): number {
+    return 0;
+  }
+}
+`;
+
+/** Velo's shop: guards, an interceptor, a pipe, middleware, loggers, an HttpException subclass. */
+function makeShop(): string {
+  return testKit.tempFolder({
+    'package.json': SHOP_PACKAGE,
+    'src/main.ts': SHOP_MAIN,
+    'src/app.module.ts': SHOP_MODULE,
+    'src/clock.ts': SHOP_CLOCK,
+    'src/open.guard.ts': OPEN_GUARD,
+    'src/role.guard.ts': ROLE_GUARD,
+    'src/timing.interceptor.ts': TIMING,
+    'src/slug.pipe.ts': SLUG_PIPE,
+    'src/tenant.middleware.ts': TENANT,
+    'src/shop.controller.ts': SHOP_CONTROLLER,
+    'src/shop.dto.ts': SHOP_DTO,
+    'src/shop-closed.exception.ts': SHOP_ERROR,
+    'src/config/mail.config.ts': MAIL_CONFIG,
+    'src/mailer.ts': MAILER,
+    'src/shop.tokens.ts': SHOP_TOKENS,
+    'src/orders.listener.ts': ORDERS_LISTENER,
+  }).path;
+}
+
+/** The package.json of Velo's catalog, a GraphQL service. */
+const CATALOG_PACKAGE = JSON.stringify({
+  name: '@velo/catalog',
+  dependencies: {
+    '@nestjs/common': '^11.1.0',
+    '@nestjs/core': '^11.1.0',
+    '@nestjs/graphql': '^13.1.0',
+    '@nestjs/apollo': '^13.1.0',
+    graphql: '^16.11.0',
+  },
+});
+
+const CATALOG_MAIN = `import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  await app.listen(7390);
+}
+bootstrap();
+`;
+
+const CATALOG_MODULE = `import { Module } from '@nestjs/common';
+import { GraphQLModule } from '@nestjs/graphql';
+import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
+import { BikeResolver } from './bike.resolver';
+
+@Module({
+  imports: [GraphQLModule.forRoot<ApolloDriverConfig>({ driver: ApolloDriver, autoSchemaFile: 'schema.gql' })],
+  providers: [BikeResolver],
+})
+export class AppModule {}
+`;
+
+const BIKE = `import { Directive, Field, ID, InputType, Int, ObjectType, registerEnumType, createUnionType } from '@nestjs/graphql';
+
+export enum BikeKind {
+  CITY = 'CITY',
+  Mountain = 'mountain',
+}
+
+registerEnumType(BikeKind, { name: 'BikeKind' });
+
+@ObjectType({ description: 'A bicycle of the shop' })
+@Directive('@key(fields: "id")')
+export class Bike {
+  @Field(() => ID)
+  id: string;
+
+  @Field({ nullable: true, description: 'The name on the frame' })
+  name?: string;
+
+  @Field(() => Int)
+  gears: number;
+
+  @Field(() => [String])
+  tags: string[];
+
+  @Field(() => BikeKind)
+  kind: BikeKind;
+}
+
+@ObjectType()
+export class Part {
+  @Field()
+  title: string;
+}
+
+export const SearchResult = createUnionType({
+  name: 'SearchResult',
+  types: () => [Bike, Part] as const,
+});
+
+@InputType()
+export class NewBike {
+  @Field()
+  name: string;
+
+  @Field(() => Int, { defaultValue: 1 })
+  gears: number;
+}
+`;
+
+const BIKE_RESOLVER = `import { Args, Int, Mutation, Parent, Query, ResolveField, Resolver, Subscription } from '@nestjs/graphql';
+import { Bike, NewBike, SearchResult } from './bike.model';
+
+@Resolver(() => Bike)
+export class BikeResolver {
+  @Query(() => Bike, { nullable: true })
+  bike(@Args('id') id: string): Bike | undefined {
+    return undefined;
+  }
+
+  @Query(() => [SearchResult], { name: 'search' })
+  find(@Args('text') text: string, @Args('limit', { type: () => Int, nullable: true }) limit?: number): Array<Bike> {
+    return [];
+  }
+
+  @Mutation(() => Bike)
+  addBike(@Args('input') input: NewBike): Bike {
+    return { id: '1', name: input.name, gears: input.gears, tags: [], kind: 'CITY' as never };
+  }
+
+  @ResolveField(() => Int)
+  wheels(@Parent() bike: Bike): number {
+    return bike.gears > 0 ? 2 : 0;
+  }
+
+  @Subscription(() => Bike)
+  bikeAdded() {
+    return undefined;
+  }
+}
+`;
+
+const SCHEMA_GQL = `type Query {
+  bike(id: String!): Bike
+}
+`;
+
+/** Velo's catalog: a GraphQL service of @nestjs/graphql (code first). */
+function makeCatalog(): string {
+  return testKit.tempFolder({
+    'package.json': CATALOG_PACKAGE,
+    'src/main.ts': CATALOG_MAIN,
+    'src/app.module.ts': CATALOG_MODULE,
+    'src/bike.model.ts': BIKE,
+    'src/bike.resolver.ts': BIKE_RESOLVER,
+    'schema.gql': SCHEMA_GQL,
   }).path;
 }
 
@@ -379,7 +774,7 @@ describe('[18.1] convert nest', () => {
     assert.ok(!fs.existsSync(path.join(dir, 'src/rentals/bike-taken.error.ts')));
     assert.ok(fs.existsSync(path.join(dir, 'src/app.module.ts')));
     assert.equal(report.items.length, report.record.items.length);
-    assert.ok(itemsOf(report.items, 'manual').length >= 9);
+    assert.ok(itemsOf(report.items, 'manual').length >= 6);
     assert.ok(report.changed.includes('src/rentals/rentals.controller.ts'));
     assert.ok(report.changed.includes('src/rentals/bike-taken.error.ts'));
     assert.ok(report.changed.includes('src/app.module.ts'));
@@ -416,12 +811,10 @@ describe('[18.1] convert nest', () => {
     const out = read(dir, 'src/rentals/rentals.controller.ts');
     assert.match(
       out,
-      /^\/\/ leyyo-convert#\d+:replaced > 18 changes: 8 routes, 5 decorators, 4 imports, 1 injection\n/,
+      /^\/\/ leyyo-convert#\d+:replaced > 19 changes: 9 routes, 5 decorators, 4 imports, 1 injection\n/,
     );
     // Only what the regions keep stays of NestJS.
-    assert.ok(
-      out.includes("import { Body, Query, Req, Session, UseGuards } from '@nestjs/common';\n"),
-    );
+    assert.ok(out.includes("import { Body, Query, Session, UseGuards } from '@nestjs/common';\n"));
     assert.ok(!out.includes("'@nestjs/swagger'"));
     assert.ok(out.includes("import { Controller } from '@leyyo/server';"));
     assert.ok(
@@ -449,10 +842,10 @@ describe('[18.1] convert nest', () => {
       out,
       /@Status\(201\)\n {2}\/\/ leyyo-convert#(\d+):start manual guard\n {2}\/\/ > problem: @UseGuards\(BranchGuard\)\n {2}\/\/ > fix: a check .*\n {2}@UseGuards\(BranchGuard\)\n {2}\/\/ leyyo-convert#\1:end\n {2}@Input\(RentalsBookInput\)/,
     );
-    // @Req() stays in the signature; the method is wrapped.
+    // @Req() is the request of the handler context; reading all of it is left in a region.
     assert.match(
       out,
-      /\/\/ leyyo-convert#(\d+):start manual raw-request\n[^]*change\(input: RentalsChangeInput, @Req\(\) req: unknown\): string \{\n {4}const \{ id, \.\.\.dto \} = input;[^]*\n {2}\/\/ leyyo-convert#\1:end/,
+      /\/\/ leyyo-convert#(\d+):start manual raw-request\n {2}\/\/ > problem: change reads \(the whole request\) of the request; CALL_REQUEST has only the headers, the query and the ip\n[^]*change\(input: RentalsChangeInput, ctx: HandlerContext\): string \{\n {4}const \{ id, \.\.\.dto \} = input;\n {4}const req = ctx\.get\(CALL_REQUEST\);[^]*\n {2}\/\/ leyyo-convert#\1:end/,
     );
     // A custom parameter decorator and a session: two regions around one method.
     assert.match(
@@ -505,7 +898,7 @@ describe('[18.1] convert nest', () => {
     );
   });
 
-  test('[18.1.4] providers: scopes, accessors, lazy references, hooks; tokens and config stay', () => {
+  test('[18.1.4] providers: scopes, accessors, lazy references, hooks; string keys become tokens, config keys @Config sections', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const out = read(dir, 'src/rentals/rentals.service.ts');
@@ -517,26 +910,47 @@ describe('[18.1] convert nest', () => {
     assert.ok(out.includes('@OnBootstrap()\n  onModuleInit(): void {'));
     assert.ok(out.includes('@OnShutdown()\n  onApplicationShutdown(): void {'));
     const clock = read(dir, 'src/rentals/branch-clock.ts');
-    // The constructor stays live, in one region per place, nested.
-    assert.ok(clock.includes("import { Inject } from '@nestjs/common';"));
-    assert.ok(clock.includes("import { Injectable } from '@leyyo/core';"));
-    const token = itemOf(report.items, 'manual', 'string-token');
-    const config = itemOf(report.items, 'manual', 'config-service');
+    // The string key is a typed token of src/tokens.ts; ConfigService one accessor per section.
+    assert.ok(!clock.includes('@nestjs/'));
+    assert.ok(clock.includes("import { Inject, Injectable, InjectConfig } from '@leyyo/core';"));
+    assert.ok(clock.includes("import { TIME_ZONE } from '../tokens.ts';"));
     assert.ok(
       clock.includes(
-        `  // leyyo-convert#${String(token.id)}:start manual string-token\n  // > problem: @Inject('TIME_ZONE') zone: a string or symbol key\n`,
+        '  @Inject(TIME_ZONE) private accessor zone!: string;\n  @InjectConfig(BranchConfig) private accessor branchConfig!: BranchConfig;\n  @InjectConfig(AppConfig) private accessor appConfig!: AppConfig;\n',
+      ),
+    );
+    assert.ok(clock.includes('    return this.branchConfig.openHour;\n'));
+    assert.ok(
+      clock.includes("    return `${this.branchConfig.label} ${this.appConfig.port ?? ''}`;\n"),
+    );
+    const tokens = itemOf(report.items, 'new', 'token-file');
+    assert.equal(
+      read(dir, 'src/tokens.ts'),
+      `${convertMarkers.note(tokens.id, 'new', 'token-file', tokens)}\nimport { token } from '@leyyo/core';\n\nexport const TIME_ZONE = token<string>('velo.rentals.TimeZone');\nexport const MAX_RENTAL_DAYS = token<number>('velo.rentals.MaxRentalDays');\nexport const BRANCH_NAME = token<string>('velo.rentals.BranchName');\n`,
+    );
+    const branch = itemsOf(report.items, 'new', 'config-class').find(
+      (i) => i.file === 'src/config/branch.config.ts',
+    );
+    assert.ok(branch !== undefined);
+    assert.ok(
+      read(dir, branch.file).endsWith(
+        "@Config('velo.rentals.BranchConfig', { prefix: 'BRANCH' })\nexport class BranchConfig {\n  /** `BRANCH_OPEN_HOUR`. */\n  @Field('number') openHour = 9;\n  /** `BRANCH_LABEL`. */\n  @Field('leyyo.core.PlainText') label!: string;\n}\n",
       ),
     );
     assert.ok(
-      clock.includes(
-        `  constructor(@Inject('TIME_ZONE') private readonly zone: string, private readonly config: ConfigService) {}\n  // leyyo-convert#${String(config.id)}:end\n  // leyyo-convert#${String(token.id)}:end`,
+      read(dir, 'src/config/app.config.ts').includes(
+        "@Config('velo.rentals.AppConfig', { prefix: '' })\nexport class AppConfig {\n  /** `PORT`. */\n  @Field('leyyo.core.PlainText | undefined') port?: string;\n}",
       ),
     );
     const env = itemOf(report.items, 'config', 'env-keys');
     assert.equal(env.file, '.env.example');
+    assert.equal(
+      env.to,
+      'BRANCH_OPEN_HOUR → BranchConfig.openHour, BRANCH_LABEL → BranchConfig.label, PORT → AppConfig.port',
+    );
     assert.ok(
       read(dir, '.env.example').startsWith(
-        `# leyyo-convert#${String(env.id)}:config env-keys > deploy: `,
+        `# leyyo-convert#${String(env.id)}:config env-keys > to: `,
       ),
     );
   });
@@ -584,11 +998,11 @@ describe('[18.1] convert nest', () => {
   test('[18.1.6] modules move to the entry point; the entry point starts the lifecycle', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
-    // The module with a custom provider keeps only that, in its region.
+    // A custom provider is container.provide in the entry point; one with an unknown option stays.
     const provider = itemOf(report.items, 'manual', 'custom-provider');
     assert.equal(
       read(dir, 'src/rentals/rentals.module.ts'),
-      `import { Module } from '@nestjs/common';\n\n@Module({\n  providers: [\n    // leyyo-convert#${String(provider.id)}:start manual custom-provider\n    // > problem: a custom provider of 'MAX_RENTAL_DAYS'\n    // > fix: container.provide(KEY, ...) of @leyyo/core at the start of the application, with a typed key: const KEY = token<T>('velo.rentals.MAX_RENTAL_DAYS')\n    { provide: 'MAX_RENTAL_DAYS', useValue: 14 },\n    // leyyo-convert#${String(provider.id)}:end\n  ],\n})\nexport class RentalsModule {}\n`,
+      `import { Module } from '@nestjs/common';\n\n@Module({\n  providers: [\n    // leyyo-convert#${String(provider.id)}:start manual custom-provider\n    // > problem: a custom provider of 'BRANCH_NAME' with options the converter does not know\n    // > fix: container.provide(BRANCH_NAME, { useValue | useClass | useFactory, deps, scope }) of @leyyo/core in the entry point; BRANCH_NAME is in src/tokens.ts\n    { provide: 'BRANCH_NAME', useValue: 'main', durable: true },\n    // leyyo-convert#${String(provider.id)}:end\n  ],\n})\nexport class RentalsModule {}\n`,
     );
     // The module with nothing left is deleted.
     assert.ok(!fs.existsSync(path.join(dir, 'src/app.module.ts')));
@@ -596,11 +1010,12 @@ describe('[18.1] convert nest', () => {
     const main = read(dir, 'src/main.ts');
     assert.match(
       main,
-      /\/\/ leyyo-convert#\d+:redundant empty-module > why: Leyyo has no modules; .* > was: @Module AppModule > from: src\/app\.module\.ts\n\/\/ leyyo-convert#\d+:redundant config-module > why: .* > was: ConfigModule\.forRoot\(\)\n\/\/ leyyo-convert#\d+:moved module-file > was: @Module RentalsModule > from: src\/rentals\/rentals\.module\.ts\nimport '\.\/rentals\/rentals\.controller\.ts';\nimport '\.\/rentals\/rentals\.service\.ts';\nimport '\.\/rentals\/branch-clock\.ts';\nimport \{ lifecycle \} from '@leyyo\/core';\nimport \{ NodeHttpProvider \} from '@leyyo\/server-node';/,
+      /\/\/ leyyo-convert#\d+:redundant empty-module > why: Leyyo has no modules; .* > was: @Module AppModule > from: src\/app\.module\.ts\n\/\/ leyyo-convert#\d+:redundant config-module > why: .* > was: ConfigModule\.forRoot\(\)\n\/\/ leyyo-convert#\d+:moved module-file > was: @Module RentalsModule > from: src\/rentals\/rentals\.module\.ts\nimport '\.\/rentals\/rentals\.controller\.ts';\nimport '\.\/rentals\/rentals\.service\.ts';\nimport '\.\/rentals\/branch-clock\.ts';\nimport \{ MAX_RENTAL_DAYS \} from '\.\/tokens\.ts';\nimport \{ container, lifecycle \} from '@leyyo\/core';\nimport \{ NodeHttpProvider \} from '@leyyo\/server-node';\n\ncontainer\.provide\(MAX_RENTAL_DAYS, \{ useValue: 14 \}\);\n/,
     );
+    // forbidNonWhitelisted is new code to check, in a review region.
     assert.match(
       main,
-      /leyyo-convert#\d+:review validation-options > why: .* > was: app\.useGlobalPipes\(new ValidationPipe\(\{ whitelist: true \}\)\);/,
+      /leyyo-convert#(\d+):start review validation-options\n\/\/ > why: forbidNonWhitelisted is INPUT_EXTRA=reject .*\n\/\/ > was: app\.useGlobalPipes\(new ValidationPipe\(\{ whitelist: true, forbidNonWhitelisted: true \}\)\);\nprocess\.env\['INPUT_EXTRA'\] \?\?= 'reject';\n\/\/ leyyo-convert#\1:end/,
     );
     assert.match(
       main,
@@ -738,7 +1153,7 @@ describe('[18.1] convert nest', () => {
     const text = renderConvertReport(convertNest(makeNest()));
     const summary =
       // leyyo-sample-start: cli#5
-      `leyyo convert nest (dry run, nothing written): 36 new item(s), 19 open; 13 file(s) change
+      `leyyo convert nest (dry run, nothing written): 37 new item(s), 17 open; 17 file(s) change
 FQN prefix: velo.rentals
 moved: src/rentals/bike-taken.exception.ts -> src/rentals/bike-taken.error.ts
 deleted: src/app.module.ts (its content moved to the entry point)
@@ -746,8 +1161,8 @@ Next: grep -rn "leyyo-convert" . ; leyyo doctor checks the markers; leyyo conver
     // leyyo-sample-end
     const counts =
       // leyyo-sample-start: cli#6
-      `- Open: 19 (manual 10, review 3, contract 2, config 2, unsupported 1, unknown 1)
-- Notes: 17 (replaced 7, new 4, moved 2, redundant 4)
+      `- Open: 17 (manual 8, review 3, contract 2, config 2, unsupported 1, unknown 1)
+- Notes: 20 (replaced 7, new 7, moved 2, redundant 4)
 - Closed: 0`;
     // leyyo-sample-end
     assert.ok(text.startsWith(`${summary}\n`));
@@ -825,7 +1240,7 @@ describe('[18.3] check and clear', () => {
     assert.ok(messages.some((m) => m.startsWith('#999 is not in leyyo-convert.json')));
   });
 
-  test('[18.3.2] an item whose marker is gone is closed; the packages item when NestJS is gone', () => {
+  test('[18.3.2] an item whose marker is gone is closed; the packages item once the Leyyo packages are in', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const guard = itemOf(report.items, 'manual', 'guard-context');
@@ -836,7 +1251,7 @@ describe('[18.3] check and clear', () => {
       JSON.stringify({
         name: '@velo/rentals',
         type: 'module',
-        dependencies: { '@leyyo/core': '^2.0.0' },
+        dependencies: Object.fromEntries(report.dependencies.add.map((d) => [d, '^2.0.0'])),
       }),
     );
     const check = checkConvert(dir);
@@ -855,7 +1270,7 @@ describe('[18.3] check and clear', () => {
 
   test('[18.3.3] clear removes only the notes, and the record once nothing is open', () => {
     const dir = makeNest();
-    convertNest(dir, { isWrite: true, shell: noGit });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
     const dry = clearConvert(dir);
     assert.ok(dry.removed.length > 10);
     assert.ok(read(dir, 'src/main.ts').includes(':moved module-file'));
@@ -872,7 +1287,7 @@ describe('[18.3] check and clear', () => {
     assert.ok(left.some((m) => m.role === 'start'));
     assert.ok(
       read(dir, 'src/rentals/rentals.controller.ts').startsWith(
-        "import { Body, Query, Req, Session, UseGuards } from '@nestjs/common';",
+        "import { Body, Query, Session, UseGuards } from '@nestjs/common';",
       ),
     );
     // The developer finishes every open place: its markers go, the record closes them.
@@ -890,7 +1305,11 @@ describe('[18.3] check and clear', () => {
     }
     fs.writeFileSync(
       path.join(dir, 'package.json'),
-      JSON.stringify({ name: '@velo/rentals', type: 'module' }),
+      JSON.stringify({
+        name: '@velo/rentals',
+        type: 'module',
+        dependencies: Object.fromEntries(report.dependencies.add.map((d) => [d, '^2.0.0'])),
+      }),
     );
     const check = checkConvert(dir);
     testMatch.same(
@@ -992,5 +1411,323 @@ describe('[18.3] check and clear', () => {
       convertMarkers.parse('# leyyo-convert#40:config env-keys > deploy: set X', '.env'),
       [{ id: 40, role: 'note', kind: 'config', reason: 'env-keys', fields: { deploy: 'set X' } }],
     );
+  });
+});
+
+describe('[18.4] convert nest: the pipeline, loggers, tokens, config, listeners, packages', () => {
+  test('[18.4.1] guards, interceptors, pipes and middleware become checks, interceptors, pipes and enrichers', () => {
+    const dir = makeShop();
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const guard = read(dir, 'src/open.guard.ts');
+    assert.ok(
+      guard.includes(
+        "const openGuardDef = defineCheck({\n  fqn: 'velo.shop.OpenGuard',\n  contexts: ['http'],\n  failure: ForbiddenError,\n  callback: (ctx: HandlerContext) => {\n    const req = ctx.get(CALL_REQUEST);\n    if (req.headers['x-key'] === undefined) {\n      throw new UnauthorizedError('No key');\n    }\n    return container.get(Clock).open();\n  },\n});\n\n/** OpenGuard, from the CanActivate of NestJS. */\nexport const OpenGuard = openGuardDef.factory(() => openGuardDef.decorate());",
+      ),
+    );
+    assert.ok(!guard.includes('@nestjs/'));
+    assert.ok(
+      read(dir, 'src/timing.interceptor.ts').includes(
+        '  callback: async (ctx: HandlerContext, _options: undefined, call: () => Promise<unknown>) => {\n    const started = Date.now();\n    const data = await call();\n    return { data, ms: Date.now() - started };\n  },',
+      ),
+    );
+    assert.ok(!read(dir, 'src/timing.interceptor.ts').includes('rxjs'));
+    assert.ok(
+      read(dir, 'src/slug.pipe.ts').includes(
+        "export const SlugPipe = definePipe({\n  fqn: 'velo.shop.SlugPipe',\n  mode: 'beforeValidate',\n  transform: (value: unknown) => {\n    if (typeof value !== 'string') {\n      return value;\n    }\n    return value.trim().toLowerCase();\n  },\n});",
+      ),
+    );
+    const tenant = read(dir, 'src/tenant.middleware.ts');
+    assert.ok(
+      tenant.includes(
+        "  callback: (ctx: HandlerContext) => {\n    const req = ctx.get(CALL_REQUEST);\n    const tenant = req.headers['x-tenant'];\n    void tenant;\n  },",
+      ),
+    );
+    assert.ok(!tenant.includes('next') && !tenant.includes('express'));
+    // A guard that reads metadata stays; its @UseGuards too.
+    testMatch.like(itemOf(report.items, 'manual', 'guard'), { file: 'src/role.guard.ts' });
+    const controller = read(dir, 'src/shop.controller.ts');
+    assert.ok(
+      controller.includes(
+        "@Controller({ path: '/shops' })\n@OpenGuard()\nexport class ShopController {",
+      ),
+    );
+    assert.match(
+      controller,
+      /@TimingInterceptor\(\)\n {2}\/\/ leyyo-convert#\d+:start manual guard\n {2}\/\/ > problem: @UseGuards\(RoleGuard\)/,
+    );
+    assert.ok(
+      controller.includes("@Path() @Field('leyyo.core.PlainText') @SlugPipe() slug!: string;"),
+    );
+    // Global and module-wide middleware: pipeline.use in the entry point.
+    const main = read(dir, 'src/main.ts');
+    assert.ok(main.includes('pipeline.use(registry.get(TenantMiddleware));'));
+    assert.ok(main.includes('pipeline.use(registry.get(TimingInterceptor));'));
+    assert.ok(main.includes("import { TenantMiddleware } from './tenant.middleware.ts';"));
+    assert.ok(!fs.existsSync(path.join(dir, 'src/app.module.ts')));
+  });
+
+  test('[18.4.2] routes: several paths, lists, the request, loggers; an HttpException subclass by its status', () => {
+    const dir = makeShop();
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const controller = read(dir, 'src/shop.controller.ts');
+    assert.ok(controller.includes("  @Get('/by-slug/:slug')\n  @Get('/slug/:slug')\n"));
+    assert.ok(
+      controller.includes(
+        "  @Get()\n  @Output('velo.shop.ShopDto[]')\n  all(): Promise<ShopDto[]> {",
+      ),
+    );
+    assert.ok(
+      controller.includes(
+        '  one(input: ShopOneInput, ctx: HandlerContext): ShopDto {\n    const { slug } = input;\n    const req = ctx.get(CALL_REQUEST);\n',
+      ),
+    );
+    assert.ok(
+      controller.includes("  private readonly logger = logger.named('velo.shop.ShopController');"),
+    );
+    assert.ok(controller.includes("    this.logger.info('one shop');"));
+    const log = itemOf(report.items, 'review', 'log-message');
+    assert.ok(
+      controller.includes(`    // leyyo-convert#${String(log.id)}:start review log-message\n`),
+    );
+    assert.ok(controller.includes('    this.logger.debug(`shop ${slug}`);\n'));
+    assert.ok(
+      read(dir, 'src/main.ts').includes("const logger = rootLogger.named('velo.shop.Main');\n"),
+    );
+    assert.ok(read(dir, 'src/main.ts').includes("logger.info('started');\n"));
+    assert.ok(
+      read(dir, 'src/shop.dto.ts').includes(
+        "@Field('leyyo.core.PlainText')\n  @MaxLength.items(40)\n  slug!: string;",
+      ),
+    );
+    const error = read(dir, 'src/shop-closed.error.ts');
+    assert.ok(
+      error.includes(
+        "@ErrorDef({ fqn: 'velo.shop.ShopClosedError' })\nexport class ShopClosedError extends ConflictError {\n  constructor() {\n    super('The shop is closed');\n  }\n}",
+      ),
+    );
+    assert.ok(!error.includes('HttpStatus'));
+  });
+
+  test('[18.4.3] keys of constants, factory providers, registerAs sections and listeners', () => {
+    const dir = makeShop();
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    assert.equal(
+      read(dir, 'src/shop.tokens.ts').split('\n').slice(1).join('\n'),
+      "import { token } from '@leyyo/core';\n\nexport const SHOP_NAME = token<string>('velo.shop.ShopName');\n",
+    );
+    assert.ok(!fs.existsSync(path.join(dir, 'src/tokens.ts')));
+    assert.ok(
+      read(dir, 'src/main.ts').includes(
+        "container.provide(SHOP_NAME, { useFactory: (clock: Clock) => (clock.open() ? 'Velo' : ''), deps: [Clock] });",
+      ),
+    );
+    const mail = itemOf(report.items, 'new', 'config-class');
+    assert.equal(mail.file, 'src/config/mail.config.ts');
+    assert.ok(
+      read(dir, mail.file).endsWith(
+        "@Config('velo.shop.MailConfig', { prefix: 'MAIL' })\nexport class MailConfig {\n  /** `MAIL_HOST`. */\n  @Field('leyyo.core.PlainText') host = 'localhost';\n  /** `MAIL_PORT`. */\n  @Field('number') port = 25;\n  /** `MAIL_FROM`. */\n  @Field('leyyo.core.PlainText | undefined') @Alias('MAIL_FROM') sender?: string;\n}\n",
+      ),
+    );
+    const mailer = read(dir, 'src/mailer.ts');
+    assert.ok(
+      mailer.includes(
+        '  @InjectConfig(MailConfig) private accessor mail!: MailConfig;\n  @Inject(SHOP_NAME) private accessor shopName!: string;\n',
+      ),
+    );
+    assert.ok(mailer.includes("import { MailConfig } from './config/mail.config.ts';"));
+    assert.ok(!mailer.includes('mailConfig'));
+    assert.match(
+      read(dir, 'src/main.ts'),
+      /redundant config-module > .* > was: ConfigModule\.forRoot\(\{ isGlobal: true, load: \[mailConfig\] \}\)/,
+    );
+    const listener = read(dir, 'src/orders.listener.ts');
+    assert.ok(
+      listener.includes(
+        "@Fqn('velo.shop.OrdersListener')\n@Listener()\nexport class OrdersListener {\n  @OnEvent('orders.order-created')\n  @Input(ShopDto)\n  created(order: ShopDto): void {",
+      ),
+    );
+    testMatch.like(itemOf(report.items, 'review', 'listener-topic'), {
+      file: 'src/orders.listener.ts',
+    });
+    testMatch.like(itemOf(report.items, 'manual', 'microservice'), {
+      file: 'src/orders.listener.ts',
+    });
+    assert.ok(read(dir, 'src/main.ts').includes("import './orders.listener.ts';"));
+  });
+
+  test('[18.4.4] package.json loses NestJS and gets "type": "module"; the Prettier of the project formats the written files', () => {
+    const dir = makeShop();
+    fs.mkdirSync(path.join(dir, 'node_modules/.bin'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'node_modules/.bin/prettier'), '');
+    const shell = new GitShell();
+    const report = convertNest(dir, { isWrite: true, shell });
+    assert.equal(read(dir, 'package.json'), '{\n  "name": "@velo/shop",\n  "type": "module"\n}\n');
+    testMatch.like(itemOf(report.items, 'config', 'packages'), {
+      problem:
+        'removed from package.json: @nestjs/common, @nestjs/config, @nestjs/core, @nestjs/microservices, rxjs; "type": "module" set',
+      fix: 'leyyo add @leyyo/broker @leyyo/common-http @leyyo/core @leyyo/rule-validator @leyyo/server @leyyo/server-node; npm install',
+    });
+    const prettier = shell.calls.find((c) => c.includes('.bin/prettier --write'));
+    assert.ok(prettier !== undefined);
+    assert.ok(prettier.includes(path.join(dir, 'src/open.guard.ts')));
+    assert.ok(!prettier.includes('package.json'));
+  });
+
+  test('[18.4.5] a later run that changes a file merges its replaced note', () => {
+    const dir = makeShop();
+    const first = convertNest(dir, { isWrite: true, shell: noGit });
+    const note = first.items.find((i) => i.kind === 'replaced' && i.file === 'src/clock.ts');
+    assert.ok(note !== undefined);
+    // The developer adds a route by hand, in NestJS still; the next run converts it.
+    fs.writeFileSync(
+      path.join(dir, 'src/clock.ts'),
+      read(dir, 'src/clock.ts')
+        .replace(
+          "import { Injectable } from '@leyyo/core';",
+          "import { Injectable } from '@leyyo/core';\nimport { NotFoundException } from '@nestjs/common';",
+        )
+        .replace('    return true;', "    throw new NotFoundException('closed');"),
+    );
+    const again = convertNest(dir, { isWrite: true, shell: noGit });
+    const merged = again.items.find((i) => i.kind === 'replaced' && i.file === 'src/clock.ts');
+    testMatch.like(merged, { id: note.id, summary: '2 changes: 1 class, 1 error' });
+    assert.equal(merged?.changes?.length, 2);
+    const text = read(dir, 'src/clock.ts');
+    assert.equal(text.match(/:replaced > /g)?.length, 1);
+    assert.ok(
+      text.startsWith(
+        `// leyyo-convert#${String(note.id)}:replaced > 2 changes: 1 class, 1 error\n`,
+      ),
+    );
+    const record = readConvertRecord(dir);
+    assert.equal(record?.items.filter((i) => i.id === note.id).length, 1);
+  });
+
+  test('[18.4.6] in a monorepo the DTOs the routes expose move to the {name}-types workspace', () => {
+    const root = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@velo/shop-mono', workspaces: ['workspaces/*'] }),
+      'workspaces/types/package.json': JSON.stringify({
+        name: '@velo/shop-types',
+        version: '1.2.0',
+      }),
+      'workspaces/types/src/index.ts': '',
+    }).path;
+    const dir = path.join(root, 'workspaces/shop');
+    fs.cpSync(makeShop(), dir, { recursive: true });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const moved = path.join(root, 'workspaces/types/src/shop.dto.ts');
+    assert.ok(fs.existsSync(moved));
+    assert.ok(!fs.existsSync(path.join(dir, 'src/shop.dto.ts')));
+    testMatch.like(itemOf(report.items, 'moved', 'types-file'), {
+      file: '../types/src/shop.dto.ts',
+      from: 'src/shop.dto.ts',
+    });
+    assert.ok(read(root, 'workspaces/types/src/shop.dto.ts').includes("@Fqn('velo.shop.ShopDto')"));
+    assert.equal(
+      read(root, 'workspaces/types/src/index.ts'),
+      "export { ShopDto } from './shop.dto.ts';\n",
+    );
+    assert.ok(
+      read(dir, 'src/shop.controller.ts').includes("import { ShopDto } from '@velo/shop-types';"),
+    );
+    assert.ok(
+      read(dir, 'src/orders.listener.ts').includes("import { ShopDto } from '@velo/shop-types';"),
+    );
+    assert.equal(
+      (JSON.parse(read(dir, 'package.json')) as { dependencies: Record<string, string> })
+        .dependencies['@velo/shop-types'],
+      '^1.2.0',
+    );
+  });
+});
+
+describe('[18.5] convert nest: @nestjs/graphql', () => {
+  test('[18.5.1] object, input and union types, enums and federation directives', () => {
+    const dir = makeCatalog();
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const model = read(dir, 'src/bike.model.ts');
+    assert.ok(!model.includes('@nestjs/graphql'));
+    assert.ok(
+      model.includes(
+        "/** A bicycle of the shop */\n@GraphqlName('Bike')\n@Fqn('velo.catalog.Bike')\n@GraphqlKey('id')\nexport class Bike {\n  @Field('leyyo.core.PlainText | leyyo.core.Integer')\n  id!: string;\n\n  /** The name on the frame */\n  @Field('leyyo.core.PlainText | undefined')\n  name?: string;\n\n  @Field('leyyo.core.Integer')\n  gears!: number;\n\n  @Field('leyyo.core.PlainText[]')\n  tags!: string[];\n\n  @Field('velo.catalog.BikeKind')\n  kind!: BikeKind;\n}",
+      ),
+    );
+    assert.ok(
+      model.includes(
+        "export type SearchResult = Bike | Part;\ngraphqlUnions.name('SearchResult', [Bike, Part]);",
+      ),
+    );
+    assert.ok(model.includes("  @Field('leyyo.core.Integer')\n  gears: number = 1;"));
+    const enumItem = itemOf(report.items, 'contract', 'graphql-schema');
+    assert.ok(
+      model.includes(
+        `// leyyo-convert#${String(enumItem.id)}:start contract graphql-schema\n// > was: registerEnumType(BikeKind, { name: 'BikeKind' });\n// > clients: the GraphQL names of BikeKind change, NestJS published its keys, Leyyo its values: Mountain → MOUNTAIN\ndefineEnum(BikeKind, 'velo.catalog.BikeKind');\n`,
+      ),
+    );
+    assert.ok(model.includes("import { GraphqlKey } from '@leyyo/graphql-federation';"));
+  });
+
+  test('[18.5.2] resolvers: queries, mutations, field resolvers with their arguments and parent; subscriptions stay', () => {
+    const dir = makeCatalog();
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const resolver = read(dir, 'src/bike.resolver.ts');
+    assert.ok(
+      resolver.includes(
+        "@Fqn('velo.catalog.BikeResolver')\n@GraphqlResolver(Bike)\nexport class BikeResolver {",
+      ),
+    );
+    assert.ok(
+      resolver.includes(
+        "class BikeFindArgs {\n  @Field('leyyo.core.PlainText') text!: string;\n  @Field('leyyo.core.Integer | undefined') limit?: number;\n}",
+      ),
+    );
+    assert.ok(
+      resolver.includes(
+        "  @GraphqlQuery('search')\n  @Input(BikeFindArgs)\n  @Output('List<velo.catalog.Bike | velo.catalog.Part>')\n  find(input: BikeFindArgs): Array<Bike> {\n    const { text, limit } = input;\n",
+      ),
+    );
+    assert.ok(
+      resolver.includes(
+        "  @GraphqlQuery()\n  @Input(BikeBikeArgs)\n  @Output('velo.catalog.Bike | undefined')\n",
+      ),
+    );
+    assert.ok(
+      resolver.includes('  addBike(args: BikeAddBikeArgs): Bike {\n    const { input } = args;\n'),
+    );
+    assert.ok(
+      resolver.includes(
+        "  @GraphqlField()\n  @Output('leyyo.core.Integer')\n  wheels(_input: unknown, ctx: HandlerContext): number {\n    const bike = graphqlEngine.parentOf(ctx) as Bike;\n",
+      ),
+    );
+    testMatch.like(itemOf(report.items, 'manual', 'graphql'), { file: 'src/bike.resolver.ts' });
+    assert.ok(resolver.includes("import { Subscription } from '@nestjs/graphql';"));
+    assert.ok(!resolver.includes('SearchResult'));
+  });
+
+  test('[18.5.3] a test compares the schema of the resolvers with the one NestJS wrote; without the file a review asks for it', () => {
+    const dir = makeCatalog();
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const item = itemOf(report.items, 'new', 'graphql-schema');
+    const test = read(dir, item.file);
+    assert.equal(item.file, 'test/graphql-schema.test.ts');
+    assert.ok(test.includes("import '../src/bike.resolver.ts';"));
+    assert.ok(
+      test.includes("const sdl = readFileSync(new URL('../schema.gql', import.meta.url), 'utf8');"),
+    );
+    assert.ok(test.includes("describe('[1.1] the GraphQL schema', () => {"));
+    assert.ok(test.includes('graphqlSdl.breakingChanges(sdl, schema)'));
+    assert.ok(test.includes('.breakingChanges(printSchema(schema), graphqlSdl.schemaOf(sdl))'));
+    assert.match(
+      read(dir, 'src/app.module.ts'),
+      /manual dynamic-module\n.*serves the GraphQL schema of NestJS\n.*graphqlEngine of @leyyo\/graphql/,
+    );
+    const bare = makeCatalog();
+    fs.rmSync(path.join(bare, 'schema.gql'));
+    const without = convertNest(bare, { isWrite: true, shell: noGit });
+    testMatch.like(itemOf(without.items, 'review', 'graphql-schema'), {
+      isMarked: false,
+      file: 'package.json',
+    });
+    assert.ok(!fs.existsSync(path.join(bare, 'test/graphql-schema.test.ts')));
   });
 });

@@ -151,3 +151,74 @@ The first step of the TypeScript plugin (todo [7], decided by the user on 2026-1
   because the tsconfigs have comments; a file with `plugins` of its own gets a note. VS Code gets
   `typescript.tsdk` (it loads tsconfig plugins only with the project's TypeScript), never over the
   developer's own; `typescript.tsserver.nodePath` is a machine path, so it is only documented.
+
+## `leyyo convert nest`: the constructs of todo [3] and [23] (2026-11-22)
+
+Decided by the user on 2026-11-22 (the four choices) and in the work after it.
+
+- **Tokens in `src/tokens.ts`.** Every string key of a provider (`@Inject('TIME_ZONE')`,
+  `{ provide: 'TIME_ZONE' }`) is one `token<T>(fqn)` there: the constant in UPPER_SNAKE, the FQN
+  `<prefix>.<PascalCase>`, the type from the first injection that says it, else from the provided
+  literal, else `unknown`. One file because a key is shared by the module that provides it and the
+  classes that inject it. A constant already used as a key (`export const SHOP_NAME = 'SHOP_NAME'`)
+  becomes the token in place, so its imports stay. A later run adds only the tokens the file lacks.
+- **Custom providers in the entry point.** `useValue`, `useClass`, `useFactory` (+ `inject` →
+  `deps`), `useExisting` (a factory of the other key) and `scope` map one to one to
+  `container.provide`; the names the provider uses are imported by the entry point. Any other
+  option (`durable`, ...) keeps the provider in its module, in a `manual` region that names its
+  token.
+- **Config by prefix.** The keys `get` / `getOrThrow` read with a literal are grouped by their first
+  word when two or more share it (`BRANCH_OPEN_HOUR`, `BRANCH_LABEL` → `BranchConfig`, prefix
+  `BRANCH`), the rest go to `AppConfig` with the prefix `''` (so `PORT` stays `PORT`); NODE, NPM,
+  YARN and PNPM never make a group (reserved by core). The field type comes from the generic, else
+  from the default; a default is the initializer, `getOrThrow` makes the field required, a plain
+  `get` without a default optional (NestJS answered `undefined`). `registerAs('mail', ...)` is
+  `MailConfig` with the prefix of its namespace; a key that is not `<PREFIX>_<FIELD>` gets
+  `@Alias`. A `registerAs` file in `src/config/` that holds only that call is replaced by the
+  section; elsewhere the section is written in `src/config/` and the old statement stays in a
+  region until nothing imports it. A `ConfigService` is replaced only when every use of it is such
+  a read; the reads become fields of one `@InjectConfig` accessor per section (applied only when
+  the whole constructor converts).
+- **package.json is written.** The packages of NestJS (and rxjs, class-validator,
+  class-transformer, reflect-metadata) are removed and `"type": "module"` set; adding the Leyyo
+  packages stays a `leyyo add` (it needs the registry for the ranges). The `packages` item closes
+  when every package of its `leyyo add` is in package.json.
+- **DTOs to `{name}-types`.** In a monorepo with exactly one sibling workspace named `*-types`, a
+  file moves when it holds a DTO a route takes whole or answers, holds only DTOs, enums and types,
+  and imports only files that move too (moved with ts-morph and `git mv`, imported by the package
+  name, exported from the types index, the types package added as a dependency). Whether a front end
+  uses a DTO cannot be known; the routes' DTOs are the contract, so they move.
+- **Pipeline classes keep their names.** A guard becomes the check `export const OpenGuard =
+openGuardDef.factory(...)`, so every import stays and `@UseGuards(OpenGuard)` is `@OpenGuard()`;
+  the same for interceptors, pipes (field pipes on the input DTO) and middleware (enrichers). The
+  services of the constructor are read with `container.get(X)` in the callback. What stays, in a
+  `manual` region: the `ExecutionContext` beyond `switchToHttp().getRequest()`, the `Reflector`
+  (`SetMetadata`), the response or `next` passed on, an rxjs chain other than one `map` / `tap`, a
+  pipe that reads the `ArgumentMetadata` or takes a value that is no string, number or boolean.
+- **Listeners.** A controller of only `@EventPattern` / `@MessagePattern` methods is a `@Listener`;
+  a pattern that is no topic of `nam.9` is kept (its producers send it) in a `review` region. A
+  `@MessagePattern` that answers is request-reply, which a broker listener does not do: `manual`.
+- **Validation messages stay a review.** A rule of Leyyo has one text (and its variants) in the
+  language files, not one per field; writing the message there would change every field of the
+  rule. The review names the alternative: an own rule with the message.
+- **ValidationPipe.** Leyyo casts, validates and drops undeclared fields by default, so `whitelist`
+  and `transform` are redundant; `forbidNonWhitelisted` is new code, `process.env['INPUT_EXTRA'] ??=
+'reject'`, in a `review` region (to move to the environment of every deploy).
+- **Logger messages.** `log` → `info`, `verbose` → `debug`; a message that is no string literal, or a
+  second argument (a context or a stack in NestJS), wraps the call in a `review` region, since a
+  Leyyo message is a fixed sentence with the variable parts in the fields.
+- **One replaced note per file.** A later run that changes a file again keeps the id of its
+  `replaced` note, adds its counts and appends its changes to the record's item.
+- **Prettier after writing.** The project's own `node_modules/.bin/prettier` (or its monorepo's)
+  formats the written `.ts` files; the lines of the markers are read again before the record is
+  written, so `leyyo-convert.json` points at the formatted lines.
+- **GraphQL.** Types keep their schema names with `@GraphqlName`; the thunks map to the types of
+  `graphqlScalars` (`ID` → `leyyo.core.PlainText | leyyo.core.Integer`, `Int` →
+  `leyyo.core.Integer`), lists to `T[]`, nullable items to `List<T | undefined>`, a union to the
+  union of its members. The `@Args` of an operation become one input DTO (as the parameters of a
+  route), `@Parent` `graphqlEngine.parentOf(ctx)`. NestJS publishes the keys of an enum, Leyyo its
+  values through `graphqlEnum`: a key that differs is a `contract` item, the clients send the new
+  name. The test of the schema checks both directions with `graphqlSdl.breakingChanges` (the SDL
+  against the code finds removed and retyped fields, the code against the SDL the added ones); it is
+  written only when the `autoSchemaFile` exists, else a `review` asks to write it first.
+  Subscriptions (a PubSub iterator of NestJS) and `@ResolveReference` stay `manual`.

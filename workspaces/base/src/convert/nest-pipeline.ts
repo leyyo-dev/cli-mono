@@ -1,0 +1,347 @@
+// The classes of the request pipeline of NestJS (guards, interceptors, pipes, middleware) and
+// the Leyyo middleware or pipe each becomes, read from the untouched source. Kept apart from
+// `NestFile`, so the project-wide facts (which names became decorators) and the conversion of
+// the file use the same answer.
+
+import { Node, SyntaxKind, type ClassDeclaration, type MethodDeclaration } from 'ts-morph';
+import type { ConvertReason } from './convert-reason.ts';
+
+/** What a pipeline class becomes in Leyyo. */
+export type PipelineKind = 'check' | 'interceptor' | 'pipe' | 'enricher';
+
+/** A change of the source of a pipeline class: the range `[start, end)` and its new text. */
+interface PipelineEdit {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+/** A pipeline class that converts: what it becomes and the changes of its source. */
+export interface PipelinePlan {
+  readonly kind: PipelineKind;
+  readonly edits: readonly PipelineEdit[];
+  /** The Leyyo names of `@leyyo/core` the new code uses. */
+  readonly needs: readonly string[];
+}
+
+/** Why a pipeline class stays as it is (a `manual` region). */
+export interface PipelineStop {
+  readonly reason: ConvertReason;
+  readonly problem: string;
+}
+
+/** The interface of a pipeline class of NestJS, its method and what it becomes. */
+const FACES: Readonly<Record<string, { readonly method: string; readonly kind: PipelineKind }>> = {
+  CanActivate: { method: 'canActivate', kind: 'check' },
+  NestInterceptor: { method: 'intercept', kind: 'interceptor' },
+  PipeTransform: { method: 'transform', kind: 'pipe' },
+  NestMiddleware: { method: 'use', kind: 'enricher' },
+};
+
+/** The definer of `@leyyo/core` of each kind. */
+const DEFINERS: Readonly<Record<PipelineKind, string>> = {
+  check: 'defineCheck',
+  interceptor: 'defineInterceptor',
+  pipe: 'definePipe',
+  enricher: 'defineEnricher',
+};
+
+/** The reason of the region of a pipeline class that stays, by its kind. */
+const REASONS: Readonly<Record<PipelineKind, ConvertReason>> = {
+  check: 'guard',
+  interceptor: 'interceptor',
+  pipe: 'pipe',
+  enricher: 'middleware',
+};
+
+/** The properties of the request of the call (`CALL_REQUEST`) a converted body may read. */
+const REQUEST_PARTS = new Set(['headers', 'query', 'ip']);
+
+/** `context.switchToHttp().getRequest()`, the request a guard or an interceptor reads. */
+const GET_REQUEST = /^(\w+)\.switchToHttp\(\)\.getRequest(?:<[^>]*>)?\(\)$/;
+
+/**
+ * The plan of a pipeline class: the Leyyo middleware or pipe it becomes, with the same name (so
+ * every import of it stays), or why it stays. `face` is the NestJS interface it implements (the
+ * name in `@nestjs/common`); `isNest` tells a local name of NestJS.
+ */
+export function pipelinePlan(
+  cls: ClassDeclaration,
+  face: string,
+  fqn: string,
+  isNest: (local: string) => boolean,
+): PipelinePlan | PipelineStop {
+  const spec = FACES[face];
+  const name = cls.getName() ?? 'default';
+  if (spec === undefined) {
+    return { reason: 'exception-filter', problem: `${name} is a ${face} of NestJS` };
+  }
+  const stop = (problem: string): PipelineStop => ({
+    reason:
+      spec.kind === 'check' && problem.includes('ExecutionContext')
+        ? 'guard-context'
+        : REASONS[spec.kind],
+    problem: `${name}: ${problem}`,
+  });
+  const method = cls.getMethod(spec.method);
+  const body = method?.getBody();
+  if (method === undefined || body === undefined || !Node.isBlock(body)) {
+    return stop(`no ${spec.method} method with a body`);
+  }
+  if (cls.getDecorators().some((d) => !['Injectable'].includes(d.getName()))) {
+    return stop('a decorator other than @Injectable on the class');
+  }
+  // The services it was given by the constructor: read from the container in the callback.
+  const deps = new Map<string, string>();
+  const ctor = cls.getConstructors()[0];
+  if (ctor !== undefined) {
+    if ((ctor.getBody()?.getChildSyntaxList()?.getChildCount() ?? 0) > 0) {
+      return stop('a constructor with statements');
+    }
+    for (const p of ctor.getParameters()) {
+      const type = p.getTypeNode()?.getText() ?? '';
+      if (!p.isParameterProperty() || !/^[A-Z]\w*$/.test(type) || p.getDecorators().length > 0) {
+        return stop(`the constructor parameter ${p.getName()} is no service of a class`);
+      }
+      if (type === 'Reflector') {
+        return stop('it reads metadata with the Reflector (SetMetadata)');
+      }
+      deps.set(p.getName(), type);
+    }
+  }
+  const others = cls
+    .getMembers()
+    .filter((m) => m !== method && m !== ctor && !Node.isConstructorDeclaration(m));
+  if (others.length > 0) {
+    return stop('members besides its method');
+  }
+  if (method.getTypeParameters().length > 0 || method.isGenerator()) {
+    return stop('a generic or generator method');
+  }
+  const ret = method.getReturnTypeNode()?.getText() ?? '';
+  if (ret.includes('Observable') && spec.kind !== 'interceptor') {
+    return stop('it answers an Observable');
+  }
+  const params = method.getParameters().map((p) => p.getName());
+  const valueType = method.getParameters()[0]?.getTypeNode()?.getText() ?? 'unknown';
+  if (
+    spec.kind === 'pipe' &&
+    !['string', 'number', 'boolean', 'unknown', 'any'].includes(valueType)
+  ) {
+    return stop(
+      `its value is a ${valueType}; a field pipe takes unknown and answers it unchanged when it is not its type`,
+    );
+  }
+  const edits: PipelineEdit[] = [];
+  const needs = new Set<string>([DEFINERS[spec.kind]]);
+  const inner = bodyEdits(body, params, deps, spec.kind, isNest, needs);
+  if (typeof inner === 'string') {
+    return stop(inner);
+  }
+  edits.push(...inner);
+  const def = `${name.charAt(0).toLowerCase()}${name.slice(1)}Def`;
+  const head = headOf(spec.kind, name, def, fqn, params, method, needs, valueType);
+  edits.push({ start: cls.getStart(), end: body.getStart() + 1, text: head });
+  const tail =
+    spec.kind === 'pipe'
+      ? `},\n});`
+      : `},\n});\n\n/** ${name}, from the ${face} of NestJS. */\nexport const ${name} = ${def}.factory(() => ${def}.decorate());`;
+  edits.push({ start: body.getEnd() - 1, end: cls.getEnd(), text: tail });
+  return { kind: spec.kind, edits, needs: [...needs] };
+}
+
+/** The head of the definition, up to the `{` of the callback. */
+function headOf(
+  kind: PipelineKind,
+  name: string,
+  def: string,
+  fqn: string,
+  params: readonly string[],
+  method: MethodDeclaration,
+  needs: Set<string>,
+  valueType: string,
+): string {
+  const isAsync = method.isAsync() || kind === 'interceptor';
+  const value = params[0] ?? 'value';
+  switch (kind) {
+    case 'pipe':
+      return [
+        `export const ${name} = definePipe({`,
+        `  fqn: '${fqn}',`,
+        "  mode: 'beforeValidate',",
+        `  transform: (${value}: unknown) => {`,
+        ...(['string', 'number', 'boolean'].includes(valueType)
+          ? [`    if (typeof ${value} !== '${valueType}') {`, `      return ${value};`, '    }']
+          : []),
+      ].join('\n');
+    case 'check':
+      needs.add('ForbiddenError');
+      needs.add('HandlerContext');
+      return [
+        `const ${def} = defineCheck({`,
+        `  fqn: '${fqn}',`,
+        "  contexts: ['http'],",
+        '  failure: ForbiddenError,',
+        `  callback: ${isAsync ? 'async ' : ''}(ctx: HandlerContext) => {`,
+      ].join('\n');
+    case 'interceptor':
+      needs.add('HandlerContext');
+      return [
+        `const ${def} = defineInterceptor({`,
+        `  fqn: '${fqn}',`,
+        "  contexts: ['http'],",
+        '  callback: async (ctx: HandlerContext, _options: undefined, call: () => Promise<unknown>) => {',
+      ].join('\n');
+    case 'enricher':
+      needs.add('HandlerContext');
+      needs.add('CALL_REQUEST');
+      return [
+        `const ${def} = defineEnricher({`,
+        `  fqn: '${fqn}',`,
+        "  contexts: ['http'],",
+        `  callback: ${isAsync ? 'async ' : ''}(ctx: HandlerContext) => {`,
+        `    const ${params[0] ?? 'req'} = ctx.get(CALL_REQUEST);`,
+      ].join('\n');
+  }
+}
+
+/**
+ * The changes inside the method body: the request from the handler context, the services from
+ * the container, `next.handle()` as the call; a text when something has no counterpart.
+ */
+function bodyEdits(
+  body: Node,
+  params: readonly string[],
+  deps: ReadonlyMap<string, string>,
+  kind: PipelineKind,
+  isNest: (local: string) => boolean,
+  needs: Set<string>,
+): PipelineEdit[] | string {
+  const edits: PipelineEdit[] = [];
+  const [first, second, third] = params;
+  for (const id of body.getDescendantsOfKind(SyntaxKind.Identifier)) {
+    const text = id.getText();
+    const parent = id.getParent();
+    if (Node.isPropertyAccessExpression(parent) && parent.getNameNode() === id) {
+      continue;
+    }
+    if (kind === 'pipe') {
+      if (text === second) {
+        return 'it reads the ArgumentMetadata of NestJS';
+      }
+      continue;
+    }
+    if (kind === 'enricher') {
+      if (text === second) {
+        return 'it writes the response of the HTTP framework';
+      }
+      if (text === third) {
+        const statement = parent.getParent();
+        if (
+          Node.isCallExpression(parent) &&
+          statement !== undefined &&
+          Node.isExpressionStatement(statement)
+        ) {
+          edits.push({ start: statement.getStart(), end: statement.getEnd(), text: '' });
+          continue;
+        }
+        return 'it hands next on';
+      }
+      if (text === first) {
+        const access = Node.isPropertyAccessExpression(parent) ? parent.getName() : undefined;
+        if (access === undefined || !REQUEST_PARTS.has(access)) {
+          return `it reads ${access ?? 'the whole request'} of the request; CALL_REQUEST has only the headers, the query and the ip`;
+        }
+      }
+      continue;
+    }
+    if (text === first) {
+      const chain = id.getFirstAncestor(
+        (a) => Node.isCallExpression(a) && GET_REQUEST.test(a.getText()),
+      );
+      if (chain === undefined || !GET_REQUEST.test(chain.getText())) {
+        return `it reads the ExecutionContext of NestJS (${shortOf(parent.getText())})`;
+      }
+      edits.push({ start: chain.getStart(), end: chain.getEnd(), text: 'ctx.get(CALL_REQUEST)' });
+      needs.add('CALL_REQUEST');
+      continue;
+    }
+    if (kind === 'interceptor' && text === second) {
+      const handle = parent.getParent();
+      if (handle === undefined || !Node.isCallExpression(handle)) {
+        return 'it hands the CallHandler on';
+      }
+      const piped = interceptReturn(handle);
+      if (typeof piped === 'string') {
+        return piped;
+      }
+      edits.push(piped);
+      continue;
+    }
+    if (isNest(text) && !text.endsWith('Exception') && text !== 'HttpStatus') {
+      return `it uses ${text} of NestJS`;
+    }
+  }
+  for (const access of body.getDescendantsOfKind(SyntaxKind.PropertyAccessExpression)) {
+    if (access.getExpression().getKind() !== SyntaxKind.ThisKeyword) {
+      continue;
+    }
+    const type = deps.get(access.getName());
+    if (type === undefined) {
+      return `it reads this.${access.getName()}, which is no service of the constructor`;
+    }
+    edits.push({ start: access.getStart(), end: access.getEnd(), text: `container.get(${type})` });
+    needs.add('container');
+  }
+  return edits;
+}
+
+/**
+ * `return next.handle()` and its `pipe(map(...))` / `pipe(tap(...))` as the call of the
+ * interceptor: the new text of the whole return statement.
+ */
+function interceptReturn(handle: Node): PipelineEdit | string {
+  const statement = handle.getFirstAncestor((a) => Node.isReturnStatement(a));
+  if (statement === undefined || !Node.isReturnStatement(statement)) {
+    return 'next.handle() is not returned';
+  }
+  const expr = statement.getExpression();
+  if (expr === handle) {
+    return { start: statement.getStart(), end: statement.getEnd(), text: 'return call();' };
+  }
+  const pipe = handle.getParent()?.getParent();
+  if (
+    expr === undefined ||
+    pipe === undefined ||
+    expr !== pipe ||
+    !Node.isCallExpression(pipe) ||
+    pipe.getArguments().length !== 1
+  ) {
+    return 'next.handle() goes through an rxjs chain the converter does not know';
+  }
+  const [op] = pipe.getArguments();
+  if (op === undefined || !Node.isCallExpression(op) || op.getArguments().length !== 1) {
+    return 'next.handle() goes through an rxjs chain the converter does not know';
+  }
+  const opName = op.getExpression().getText();
+  const fn = op.getArguments()[0];
+  if (!['map', 'tap'].includes(opName) || fn === undefined || !Node.isArrowFunction(fn)) {
+    return `next.handle() goes through ${opName} of rxjs, which the converter does not know`;
+  }
+  const [param] = fn.getParameters();
+  const local = param?.getName() ?? 'result';
+  const fnBody = fn.getBody();
+  const value = Node.isBlock(fnBody)
+    ? `(() => ${fnBody.getText()})()`
+    : fnBody.getText().replace(/^\((.*)\)$/s, '$1');
+  const text =
+    opName === 'map'
+      ? `const ${local} = await call();\n    return ${value};`
+      : `const ${local} = await call();\n    ${Node.isBlock(fnBody) ? `${value};` : `${value};`}\n    return ${local};`;
+  return { start: statement.getStart(), end: statement.getEnd(), text };
+}
+
+function shortOf(text: string): string {
+  const one = text.replace(/\s+/g, ' ');
+  return one.length > 60 ? `${one.slice(0, 57)}...` : one;
+}

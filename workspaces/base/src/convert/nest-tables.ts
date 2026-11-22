@@ -13,7 +13,13 @@ export const LEYYO = {
   validator: '@leyyo/rule-validator',
   format: '@leyyo/rule-format',
   doc: '@leyyo/doc',
+  broker: '@leyyo/broker',
+  graphql: '@leyyo/graphql',
+  federation: '@leyyo/graphql-federation',
 } as const;
+
+/** A topic of a broker (`nam.9.1`): `<domain>.<event-name>`, kebab-case segments. */
+export const TOPIC = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
 
 /** The NestJS packages (and the class-validator family) the converter reads and removes. */
 export const NEST = {
@@ -71,6 +77,17 @@ export const RAW_PARAMS: ReadonlySet<string> = new Set([
   'UploadedFiles',
 ]);
 
+/**
+ * The parameter decorators read from the handler context instead: the request of the call
+ * (`CALL_REQUEST` of `@leyyo/core`) and what follows it.
+ */
+export const CONTEXT_PARAMS: Readonly<Record<string, string>> = {
+  Req: '',
+  Request: '',
+  Ip: '.ip',
+  Headers: '.headers',
+};
+
 /** The built-in pipes of a route parameter and the Leyyo type of the field they give. */
 export const PARAM_PIPES: Readonly<Record<string, string>> = {
   ParseIntPipe: 'leyyo.core.Integer',
@@ -93,6 +110,16 @@ export const LIFECYCLE: Readonly<Record<string, { readonly hook: string; readonl
 export const LIFECYCLE_FACES: ReadonlySet<string> = new Set(
   Object.values(LIFECYCLE).map((l) => l.face),
 );
+
+/** The methods of the Logger of NestJS and the method of a Leyyo logger for each. */
+export const LOG_METHODS: Readonly<Record<string, string>> = {
+  log: 'info',
+  verbose: 'debug',
+  debug: 'debug',
+  warn: 'warn',
+  error: 'error',
+  fatal: 'fatal',
+};
 
 /** The Nest scopes of `@Injectable({ scope })` and the Leyyo scope of each; `DEFAULT` is none. */
 export const SCOPES: Readonly<Record<string, string | undefined>> = {

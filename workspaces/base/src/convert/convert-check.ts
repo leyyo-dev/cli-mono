@@ -50,10 +50,10 @@ export interface ConvertClear {
   readonly open: number;
 }
 
-/** The packages of `npm rm a b c` in the fix of the `packages` item. */
-function removedPackages(item: ConvertItem): string[] {
+/** The packages of `npm rm a b c` (or `leyyo add a b c`) in the fix of the `packages` item. */
+function packagesOf(item: ConvertItem, command: 'npm rm' | 'leyyo add'): string[] {
   return (
-    /npm rm ([^;]+)/
+    new RegExp(`${command} ([^;]+)`)
       .exec(item.fix ?? '')?.[1]
       ?.trim()
       .split(/\s+/) ?? []
@@ -69,7 +69,11 @@ function isMarkerlessDone(dir: string, item: ConvertItem): boolean {
       Record<string, string> | undefined
     >;
     const deps = { ...pkg['dependencies'], ...pkg['devDependencies'] };
-    return removedPackages(item).every((p) => deps[p] === undefined);
+    // The converter removes the packages of NestJS itself; the Leyyo ones come with leyyo add.
+    return (
+      packagesOf(item, 'npm rm').every((p) => deps[p] === undefined) &&
+      packagesOf(item, 'leyyo add').every((p) => deps[p] !== undefined)
+    );
   }
   if (item.reason === 'outside-import') {
     const file = path.join(dir, item.file);

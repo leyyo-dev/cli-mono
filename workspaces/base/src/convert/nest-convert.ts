@@ -14,7 +14,18 @@ import {
   type ConvertItem,
   type ConvertRecord,
 } from './convert-record.ts';
-import { NestFile, type ConvertFacts, type DraftItem, type ModuleBlock } from './nest-file.ts';
+import {
+  httpSuperCall,
+  NestFile,
+  type ConvertFacts,
+  type DraftItem,
+  type ModuleBlock,
+} from './nest-file.ts';
+import { collectConfig, configClassText, type ConfigFacts } from './nest-config.ts';
+import { moveDtos, typesIndex, typesTargetOf, type TypesTarget } from './nest-types.ts';
+import { GRAPHQL_TYPES, schemaTestText } from './nest-graphql.ts';
+import { pipelinePlan, type PipelineKind } from './nest-pipeline.ts';
+import { literalTypeOf, tokenOf, tokensText, TOKENS_FILE, type TokenFact } from './nest-tokens.ts';
 import { EXCEPTIONS, isNestModule, MAPPED_TYPES, NEST } from './nest-tables.ts';
 
 /** How `leyyo convert nest` runs. */
@@ -122,32 +133,105 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
   );
   const ids = { next: (): number => ++lastId };
   const moves = moveExceptions(dir, sources);
-  const known = factsOf(sources);
+  const known = factsOf(sources, prefix);
+  const typesTarget = typesTargetOf(dir);
+  const typesMoves =
+    typesTarget === undefined ? [] : moveDtos(dir, sources, typesTarget, known.dtos, known.exposed);
+  for (const m of typesMoves) {
+    moves.push({
+      from: relative(dir, m.from),
+      to: relative(dir, m.to),
+      was: undefined,
+      reason: 'types-file',
+    });
+  }
+  const configFacts = collectConfig(sources);
+  const replacedFiles = configFiles(dir, project, configFacts);
   const facts: ConvertFacts = {
     prefix,
     ...known,
     ids,
     moduleBlocks: [] as ModuleBlock[],
+    config: configFacts,
     moves: new Map(
       moves.map((m) => [
         path.join(dir, m.to),
-        m.was === undefined ? { from: m.from } : { from: m.from, was: m.was },
+        {
+          from: m.from,
+          ...(m.was === undefined ? {} : { was: m.was }),
+          ...(m.reason === undefined ? {} : { reason: m.reason }),
+        },
       ]),
     ),
   };
   const drafts: DraftItem[] = [];
   const texts = new Map<string, string>();
+  for (const cls of configFacts.classes.values()) {
+    const item = draft(ids, 'new', 'config-class', cls.file, {
+      why: `the keys @nestjs/config read${cls.namespace === undefined ? '' : ` in registerAs('${cls.namespace}')`} are fields of a @Config section, read with @InjectConfig(${cls.name}) or config.get(${cls.name})`,
+      ...(cls.from !== undefined && cls.from !== cls.file ? { from: cls.from } : {}),
+    });
+    drafts.push(item);
+    const text = configClassText(
+      cls,
+      prefix === undefined ? cls.name : `${prefix}.${cls.name}`,
+      convertMarkers.note(item.id, 'new', 'config-class', item.fields),
+    );
+    const file = path.join(dir, cls.file);
+    const sf = project.getSourceFile(file);
+    if (sf === undefined) {
+      project.createSourceFile(file, text);
+    } else {
+      sf.replaceWithText(text);
+    }
+    texts.set(cls.file, text);
+  }
+  const tokensPath = path.join(dir, TOKENS_FILE);
+  const declared = project.getSourceFile(tokensPath)?.getFullText() ?? readOr(tokensPath) ?? '';
+  const fresh = [...known.tokens.values()].filter(
+    (t) => !declared.includes(`export const ${t.name} =`),
+  );
+  if (fresh.length > 0) {
+    const item = draft(ids, 'new', 'token-file', TOKENS_FILE, {
+      why: "the string keys of the providers (@Inject('X'), { provide: 'X' }) are typed tokens of @leyyo/core",
+    });
+    drafts.push(item);
+    const old = project.getSourceFile(tokensPath)?.getFullText() ?? readOr(tokensPath);
+    const made = tokensText(fresh, convertMarkers.note(item.id, 'new', 'token-file', item.fields));
+    if (old !== undefined) {
+      item.isMarked = false;
+      item.line = old.split('\n').length + 1;
+    }
+    const text =
+      old === undefined
+        ? made
+        : `${old.trimEnd()}\n${made
+            .split('\n')
+            .filter((l) => l.startsWith('export '))
+            .join('\n')}\n`;
+    const sf = project.getSourceFile(tokensPath);
+    if (sf === undefined) {
+      project.createSourceFile(tokensPath, text);
+    } else {
+      sf.replaceWithText(text);
+    }
+    texts.set(TOKENS_FILE, text);
+  }
   const deleted: string[] = [];
   const add = new Set<string>();
   const order = (sf: SourceFile): number =>
     known.moduleFiles.has(sf.getFilePath()) ? 0 : sf.getFilePath() === known.entry ? 2 : 1;
   for (const sf of [...sources].sort((a, b) => order(a) - order(b))) {
     const rel = relative(dir, sf.getFilePath());
+    if (replacedFiles.has(rel)) {
+      continue;
+    }
     const file = new NestFile(sf, rel, facts);
     if (
       !file.isNest &&
       !sf.getFullText().includes('NestFactory') &&
       !file.hasEnumToRegister &&
+      !file.hasTokenToDeclare &&
       !facts.moves.has(sf.getFilePath())
     ) {
       continue;
@@ -193,9 +277,13 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     before?.items.some((i) => i.reason === reason) === true;
   if (Object.keys(deps).includes(NEST.config) && !hasRecord('env-keys')) {
     const env = ENV_FILES.find((f) => fs.existsSync(path.join(dir, f)));
+    const read = [...configFacts.classes.values()].flatMap((c) =>
+      c.fields.map((f) => `${f.key} → ${c.name}.${f.name}`),
+    );
     const fields = {
+      ...(read.length === 0 ? {} : { to: read.join(', ') }),
       deploy:
-        'the keys keep their names; each one is read by a field of a @Config DTO in src/config/ (leyyo g config <Name>), and a missing required key now stops the start: check that every environment sets them',
+        'the keys keep their names; each one is read by a field of a @Config section in src/config/ (leyyo g config <Name> for the keys the converter did not see), and a missing required key now stops the start: check that every environment sets them',
     };
     if (env !== undefined) {
       const text = fs.readFileSync(path.join(dir, env), 'utf8');
@@ -213,15 +301,26 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
       drafts.push(item);
     }
   }
+  if (typesTarget !== undefined && typesMoves.length > 0) {
+    texts.set(
+      relative(dir, path.join(typesTarget.dir, 'src', 'index.ts')),
+      typesIndex(typesTarget, typesMoves),
+    );
+  }
+  drafts.push(...graphqlSchemaTest(dir, known, ids, texts, hasRecord('graphql-schema')));
   const remove = Object.keys(deps)
     .filter((d) => isNestModule(d) || d === 'rxjs')
     .sort();
+  const pkgText = packageText(pkgFile, remove, typesMoves.length === 0 ? undefined : typesTarget);
+  if (pkgText !== undefined) {
+    texts.set('package.json', pkgText);
+  }
   if (remove.length > 0 && !hasRecord('packages')) {
     const item = draft(ids, 'config', 'packages', 'package.json', {
+      problem: `removed from package.json: ${remove.join(', ')}${pkg.type === 'module' ? '' : '; "type": "module" set'}${typesMoves.length === 0 || typesTarget === undefined ? '' : `; ${typesTarget.name} added`}`,
       fix: [
-        `npm rm ${remove.join(' ')}`,
         ...(add.size === 0 ? [] : [`leyyo add ${[...add].sort().join(' ')}`]),
-        ...(pkg.type === 'module' ? [] : ['set "type": "module"']),
+        'npm install',
       ].join('; '),
       deploy: 'the image installs the new packages; nothing of NestJS is left at runtime',
     });
@@ -230,10 +329,19 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
   }
   drafts.push(...outsideImports(dir, project, moves, ids));
   const items = drafts.map((d) => itemOf(d, texts));
+  // A replaced note merged into the one of an earlier run keeps its id and its changes.
+  const again = new Map((before?.items ?? []).map((i) => [i.id, i]));
+  const merged = items.map((i) => {
+    const old = again.get(i.id);
+    return old === undefined
+      ? i
+      : { ...i, changes: [...(old.changes ?? []), ...(i.changes ?? [])] };
+  });
+  items.splice(0, items.length, ...merged);
   const record: ConvertRecord = {
     version: 1,
     source: 'nest',
-    items: [...(before?.items ?? []), ...items],
+    items: [...(before?.items ?? []).filter((i) => !items.some((n) => n.id === i.id)), ...items],
   };
   const changed: string[] = [];
   for (const [rel, text] of texts) {
@@ -255,12 +363,25 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     for (const rel of changed) {
       const text = texts.get(rel);
       if (text !== undefined) {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
         fs.writeFileSync(path.join(dir, rel), text);
         written.push(path.join(dir, rel));
       }
     }
     for (const rel of deleted) {
       fs.rmSync(path.join(dir, rel), { force: true });
+    }
+    if (formatWritten(shell, dir, written)) {
+      // Prettier moved lines: the lines of the markers are read again.
+      for (const item of items) {
+        if (item.isMarked !== false) {
+          const text = readOr(path.join(dir, item.file)) ?? '';
+          const line = convertMarkers.parse(text, item.file).find((m) => m.id === item.id)?.line;
+          if (line !== undefined) {
+            (item as { line: number }).line = line;
+          }
+        }
+      }
     }
     if (items.length > 0 || before === undefined) {
       written.push(...writeConvertRecord(dir, record));
@@ -317,6 +438,8 @@ interface PlannedMove {
   readonly from: string;
   readonly to: string;
   readonly was: string | undefined;
+  /** The reason of its `moved` note: `exception-file` by default. */
+  readonly reason?: 'types-file';
 }
 
 /**
@@ -340,7 +463,10 @@ function moveExceptions(dir: string, sources: readonly SourceFile[]): PlannedMov
     for (const cls of sf.getClasses()) {
       const name = cls.getName();
       const base = nestImports.get(cls.getExtends()?.getExpression().getText() ?? '');
-      if (name === undefined || base === undefined || !(base in EXCEPTIONS)) {
+      const isError =
+        base !== undefined &&
+        (base in EXCEPTIONS || (base === 'HttpException' && httpSuperCall(cls) !== undefined));
+      if (name === undefined || !isError) {
         continue;
       }
       if (name.endsWith('Exception')) {
@@ -367,6 +493,151 @@ function moveExceptions(dir: string, sources: readonly SourceFile[]): PlannedMov
   return moves;
 }
 
+/**
+ * The `registerAs` files a config section replaces as a whole (it is in `src/config/` and holds
+ * nothing else); a section of a file with more in it is dropped, its `registerAs` stays.
+ */
+function configFiles(dir: string, project: Project, facts: ConfigFacts): Set<string> {
+  const whole = new Set<string>();
+  for (const [name, cls] of facts.classes) {
+    if (cls.from === undefined || cls.from !== cls.file) {
+      continue;
+    }
+    const sf = project.getSourceFile(path.join(dir, cls.from));
+    const others = sf
+      ?.getStatements()
+      .filter((s) => !Node.isImportDeclaration(s) && !s.getText().includes('registerAs('));
+    if (others === undefined || others.length > 0) {
+      facts.classes.delete(name);
+      for (const [key, at] of facts.keys) {
+        if (at.cls === name) {
+          facts.keys.delete(key);
+        }
+      }
+      for (const [local, at] of facts.registered) {
+        if (at === name) {
+          facts.registered.delete(local);
+        }
+      }
+      continue;
+    }
+    whole.add(cls.from);
+  }
+  return whole;
+}
+
+/**
+ * The test of the GraphQL schema: the schema of the converted resolvers against the SDL file
+ * NestJS wrote (`autoSchemaFile`), both ways, so no field is added, removed or retyped. Without
+ * such a file a `review` item asks for one.
+ */
+function graphqlSchemaTest(
+  dir: string,
+  known: { resolvers: ReadonlySet<string>; schemaFile: string | undefined },
+  ids: { next(): number },
+  texts: Map<string, string>,
+  isDone: boolean,
+): DraftItem[] {
+  if (known.resolvers.size === 0 || isDone) {
+    return [];
+  }
+  const sdl = known.schemaFile === undefined ? undefined : path.join(dir, known.schemaFile);
+  if (sdl === undefined || !fs.existsSync(sdl)) {
+    const item = draft(ids, 'review', 'graphql-schema', 'package.json', {
+      why: `the schema NestJS writes is not in a file${known.schemaFile === undefined ? '' : ` (${known.schemaFile} is missing)`}: start the NestJS application once with autoSchemaFile: 'schema.gql' before the conversion and run leyyo convert nest again, so a test compares it with the schema of the converted resolvers`,
+    });
+    item.isMarked = false;
+    return [item];
+  }
+  const file = 'test/graphql-schema.test.ts';
+  if (fs.existsSync(path.join(dir, file))) {
+    return [];
+  }
+  let number = 0;
+  const testDir = path.join(dir, 'test');
+  for (const f of fs.existsSync(testDir) ? fs.readdirSync(testDir) : []) {
+    for (const m of fs
+      .readFileSync(path.join(testDir, f), 'utf8')
+      .matchAll(/describe\(\s*['"`]\[(\d+)\./g)) {
+      number = Math.max(number, Number(m[1]));
+    }
+  }
+  const item = draft(ids, 'new', 'graphql-schema', file, {
+    why: `the schema of the converted resolvers must equal ${known.schemaFile ?? ''}, the one NestJS wrote: its clients must not break`,
+  });
+  const spec = (abs: string): string => {
+    const rel = path.relative(testDir, abs).split(path.sep).join('/');
+    return rel.startsWith('.') ? rel : `./${rel}`;
+  };
+  texts.set(
+    file,
+    schemaTestText(
+      number + 1,
+      spec(sdl),
+      [...known.resolvers].map(spec),
+      convertMarkers.note(item.id, 'new', 'graphql-schema', item.fields),
+    ),
+  );
+  return [item];
+}
+
+/**
+ * package.json without the packages of NestJS, with `"type": "module"` and the types package
+ * the DTOs moved to; `undefined` when nothing changes. The indentation of the file is kept.
+ */
+function packageText(
+  file: string,
+  remove: readonly string[],
+  types: TypesTarget | undefined,
+): string | undefined {
+  const old = fs.readFileSync(file, 'utf8');
+  const pkg = JSON.parse(old) as Record<string, unknown>;
+  const indent = /^(\s+)"/m.exec(old)?.[1] ?? '  ';
+  for (const section of ['dependencies', 'devDependencies', 'peerDependencies']) {
+    const deps = pkg[section] as Record<string, string> | undefined;
+    if (deps === undefined) {
+      continue;
+    }
+    for (const name of remove) {
+      Reflect.deleteProperty(deps, name);
+    }
+    if (Object.keys(deps).length === 0) {
+      Reflect.deleteProperty(pkg, section);
+    }
+  }
+  if (types !== undefined) {
+    const deps = (pkg['dependencies'] ?? {}) as Record<string, string>;
+    deps[types.name] ??= types.version === undefined ? '*' : `^${types.version}`;
+    pkg['dependencies'] = deps;
+  }
+  const text = `${JSON.stringify({ ...pkg, ...(pkg['type'] === undefined ? { type: 'module' } : {}) }, null, indent)}\n`;
+  return text === old ? undefined : text;
+}
+
+/**
+ * Runs the Prettier of the project (its `node_modules/.bin/prettier`, or the one of its monorepo)
+ * over the written TypeScript files; whether it ran.
+ */
+function formatWritten(shell: Shell, dir: string, written: readonly string[]): boolean {
+  const files = written.filter((f) => f.endsWith('.ts'));
+  if (files.length === 0) {
+    return false;
+  }
+  for (let at = path.resolve(dir); at !== path.dirname(at); at = path.dirname(at)) {
+    const bin = path.join(at, 'node_modules', '.bin', 'prettier');
+    if (fs.existsSync(bin)) {
+      try {
+        shell.capture(bin, ['--write', ...files], dir);
+        return true;
+      } catch {
+        // A file Prettier cannot parse stays as written; the developer sees it in tsc.
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
 /** Whether `dir` is inside a git repository. */
 function isGitRepo(shell: Shell, dir: string): boolean {
   try {
@@ -378,6 +649,7 @@ function isGitRepo(shell: Shell, dir: string): boolean {
 
 /** Moves a file with `git mv` in a git repository (its history follows), else renames it. */
 function moveFile(shell: Shell, dir: string, from: string, to: string, isGit: boolean): boolean {
+  fs.mkdirSync(path.dirname(path.join(dir, to)), { recursive: true });
   if (isGit) {
     try {
       shell.capture('git', ['mv', from, to], dir);
@@ -444,13 +716,67 @@ function prefixOf(name: string | undefined): string | undefined {
 }
 
 /** What is known of the project before any file is converted. */
-function factsOf(files: readonly SourceFile[]): {
+function factsOf(
+  files: readonly SourceFile[],
+  prefix: string | undefined,
+): {
   dtos: Set<string>;
   enums: Set<string>;
   usedEnums: Set<string>;
   entry: string | undefined;
   moduleFiles: Set<string>;
+  pipeline: Map<string, PipelineKind>;
+  tokens: Map<string, TokenFact>;
+  idTokens: Map<string, TokenFact>;
+  exposed: Set<string>;
+  unions: Map<string, string[]>;
+  resolvers: Set<string>;
+  schemaFile: string | undefined;
 } {
+  const exposed = new Set<string>();
+  const unions = new Map<string, string[]>();
+  const resolvers = new Set<string>();
+  let schemaFile: string | undefined;
+  const pipeline = new Map<string, PipelineKind>();
+  const tokens = new Map<string, TokenFact>();
+  const idTokens = new Map<string, TokenFact>();
+  // The constants a key may be: `export const TIME_ZONE = 'TIME_ZONE'` or `Symbol('...')`.
+  const keyConsts = new Map<string, string>();
+  for (const sf of files) {
+    for (const v of sf.getVariableDeclarations()) {
+      const init = v.getInitializer();
+      if (
+        init !== undefined &&
+        (Node.isStringLiteral(init) ||
+          (Node.isCallExpression(init) && init.getExpression().getText() === 'Symbol'))
+      ) {
+        keyConsts.set(v.getName(), sf.getFilePath());
+      }
+    }
+  }
+  const keyOf = (node: Node | undefined, type: string | undefined): void => {
+    if (node === undefined) {
+      return;
+    }
+    let fact: TokenFact | undefined;
+    if (Node.isStringLiteral(node)) {
+      const key = node.getLiteralText();
+      fact = tokens.get(key) ?? tokenOf(key, prefix);
+      if (fact !== undefined) {
+        tokens.set(key, fact);
+      }
+    } else if (Node.isIdentifier(node) && keyConsts.has(node.getText())) {
+      const name = node.getText();
+      const made = idTokens.get(name) ?? tokenOf(name, prefix);
+      fact = made === undefined ? undefined : { ...made, name };
+      if (fact !== undefined) {
+        idTokens.set(name, fact);
+      }
+    }
+    if (fact?.type === 'unknown' && type !== undefined) {
+      fact.type = type;
+    }
+  };
   const dtos = new Set<string>();
   const enums = new Set<string>();
   const usedEnums = new Set<string>();
@@ -480,8 +806,33 @@ function factsOf(files: readonly SourceFile[]): {
     for (const e of sf.getEnums()) {
       enums.add(e.getName());
     }
+    const nestName = (local: string): string | undefined => {
+      const module = imports.get(local);
+      if (module === undefined || !isNestModule(module)) {
+        return undefined;
+      }
+      const decl = sf.getImportDeclaration((d) => d.getModuleSpecifierValue() === module);
+      const named = decl
+        ?.getNamedImports()
+        .find((n) => (n.getAliasNode()?.getText() ?? n.getName()) === local);
+      return named?.getName();
+    };
     for (const cls of sf.getClasses()) {
       const name = cls.getName();
+      for (const i of cls.getImplements()) {
+        const face = nestName(i.getExpression().getText());
+        if (name !== undefined && face !== undefined) {
+          const plan = pipelinePlan(
+            cls,
+            face,
+            prefix === undefined ? name : `${prefix}.${name}`,
+            (n) => nestName(n) !== undefined,
+          );
+          if ('kind' in plan) {
+            pipeline.set(name, plan.kind);
+          }
+        }
+      }
       if (
         cls
           .getDecorators()
@@ -517,6 +868,75 @@ function factsOf(files: readonly SourceFile[]): {
         }
       }
     }
+    // GraphQL: the types (DTOs), the resolvers, the unions and the schema file NestJS writes.
+    for (const cls of sf.getClasses()) {
+      const names = cls
+        .getDecorators()
+        .map((d) => (imports.get(d.getName()) === NEST.graphql ? d.getName() : ''));
+      if (names.some((n) => GRAPHQL_TYPES.has(n)) && cls.getName() !== undefined) {
+        dtos.add(cls.getName() ?? '');
+      }
+      if (names.includes('Resolver')) {
+        resolvers.add(sf.getFilePath());
+      }
+    }
+    for (const v of sf.getVariableDeclarations()) {
+      const init = v.getInitializer();
+      if (
+        init === undefined ||
+        !Node.isCallExpression(init) ||
+        nestName(init.getExpression().getText()) !== 'createUnionType'
+      ) {
+        continue;
+      }
+      const [options] = init.getArguments();
+      const types =
+        options !== undefined && Node.isObjectLiteralExpression(options)
+          ? options.getProperty('types')
+          : undefined;
+      const list =
+        types !== undefined && Node.isPropertyAssignment(types)
+          ? types.getInitializer()?.getText()
+          : undefined;
+      const members = /\[([^\]]*)\]/
+        .exec(list ?? '')?.[1]
+        ?.split(',')
+        .map((m) => m.trim())
+        .filter((m) => /^\w+$/.test(m));
+      if (members !== undefined && members.length > 0) {
+        unions.set(v.getName(), members);
+      }
+    }
+    const schema =
+      /autoSchemaFile\s*:\s*(?:join\([^)]*?['"]([^'"]+\.(?:gql|graphql))['"]\s*\)|['"]([^'"]+)['"])/.exec(
+        sf.getFullText(),
+      );
+    if (schema !== null) {
+      schemaFile = (schema[1] ?? schema[2] ?? '').replace(/^\.\//, '');
+    }
+    // The keys of injections and of providers.
+    for (const p of sf.getDescendantsOfKind(SyntaxKind.Parameter)) {
+      for (const d of p.getDecorators()) {
+        if (nestName(d.getName()) === 'Inject') {
+          keyOf(d.getArguments()[0], p.getTypeNode()?.getText());
+        }
+      }
+    }
+    for (const o of sf.getDescendantsOfKind(SyntaxKind.ObjectLiteralExpression)) {
+      const provide = o.getProperty('provide');
+      if (provide === undefined || !Node.isPropertyAssignment(provide)) {
+        continue;
+      }
+      const value = o.getProperty('useValue');
+      const valueText =
+        value !== undefined && Node.isPropertyAssignment(value)
+          ? value.getInitializer()?.getText()
+          : undefined;
+      keyOf(
+        provide.getInitializer(),
+        valueText === undefined ? undefined : literalTypeOf(valueText),
+      );
+    }
     // The types of whole route inputs (`@Body() dto: CreateBikeDto`) are DTOs too.
     for (const p of sf.getDescendantsOfKind(SyntaxKind.Parameter)) {
       const d = p.getDecorators()[0];
@@ -529,10 +949,38 @@ function factsOf(files: readonly SourceFile[]): {
         /^\w+$/.test(type)
       ) {
         dtos.add(type);
+        exposed.add(type);
+      }
+    }
+    // The answers of the routes.
+    for (const m of sf.getDescendantsOfKind(SyntaxKind.MethodDeclaration)) {
+      const isRoute = m
+        .getDecorators()
+        .some((d) =>
+          ['Get', 'Post', 'Put', 'Patch', 'Delete'].includes(nestName(d.getName()) ?? ''),
+        );
+      const ret = m.getReturnTypeNode()?.getText() ?? '';
+      const inner = /^(?:Promise|Observable)<(.+)>$/.exec(ret)?.[1] ?? ret;
+      const name = /^(\w+)(?:\[\])?$/.exec(inner)?.[1];
+      if (isRoute && name !== undefined) {
+        exposed.add(name);
       }
     }
   }
-  return { dtos, enums, usedEnums, entry, moduleFiles };
+  return {
+    dtos,
+    enums,
+    usedEnums,
+    entry,
+    moduleFiles,
+    pipeline,
+    tokens,
+    idTokens,
+    exposed,
+    unions,
+    resolvers,
+    schemaFile,
+  };
 }
 
 /** tsconfig.json without the options of legacy decorators; `undefined` when it has none. */

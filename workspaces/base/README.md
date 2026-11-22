@@ -104,6 +104,17 @@ registry:
   `x.error.ts` with ts-morph `move()`, written as `git mv` in a git repository), the entry point
   `lifecycle.start()` with the `NodeHttpProvider` (`enableCors()` → `cors`), relative imports the
   `.ts` extension and tsconfig.json loses `experimentalDecorators` and `emitDecoratorMetadata`.
+  String keys of providers become typed tokens in `src/tokens.ts` (custom providers
+  `container.provide` in the entry point), the keys `@nestjs/config` reads `@Config` sections in
+  `src/config/` (grouped by prefix, `registerAs` by namespace) read by `@InjectConfig`, guards,
+  interceptors, pipes and middleware `defineCheck`, `defineInterceptor`, `definePipe` and
+  `defineEnricher` under their names (`pipeline.use` for the global ones), `@EventPattern` a
+  `@Listener` of `@leyyo/broker`, the NestJS `Logger` `logger.named(fqn)`, `@Req()` the request of
+  the handler context, `HttpException` subclasses the error of their status, `each: true` the
+  `.items` rules, and `@nestjs/graphql` the decorators of `@leyyo/graphql` with a test of the
+  schema against the `autoSchemaFile`. package.json loses NestJS and gets `"type": "module"`, a
+  monorepo's `{name}-types` workspace takes the DTOs the routes expose, and the project's Prettier
+  formats the written files (the lines of the markers read again after it).
   Every place is an item of `leyyo-convert.json` (`{ version: 1, source, items }`, the source of
   truth; `leyyo-convert.md` is generated from it) with a marker in the code, one prefix for one
   search: `// leyyo-convert#N:start <kind> [reason]` with `// > key: value` lines and
