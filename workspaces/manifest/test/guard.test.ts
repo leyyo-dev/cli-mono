@@ -5,8 +5,8 @@ import { guardSuite } from '@leyyo/test/vitest';
 
 guardSuite(2, '@leyyo/cli-manifest', () => import('@leyyo/cli-manifest'));
 
-describe('[2.1] one copy per process', () => {
-  test('[2.1.3] stays light: no other workspace and nothing of the CLI engine', () => {
+describe('one copy per process', () => {
+  test('[cli-t334] stays light: no other workspace and nothing of the CLI engine', () => {
     const pkg = JSON.parse(
       fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as {

@@ -161,14 +161,15 @@ export class Workspace {
   }
 
   /**
-   * The FQN prefix of `src/namespace.ts` (`defineNamespace('velo.sales')` → `velo.sales`), read
+   * The FQN prefix of `src/namespace.ts` (`defineNamespace('velo.sales')` → `velo.sales`; for
+   * `defineNamespace()` the one derived from the package name, common-220), read
    * by `sourceNames.fqnPrefixOf` of `@leyyo/cli-manifest/names`, as `@leyyo/cli-eslint`,
    * `@leyyo/cli-ts` and the manifest reader read it.
    * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` without the file or its prefix.
    */
   fqnPrefix(draft: Draft): string {
     const file = this.src('namespace.ts');
-    const prefix = sourceNames.fqnPrefixOf(draft.read(file) ?? '');
+    const prefix = sourceNames.fqnPrefixOf(draft.read(file) ?? '', this.name);
     if (prefix === undefined) {
       throw new DeveloperError(
         'leyyo.cli.generate.no-fqn',

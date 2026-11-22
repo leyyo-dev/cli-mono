@@ -9,8 +9,8 @@ afterEach(() => {
   logger.$testReset();
 });
 
-describe('[1.1] run', () => {
-  test('[1.1.1] help lists the commands of leyyo and leyyo-all', async () => {
+describe('run', () => {
+  test('[cli-t357] help lists the commands of leyyo and leyyo-all', async () => {
     const lines = logger.$testCapture();
     assert.equal(await run('one', ['help'], '/'), 0);
     assert.equal(await run('all', ['--help'], '/'), 0);
@@ -21,7 +21,7 @@ describe('[1.1] run', () => {
     assert.ok('description' in (lines.find((l) => l.message === 'publish')?.fields ?? {}));
   });
 
-  test('[1.1.2] a command runs in the project of the folder; a failure answers 1', async () => {
+  test('[cli-t358] a command runs in the project of the folder; a failure answers 1', async () => {
     const { pwd } = makeCluster({ 'core-mono': [{ name: 'core', version: '4.1.0' }] });
     const lines = logger.$testCapture();
     assert.equal(await run('one', ['stage', 'first', 'release'], pwd('core-mono')), 0);
@@ -32,8 +32,8 @@ describe('[1.1] run', () => {
   });
 });
 
-describe('[2.1] one copy per process', () => {
-  test('[2.1.1] importing the package again throws a duplicate-package error with its name', async () => {
+describe('one copy per process', () => {
+  test('[cli-t359] importing the package again throws a duplicate-package error with its name', async () => {
     assert.equal(packageGuard.has('@leyyo/cli-runner'), true);
     vi.resetModules();
     packageGuard.$testReset('@leyyo/core');

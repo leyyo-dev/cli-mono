@@ -14,6 +14,7 @@ import {
   type TypeElementTypes,
 } from 'ts-morph';
 import { HANDLER_KINDS, readManifest, VERBS } from './extract.ts';
+import { packageNamespace } from './package-namespace.ts';
 import {
   decoratorOf,
   projectOf,
@@ -213,6 +214,15 @@ export function generateTypes(
   if (isStale && options.isWrite === true) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, text);
+  }
+  // A derived namespace is locked in package.json the first time (common-220); a lock that the
+  // derivation left is the build's to refuse (`leyyo-build manifest --rename-namespace`).
+  if (
+    options.isWrite === true &&
+    own.namespace?.derivedFrom !== undefined &&
+    packageNamespace.lockOf(dir) === undefined
+  ) {
+    packageNamespace.writeLock(dir, own.namespace);
   }
   return {
     file: generated,
@@ -585,6 +595,19 @@ function handlersOf(
   const fqn = own.entries.find((e) => e.name === name && e.file === relative)?.fqn;
   const out: Record<string, HandlerRecord> = {};
   if (fqn === undefined) {
+    // Records are keyed by the class FQN (cli-29): without one, the signatures of its own handlers
+    // cannot be recorded, and the core refuses an untyped input or output at the start. An
+    // override takes the record of its contract, and @Input / @Output need none.
+    const unrecorded = cls.getMethods().filter((m) => isHandler(m) && needsRecord(m));
+    if (unrecorded.length > 0) {
+      problems.push({
+        file: relative,
+        line: cls.getStartLineNumber(),
+        class: name ?? '(anonymous)',
+        member: undefined,
+        message: `has handlers (${unrecorded.map((m) => m.getName()).join(', ')}) but no FQN, so their signatures cannot be recorded and the core refuses them at the start; give the class @Fqn(FQN.of('${name ?? 'Name'}'))`,
+      });
+    }
     return out;
   }
   const params = new Set(cls.getTypeParameters().map((t) => t.getName()));
@@ -615,6 +638,22 @@ function handlersOf(
     }
   }
   return out;
+}
+
+/**
+ * Whether a handler needs its signature recorded: it is not an override (whose contract's record
+ * serves it) and it has a typed parameter without `@Input` or a typed return without `@Output`.
+ */
+function needsRecord(method: MethodDeclaration): boolean {
+  if (method.hasOverrideKeyword()) {
+    return false;
+  }
+  const has = (decorator: string): boolean =>
+    method.getDecorators().some((d) => d.getName() === decorator);
+  const [first] = method.getParameters();
+  const isInputOpen = first?.getTypeNode() !== undefined && !has('Input') && !has('NoInput');
+  const isOutputOpen = method.getReturnTypeNode() !== undefined && !has('Output');
+  return isInputOpen || isOutputOpen;
 }
 
 /** Whether a method is a route (`@Get`, `@Post`, ...) or a handler of a transport. */

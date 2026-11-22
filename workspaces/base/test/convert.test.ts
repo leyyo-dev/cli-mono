@@ -859,8 +859,8 @@ const noGit: Shell = {
   run: () => undefined,
 };
 
-describe('[18.1] convert nest', () => {
-  test('[18.1.1] a dry run reports every item and touches no file', () => {
+describe('convert nest', () => {
+  test('[cli-t88] a dry run reports every item and touches no file', () => {
     const dir = makeNest();
     const before = read(dir, 'src/rentals/rentals.controller.ts');
     const report = convertNest(dir);
@@ -904,7 +904,7 @@ describe('[18.1] convert nest', () => {
     assert.ok(text.includes('# leyyo convert'));
   });
 
-  test('[18.1.2] a controller: its path, routes, one input DTO per route, accessors, regions', () => {
+  test('[cli-t89] a controller: its path, routes, one input DTO per route, accessors, regions', () => {
     const dir = makeNest();
     convertNest(dir, { isWrite: true, shell: noGit });
     const out = read(dir, 'src/rentals/rentals.controller.ts');
@@ -958,7 +958,7 @@ describe('[18.1] convert nest', () => {
     );
   });
 
-  test('[18.1.3] DTOs: @Field from the type, the rules, a registered enum, a review of a message', () => {
+  test('[cli-t90] DTOs: @Field from the type, the rules, a registered enum, a review of a message', () => {
     const dir = makeNest();
     convertNest(dir, { isWrite: true, shell: noGit });
     const out = read(dir, 'src/rentals/rental.dto.ts');
@@ -997,7 +997,7 @@ describe('[18.1] convert nest', () => {
     );
   });
 
-  test('[18.1.4] providers: scopes, accessors, lazy references, hooks; string keys become tokens, config keys @Config sections', () => {
+  test('[cli-t91] providers: scopes, accessors, lazy references, hooks; string keys become tokens, config keys @Config sections', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const out = read(dir, 'src/rentals/rentals.service.ts');
@@ -1054,7 +1054,7 @@ describe('[18.1] convert nest', () => {
     );
   });
 
-  test('[18.1.5] exceptions become the errors of @leyyo/core; an own exception is renamed and moved', () => {
+  test('[cli-t92] exceptions become the errors of @leyyo/core; an own exception is renamed and moved', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const service = read(dir, 'src/rentals/rentals.service.ts');
@@ -1094,7 +1094,7 @@ describe('[18.1] convert nest', () => {
     );
   });
 
-  test('[18.1.6] modules move to the entry point; the entry point starts the lifecycle', () => {
+  test('[cli-t93] modules move to the entry point; the entry point starts the lifecycle', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     // A custom provider is container.provide in the entry point; one with an unknown option stays.
@@ -1136,7 +1136,7 @@ describe('[18.1] convert nest', () => {
     assert.ok(report.written.includes(path.join(dir, 'tsconfig.json')));
   });
 
-  test('[18.1.7] what has no counterpart stays live in a region; a second run marks nothing twice', () => {
+  test('[cli-t94] what has no counterpart stays live in a region; a second run marks nothing twice', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const guard = read(dir, 'src/branch.guard.ts');
@@ -1170,7 +1170,7 @@ describe('[18.1] convert nest', () => {
     assert.equal(new Set(ids).size, ids.length);
   });
 
-  test('[18.1.8] a folder without package.json or without NestJS is refused', () => {
+  test('[cli-t95] a folder without package.json or without NestJS is refused', () => {
     const empty = testKit.tempFolder({}).path;
     testMatch.like(
       testTool.errorOf(() => convertNest(empty)),
@@ -1185,7 +1185,7 @@ describe('[18.1] convert nest', () => {
     );
   });
 
-  test('[18.1.9] leyyo-convert.json is the source of truth: unique ids, lines of the markers, the report from it', () => {
+  test('[cli-t96] leyyo-convert.json is the source of truth: unique ids, lines of the markers, the report from it', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const record = readConvertRecord(dir);
@@ -1241,14 +1241,14 @@ describe('[18.1] convert nest', () => {
     });
   });
 
-  test('[18.1.10] a dry run answers the same record as the written run', () => {
+  test('[cli-t97] a dry run answers the same record as the written run', () => {
     const dry = convertNest(makeNest());
     const written = convertNest(makeNest(), { isWrite: true, shell: noGit });
     const strip = (items: readonly ConvertItem[]): unknown[] => items.map((i) => ({ ...i }));
     testMatch.same(strip(dry.record.items), strip(written.record.items));
   });
 
-  test('[18.1.11] the report of a dry run opens with what changes and counts the open work (site card convert-nest)', () => {
+  test('[cli-t98] the report of a dry run opens with what changes and counts the open work (site card convert-nest)', () => {
     const text = renderConvertReport(convertNest(makeNest()));
     const summary =
       // leyyo-sample-start: cli#5
@@ -1269,8 +1269,8 @@ Next: grep -rn "leyyo-convert" . ; leyyo doctor checks the markers; leyyo conver
   });
 });
 
-describe('[18.2] leyyo convert', () => {
-  test('[18.2.1] convert nest --dry-run prints the report with the prefix of --fqn', async () => {
+describe('leyyo convert', () => {
+  test('[cli-t99] convert nest --dry-run prints the report with the prefix of --fqn', async () => {
     const dir = makeNest();
     const spy = vi.spyOn(process.stdout, 'write');
     await cli.one(['convert', 'nest', '--dry-run', '--fqn', 'velo.rental'], dir);
@@ -1283,7 +1283,7 @@ describe('[18.2] leyyo convert', () => {
     testMatch.like(error, { code: 'leyyo.cli.convert.unknown' });
   });
 
-  test('[18.2.2] convert nest --dry-run --json prints leyyo-convert.json without writing it', async () => {
+  test('[cli-t100] convert nest --dry-run --json prints leyyo-convert.json without writing it', async () => {
     const dir = makeNest();
     const spy = vi.spyOn(process.stdout, 'write');
     await cli.one(['convert', 'nest', '--dry-run', '--json'], dir);
@@ -1295,7 +1295,7 @@ describe('[18.2] leyyo convert', () => {
     assert.ok(!fs.existsSync(path.join(dir, CONVERT_JSON)));
   });
 
-  test('[18.2.3] convert nest --check fails while manual items are open; convert clear keeps them', async () => {
+  test('[cli-t101] convert nest --check fails while manual items are open; convert clear keeps them', async () => {
     const dir = makeNest();
     await cli.one(['convert', 'nest'], dir, noGit);
     const error = await testTool.rejectionOf(cli.one(['convert', 'nest', '--check'], dir));
@@ -1307,8 +1307,8 @@ describe('[18.2] leyyo convert', () => {
   });
 });
 
-describe('[18.3] check and clear', () => {
-  test('[18.3.1] the check: open kinds as errors or warnings, broken markers, unknown ids', () => {
+describe('check and clear', () => {
+  test('[cli-t102] the check: open kinds as errors or warnings, broken markers, unknown ids', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const check = checkConvert(dir);
@@ -1339,7 +1339,7 @@ describe('[18.3] check and clear', () => {
     assert.ok(messages.some((m) => m.startsWith('#999 is not in leyyo-convert.json')));
   });
 
-  test('[18.3.2] an item whose marker is gone is closed; the packages item once the Leyyo packages are in', () => {
+  test('[cli-t103] an item whose marker is gone is closed; the packages item once the Leyyo packages are in', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const guard = itemOf(report.items, 'manual', 'guard-context');
@@ -1367,7 +1367,7 @@ describe('[18.3] check and clear', () => {
     assert.ok(read(dir, CONVERT_MD).includes('## Closed'));
   });
 
-  test('[18.3.3] clear removes only the notes, and the record once nothing is open', () => {
+  test('[cli-t104] clear removes only the notes, and the record once nothing is open', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const dry = clearConvert(dir);
@@ -1415,13 +1415,18 @@ describe('[18.3] check and clear', () => {
       check?.findings.map((f) => f.message),
       ['the conversion is done; run leyyo convert clear'],
     );
+    // A dry run removes nothing and says so (cli-33).
+    const dryClear = clearConvert(dir, { isWrite: false });
+    assert.equal(dryClear.isRecordDeleted, false);
+    assert.equal(dryClear.open, 0);
+    assert.ok(fs.existsSync(path.join(dir, CONVERT_JSON)));
     const done = clearConvert(dir, { isWrite: true });
     assert.equal(done.isRecordDeleted, true);
     assert.ok(!fs.existsSync(path.join(dir, CONVERT_JSON)));
     assert.ok(!fs.existsSync(path.join(dir, CONVERT_MD)));
   });
 
-  test('[18.3.4] leyyo doctor reports the open items of a converted project', () => {
+  test('[cli-t105] leyyo doctor reports the open items of a converted project', () => {
     const dir = makeNest();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const found = doctor(dir).problems.filter((p) => p.rule === 'leyyo.cli.convert');
@@ -1435,7 +1440,7 @@ describe('[18.3] check and clear', () => {
     assert.ok(found.some((p) => p.isWarning === true && p.message.includes('contract error-body')));
   });
 
-  test('[18.3.5] a move is a git mv in a git repository; an import outside the sources is listed', () => {
+  test('[cli-t106] a move is a git mv in a git repository; an import outside the sources is listed', () => {
     const dir = makeNest();
     fs.mkdirSync(path.join(dir, 'scripts'));
     fs.writeFileSync(
@@ -1469,7 +1474,7 @@ describe('[18.3] check and clear', () => {
     });
   });
 
-  test('[18.3.6] markers: the start with its > lines, the end, a one-line note, # in YAML and .env', () => {
+  test('[cli-t107] markers: the start with its > lines, the end, a one-line note, # in YAML and .env', () => {
     const fields = { problem: 'a > b', fix: 'do it' };
     const text = [
       ...convertMarkers.start(7, 'manual', 'param-decorator', fields),
@@ -1513,8 +1518,8 @@ describe('[18.3] check and clear', () => {
   });
 });
 
-describe('[18.4] convert nest: the pipeline, loggers, tokens, config, listeners, packages', () => {
-  test('[18.4.1] guards, interceptors, pipes and middleware become checks, interceptors, pipes and enrichers', () => {
+describe('convert nest: the pipeline, loggers, tokens, config, listeners, packages', () => {
+  test('[cli-t108] guards, interceptors, pipes and middleware become checks, interceptors, pipes and enrichers', () => {
     const dir = makeShop();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const guard = read(dir, 'src/open.guard.ts');
@@ -1565,7 +1570,7 @@ describe('[18.4] convert nest: the pipeline, loggers, tokens, config, listeners,
     assert.ok(!fs.existsSync(path.join(dir, 'src/app.module.ts')));
   });
 
-  test('[18.4.2] routes: several paths, lists, the request, loggers; an HttpException subclass by its status', () => {
+  test('[cli-t109] routes: several paths, lists, the request, loggers; an HttpException subclass by its status', () => {
     const dir = makeShop();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const controller = read(dir, 'src/shop.controller.ts');
@@ -1607,7 +1612,7 @@ describe('[18.4] convert nest: the pipeline, loggers, tokens, config, listeners,
     assert.ok(!error.includes('HttpStatus'));
   });
 
-  test('[18.4.3] keys of constants, factory providers, registerAs sections and listeners', () => {
+  test('[cli-t110] keys of constants, factory providers, registerAs sections and listeners', () => {
     const dir = makeShop();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     assert.equal(
@@ -1654,7 +1659,7 @@ describe('[18.4] convert nest: the pipeline, loggers, tokens, config, listeners,
     assert.ok(read(dir, 'src/main.ts').includes("import './orders.listener.ts';"));
   });
 
-  test('[18.4.4] package.json loses NestJS and gets "type": "module"; the Prettier of the project formats the written files', () => {
+  test('[cli-t111] package.json loses NestJS and gets "type": "module"; the Prettier of the project formats the written files', () => {
     const dir = makeShop();
     fs.mkdirSync(path.join(dir, 'node_modules/.bin'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'node_modules/.bin/prettier'), '');
@@ -1672,7 +1677,7 @@ describe('[18.4] convert nest: the pipeline, loggers, tokens, config, listeners,
     assert.ok(!prettier.includes('package.json'));
   });
 
-  test('[18.4.5] a later run that changes a file merges its replaced note', () => {
+  test('[cli-t112] a later run that changes a file merges its replaced note', () => {
     const dir = makeShop();
     const first = convertNest(dir, { isWrite: true, shell: noGit });
     const note = first.items.find((i) => i.kind === 'replaced' && i.file === 'src/clock.ts');
@@ -1702,7 +1707,7 @@ describe('[18.4] convert nest: the pipeline, loggers, tokens, config, listeners,
     assert.equal(record?.items.filter((i) => i.id === note.id).length, 1);
   });
 
-  test('[18.4.6] in a monorepo the DTOs the routes expose move to the {name}-types workspace', () => {
+  test('[cli-t113] in a monorepo the DTOs the routes expose move to the {name}-types workspace', () => {
     const root = testKit.tempFolder({
       'package.json': JSON.stringify({ name: '@velo/shop-mono', workspaces: ['workspaces/*'] }),
       'workspaces/types/package.json': JSON.stringify({
@@ -1740,8 +1745,8 @@ describe('[18.4] convert nest: the pipeline, loggers, tokens, config, listeners,
   });
 });
 
-describe('[18.5] convert nest: @nestjs/graphql', () => {
-  test('[18.5.1] object, input and union types, enums and federation directives', () => {
+describe('convert nest: @nestjs/graphql', () => {
+  test('[cli-t114] object, input and union types, enums and federation directives', () => {
     const dir = makeCatalog();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const model = read(dir, 'src/bike.model.ts');
@@ -1766,7 +1771,7 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
     assert.ok(model.includes("import { GraphqlKey } from '@leyyo/graphql-federation';"));
   });
 
-  test('[18.5.2] resolvers: queries, mutations, field resolvers with their arguments and parent; subscriptions stay', () => {
+  test('[cli-t115] resolvers: queries, mutations, field resolvers with their arguments and parent; subscriptions stay', () => {
     const dir = makeCatalog();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const resolver = read(dir, 'src/bike.resolver.ts');
@@ -1803,7 +1808,7 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
     assert.ok(!resolver.includes('SearchResult'));
   });
 
-  test('[18.5.3] a test compares the schema of the resolvers with the one NestJS wrote; without the file a review asks for it', () => {
+  test('[cli-t116] a test compares the schema of the resolvers with the one NestJS wrote; without the file a review asks for it', () => {
     const dir = makeCatalog();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const item = itemOf(report.items, 'new', 'graphql-schema');
@@ -1830,7 +1835,7 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
     assert.ok(!fs.existsSync(path.join(bare, 'test/graphql-schema.test.ts')));
   });
 
-  test('[18.5.4] a subscription over a PubSub declared in the file iterates its channel; its publishes go to @leyyo/pubsub', () => {
+  test('[cli-t117] a subscription over a PubSub declared in the file iterates its channel; its publishes go to @leyyo/pubsub', () => {
     const dir = makeReviews();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const resolver = read(dir, 'src/review.resolver.ts');
@@ -1872,7 +1877,7 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
     assert.ok(!report.dependencies.remove.includes('graphql-subscriptions'));
   });
 
-  test('[18.5.5] an injected PubSub, a filter that reads this and a computed trigger stay in precise regions', () => {
+  test('[cli-t118] an injected PubSub, a filter that reads this and a computed trigger stay in precise regions', () => {
     const dir = makeReviews();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const feed = read(dir, 'src/feed.resolver.ts');
@@ -1914,7 +1919,7 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
     assert.ok(resolver.includes("import { PubSub } from 'graphql-subscriptions';"));
   });
 
-  test('[18.5.6] @ResolveReference becomes @GraphqlReference with a DTO of the key fields', () => {
+  test('[cli-t119] @ResolveReference becomes @GraphqlReference with a DTO of the key fields', () => {
     const dir = makeReviews();
     convertNest(dir, { isWrite: true, shell: noGit });
     const resolver = read(dir, 'src/review.resolver.ts');
@@ -1932,7 +1937,7 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
     assert.ok(!resolver.includes('ResolveReference'));
   });
 
-  test('[18.5.7] a reference that reads __typename is a review; one without a resolvable key or with a nested key stays', () => {
+  test('[cli-t120] a reference that reads __typename is a review; one without a resolvable key or with a nested key stays', () => {
     const typename = makeReviews({
       'src/review.resolver.ts': REVIEW_RESOLVER.replace(
         "text: '' };\n  }\n}",
@@ -1972,7 +1977,7 @@ describe('[18.5] convert nest: @nestjs/graphql', () => {
     assert.match(none?.problem ?? '', /Review has no resolvable @key/);
   });
 
-  test('[18.5.8] an async filter or resolve is awaited; a subscription without arguments passes them {}', () => {
+  test('[cli-t121] an async filter or resolve is awaited; a subscription without arguments passes them {}', () => {
     const dir = makeReviews({
       'src/review.resolver.ts': REVIEW_RESOLVER.replace(
         'filter: (payload, variables) =>',

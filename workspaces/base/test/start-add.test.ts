@@ -49,8 +49,8 @@ function makeRepo(apps: Readonly<Record<string, Record<string, string>>> = {}): 
   return root;
 }
 
-describe('[8.1] start', () => {
-  test('[8.1.1] runs the dev script of the app, or build and start with --prod', async () => {
+describe('start', () => {
+  test('[cli-t237] runs the dev script of the app, or build and start with --prod', async () => {
     const root = makeRepo({ api: { dev: 'tsx watch src/main.ts', build: 'tsc', start: 'node .' } });
     const shell = new RegistryShell();
     assert.equal(start(shell, root), '@acme/api');
@@ -64,7 +64,7 @@ describe('[8.1] start', () => {
     ]);
   });
 
-  test('[8.1.2] no app, several apps or a missing script fail', () => {
+  test('[cli-t238] no app, several apps or a missing script fail', () => {
     const shell = new RegistryShell();
     assert.equal(
       keyOf(() => start(shell, makeRepo())),
@@ -84,7 +84,7 @@ describe('[8.1] start', () => {
       'leyyo.cli.start.no-app',
     );
   });
-  test('[8.1.3] the app runs without a time limit; only its build has one', () => {
+  test('[cli-t239] the app runs without a time limit; only its build has one', () => {
     const root = makeRepo({ api: { dev: 'tsx watch src/main.ts', build: 'tsc', start: 'node .' } });
     const shell = new RegistryShell();
     start(shell, root);
@@ -96,7 +96,7 @@ describe('[8.1] start', () => {
     });
   });
 
-  test('[8.1.4] --migrate and --seed start the app with SQL_MIGRATE_ON_START / SQL_SEED_ON_START, also with --prod', async () => {
+  test('[cli-t240] --migrate and --seed start the app with SQL_MIGRATE_ON_START / SQL_SEED_ON_START, also with --prod', async () => {
     const root = makeRepo({ api: { dev: 'tsx watch src/main.ts', build: 'tsc', start: 'node .' } });
     const shell = new RegistryShell();
     await cli.one(['start'], root, shell);
@@ -123,8 +123,8 @@ describe('[8.1] start', () => {
   });
 });
 
-describe('[8.2] add', () => {
-  test('[8.2.1] a component gets the package and its @leyyo peers as peer and dev dependencies', () => {
+describe('add', () => {
+  test('[cli-t241] a component gets the package and its @leyyo peers as peer and dev dependencies', () => {
     const root = makeRepo({ api: {} });
     const modules = path.join(root, 'node_modules');
     // npm install puts the package with its peer list and its provider types in node_modules.
@@ -159,7 +159,7 @@ describe('[8.2] add', () => {
     ]);
   });
 
-  test('[8.2.2] an app gets a dependency; a given range is kept; nothing twice', async () => {
+  test('[cli-t242] an app gets a dependency; a given range is kept; nothing twice', async () => {
     const root = makeRepo({ api: {} });
     const shell = new RegistryShell();
     const result = addPackage(shell, root, 'zod@^4.0.0', { workspace: 'api', isInstall: false });
@@ -176,7 +176,7 @@ describe('[8.2] add', () => {
     });
   });
 
-  test('[8.2.3] a wrong name or a package the registry lacks fails', () => {
+  test('[cli-t243] a wrong name or a package the registry lacks fails', () => {
     const root = makeRepo();
     const shell = new RegistryShell();
     assert.equal(
@@ -190,8 +190,8 @@ describe('[8.2] add', () => {
   });
 });
 
-describe('[8.3] run', () => {
-  test('[8.3.1] runs the start script with the task and its arguments; without one it lists', async () => {
+describe('run', () => {
+  test('[cli-t244] runs the start script with the task and its arguments; without one it lists', async () => {
     const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
     fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
     const shell = new RegistryShell();
@@ -215,7 +215,7 @@ describe('[8.3] run', () => {
     ]);
   });
 
-  test('[8.3.2] an app without a build or a start script fails', () => {
+  test('[cli-t245] an app without a build or a start script fails', () => {
     const shell = new RegistryShell();
     const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
     assert.equal(
@@ -229,7 +229,7 @@ describe('[8.3] run', () => {
     );
   });
 
-  test('[8.3.3] the arguments after the task go to it as given, the task without a time limit', async () => {
+  test('[cli-t246] the arguments after the task go to it as given, the task without a time limit', async () => {
     const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
     fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
     const shell = new RegistryShell();
@@ -264,7 +264,7 @@ describe('[8.3] run', () => {
     assert.equal(shell.tasks.at(-1), 'orders.import ["--help"]');
   });
 
-  test('[8.3.4] migrate runs the task sql.migrate with its --<tech> [connection] unchanged', async () => {
+  test('[cli-t247] migrate runs the task sql.migrate with its --<tech> [connection] unchanged', async () => {
     const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
     fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
     const shell = new RegistryShell();
@@ -291,7 +291,7 @@ describe('[8.3] run', () => {
     testMatch.same(shell.timeouts, { 'npm run build': undefined, 'npm run start': 0 });
   });
 
-  test('[8.3.5] seed runs the task sql.seed the same way; it fails like run', async () => {
+  test('[cli-t248] seed runs the task sql.seed the same way; it fails like run', async () => {
     const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
     const shell = new RegistryShell();
     await assert.rejects(
@@ -304,7 +304,7 @@ describe('[8.3] run', () => {
     testMatch.same(shell.tasks, ['sql.seed []', 'sql.seed ["--mssql","reports"]']);
   });
 
-  test('[8.3.6] migrate and seed take the area first: document.migrate with its --<tech> [connection]', async () => {
+  test('[cli-t249] migrate and seed take the area first: document.migrate with its --<tech> [connection]', async () => {
     const root = makeRepo({ api: { build: 'tsc', start: 'node .' } });
     fs.mkdirSync(path.join(root, 'workspaces/api/dist'));
     const shell = new RegistryShell();

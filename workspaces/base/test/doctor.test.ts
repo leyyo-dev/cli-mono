@@ -27,15 +27,23 @@ const write = (file: string, data: unknown): void => {
 /** A fresh project of `leyyo new`. */
 function healthy(): string {
   const parent = testKit.tempFolder({}).path;
-  return newProject(parent, 'sales', { shell: quiet, isGitInit: false, core: '^4.1.44' }).dir;
+  return newProject(parent, 'sales', {
+    shell: quiet,
+    // A repository of leyyo itself: its scope and organization.
+    isMono: true,
+    scope: '@leyyo',
+    github: 'leyyonet',
+    isGitInit: false,
+    core: '^4.1.44',
+  }).dir;
 }
 
-describe('[7.1] doctor', () => {
-  test('[7.1.1] a project of leyyo new is healthy', () => {
+describe('doctor', () => {
+  test('[cli-t140] a project of leyyo new is healthy', () => {
     testMatch.same(doctor(healthy()), { problems: [], fixed: [] });
   });
 
-  test('[7.1.2] finds broken package.json files, root files and sources', () => {
+  test('[cli-t141] finds broken package.json files, root files and sources', () => {
     const root = healthy();
     const base = path.join(root, 'workspaces/base');
     const json = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')) as Record<
@@ -82,7 +90,7 @@ describe('[7.1] doctor', () => {
     assert.equal(problems.find((p) => p.rule === 'cli.1.1')?.isFixable, false);
   });
 
-  test('[7.1.3] --fix fixes what it can and leaves the rest', () => {
+  test('[cli-t142] --fix fixes what it can and leaves the rest', () => {
     const root = healthy();
     const base = path.join(root, 'workspaces/base');
     write(
@@ -113,7 +121,7 @@ describe('[7.1] doctor', () => {
     testMatch.same(doctor(root).problems, []);
   });
 
-  test('[7.1.4] guards, types and the ESM build of an x-js-component', () => {
+  test('[cli-t143] guards, types and the ESM build of an x-js-component', () => {
     const root = healthy();
     const base = path.join(root, 'workspaces/base');
     fs.writeFileSync(path.join(base, 'src/guard.ts'), '');
@@ -154,7 +162,7 @@ describe('[7.1] doctor', () => {
     );
   });
 
-  test('[7.1.5] leyyo doctor fails while problems remain', async () => {
+  test('[cli-t144] leyyo doctor fails while problems remain', async () => {
     const root = healthy();
     await cli.one(['doctor'], root, quiet);
     fs.rmSync(path.join(root, '.nvmrc'));
@@ -163,7 +171,7 @@ describe('[7.1] doctor', () => {
     assert.equal(fs.readFileSync(path.join(root, '.nvmrc'), 'utf8'), '26\n');
   });
 
-  test('[7.1.6] the root keywords, an Angular workspace, the build tool and a single package', () => {
+  test('[cli-t145] the root keywords, an Angular workspace, the build tool and a single package', () => {
     const root = healthy();
     const json = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as Record<
       string,
@@ -207,7 +215,7 @@ describe('[7.1] doctor', () => {
     assert.ok(rules.includes('cli.3'));
   });
 
-  test('[7.1.7] a literal or an enum without a registration (lit.1.1, lit.1.5)', () => {
+  test('[cli-t146] a literal or an enum without a registration (lit.1.1, lit.1.5)', () => {
     const root = healthy();
     const src = path.join(root, 'workspaces/base/src');
     write(
@@ -247,7 +255,7 @@ describe('[7.1] doctor', () => {
     assert.ok(!after.includes('lit.1.5'));
   });
 
-  test('[7.1.8] the size of classes comes from the project ESLint, its limits and disable comments', async () => {
+  test('[cli-t147] the size of classes comes from the project ESLint, its limits and disable comments', async () => {
     const root = testKit.tempFolder({
       'package.json': JSON.stringify({ name: 'sizes', type: 'module' }),
       'eslint.config.mjs': [
@@ -288,7 +296,7 @@ describe('[7.1] doctor', () => {
     testMatch.same(await doctorLint.find(healthy()), { problems: [], fixed: [] });
   });
 
-  test('[7.1.9] the plugin installed but not in the config, its levels, --fix, and no plugin', async () => {
+  test('[cli-t148] the plugin installed but not in the config, its levels, --fix, and no plugin', async () => {
     const modules = path.resolve(import.meta.dirname, '../../../node_modules');
     const root = testKit.tempFolder({
       'package.json': JSON.stringify({ name: 'named', type: 'module' }),
@@ -382,14 +390,14 @@ describe('[7.1] doctor', () => {
     return root;
   }
 
-  test('[7.1.10] an x-site with its scripts is healthy without tests, ESLint or @leyyo/build', async () => {
+  test('[cli-t149] an x-site with its scripts is healthy without tests, ESLint or @leyyo/build', async () => {
     const root = site();
     testMatch.same(doctor(root), { problems: [], fixed: [] });
     testMatch.same(await doctorLint.find(root), { problems: [], fixed: [] });
     await cli.one(['doctor'], root, quiet);
   });
 
-  test('[7.1.11] an x-site keeps its own scripts, is never published and never a workspace', () => {
+  test('[cli-t150] an x-site keeps its own scripts, is never published and never a workspace', () => {
     const root = site();
     const file = path.join(root, 'package.json');
     const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;

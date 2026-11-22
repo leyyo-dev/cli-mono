@@ -19,8 +19,8 @@ function makePackage(fields: string): string {
   }).path;
 }
 
-describe('[12.1] fill', () => {
-  test('[12.1.1] --check and --dry-run write nothing; fill writes the types', async () => {
+describe('fill', () => {
+  test('[cli-t156] --check and --dry-run write nothing; fill writes the types', async () => {
     const dir = makePackage('  @Field() totals!: Record<string, Array<number>>;');
     const file = path.join(dir, 'src/order.dto.ts');
     const before = fs.readFileSync(file, 'utf8');
@@ -39,12 +39,12 @@ describe('[12.1] fill', () => {
     await cli.one(['fill', '--check'], dir);
   });
 
-  test('[12.1.2] a type it cannot write fails the command', async () => {
+  test('[cli-t157] a type it cannot write fails the command', async () => {
     const dir = makePackage('  @Field() run!: () => void;');
     await assert.rejects(cli.one(['fill'], dir), testMatch.error({ code: 'leyyo.cli.fill.open' }));
   });
 
-  test('[12.1.3] --check fails on a written type that does not fit; fill only warns', async () => {
+  test('[cli-t158] --check fails on a written type that does not fit; fill only warns', async () => {
     const dir = makePackage("  @Field('text') total!: number;");
     await assert.rejects(
       cli.one(['fill', '--check'], dir),
@@ -61,8 +61,8 @@ describe('[12.1] fill', () => {
   });
 });
 
-describe('[12.2] gen', () => {
-  test('[12.2.1] --check fails until gen writes types.json; then it passes', async () => {
+describe('gen', () => {
+  test('[cli-t159] --check fails until gen writes types.json; then it passes', async () => {
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({ name: '@acme/orders', version: '1.0.0' }, null, 2),
       'src/order.dto.ts': `import { Fqn, Infer } from '@leyyo/core';
@@ -85,5 +85,64 @@ export class OrderDto {
     ) as { types: Record<string, unknown> };
     testMatch.same(Object.keys(written.types), ['velo.orders.OrderDto']);
     await cli.one(['gen', '--check'], dir);
+  });
+
+  test('[cli-t426] --watch --run writes the types and the lock, runs the command, starts it again after a change and ends when it ends with 0', async () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: 'my-api', version: '0.1.0' }, null, 2),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace();\n",
+      'src/hello.controller.ts': `import { Controller, Fqn, Get } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+@Controller()
+@Fqn(FQN.of('HelloController'))
+export class HelloController {
+  @Get('/hello')
+  hello(): string {
+    return 'Hello';
+  }
+}
+`,
+      // The first run fails (as a server whose code is broken); the run after the change ends
+      // with 0. Each run sees the types already written.
+      'run.cjs': `const fs = require('node:fs');
+if (!fs.existsSync('src/assets/leyyo/types.json')) process.exit(4);
+fs.appendFileSync('runs.txt', 'run\\n');
+if (!fs.existsSync('src/later.ts')) {
+  fs.writeFileSync('src/later.ts', 'export const later = 1;\\n');
+  process.exit(1);
+}
+`,
+    }).path;
+    await cli.one(['gen', '--watch', '--run', 'node run.cjs'], dir);
+    assert.equal(fs.readFileSync(path.join(dir, 'runs.txt'), 'utf8'), 'run\nrun\n');
+    const written = JSON.parse(
+      fs.readFileSync(path.join(dir, 'src/assets/leyyo/types.json'), 'utf8'),
+    ) as { handlers: Record<string, unknown> };
+    testMatch.same(written.handlers, { 'myapi.HelloController.hello': { output: 'string' } });
+    const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+      leyyo?: unknown;
+    };
+    assert.deepEqual(json.leyyo, { namespace: { prefix: 'myapi', derivedFrom: 'my-api' } });
+  });
+});
+
+describe('codemod', () => {
+  test('[cli-t431] codemod formats runs by its name; an unknown codemod fails', async () => {
+    const dir = makePackage("  @Field('integer') total!: number;");
+    await cli.one(['codemod', 'formats', '--dry-run'], dir);
+    assert.ok(
+      fs.readFileSync(path.join(dir, 'src/order.dto.ts'), 'utf8').includes("@Field('integer')"),
+    );
+    await cli.one(['codemod', 'formats'], dir);
+    assert.ok(
+      fs
+        .readFileSync(path.join(dir, 'src/order.dto.ts'), 'utf8')
+        .includes("@Field('leyyo.core.Integer')"),
+    );
+    await assert.rejects(
+      cli.one(['codemod', 'other'], dir),
+      testMatch.error({ code: 'leyyo.cli.codemod.unknown', params: { codemod: 'other' } }),
+    );
   });
 });

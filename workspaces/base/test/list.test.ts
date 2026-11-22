@@ -52,8 +52,8 @@ async function printed(args: readonly string[], pwd: string): Promise<string> {
   return text;
 }
 
-describe('[10.1] listings', () => {
-  test('[10.1.1] list, routes and config over the workspaces of a monorepo or one of them', async () => {
+describe('listings', () => {
+  test('[cli-t196] list, routes and config over the workspaces of a monorepo or one of them', async () => {
     const root = makeRepo();
     assert.ok(
       (await printed(['list', 'errors'], root)).includes(
@@ -81,7 +81,7 @@ describe('[10.1] listings', () => {
     assert.ok((await printed(['list', 'errors', '--deps'], root)).includes('OrderLockedError'));
   });
 
-  test('[10.1.2] openapi comes with @leyyo/doc-openapi; a project without it is told to add it', async () => {
+  test('[cli-t197] openapi comes with @leyyo/doc-openapi; a project without it is told to add it', async () => {
     const root = makeRepo();
     const error = await testTool.rejectionOf(cli.one(['openapi', '-w', 'orders'], root));
     testMatch.like(error, {
@@ -90,21 +90,21 @@ describe('[10.1] listings', () => {
     });
   });
 
-  test('[10.1.3] an unknown word or workspace fails', async () => {
+  test('[cli-t198] an unknown word or workspace fails', async () => {
     const root = makeRepo();
     await assert.rejects(cli.one(['list', 'nothing'], root), { message: /List one of/ });
     await assert.rejects(cli.one(['list'], root), { message: /List one of/ });
     await assert.rejects(cli.one(['list', 'errors', '-w', 'nope'], root), { message: /nope/ });
   });
 
-  test('[10.1.4] --help and -h print the description and never run the command', async () => {
+  test('[cli-t199] --help and -h print the description and never run the command', async () => {
     const root = makeRepo();
     assert.ok((await printed(['publish', '--help'], root)).includes('publish  '));
     assert.ok((await printed(['-h'], root)).includes('generate  '));
     assert.equal(fs.existsSync(path.join(root, '.git')), false);
   });
 
-  test('[10.1.5] an empty listing of an area says why on stderr, and succeeds', async () => {
+  test('[cli-t200] an empty listing of an area says why on stderr, and succeeds', async () => {
     const root = makeRepo();
     const notes = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -133,7 +133,7 @@ describe('[10.1] listings', () => {
     }
   });
 
-  test('[10.1.6] a command a package declares runs its entry in the project, with the request', async () => {
+  test('[cli-t201] a command a package declares runs its entry in the project, with the request', async () => {
     const root = makeRepo();
     const pkg = path.join(root, 'node_modules', '@acme', 'doc-tool');
     write(path.join(pkg, 'package.json'), {
@@ -176,7 +176,7 @@ describe('[10.1] listings', () => {
     );
   });
 
-  test('[10.1.7] the request lives in node_modules/.cache/leyyo of the project, gone after the run; requests left a day ago are swept', async () => {
+  test('[cli-t202] the request lives in node_modules/.cache/leyyo of the project, gone after the run; requests left a day ago are swept', async () => {
     const root = makeRepo();
     const pkg = path.join(root, 'node_modules', '@acme', 'doc-tool');
     write(path.join(pkg, 'package.json'), {

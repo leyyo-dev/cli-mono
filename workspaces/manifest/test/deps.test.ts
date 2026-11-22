@@ -60,8 +60,8 @@ function makeRepo(): { readonly root: string; readonly app: string } {
   return { root, app };
 }
 
-describe('[3.1] dependencies', () => {
-  test('[3.1.1] a link is read from its sources, an installed package from its manifest', () => {
+describe('dependencies', () => {
+  test('[cli-t284] a link is read from its sources, an installed package from its manifest', () => {
     const { app } = makeRepo();
     const deps = dependencyManifests(app);
     testMatch.same(
@@ -74,7 +74,7 @@ describe('[3.1] dependencies', () => {
     );
   });
 
-  test('[3.1.2] an FQN defined twice, here or by a dependency, is a problem', () => {
+  test('[cli-t285] an FQN defined twice, here or by a dependency, is a problem', () => {
     const { app } = makeRepo();
     const manifest = readManifest(app);
     testMatch.same(crossProblems(manifest, dependencyManifests(app)), [

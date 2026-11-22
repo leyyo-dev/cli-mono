@@ -104,8 +104,8 @@ function apply(text: string, changes: readonly ts.TextChange[]): string {
     );
 }
 
-describe('[1.1] FQNs', () => {
-  test('[1.1.1] FQN.of completes the name it is given to', () => {
+describe('FQNs', () => {
+  test('[cli-t364] FQN.of completes the name it is given to', () => {
     const config = [
       "import { Config } from '@leyyo/core';",
       "import { FQN } from '../namespace.ts';",
@@ -153,7 +153,7 @@ describe('[1.1] FQNs', () => {
     assert.equal(plain?.entries.some((e) => e.sortText === '0') ?? false, false);
   });
 
-  test("[1.1.2] @Fqn('…') completes the prefix of defineNamespace and the class name", () => {
+  test("[cli-t365] @Fqn('…') completes the prefix of defineNamespace and the class name", () => {
     const dto = [
       "import { Dto, Fqn } from '@leyyo/core';",
       "@Fqn('velo')",
@@ -172,7 +172,7 @@ describe('[1.1] FQNs', () => {
     assert.deepEqual(completions.entries[0].replacementSpan, { start: at - 4, length: 4 });
   });
 
-  test('[1.1.3] an FQN of a class decorator ending with another name, with the fix', () => {
+  test('[cli-t366] an FQN of a class decorator ending with another name, with the fix', () => {
     const error = [
       "import { ConflictError, ErrorDef } from '@leyyo/core';",
       "import { FQN } from '../namespace.ts';",
@@ -217,7 +217,7 @@ describe('[1.1] FQNs', () => {
     assert.ok(service.ls.getSupportedCodeFixes(file).includes(String(LEYYO_DIAGNOSTIC_CODE)));
   });
 
-  test('[1.1.4] an FQN defined twice in the package', () => {
+  test('[cli-t367] an FQN defined twice in the package', () => {
     const service = serviceOf({
       'src/namespace.ts': FQN_FILE,
       'src/bike.dto.ts': '@Fqn(FQN)\n@Dto()\nexport class BikeDto {}\n',
@@ -247,7 +247,7 @@ describe('[1.1] FQNs', () => {
     assert.equal(leyyoDiagnostics(service, 'src/bike.test.ts').length, 0);
   });
 
-  test('[1.1.5] FQN without src/namespace.ts, with the fix "add FQN" of leyyo generate fqn', () => {
+  test('[cli-t368] FQN without src/namespace.ts, with the fix "add FQN" of leyyo generate fqn', () => {
     const dto =
       "import { FQN } from './namespace.ts';\n@Fqn(FQN)\n@Dto()\nexport class BikeDto {}\n";
     const service = serviceOf({ 'src/bike.dto.ts': dto });
@@ -315,7 +315,7 @@ describe('[1.1] FQNs', () => {
   });
 });
 
-describe('[1.2] editor entries of the areas', () => {
+describe('editor entries of the areas', () => {
   /** An area package in `node_modules` whose package.json declares its editor entry. */
   const area = (name: string, entry: string, code: string): Record<string, string> => ({
     [`node_modules/${name}/package.json`]: JSON.stringify({
@@ -326,7 +326,7 @@ describe('[1.2] editor entries of the areas', () => {
     [`node_modules/${name}/${entry.replace('./', '')}`]: code,
   });
 
-  test('[1.2.1] an area brings its completions, diagnostics and fixes; a failing one is logged', () => {
+  test('[cli-t369] an area brings its completions, diagnostics and fixes; a failing one is logged', () => {
     const editor = `export const editor = {
   name: '@velo/area',
   completions: () => [{ name: 'velo.area.Wheel', detail: 'from the area' }],
@@ -377,7 +377,7 @@ describe('[1.2] editor entries of the areas', () => {
     assert.match(logs, /@velo\/throws failed on .*wheel\.ts: RangeError: no/);
   });
 
-  test('[1.2.2] the entries of a workspace and of the root of its monorepo', () => {
+  test('[cli-t370] the entries of a workspace and of the root of its monorepo', () => {
     const root = testKit.tempFolder({
       'package.json': JSON.stringify({
         workspaces: ['workspaces/*'],
@@ -463,8 +463,8 @@ function tsserverOf(cwd: string): TsServer {
   };
 }
 
-describe('[1.3] tsserver', () => {
-  test('[1.3.1] loads the plugin with require from the tsconfig and answers through it', async () => {
+describe('tsserver', () => {
+  test('[cli-t371] loads the plugin with require from the tsconfig and answers through it', async () => {
     const error = [
       "import { FQN } from './namespace.ts';",
       "@ErrorDef({ fqn: FQN.of('OutOfStock') })",

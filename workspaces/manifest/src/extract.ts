@@ -11,7 +11,7 @@ import {
   type SourceFile,
   Scope,
 } from 'ts-morph';
-import { sourceNames } from './names.ts';
+import { packageNamespace } from './package-namespace.ts';
 import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from './roles.ts';
 export { HANDLER_KINDS, VERBS } from './roles.ts';
 import type {
@@ -1072,19 +1072,6 @@ class Extractor {
   }
 }
 
-/** The FQN prefix of a package (`src/namespace.ts`); `undefined` without it. */
-function prefixOf(dir: string): string | undefined {
-  const file = path.join(dir, 'src', 'namespace.ts');
-  if (fs.existsSync(file)) {
-    return sourceNames.fqnPrefixOf(fs.readFileSync(file, 'utf8'));
-  }
-  // A types-only package has no core and no src/namespace.ts; its package.json names the prefix.
-  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
-    leyyo?: { fqn?: unknown };
-  };
-  return typeof json.leyyo?.fqn === 'string' ? json.leyyo.fqn : undefined;
-}
-
 /**
  * The manifest of the package in `dir`, read from its `src` without running it: its classes with
  * a role (errors, DTOs, config, contracts, controllers, remotes, services, providers...) and its
@@ -1096,7 +1083,8 @@ export function readManifest(dir: string): Manifest {
     name?: string;
     version?: string;
   };
-  const fqnPrefix = prefixOf(dir);
+  const namespace = packageNamespace.of(dir);
+  const fqnPrefix = namespace?.prefix;
   const extractor = new Extractor(dir, fqnPrefix);
   const project = readProject(dir);
   return {
@@ -1104,6 +1092,7 @@ export function readManifest(dir: string): Manifest {
     package: { name: json.name ?? path.basename(dir), version: json.version },
     ...(project === undefined ? {} : { project }),
     fqnPrefix,
+    ...(namespace === undefined ? {} : { namespace }),
     entries: extractor.run(),
     classes: extractor.classes(),
     usages: extractor.usages(),

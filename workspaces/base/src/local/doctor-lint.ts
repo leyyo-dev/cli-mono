@@ -1,8 +1,7 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import type { ESLint, Linter } from 'eslint';
+import { fileURLToPath } from 'node:url';
 import type { DoctorProblem, DoctorResult } from './doctor.ts';
 
 /** The ESLint plugin of the leyyo rules, found in the project's own `node_modules`. */
@@ -40,6 +39,10 @@ const SETUP_RULE = 'leyyo.cli.eslint';
  * installed (its `configs.recommended` levels, plus a warning to add it to `eslint.config`); a
  * project without the plugin gets one warning that says to install it. A project without ESLint
  * installed (no `node_modules` yet) and a static website (`x-site`) get nothing from here.
+ *
+ * ESLint runs in a Node.js process of its own (`assets/doctor/lint-child.mjs`): the project's
+ * plugin loads the project's `@leyyo/core`, which in the process of the CLI would be a second copy
+ * (`leyyo.core.package.duplicate`).
  */
 export interface DoctorLint {
   /**
@@ -49,32 +52,38 @@ export interface DoctorLint {
   find(root: string, options?: { readonly isFix?: boolean }): Promise<DoctorResult>;
 }
 
-/** The parts of the plugin doctor reads. */
-interface LoadedPlugin {
-  readonly plugin: ESLint.Plugin;
-  readonly rules: Linter.RulesRecord;
+/** What the ESLint run of doctor answers (`assets/doctor/lint-child.mjs`). */
+interface ChildAnswer {
+  readonly noEslint?: boolean;
+  readonly noPlugin?: boolean;
+  /** `not-loaded`: the config does not load the plugin; its recommended levels were used. */
+  readonly setup: readonly string[];
+  readonly found: readonly DoctorProblem[];
+  readonly fixed: readonly DoctorProblem[];
+  readonly error?: string;
 }
+
+/** The script that runs the project's ESLint, next to this module's assets (`src` or `dist`). */
+const CHILD = fileURLToPath(new URL('../assets/doctor/lint-child.mjs', import.meta.url));
 
 class DoctorLintImpl implements DoctorLint {
   async find(root: string, options: { readonly isFix?: boolean } = {}): Promise<DoctorResult> {
     if (this._isSite(root)) {
       return { problems: [], fixed: [] };
     }
-    const Engine = await this._load<{ readonly ESLint?: typeof ESLint }>(root, 'eslint');
-    if (Engine?.ESLint === undefined) {
+    const folders = this._foldersOf(root)
+      .filter((folder) => fs.existsSync(path.join(root, folder, 'src')))
+      .map((folder) => folder.split(path.sep).join('/'));
+    if (folders.length === 0) {
       return { problems: [], fixed: [] };
     }
-    const folders = this._foldersOf(root).filter((folder) =>
-      fs.existsSync(path.join(root, folder, 'src')),
-    );
-    const patterns = folders.map((folder) =>
-      path.posix.join(folder.split(path.sep).join('/'), 'src/**/*.ts'),
-    );
-    if (patterns.length === 0) {
+    // The project's ESLint loads the project's @leyyo/cli-eslint and with it the project's
+    // @leyyo/core: a second copy in this process (cli-33). It runs in a process of its own.
+    const answer = await this._run(root, options.isFix === true, folders);
+    if (answer.noEslint === true) {
       return { problems: [], fixed: [] };
     }
-    const loaded = await this._pluginOf(root);
-    if (loaded === undefined) {
+    if (answer.noPlugin === true) {
       return {
         problems: [
           this._setup(
@@ -85,120 +94,56 @@ class DoctorLintImpl implements DoctorLint {
         fixed: [],
       };
     }
-    const base: ESLint.Options = {
-      cwd: root,
-      errorOnUnmatchedPattern: false,
-      ruleFilter: ({ ruleId }) => DOCTOR_RULES.has(ruleId),
-    };
-    const setup: DoctorProblem[] = [];
-    try {
-      const first = this._firstSource(path.join(root, folders[0] ?? '.', 'src'));
-      const config =
-        first === undefined
-          ? undefined
-          : ((await new Engine.ESLint(base).calculateConfigForFile(first)) as
-              Linter.Config | undefined);
-      if (first !== undefined && config?.plugins?.['leyyo'] === undefined) {
-        base.overrideConfig = [{ plugins: { leyyo: loaded.plugin }, rules: loaded.rules }];
-        setup.push(
+    const setup = answer.setup.includes('not-loaded')
+      ? [
           this._setup(
             `eslint.config does not load ${PLUGIN}; add leyyo.configs.recommended so the editor and CI report what leyyo doctor does`,
             'eslint.config',
           ),
-        );
-      }
-      const found = await this._lint(new Engine.ESLint(base), root, patterns);
-      if (options.isFix !== true || !found.some((p) => p.isFixable)) {
-        return { problems: [...setup, ...found], fixed: [] };
-      }
-      const fixing = new Engine.ESLint({ ...base, fix: (m) => DOCTOR_RULES.has(m.ruleId ?? '') });
-      await Engine.ESLint.outputFixes(await fixing.lintFiles(patterns));
-      return {
-        problems: [...setup, ...found.filter((p) => !p.isFixable)],
-        fixed: found.filter((p) => p.isFixable),
-      };
-    } catch (e) {
-      const first = e instanceof Error ? (e.message.split('\n')[0] ?? '') : String(e);
+        ]
+      : [];
+    if (answer.error !== undefined) {
       return {
         problems: [
           ...setup,
-          this._setup(`ESLint could not run the leyyo rules: ${first}`, 'eslint.config'),
+          this._setup(`ESLint could not run the leyyo rules: ${answer.error}`, 'eslint.config'),
         ],
         fixed: [],
       };
     }
+    return { problems: [...setup, ...answer.found], fixed: [...answer.fixed] };
   }
 
-  /** The findings of the doctor rules; a finding at `warn` is a recommendation. */
-  private async _lint(
-    eslint: ESLint,
-    root: string,
-    patterns: readonly string[],
-  ): Promise<DoctorProblem[]> {
-    const results = await eslint.lintFiles([...patterns]);
-    return results.flatMap((result) =>
-      result.messages
-        .filter((m) => m.ruleId !== null && DOCTOR_RULES.has(m.ruleId))
-        .map((m) => ({
-          rule: m.ruleId ?? '',
-          file: `${path.relative(root, result.filePath)}:${String(m.line)}`,
-          message: m.message,
-          isFixable: m.fix !== undefined,
-          ...(m.severity === 1 ? { isWarning: true as const } : {}),
-        })),
-    );
+  /** Runs `lint-child.mjs` with the project's Node.js modules; answers what it printed. */
+  private _run(root: string, isFix: boolean, folders: readonly string[]): Promise<ChildAnswer> {
+    const input = JSON.stringify({
+      root,
+      isFix,
+      folders,
+      rules: [...DOCTOR_RULES],
+      plugin: PLUGIN,
+    });
+    return new Promise((resolve) => {
+      execFile(
+        process.execPath,
+        [CHILD, input],
+        { cwd: root, maxBuffer: 64 * 1024 * 1024 },
+        (error, stdout, stderr) => {
+          const line = stdout.trim().split('\n').pop() ?? '';
+          try {
+            resolve(JSON.parse(line) as ChildAnswer);
+          } catch {
+            const reason = (stderr.trim().split('\n')[0] ?? '') || (error?.message ?? 'no answer');
+            resolve({ setup: [], found: [], fixed: [], error: reason });
+          }
+        },
+      );
+    });
   }
 
   /** A warning about the setup of the plugin; it never fails doctor. */
   private _setup(message: string, file: string): DoctorProblem {
     return { rule: SETUP_RULE, file, message, isFixable: false, isWarning: true };
-  }
-
-  /** The plugin and the levels of its recommended config for the doctor rules. */
-  private async _pluginOf(root: string): Promise<LoadedPlugin | undefined> {
-    const loaded = await this._load<{
-      readonly default?: ESLint.Plugin & { readonly configs?: { readonly recommended?: unknown } };
-    }>(root, PLUGIN);
-    const plugin = loaded?.default;
-    if (plugin === undefined) {
-      return undefined;
-    }
-    const recommended = plugin.configs?.recommended;
-    const configs = (Array.isArray(recommended) ? recommended : []) as Linter.Config[];
-    const rules = Object.fromEntries(
-      configs
-        .flatMap((c) => Object.entries(c.rules ?? {}))
-        .filter(([rule]) => DOCTOR_RULES.has(rule)),
-    ) as Linter.RulesRecord;
-    return { plugin, rules };
-  }
-
-  /** A module as the project at `root` resolves it; `undefined` when it has none. */
-  private async _load<T>(root: string, name: string): Promise<T | undefined> {
-    let entry: string;
-    try {
-      entry = createRequire(path.join(root, 'package.json')).resolve(name);
-    } catch {
-      return undefined;
-    }
-    return (await import(pathToFileURL(entry).href)) as T;
-  }
-
-  /** A `.ts` file below `dir`, to ask the project's config what it loads for one. */
-  private _firstSource(dir: string): string | undefined {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const file = path.join(dir, entry.name);
-      if (entry.isFile() && entry.name.endsWith('.ts')) {
-        return file;
-      }
-      if (entry.isDirectory() && entry.name !== 'assets') {
-        const found = this._firstSource(file);
-        if (found !== undefined) {
-          return found;
-        }
-      }
-    }
-    return undefined;
   }
 
   /** Whether the project is a static website (`x-site`, `key.1.1`): Astro sources, no leyyo code. */

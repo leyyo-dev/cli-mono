@@ -29,8 +29,33 @@ empty (`leyyo fill`).
 The static manifest itself (ts-morph: `readManifest`, `unfilledFields`, `MANIFEST_FILE`) is read
 by [`@leyyo/cli-manifest`](../manifest/README.md), a peer dependency of this package and its only
 workspace: the light reader, so a project that builds with this package installs neither the
-engine of the CLI (`@leyyo/cli`) nor its dependencies (the leyyo `mon.3.11`). `runBuild(args, cwd)`
-and `writeManifest(dir)` are its own API.
+engine of the CLI (`@leyyo/cli`) nor its dependencies (the leyyo `mon.3.11`). `runBuild(args, cwd)`,
+`writeManifest(dir)`, `checkNamespace(dir, isRename)` and `llmsDoc` are its own API.
+
+## `llms.md`
+
+Next to the manifest it writes `dist/llms.md`, the documentation of the package for coding agents,
+generated on every build and never written by hand, so it matches the installed version:
+`node_modules/<package>/dist/llms.md`. It holds the README (without the banner and the keyword
+lines), the public API from the manifest (decorators with their targets, config classes with their
+keys, types and defaults, errors with their status, message and params, literals, the other
+exported roles) and the use cases of the project's `docs/use-cases.md` that name the package (all
+of them in a single-package project), ending with "The NestJS way and the Leyyo way" from their
+`d` lines (`**x-d12** x-t40 — text`). `llmsDoc.render(dir, manifest)` gives the text.
+
+## The namespace lock
+
+A package whose `src/namespace.ts` derives its prefix (`defineNamespace()`, from the package name,
+`@acme/sales-api` → `acme.salesapi`) keeps it in package.json, which is committed:
+`"leyyo": { "namespace": { "prefix": "acme.salesapi", "derivedFrom": "@acme/sales-api" } }`.
+`leyyo-build manifest` writes the lock when it is missing and copies the namespace into the
+manifest (`namespace: { prefix, derivedFrom }`), where `@leyyo/core` reads it at the start. When the
+package was renamed and the derived prefix left the lock, it fails with
+`leyyo.core.namespace.changed`, since every FQN of the package (errors revived by other services,
+text keys, stored values) would change: keep the old prefix by writing it
+(`defineNamespace('acme.salesapi')`), or confirm the new one with
+`leyyo-build manifest --rename-namespace`. A prefix written in `src/namespace.ts` always wins and
+is not locked. `checkNamespace(dir, isRename)` is the check.
 
 ## Next to a bundle
 

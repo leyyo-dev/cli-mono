@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
@@ -74,6 +75,7 @@ interface Parsed {
 /** The flags of `leyyo generate` that take a value. */
 const VALUE_FLAGS = new Set([
   'workspace',
+  'run',
   'dir',
   'doc',
   'parent',
@@ -601,10 +603,10 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   gen: {
     description:
-      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs); --check fails when the file is out of date, --watch writes it again on every change of src [--check] [--dry-run] [--watch] [-w <workspace>]',
+      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs); --check fails when the file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
     run: (ctx, parsed): void | Promise<void> => {
       if (parsed.flags['watch'] === 'true') {
-        return watchTypes(packageDirsOf(ctx, parsed), ctx.pwd);
+        return watchTypes(packageDirsOf(ctx, parsed), ctx.pwd, parsed.flags['run']);
       }
       const isCheck = parsed.flags['check'] === 'true';
       const isWrite = !isCheck && !parsed.isDryRun;
@@ -663,7 +665,11 @@ const ONE: Readonly<Record<string, Command>> = {
           });
         }
         log.info(
-          result.isRecordDeleted ? 'done: no open item, record removed' : 'open items left',
+          result.open > 0
+            ? 'open items left'
+            : parsed.isDryRun
+              ? 'done: no open item, the record would be removed'
+              : 'done: no open item, record removed',
           {
             open: result.open,
             closed: result.closed.length,
@@ -703,7 +709,8 @@ const ONE: Readonly<Record<string, Command>> = {
     description:
       'Rewrites the code of the packages: codemod formats writes the built-ins text and integer of @Field / @Input / @Output as the formats leyyo.core.PlainText and leyyo.core.Integer [--dry-run] [-w <workspace>]',
     run: (ctx, parsed) => {
-      const [name] = parsed.args;
+      // The words after the command (cli-33: `args` starts with the command name).
+      const [name] = parsed.words;
       if (name !== 'formats') {
         throw new DeveloperError(
           'leyyo.cli.codemod.unknown',
@@ -842,7 +849,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   new: {
     description:
-      'Creates a Leyyo monorepo <name>-mono here with its base workspace: new <name> [--scope @leyyo] [--github leyyonet] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
+      'Creates a Leyyo application <name> here that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
     run: (ctx, parsed) => {
       const { flags } = parsed;
       const pick = (key: string): Record<string, string> => {
@@ -856,6 +863,7 @@ const ONE: Readonly<Record<string, Command>> = {
         ...pick('author'),
         ...pick('core'),
         ...(flags['doc'] === undefined ? {} : { description: flags['doc'] }),
+        isMono: flags['mono'] === 'true',
         isGitInit: flags['no-git'] !== 'true',
         isBanner: flags['no-banner'] !== 'true',
         shell: ctx.shell,
@@ -1520,13 +1528,28 @@ export const cli: Cli = new CliImpl();
 /**
  * `leyyo gen --watch`: writes `types.json` of each package now and again after every change of its
  * `src` (the asset folder excluded), a quarter of a second after the last change; until stopped.
+ * With `run` (`--run "node --import tsx src/main.ts"`, the `dev` script of `leyyo new`) the watch
+ * also runs the command, in the shell and with the terminal: it starts once the files are
+ * written and starts again after every change, only after `types.json` was written, so a handler
+ * added while the server runs is typed before the server sees it (a watcher of its own, such as
+ * `tsx watch`, would restart first). A command that fails waits for the next change; one that
+ * ends with 0 ends the watch.
  */
-function watchTypes(dirs: readonly string[], pwd: string): Promise<void> {
+function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise<void> {
+  const command = run === undefined || run.trim() === '' ? undefined : new WatchedCommand(run, pwd);
+  const watchers: fs.FSWatcher[] = [];
   for (const dir of dirs) {
     const workspace = path.relative(pwd, dir) || '.';
     let timer: ReturnType<typeof setTimeout> | undefined;
     const write = (): void => {
       const result = generateTypes(dir, dependencyManifests(dir), { isWrite: true });
+      for (const p of result.problems) {
+        genLog.warn(p.message, {
+          workspace,
+          file: `${p.file}:${String(p.line)}`,
+          member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
+        });
+      }
       genLog.info(result.isWritten ? 'written' : 'up to date', {
         workspace,
         problems: result.problems.length,
@@ -1541,17 +1564,112 @@ function watchTypes(dirs: readonly string[], pwd: string): Promise<void> {
       } catch (e) {
         genLog.error('types could not be written', e, { workspace });
       }
+      command?.restart();
     };
-    fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
+    const watcher = fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
       if (file === null || file.startsWith('assets')) {
         return;
       }
       clearTimeout(timer);
       timer = setTimeout(rewrite, 250);
-    }).on('error', (e) => {
+    });
+    watcher.on('error', (e) => {
       // `src` removed or renamed, too many open files: the watch of this package ends.
       genLog.error('the watch failed', e, { workspace });
     });
+    watchers.push(watcher);
   }
-  return new Promise<void>(() => undefined);
+  if (command === undefined) {
+    return new Promise<void>(() => undefined);
+  }
+  return command.start().then(() => {
+    for (const watcher of watchers) {
+      watcher.close();
+    }
+  });
+}
+
+/**
+ * The command of `leyyo gen --watch --run`: started in a process group of its own, so a restart
+ * stops the whole command (a shell and the server it started); Ctrl-C and a stop of the watch
+ * stop it too. `start` answers once it ended with 0.
+ */
+class WatchedCommand {
+  private _child: ChildProcess | undefined;
+  private _isRestarting = false;
+  private _done: (() => void) | undefined;
+
+  constructor(
+    private readonly _run: string,
+    private readonly _pwd: string,
+  ) {}
+
+  start(): Promise<void> {
+    const stop = (): void => {
+      this._kill();
+      process.exit(130);
+    };
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+    return new Promise<void>((resolve) => {
+      this._done = () => {
+        process.off('SIGINT', stop);
+        process.off('SIGTERM', stop);
+        resolve();
+      };
+      this._spawn();
+    });
+  }
+
+  /** Stops the running command and starts it again. */
+  restart(): void {
+    if (this._child === undefined) {
+      this._spawn();
+      return;
+    }
+    this._isRestarting = true;
+    this._kill();
+  }
+
+  private _spawn(): void {
+    // The command line of the developer's own script, run as the script runs it.
+    const child = spawn(this._run, {
+      cwd: this._pwd,
+      shell: true,
+      stdio: 'inherit',
+      detached: true,
+    });
+    this._child = child;
+    child.on('error', (e) => {
+      genLog.error('the command could not start', e, { run: this._run });
+    });
+    child.on('exit', (code) => {
+      this._child = undefined;
+      if (this._isRestarting) {
+        this._isRestarting = false;
+        this._spawn();
+        return;
+      }
+      if (code === 0) {
+        this._done?.();
+        return;
+      }
+      genLog.warn('the command ended; it starts again on the next change', {
+        run: this._run,
+        code,
+      });
+    });
+  }
+
+  private _kill(): void {
+    const pid = this._child?.pid;
+    if (pid === undefined) {
+      return;
+    }
+    try {
+      process.kill(-pid, 'SIGTERM');
+    } catch {
+      // The group ended already.
+    }
+  }
 }

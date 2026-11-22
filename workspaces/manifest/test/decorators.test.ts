@@ -38,8 +38,8 @@ export const NotEmpty = defineValidator({ fqn: 'velo.lib.NotEmpty', message: 'x'
 `,
 });
 
-describe('[4.1] decorators', () => {
-  test('[4.1.1] reads definitions inside builtin, their requiresClass and conflicts', () => {
+describe('decorators', () => {
+  test('[cli-t279] reads definitions inside builtin, their requiresClass and conflicts', () => {
     const lib = readManifest(LIBRARY);
     const byName = Object.fromEntries(lib.entries.map((e) => [e.name, e]));
     testMatch.like(byName['Injectable'], {
@@ -53,7 +53,7 @@ describe('[4.1] decorators', () => {
     assert.equal(byName['Tag']?.repeat, 'multiple');
   });
 
-  test('[4.1.2] finds wrong targets, repeats, missing class decorators and conflicts', () => {
+  test('[cli-t280] finds wrong targets, repeats, missing class decorators and conflicts', () => {
     const app = makePackage('@acme/app', {
       'service.ts': `
 import { Hidden, Injectable, NotEmpty, OnReady, Shown, Tag } from '@acme/lib';
@@ -85,7 +85,7 @@ export class Child extends Service {
     );
   });
 
-  test('[4.1.3] usages of decorators no manifest defines and older manifests are left alone', () => {
+  test('[cli-t281] usages of decorators no manifest defines and older manifests are left alone', () => {
     const app = makePackage('@acme/app', {
       'x.ts': "import { Other } from '@acme/other';\n@Other() export class X {}\n",
     });
@@ -108,8 +108,8 @@ export class Child extends Service {
   });
 });
 
-describe('[4.2] inheritance and hooks', () => {
-  test('[4.2.1] requiresClass looks at the classes a class extends, unless one is unknown', () => {
+describe('inheritance and hooks', () => {
+  test('[cli-t282] requiresClass looks at the classes a class extends, unless one is unknown', () => {
     const app = makePackage('@acme/app', {
       'a.ts': `
 import { Injectable, OnReady } from '@acme/lib';
@@ -137,8 +137,8 @@ export class Other extends EntityApi(Product) {
   });
 });
 
-describe('[4.3] hosts, endpoints and aliases', () => {
-  test('[4.3.1] aliases take the targets and repeat of their original; hosts are for classes', () => {
+describe('hosts, endpoints and aliases', () => {
+  test('[cli-t283] aliases take the targets and repeat of their original; hosts are for classes', () => {
     const lib = makePackage('@acme/http', {
       'route.ts': `
 const routeDef = builtin('velo.http.Route', () => defineEndpoint({ fqn: 'velo.http.Route', context: 'http', repeat: 'multiple' }));

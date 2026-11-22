@@ -57,8 +57,8 @@ function makeRepo(): { readonly root: string; readonly app: string } {
   return { root, app };
 }
 
-describe('[3.2] leyyo-build', () => {
-  test('[3.2.1] writes dist/leyyo.manifest.json', () => {
+describe('leyyo-build', () => {
+  test('[cli-t260] writes dist/leyyo.manifest.json', () => {
     const { app } = makeRepo();
     const file = writeManifest(app);
     assert.equal(path.relative(app, file), path.join('dist', 'leyyo.manifest.json'));
@@ -77,8 +77,8 @@ describe('[3.2] leyyo-build', () => {
   });
 });
 
-describe('[3.3] assets next to a bundle', () => {
-  test('[3.3.1] every package gets a folder of its own; the application fills assets itself', () => {
+describe('assets next to a bundle', () => {
+  test('[cli-t261] every package gets a folder of its own; the application fills assets itself', () => {
     const app = testKit.tempFolder({
       'package.json': JSON.stringify({ name: '@acme/app', dependencies: { '@acme/a': '^1.0.0' } }),
       'dist/assets/i18n/en.json': '{"app":true}',
@@ -101,5 +101,169 @@ describe('[3.3] assets next to a bundle', () => {
     assert.deepEqual(read('@acme/b/settings/default.json'), { b: true });
     assert.deepEqual(read('i18n/en.json'), { app: true });
     assert.deepEqual(read('leyyo/types.json'), { merged: true });
+  });
+});
+
+describe('the namespace lock', () => {
+  /** A package `@acme/sales-api` whose src/namespace.ts derives its prefix. */
+  const makeDerived = (): string =>
+    testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/sales-api', version: '1.0.0' }),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace();\n",
+    }).path;
+  const lockOf = (dir: string): unknown =>
+    (JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { leyyo?: unknown })
+      .leyyo;
+  const sink = (): { out: Writable; text: () => string } => {
+    let text = '';
+    const out = new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        text += chunk.toString();
+        done();
+      },
+    });
+    return { out, text: () => text };
+  };
+
+  test('[cli-t423] the first build locks a derived namespace; a rename fails until it is confirmed', () => {
+    const dir = makeDerived();
+    const first = sink();
+    assert.equal(runBuild(['manifest'], dir, first.out), 0);
+    assert.deepEqual(lockOf(dir), {
+      namespace: { prefix: 'acme.salesapi', derivedFrom: '@acme/sales-api' },
+    });
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(dir, 'dist/leyyo.manifest.json'), 'utf8'),
+    ) as Manifest;
+    assert.equal(manifest.fqnPrefix, 'acme.salesapi');
+    assert.deepEqual(manifest.namespace, {
+      prefix: 'acme.salesapi',
+      derivedFrom: '@acme/sales-api',
+    });
+    // The package is renamed: the derived namespace leaves the lock.
+    const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ ...json, name: '@acme/sales-service' }),
+    );
+    fs.rmSync(path.join(dir, 'dist'), { recursive: true });
+    const second = sink();
+    assert.equal(runBuild(['manifest'], dir, second.out), 1);
+    assert.ok(second.text().includes('leyyo.core.namespace.changed'));
+    assert.ok(second.text().includes("defineNamespace('acme.salesapi')"));
+    assert.equal(fs.existsSync(path.join(dir, 'dist/leyyo.manifest.json')), false);
+    assert.equal(runBuild(['manifest', '--rename-namespace'], dir, sink().out), 0);
+    assert.deepEqual(lockOf(dir), {
+      namespace: { prefix: 'acme.salesservice', derivedFrom: '@acme/sales-service' },
+    });
+  });
+
+  test('[cli-t424] a prefix written in src/namespace.ts wins and is not locked', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/sales-api', version: '1.0.0' }),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.sales');\n",
+    }).path;
+    assert.equal(runBuild(['manifest', '.'], dir, sink().out), 0);
+    assert.equal(lockOf(dir), undefined);
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(dir, 'dist/leyyo.manifest.json'), 'utf8'),
+    ) as Manifest;
+    assert.deepEqual(manifest.namespace, { prefix: 'acme.sales' });
+  });
+});
+
+describe('llms.md', () => {
+  test('[cli-t429] the build writes dist/llms.md: the README, the API of the manifest and the use cases that name the package', () => {
+    const root = testKit.tempFolder({
+      '.git/HEAD': 'ref: refs/heads/main\n',
+      'docs/use-cases.md': [
+        '# Use cases',
+        '',
+        '## Orders that cannot be lost',
+        '',
+        '**In NestJS.** A queue by hand.',
+        '',
+        '**What Leyyo offers.** `@acme/orders` keeps them.',
+        '',
+        '**acme-u1** acme-t1',
+        '**acme-d2** acme-t2 — @Inject in a constructor: Leyyo refuses it; in Nest it is the way',
+        '',
+        '## Something else',
+        '',
+        'Of `@acme/other` only.',
+        '',
+      ].join('\n'),
+      'workspaces/orders/package.json': JSON.stringify({
+        name: '@acme/orders',
+        version: '1.2.0',
+        description: 'Orders of Acme',
+        peerDependencies: { '@leyyo/core': '^2.0.0' },
+      }),
+      'workspaces/orders/README.md': [
+        '<!-- prettier-ignore-start -->',
+        '<!-- banner:start -->',
+        '```text',
+        'BANNER',
+        '```',
+        '<!-- banner:end -->',
+        '<!-- prettier-ignore-end -->',
+        '',
+        '🟩 leyyo',
+        '',
+        '# @acme/orders',
+        '',
+        'Keeps orders.',
+        '',
+        '## Setup',
+        '',
+        '```ts',
+        '# not a heading',
+        '```',
+      ].join('\n'),
+      'workspaces/orders/src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
+      'workspaces/orders/src/order-locked.error.ts': `import { ErrorDef, BaseError } from '@leyyo/core';
+@ErrorDef({ message: 'The order is locked', status: 423, fqn: 'acme.orders.OrderLockedError' })
+export class OrderLockedError extends BaseError {}
+`,
+    }).path;
+    const dir = path.join(root, 'workspaces/orders');
+    assert.equal(
+      runBuild(
+        ['manifest'],
+        dir,
+        new Writable({
+          write: (_c, _e, done) => {
+            done();
+          },
+        }),
+      ),
+      0,
+    );
+    const text = fs.readFileSync(path.join(dir, 'dist/llms.md'), 'utf8');
+    assert.ok(text.startsWith('# @acme/orders 1.2.0\n'));
+    assert.ok(text.includes('npm install @acme/orders @leyyo/core'));
+    assert.ok(!text.includes('BANNER'));
+    assert.ok(!text.includes('🟩'));
+    assert.ok(text.includes('## Guide\n\nKeeps orders.\n\n### Setup'));
+    assert.ok(text.includes('# not a heading'));
+    assert.ok(text.includes('### Errors'));
+    assert.ok(
+      text.includes(
+        '- `OrderLockedError` (acme.orders.OrderLockedError), 423: The order is locked',
+      ),
+    );
+    assert.ok(text.includes('### Orders that cannot be lost'));
+    assert.ok(!text.includes('Something else'));
+    assert.ok(
+      text.includes(
+        '## The NestJS way and the Leyyo way\n\n- @Inject in a constructor: Leyyo refuses it; in Nest it is the way',
+      ),
+    );
   });
 });

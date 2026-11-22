@@ -6,8 +6,8 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { rewriteFormats } from '@leyyo/cli-manifest';
 
-describe('[15.1] codemod formats', () => {
-  test('[15.1.1] text and integer become their formats, at every level', () => {
+describe('codemod formats', () => {
+  test('[cli-t278] text and integer become their formats, at every level', () => {
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({ name: '@acme/sales' }),
       'src/order.ts': `import { Field, Input, Output } from '@leyyo/core';

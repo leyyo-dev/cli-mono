@@ -1,0 +1,45 @@
+# __PACKAGE__
+
+A [Leyyo](https://leyyo.net) application (Node.js 26, TypeScript, ES modules). Leyyo looks like
+NestJS at first sight but is not NestJS: do not write NestJS code here.
+
+## Run it
+
+- `npm run dev`: starts `src/main.ts` on port 3000 (`PORT`), restarts on every change, and keeps
+  `src/assets/leyyo/types.json` up to date (`leyyo gen`).
+- `npm test`: the tests in `test/`, on the test kit of `@leyyo/test`, without a server.
+- `npm run build`, then `npm start`: the built application from `dist/`.
+- `npm run check`: types, lint, format and tests; it must pass before work is done.
+
+## Not NestJS
+
+| NestJS                                         | Leyyo                                                                       |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| Constructor injection                          | `@Inject(OrderService) accessor orders!: OrderService;` or `inject(...)`    |
+| `@Module({ providers, imports, exports })`     | No modules: an imported `@Injectable()` or `@Controller()` class is known   |
+| `@Body() dto`, `@Param()`, `@Query()` as args  | One input parameter per handler; its fields say their source (`@Path`, ...) |
+| `class-validator`, `class-transformer`         | The TypeScript types (`leyyo gen`), or `@Field(...)` and the rules of Leyyo |
+| `ValidationPipe`, `ClassSerializerInterceptor` | Built in: the input is checked, the output is a whitelist of its type       |
+| `HttpException`                                | The error classes of `@leyyo/core` (`NotFoundError`, ...), or a subclass    |
+| `NestFactory.create(AppModule)`                | Attach a server provider, then `await lifecycle.start()` (`src/main.ts`)    |
+
+## The few rules of a first service
+
+- A controller is a class with `@Controller()` and `@Fqn(FQN.of('Name'))`; `FQN` comes from
+  `src/namespace.ts`. Its routes use `@Get`, `@Post`, ... of `@leyyo/common-http`.
+- Every route says who may call it: a security decorator of `@leyyo/security` (`@Authenticate`,
+  a permission rule) or `@Public()` for a route open to everyone; in production and staging a
+  route that says neither is closed.
+- A handler takes at most one parameter, its input, and returns its output (or a promise of it).
+  Both are typed: a handler with an untyped input or output is refused at start, so give them real
+  types (an interface or a class), never `any`.
+- Never edit `src/assets/leyyo/types.json`; `leyyo gen` writes it (`dev`, `build` and `test` run it).
+- Import every controller from `src/main.ts`, so it is registered before the start.
+- Tests call handlers through the whole pipeline with `app().call(Controller, 'method', input)`.
+
+## Documentation of the packages
+
+Every `@leyyo/*` package documents itself for the version installed here:
+`node_modules/@leyyo/<package>/dist/llms.md` (what it does, an example per API, its decorators,
+config keys, errors, and the NestJS way next to the Leyyo way). Read it before using a package;
+do not rely on what you remember of NestJS.

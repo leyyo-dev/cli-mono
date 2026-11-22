@@ -5,6 +5,7 @@ export { manifestProblems, type ManifestProblem } from './checks.ts';
 export { decoratorProblems } from './decorators.ts';
 export { crossProblems, dependencyManifests, installedDir, MANIFEST_FILE } from './deps.ts';
 export { readManifest } from './extract.ts';
+export { packageNamespace, type PackageNamespace } from './package-namespace.ts';
 export { rewriteFormats, type CodemodChange, type CodemodResult } from './codemod.ts';
 export {
   generateTypes,

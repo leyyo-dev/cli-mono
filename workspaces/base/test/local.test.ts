@@ -117,8 +117,8 @@ function npmFake(
   };
 }
 
-describe('[3.1] versions', () => {
-  test('[3.1.1] the next version by step', () => {
+describe('versions', () => {
+  test('[cli-t203] the next version by step', () => {
     assert.equal(nextVersion('1.2.3'), '1.2.4');
     assert.equal(nextVersion('1.2.0-beta.1'), '1.2.0-beta.2');
     assert.equal(nextVersion('1.2.0-beta'), '1.2.0-beta.1');
@@ -139,7 +139,7 @@ describe('[3.1] versions', () => {
     );
   });
 
-  test('[3.1.2] bump raises each package from its own version; the lock follows', () => {
+  test('[cli-t204] bump raises each package from its own version; the lock follows', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/b/package.json'), {
       name: '@leyyo/demo-b',
@@ -174,7 +174,7 @@ describe('[3.1] versions', () => {
     );
   });
 
-  test('[3.1.3] a range holds a version as npm reads it', () => {
+  test('[cli-t205] a range holds a version as npm reads it', () => {
     assert.equal(satisfies('4.1.9', '^4.1.2'), true);
     assert.equal(satisfies('5.0.0', '^4.1.2'), false);
     assert.equal(satisfies('4.1.1', '^4.1.2'), false);
@@ -192,7 +192,7 @@ describe('[3.1] versions', () => {
     assert.equal(satisfies('1.2.3', 'latest'), false);
   });
 
-  test('[3.1.4] the packages a change touches; a range left moves and raises its package', () => {
+  test('[cli-t206] the packages a change touches; a range left moves and raises its package', () => {
     const files = [
       'workspaces/a/package.json',
       'workspaces/ng/projects/x/package.json',
@@ -231,7 +231,7 @@ describe('[3.1] versions', () => {
     assert.equal(b.peerDependencies['@leyyo/demo-a'], '^0.2.0');
     assert.equal(b.devDependencies['@leyyo/demo-a'], '*');
   });
-  test('[3.1.5] a pre-release is released or moved on as npm raises it', () => {
+  test('[cli-t207] a pre-release is released or moved on as npm raises it', () => {
     // A step whose pre-release this is releases it; npm version gives the same.
     assert.equal(nextVersion('2.0.0-beta.3', 'major'), '2.0.0');
     assert.equal(nextVersion('2.1.0-beta.3', 'major'), '3.0.0');
@@ -245,7 +245,7 @@ describe('[3.1] versions', () => {
     assert.equal(nextVersion('1.3.0', 'rc'), '1.3.1-rc.1');
   });
 
-  test('[3.1.6] partial versions, x-ranges, comparator sets, hyphens and || are ranges', () => {
+  test('[cli-t208] partial versions, x-ranges, comparator sets, hyphens and || are ranges', () => {
     assert.equal(satisfies('4.3.0', '^4.1'), true);
     assert.equal(satisfies('5.0.0', '^4.1'), false);
     assert.equal(satisfies('4.0.9', '^4.1'), false);
@@ -275,7 +275,7 @@ describe('[3.1] versions', () => {
     }
   });
 
-  test('[3.1.7] only version ranges are left; links, paths and tags stay', () => {
+  test('[cli-t209] only version ranges are left; links, paths and tags stay', () => {
     assert.equal(leaves('5.0.0', '^4.1'), true);
     assert.equal(leaves('4.3.0', '^4.1'), false);
     assert.equal(leaves('2.0.0', '>=1 <2'), true);
@@ -315,7 +315,7 @@ describe('[3.1] versions', () => {
     testMatch.same(after.peerDependencies, { ...ranges, '@leyyo/f': '^5.0.0' });
   });
 
-  test('[3.1.8] bump raises a change once, from HEAD, and never lowers a version', async () => {
+  test('[cli-t210] bump raises a change once, from HEAD, and never lowers a version', async () => {
     const root = makeRepo('2.0.0');
     const a = path.join(root, 'workspaces/a/package.json');
     write(path.join(root, 'workspaces/a/x.txt'), 'x');
@@ -354,8 +354,8 @@ describe('[3.1] versions', () => {
   });
 });
 
-describe('[3.2] commit and guard', () => {
-  test('[3.2.1] the guard wants the changed packages raised and the others untouched', () => {
+describe('commit and guard', () => {
+  test('[cli-t211] the guard wants the changed packages raised and the others untouched', () => {
     const root = makeRepo();
     const problemsOf = (): unknown =>
       (
@@ -395,7 +395,7 @@ describe('[3.2] commit and guard', () => {
     );
   });
 
-  test('[3.2.2] commit commits what is staged, raises the build number and leaves the rest', () => {
+  test('[cli-t212] commit commits what is staged, raises the build number and leaves the rest', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/a/new.txt'), 'hello');
     write(path.join(root, 'other.txt'), 'not mine');
@@ -432,7 +432,7 @@ describe('[3.2] commit and guard', () => {
     );
   });
 
-  test('[3.2.3] the hook is installed; a tree that is not pushed is not clean', () => {
+  test('[cli-t213] the hook is installed; a tree that is not pushed is not clean', () => {
     const root = makeRepo();
     assert.equal(installGuard(nodeShell, root), true);
     assert.equal(fs.readFileSync(path.join(root, '.githooks/pre-commit'), 'utf8'), PRE_COMMIT);
@@ -481,7 +481,7 @@ describe('[3.2] commit and guard', () => {
     );
   });
 
-  test('[3.2.4] a version file with a change nobody staged stops the commit; a failed commit restores', () => {
+  test('[cli-t214] a version file with a change nobody staged stops the commit; a failed commit restores', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/a/x.txt'), 'x');
     git(root, 'add', 'workspaces/a/x.txt');
@@ -504,7 +504,7 @@ describe('[3.2] commit and guard', () => {
     assert.equal(read(file).version, '1.2.3');
     assert.equal(git(root, 'diff', '--cached', '--name-only'), 'workspaces/a/x.txt');
   });
-  test('[3.2.5] a moved file changes both packages; paths with other letters are read as they are', () => {
+  test('[cli-t215] a moved file changes both packages; paths with other letters are read as they are', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/a/moved.txt'), 'moved');
     git(root, 'add', '-A');
@@ -529,7 +529,7 @@ describe('[3.2] commit and guard', () => {
     );
   });
 
-  test('[3.2.6] a captured output above 1 MiB is read; above the limit it fails with its cause', () => {
+  test('[cli-t216] a captured output above 1 MiB is read; above the limit it fails with its cause', () => {
     const root = testKit.tempFolder({}).path;
     const print = (bytes: number): string => `process.stdout.write('x'.repeat(${String(bytes)}))`;
     assert.equal(
@@ -544,7 +544,7 @@ describe('[3.2] commit and guard', () => {
     testMatch.like(error.params, { maxBytes: CAPTURE_MAX_BYTES });
   });
 
-  test('[3.2.7] a reset moves every package and the ranges of its scope to one version; the guard takes it only as a reset', () => {
+  test('[cli-t217] a reset moves every package and the ranges of its scope to one version; the guard takes it only as a reset', () => {
     const root = makeRepo('4.1.7');
     const bFile = path.join(root, 'workspaces/b/package.json');
     write(bFile, {
@@ -606,7 +606,7 @@ describe('[3.2] commit and guard', () => {
     );
   });
 
-  test('[3.2.8] a reset or a commit that fails midway puts the files and the index back and fails as a DeveloperError', () => {
+  test('[cli-t218] a reset or a commit that fails midway puts the files and the index back and fails as a DeveloperError', () => {
     const root = makeRepo('4.1.7');
     const aFile = path.join(root, 'workspaces/a/package.json');
     const lockFile = path.join(root, 'package-lock.json');
@@ -656,7 +656,7 @@ describe('[3.2] commit and guard', () => {
     assert.equal(git(root, 'log', '-1', '--format=%s'), 'conflict');
   });
 
-  test('[3.2.9] a reset refuses a version a registry has at or above; it writes the lock again and commits it', () => {
+  test('[cli-t219] a reset refuses a version a registry has at or above; it writes the lock again and commits it', () => {
     const root = makeRepo('4.1.7');
     const registries = { verdaccio: 'http://verdaccio.test', npm: 'http://npm.test' };
     // An old 2.x line on one registry: ^2.0.0 would resolve to it.
@@ -703,7 +703,7 @@ describe('[3.2] commit and guard', () => {
     assert.equal(read(path.join(root, 'workspaces/a/package.json')).version, '2.0.0');
     assert.equal(git(root, 'status', '--porcelain'), '');
   });
-  test('[3.2.10] LEYYO_RESET counts only with the token of a running reset, once; one left in the shell is ignored', () => {
+  test('[cli-t220] LEYYO_RESET counts only with the token of a running reset, once; one left in the shell is ignored', () => {
     const root = makeRepo('4.1.7');
     const token = resetFileOf(nodeShell, root);
     assert.equal(token, path.join(root, '.git', 'leyyo-reset'));
@@ -739,7 +739,7 @@ describe('[3.2] commit and guard', () => {
     assert.equal(fs.existsSync(token), false);
   });
 
-  test('[3.2.11] workspaces given as a glob are expanded; an excluding entry is refused', () => {
+  test('[cli-t221] workspaces given as a glob are expanded; an excluding entry is refused', () => {
     const root = testKit.tempFolder({}).path;
     write(path.join(root, 'package.json'), {
       name: '@leyyo/glob-mono',
@@ -774,7 +774,7 @@ describe('[3.2] commit and guard', () => {
     );
   });
 
-  test('[3.2.12] a reset refuses a version file it cannot read instead of leaving its package behind', () => {
+  test('[cli-t222] a reset refuses a version file it cannot read instead of leaving its package behind', () => {
     const root = makeRepo('4.1.7');
     write(path.join(root, 'workspaces/b/package.json'), '{ "name": "@leyyo/demo-b", <<<<<<< HEAD');
     assert.equal(
@@ -786,8 +786,8 @@ describe('[3.2] commit and guard', () => {
   });
 });
 
-describe('[3.3] files', () => {
-  test('[3.3.1] assets are copied fresh; an empty folder keeps a .gitkeep', () => {
+describe('files', () => {
+  test('[cli-t223] assets are copied fresh; an empty folder keeps a .gitkeep', () => {
     const root = makeRepo();
     fs.mkdirSync(path.join(root, 'workspaces/a/src'), { recursive: true });
     write(path.join(root, 'workspaces/a/src/assets/mail.html'), '<p/>');
@@ -802,7 +802,7 @@ describe('[3.3] files', () => {
     testMatch.same(fs.readdirSync(path.join(root, 'workspaces/b/dist/assets')), ['.gitkeep']);
   });
 
-  test('[3.3.2] banners are added once, then kept; long names split at dashes', () => {
+  test('[cli-t224] banners are added once, then kept; long names split at dashes', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/a/README.md'), '# @leyyo/demo-a\n');
     const changed = writeBanners(root).map((f) => path.relative(root, f));
@@ -815,7 +815,7 @@ describe('[3.3] files', () => {
     );
   });
 
-  test('[3.3.3] minify keeps class and function names and writes a source map', async () => {
+  test('[cli-t225] minify keeps class and function names and writes a source map', async () => {
     const root = makeRepo();
     const file = path.join(root, 'workspaces/a/dist/index.js');
     write(
@@ -835,7 +835,7 @@ describe('[3.3] files', () => {
     );
   });
 
-  test('[3.3.4] jsonFile reads a missing or broken file as undefined and writes like npm', () => {
+  test('[cli-t226] jsonFile reads a missing or broken file as undefined and writes like npm', () => {
     const dir = testKit.tempFolder({}).path;
     const file = path.join(dir, 'package.json');
     assert.equal(jsonFile.read(file), undefined);
@@ -850,8 +850,8 @@ describe('[3.3] files', () => {
   });
 });
 
-describe('[3.4] publish', () => {
-  test('[3.4.1] commits with a message, pushes, tests, builds and publishes what is missing', async () => {
+describe('publish', () => {
+  test('[cli-t227] commits with a message, pushes, tests, builds and publishes what is missing', async () => {
     const { pwd } = makeCluster({
       'demo-mono': [
         { name: 'demo', version: '2.0.0' },
@@ -891,7 +891,7 @@ describe('[3.4] publish', () => {
     );
   });
 
-  test('[3.4.2] the local commands run through leyyo', async () => {
+  test('[cli-t228] the local commands run through leyyo', async () => {
     const root = makeRepo();
     const lines = logger.$testCapture();
     await assert.rejects(
@@ -962,7 +962,7 @@ describe('[3.4] publish', () => {
     assert.equal(lines.filter((l) => l.message === 'loads').length, 2);
   });
 
-  test('[3.4.3] a build that does not load in Node.js stops the publish before anything goes out', async () => {
+  test('[cli-t229] a build that does not load in Node.js stops the publish before anything goes out', async () => {
     const { pwd } = makeCluster({
       'store-mono': [
         { name: 'good', version: '1.0.0' },
@@ -1020,7 +1020,7 @@ describe('[3.4] publish', () => {
     assert.ok(shell.runs.includes('store-mono: npm run build'));
   });
 
-  test('[3.4.4] a linked worktree keeps the staged message in its own git folder', async () => {
+  test('[cli-t230] a linked worktree keeps the staged message in its own git folder', async () => {
     const root = makeRepo();
     const tree = path.join(testKit.tempFolder({}).path, 'tree');
     git(root, 'worktree', 'add', '-q', '-b', 'side', tree);

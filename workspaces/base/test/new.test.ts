@@ -21,6 +21,10 @@ class RecordingShell implements Shell {
     if (command === 'npm') {
       return '4.1.50';
     }
+    // The versions asked at once: `node -e <script> <package>...`.
+    if (command === process.execPath) {
+      return JSON.stringify(Object.fromEntries(args.slice(2).map((p) => [p, '4.1.50'])));
+    }
     if (args[0] === 'config') {
       return 'Ada Lovelace';
     }
@@ -41,11 +45,11 @@ const keyOf = (fn: () => unknown): unknown => {
   return undefined;
 };
 
-describe('[5.1] new', () => {
-  test('[5.1.1] writes the root and the base workspace with every placeholder filled', () => {
+describe('new', () => {
+  test('[cli-t231] writes the root and the base workspace with every placeholder filled', () => {
     const parent = testKit.tempFolder({}).path;
     const shell = new RecordingShell();
-    const result = newProject(parent, 'sales-report', { shell, isBanner: false });
+    const result = newProject(parent, 'sales-report', { shell, isMono: true, isBanner: false });
     assert.equal(result.dir, path.join(parent, 'sales-report-mono'));
     testMatch.same(
       result.files,
@@ -66,15 +70,15 @@ describe('[5.1] new', () => {
     }
     const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
     const root = JSON.parse(read('package.json')) as Record<string, unknown>;
-    assert.equal(root['name'], '@leyyo/sales-report-mono');
+    assert.equal(root['name'], 'sales-report-mono');
+    // No GitHub organization given: no repository fields.
+    assert.equal(root['repository'], undefined);
     testMatch.same(root['author'], { name: 'Ada Lovelace' });
     const base = JSON.parse(read('workspaces/base/package.json')) as Record<string, unknown>;
-    assert.equal(base['name'], '@leyyo/sales-report');
+    assert.equal(base['name'], 'sales-report');
     testMatch.same(base['peerDependencies'], { '@leyyo/core': '^4.1.50' });
-    assert.ok(
-      read('tsconfig.base.json').includes('"customConditions": ["@leyyo/sales-report-mono"]'),
-    );
-    assert.ok(read('CONTRIBUTING.md').includes('leyyo g fqn leyyo.sales-report -w base'));
+    assert.ok(read('tsconfig.base.json').includes('"customConditions": ["sales-report-mono"]'));
+    assert.ok(read('CONTRIBUTING.md').includes('leyyo g fqn salesreport -w base'));
     // The to-do list is a committed document of the project (tdo.2).
     assert.ok(result.files.includes('docs/todo.md'));
     assert.ok(!result.files.includes('docs/private/todo.md'));
@@ -84,10 +88,11 @@ describe('[5.1] new', () => {
     assert.equal(result.next[0], 'cd sales-report-mono');
   });
 
-  test('[5.1.2] options, banners and a name with -mono', () => {
+  test('[cli-t232] options, banners and a name with -mono', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'billing-mono', {
       shell: new RecordingShell(),
+      isMono: true,
       scope: '@acme',
       github: 'acme-dev',
       description: 'Billing of Acme',
@@ -108,7 +113,7 @@ describe('[5.1] new', () => {
     assert.ok(read('CONTRIBUTING.md').includes('prefix `velo.billing`'));
   });
 
-  test('[5.1.3] a wrong name or an existing folder fails', async () => {
+  test('[cli-t233] a wrong name or an existing folder fails', async () => {
     const parent = testKit.tempFolder({}).path;
     assert.equal(
       keyOf(() => newProject(parent, 'Sales')),
@@ -120,21 +125,27 @@ describe('[5.1] new', () => {
     );
     fs.mkdirSync(path.join(parent, 'taken-mono'));
     assert.equal(
+      keyOf(() => newProject(parent, 'taken', { isMono: true })),
+      'leyyo.cli.new.exists',
+    );
+    fs.mkdirSync(path.join(parent, 'taken'));
+    assert.equal(
       keyOf(() => newProject(parent, 'taken')),
       'leyyo.cli.new.exists',
     );
     await cli.one(
-      ['new', 'orders', '--no-git', '--no-banner', '--core', '^4.1.44'],
+      ['new', 'orders', '--mono', '--no-git', '--no-banner', '--core', '^4.1.44'],
       parent,
       new RecordingShell(),
     );
     assert.equal(fs.existsSync(path.join(parent, 'orders-mono', 'workspaces', 'base')), true);
   });
 
-  test('[5.1.4] quotes of a description or an author stay valid JSON; a bad scope, organization or FQN fails', () => {
+  test('[cli-t234] quotes of a description or an author stay valid JSON; a bad scope, organization or FQN fails', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'quotes', {
       shell: new RecordingShell(),
+      isMono: true,
       description: 'Say "hi" \\ bye',
       author: 'O"Brien',
       isGitInit: false,
@@ -163,13 +174,97 @@ describe('[5.1] new', () => {
     );
   });
 
-  test('[5.1.5] the temp folders of a test file are its own and go when it ends', () => {
+  test('[cli-t235] the temp folders of a test file are its own and go when it ends', () => {
     assert.match(path.basename(os.tmpdir()), /^leyyo-test-/);
   });
 
-  test('[5.1.6] the FQN prefix of a package name, as leyyo new gives it', () => {
+  test('[cli-t236] the FQN prefix of a package name, as leyyo new gives it', () => {
+    // The namespace derived from the package name, as the core derives it (common-220).
     assert.equal(defaultFqnPrefix('@velo/orders'), 'velo.orders');
-    assert.equal(defaultFqnPrefix('@velo/bike-rental'), 'velo.bike-rental');
-    assert.equal(defaultFqnPrefix('orders'), 'leyyo.orders');
+    assert.equal(defaultFqnPrefix('@velo/bike-rental'), 'velo.bikerental');
+    assert.equal(defaultFqnPrefix('orders'), 'orders');
+  });
+
+  test('[cli-t427] an application by default: a server on GET /hello, its test, the agent files and a locked namespace', async () => {
+    const parent = testKit.tempFolder({}).path;
+    const shell = new RecordingShell();
+    const result = newProject(parent, 'my-api', { shell });
+    assert.equal(result.dir, path.join(parent, 'my-api'));
+    testMatch.same(
+      result.files,
+      testMatch.someOf([
+        'AGENTS.md',
+        'CLAUDE.md',
+        '.cursor/rules/leyyo.mdc',
+        'package.json',
+        'src/main.ts',
+        'src/hello.controller.ts',
+        'src/namespace.ts',
+        'test/hello.test.ts',
+        'vitest.config.ts',
+        'eslint.config.js',
+      ]),
+    );
+    // Leyyo's own repository tooling stays out of an application.
+    for (const file of ['src/guard.ts', 'knip.json', '.githooks/pre-commit', 'docs/todo.md']) {
+      assert.ok(!result.files.includes(file), file);
+    }
+    for (const file of result.files) {
+      const content = fs.readFileSync(path.join(result.dir, file), 'utf8');
+      assert.doesNotMatch(content, /__[A-Z_]+__/, file);
+    }
+    const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
+    const json = JSON.parse(read('package.json')) as Record<string, unknown>;
+    assert.equal(json['name'], 'my-api');
+    assert.equal(json['repository'], undefined);
+    testMatch.same(json['leyyo'], { namespace: { prefix: 'myapi', derivedFrom: 'my-api' } });
+    testMatch.like(json['scripts'], {
+      dev: 'leyyo gen --watch --run "node --env-file-if-exists=.env --import tsx src/main.ts"',
+      start: 'node --env-file-if-exists=.env dist/main.js',
+      test: 'leyyo gen && vitest run',
+    });
+    assert.ok((json['scripts'] as Record<string, string>)['build']?.startsWith('leyyo gen && '));
+    testMatch.like(json['dependencies'], {
+      '@leyyo/core': '^4.1.50',
+      '@leyyo/server-node': '^4.1.50',
+    });
+    assert.ok(read('src/namespace.ts').includes('defineNamespace();'));
+    assert.ok(read('src/main.ts').includes('await lifecycle.start();'));
+    assert.ok(read('src/hello.controller.ts').includes("@Get('/hello')"));
+    assert.ok(read('CLAUDE.md').includes('@AGENTS.md'));
+    assert.ok(read('.cursor/rules/leyyo.mdc').includes('AGENTS.md'));
+    assert.ok(read('AGENTS.md').includes('dist/llms.md'));
+    testMatch.same(shell.runs, ['git init -b main']);
+    testMatch.same(result.next, [
+      'cd my-api',
+      'npm install',
+      'npm run dev',
+      'curl http://localhost:3000/hello',
+    ]);
+    await cli.one(['new', 'other-api', '--no-git'], parent, new RecordingShell());
+    assert.equal(fs.existsSync(path.join(parent, 'other-api', 'src', 'main.ts')), true);
+  });
+
+  test('[cli-t428] a scope, a GitHub organization and a written FQN prefix', () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'my-api', {
+      shell: new RecordingShell(),
+      scope: '@acme',
+      github: 'acme-dev',
+      fqn: 'acme.orders',
+      isGitInit: false,
+    });
+    const json = JSON.parse(
+      fs.readFileSync(path.join(result.dir, 'package.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    assert.equal(json['name'], '@acme/my-api');
+    testMatch.like(json['repository'], { url: 'git+https://github.com/acme-dev/my-api.git' });
+    // A written prefix always wins; nothing is locked.
+    assert.equal(json['leyyo'], undefined);
+    assert.ok(
+      fs
+        .readFileSync(path.join(result.dir, 'src/namespace.ts'), 'utf8')
+        .includes("defineNamespace('acme.orders');"),
+    );
   });
 });

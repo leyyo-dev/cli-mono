@@ -115,8 +115,8 @@ const MANIFEST: Manifest = {
   ],
 };
 
-describe('[6.1] every listing', () => {
-  test('[6.1.1] each word has its columns and fills them, also without the optional values', () => {
+describe('every listing', () => {
+  test('[cli-t335] each word has its columns and fills them, also without the optional values', () => {
     for (const word of LIST_WORDS) {
       const listing = listOf(word, [MANIFEST]);
       assert.notEqual(listing, undefined, word);
@@ -178,7 +178,7 @@ describe('[6.1] every listing', () => {
     ]);
   });
 
-  test('[6.1.2] Markdown escapes pipes; an empty listing still has its header', () => {
+  test('[cli-t336] Markdown escapes pipes; an empty listing still has its header', () => {
     const errors = listOf('errors', [
       { ...MANIFEST, entries: [entry('error', 'PipeError', { message: 'a | b' })] },
     ]);
@@ -190,7 +190,7 @@ describe('[6.1] every listing', () => {
     );
   });
 
-  test('[6.1.3] an entity without a model, and the models with literals and enums', () => {
+  test('[cli-t337] an entity without a model, and the models with literals and enums', () => {
     const manifest: Manifest = {
       ...MANIFEST,
       entries: [entry('entity', 'Bare'), entry('literal', 'Mode', { values: ['on'] })],

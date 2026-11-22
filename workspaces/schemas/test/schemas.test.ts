@@ -18,8 +18,8 @@ function validatorOf(name: string): (data: unknown) => boolean {
 
 const REPO = path.resolve(import.meta.dirname, '../../..');
 
-describe('[1.1] the schemas of the leyyo files', () => {
-  test('[1.1.1] the catalog lists three draft 2020-12 schemas that exist', () => {
+describe('the schemas of the leyyo files', () => {
+  test('[cli-t360] the catalog lists three draft 2020-12 schemas that exist', () => {
     const entries = schemaCatalog.entries();
     assert.deepEqual(
       entries.map((e) => `${e.name} ${e.format} ${e.fileMatch.join(',')}`),
@@ -37,7 +37,7 @@ describe('[1.1] the schemas of the leyyo files', () => {
     }
   });
 
-  test('[1.1.2] texts: literal, error, entity roots and variations; the CLI texts of this repo', () => {
+  test('[cli-t361] texts: literal, error, entity roots and variations; the CLI texts of this repo', () => {
     const isText = validatorOf('leyyo texts');
     assert.ok(
       isText({
@@ -54,14 +54,14 @@ describe('[1.1] the schemas of the leyyo files', () => {
     assert.ok(!isText({ 'leyyo.x.Y': 'text' }));
   });
 
-  test('[1.1.3] settings: values of @Settings classes by FQN', () => {
+  test('[cli-t362] settings: values of @Settings classes by FQN', () => {
     const isSettings = validatorOf('leyyo settings');
     assert.ok(isSettings({ 'leyyo.entity.WorkerSettings': { batchSize: 500, pauseMs: 0 } }));
     assert.ok(!isSettings({ WorkerSettings: { batchSize: 500 } }));
     assert.ok(!isSettings({ 'leyyo.entity.WorkerSettings': 500 }));
   });
 
-  test('[1.1.4] cluster.yaml: the example of the README and a typo', () => {
+  test('[cli-t363] cluster.yaml: the example of the README and a typo', () => {
     const isCluster = validatorOf('leyyo cluster');
     const readme = fs.readFileSync(path.join(REPO, 'workspaces/base/README.md'), 'utf8');
     const example = /```yaml\n(# ~\/projects\/cluster\.yaml[\s\S]*?)```/.exec(readme)?.[1];

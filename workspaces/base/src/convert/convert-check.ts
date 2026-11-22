@@ -44,7 +44,10 @@ export interface ConvertClear {
   }[];
   /** The items marked closed. */
   readonly closed: readonly number[];
-  /** Whether `leyyo-convert.json` and `leyyo-convert.md` are deleted: nothing open is left. */
+  /**
+   * Whether `leyyo-convert.json` and `leyyo-convert.md` were deleted: nothing open is left and the
+   * run writes (never on a dry run).
+   */
   readonly isRecordDeleted: boolean;
   /** The open items left (manual, review, ...), by the developer to close. */
   readonly open: number;
@@ -226,7 +229,8 @@ export function clearConvert(
     return item;
   });
   const open = items.filter(isOpen).length;
-  const isRecordDeleted = open === 0;
+  // A dry run deletes nothing (cli-33): the record is deleted only by a run that writes.
+  const isRecordDeleted = isWrite && open === 0;
   if (isWrite) {
     if (isRecordDeleted) {
       fs.rmSync(path.join(dir, CONVERT_JSON), { force: true });

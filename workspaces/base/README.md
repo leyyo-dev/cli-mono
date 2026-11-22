@@ -46,27 +46,39 @@ registry:
 - A project is changed when git has uncommitted files or a message is staged for it
   (`project.stage(message)`, kept in `.git/leyyo-staged`, never committed); every project that
   uses a changed one is affected.
-- `cluster.publish({ registry, only })` publishes the changed and affected projects in
-  order: the ranges of the packages just published are raised (`^<version>`, links `*` stay),
-  then `npm install`, `npm run version:bump`, `npm run check`, a commit with the staged message
-  (or `use <projects>`), `git push` and `npm run publish:<registry>`. A changed project without
-  a staged message stops it (`leyyo.cli.publish.not-staged`): every changed project gives its own
-  message, nothing bypasses it; a project that fails skips the projects using it.
+- `cluster.publish({ registry, only })` publishes the changed projects, the pending ones
+  (committed but not pushed or not in the registry) and the projects that use them whose ranges
+  the new versions leave (a major, a minor on 0.x), in dependency order: those ranges become
+  `^<version>` (links `*` stay), then `npm install` and `npm run check`; the package.json files
+  and the lock are staged (a project where they hold a change nobody staged fails), `leyyo commit`
+  commits what is staged with the staged message (or the projects that made it publish; the build
+  number is raised), and `leyyo publish` pushes, tests, builds, checks that the built packages load
+  in Node.js and publishes what the registry lacks. A changed project without a staged message
+  stops it (`leyyo.cli.publish.not-staged`): every changed project gives its own message, nothing
+  bypasses it; a project that fails skips the projects using it, and only a project whose publish
+  put a package into the registry counts as published.
 - `cli.one(args, pwd)` and `cli.all(args, pwd)` are the commands of `@leyyo/cli-runner`. A
   `leyyo-all` command that fails in any project (and a publish with a failed or skipped project)
   throws `CliCommandError` naming them, so `leyyo-all` exits with 1.
 - `nodeShell` ends a captured command after 2 minutes (`CAPTURE_TIMEOUT_MS`) and a shown one
   after 30 minutes (`RUN_TIMEOUT_MS`); `leyyo new` asks the registry for 10 seconds at most.
-- `generate(pwd, kind, name, { flags, isDryRun, shell })` writes a new file of a kind (28 of them,
+- `generate(pwd, kind, name, { flags, isDryRun, shell })` writes a new file of a kind (42 of them,
   `generateKinds()`) with its export, its
   text and its test, and answers the files and notes; `generateKinds()` lists the kinds. The
   files of a run are drafted first, so a run that would overwrite a file writes nothing. The
   kinds are described in the README of `@leyyo/cli-runner`.
-- `newProject(parent, name, options)` creates the monorepo `<name>-mono` from the templates in
-  `src/assets/templates/mono` (`*.tpl`, `dot-x` for `.x`, placeholders `__SCOPE__`, `__NAME__`,
-  `__GITHUB__`, `__DESCRIPTION__`, `__AUTHOR__`, `__FQN__`, `__CORE__`); `leyyo new` and
-  `@leyyo/create` run it. The templates follow leyyo/http-mono's root; change them when the root
-  files of the leyyo monorepos change.
+- `newProject(parent, name, options)` creates the application `<name>` from the templates in
+  `src/assets/templates/app`: `src/main.ts` serving `GET /hello` on port 3000, a test on the test
+  kit, `npm run dev` (`leyyo gen --watch --run`), `npm start`, `npm test`, `AGENTS.md` with
+  `CLAUDE.md` and `.cursor/rules` pointing to it, and the namespace derived from the package name
+  (`namespaceTool.derive` of `@leyyo/core`) locked in package.json. With `isMono` (`--mono`) it
+  creates the monorepo `<name>-mono` from `src/assets/templates/mono`. Templates are `*.tpl`,
+  `dot-x` for `.x`, with the placeholders `__PACKAGE__`, `__SCOPE__/`, `__NAME__`, `__GITHUB__`,
+  `__DESCRIPTION__`, `__AUTHOR__`, `__FQN__`, `__NAMESPACE_ARG__` and the versions `__V_*__`
+  (the monorepo's `__CORE__`, `__BUILD__`, `__ESLINT__`); without `--github` the repository
+  fields are left out, without `--scope` the package has none. `leyyo new` and `@leyyo/create`
+  run it. The monorepo templates follow leyyo/http-mono's root; change them when the root files
+  of the leyyo monorepos change.
 - `dependencyInfo(shell, root, { scope, registry })` lists the dependencies of a scope (`@leyyo`
   by default): where they are named and with which ranges, their copies in every `node_modules`
   (links counted once) and the registry's version; `updateDependencies(shell, root, options)`

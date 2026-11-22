@@ -44,8 +44,8 @@ export class Order<T> {
 }
 `;
 
-describe('[14.1] leyyo gen', () => {
-  test('[14.1.1] writes a record per @Infer class, under its FQN, with the type of each field', () => {
+describe('leyyo gen', () => {
+  test('[cli-t309] writes a record per @Infer class, under its FQN, with the type of each field', () => {
     const dir = makePackage({ 'order.ts': ORDER });
     const result = generateTypes(dir, [], { isWrite: true });
     testMatch.same(result.problems, []);
@@ -74,7 +74,7 @@ describe('[14.1] leyyo gen', () => {
     });
   });
 
-  test('[14.1.2] a second run finds the file up to date; a change makes it stale', () => {
+  test('[cli-t310] a second run finds the file up to date; a change makes it stale', () => {
     const dir = makePackage({ 'order.ts': ORDER });
     generateTypes(dir, [], { isWrite: true });
     assert.equal(generateTypes(dir, []).isStale, false);
@@ -87,7 +87,7 @@ describe('[14.1] leyyo gen', () => {
     assert.equal(check.isWritten, false);
   });
 
-  test('[14.1.3] an @Infer class without an FQN is a problem and is left out', () => {
+  test('[cli-t311] an @Infer class without an FQN is a problem and is left out', () => {
     const dir = makePackage({
       'a.ts': `import { Infer } from '@leyyo/core';
 @Infer()
@@ -104,7 +104,7 @@ export class Loose {
     testMatch.same(result.file.types, {});
   });
 
-  test('[14.1.4] the text is two-space JSON with a final line break', () => {
+  test('[cli-t312] the text is two-space JSON with a final line break', () => {
     const dir = makePackage({});
     const result = generateTypes(dir, []);
     assert.ok(typesText(result.file).endsWith('}\n'));
@@ -169,8 +169,8 @@ function addTags(dir: string, tags: readonly (readonly [string, string, boolean]
   );
 }
 
-describe('[14.2] what a type says beside it', () => {
-  test('[14.2.1] tags, format options, marks, utility types and wrappers', () => {
+describe('what a type says beside it', () => {
+  test('[cli-t313] tags, format options, marks, utility types and wrappers', () => {
     const dir = makePackage({
       'order.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Iban, Secret, ServerSet, leyyo } from '@leyyo/rule-types';
@@ -212,7 +212,7 @@ export class Order {
     });
   });
 
-  test('[14.2.2] a pipe that is not idempotent and a tag inside another type give notes', () => {
+  test('[cli-t314] a pipe that is not idempotent and a tag inside another type give notes', () => {
     const dir = makePackage({
       'price.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { leyyo } from '@leyyo/rule-types';
@@ -241,7 +241,7 @@ export class Price {
       rules: [{ fqn: 'leyyo.rule.Multiply', options: 100 }],
     });
   });
-  test('[14.2.3] line, word and white-space tags of a string are its rules (site card string-rules)', () => {
+  test('[cli-t315] line, word and white-space tags of a string are its rules (site card string-rules)', () => {
     const dir = makePackage({
       'review.ts': `
 // leyyo-sample-start: cli#1
@@ -293,7 +293,7 @@ export interface CreateReview {
     });
   });
 
-  test('[14.2.4] format types with their options are the types of the fields (site card formats)', () => {
+  test('[cli-t316] format types with their options are the types of the fields (site card formats)', () => {
     const dir = makePackage({
       'refund.ts': `
 // leyyo-sample-start: cli#3
@@ -319,7 +319,7 @@ export interface RefundRequest {
     });
   });
 
-  test('[14.2.5] a Pii tag, with or without its mask, is a rule of the field (site card pii)', () => {
+  test('[cli-t317] a Pii tag, with or without its mask, is a rule of the field (site card pii)', () => {
     const dir = makePackage({
       'user.ts': `
 // leyyo-sample-start: cli#4
@@ -349,8 +349,8 @@ export interface UserDto {
   });
 });
 
-describe('[14.3] shapes and handlers', () => {
-  test('[14.3.1] exported interfaces and object type aliases are records under the prefix', () => {
+describe('shapes and handlers', () => {
+  test('[cli-t318] exported interfaces and object type aliases are records under the prefix', () => {
     const dir = makePackage({
       'shapes.ts': `import type { leyyo } from '@leyyo/rule-types';
 export interface Base {
@@ -399,7 +399,7 @@ export type Id = string;
     assert.ok(result.warnings.some((w) => w.member === 'notify'));
   });
 
-  test('[14.3.2] a union alias is recorded as its union; members that cannot be told apart are a problem', () => {
+  test('[cli-t319] a union alias is recorded as its union; members that cannot be told apart are a problem', () => {
     const dir = makePackage({
       'payment.ts': `export interface Card {
   kind: 'card';
@@ -426,7 +426,7 @@ export type Loose = Card | Other;
     );
   });
 
-  test('[14.3.3] a types-only package takes its prefix from package.json', () => {
+  test('[cli-t320] a types-only package takes its prefix from package.json', () => {
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({
         name: '@acme/sales-types',
@@ -437,7 +437,7 @@ export type Loose = Card | Other;
     testMatch.same(Object.keys(generateTypes(dir, []).file.types), ['velo.sales.Order']);
   });
 
-  test('[14.3.4] the signatures of the routes are recorded by class FQN and method', () => {
+  test('[cli-t321] the signatures of the routes are recorded by class FQN and method', () => {
     const dir = makePackage({
       'orders.ts': `import { Controller, Fqn, Post } from '@leyyo/core';
 import { FQN } from './namespace.ts';
@@ -465,7 +465,64 @@ export class OrderController {
     });
   });
 
-  test('[14.3.5] Discriminated and DiscriminatedKeys record the union and its map by FQN', () => {
+  test('[cli-t422] a void input and a void or Promise<void> return are recorded as undefined', () => {
+    const dir = makePackage({
+      'jobs.ts': `import { Controller, Fqn, Get, Post } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+@Controller({ path: '/jobs' })
+@Fqn(FQN.of('JobController'))
+export class JobController {
+  @Post('/run')
+  async run(_input: void): Promise<void> {}
+  @Get('/ping')
+  ping(): void {}
+  @Get('/name')
+  name(): string {
+    return 'jobs';
+  }
+}
+`,
+    });
+    testMatch.same(generateTypes(dir, []).file.handlers, {
+      'velo.sales.JobController.name': { output: 'string' },
+      'velo.sales.JobController.ping': { output: 'undefined' },
+      'velo.sales.JobController.run': { input: 'undefined', output: 'undefined' },
+    });
+  });
+
+  test('[cli-t430] a controller without an FQN whose handlers need a record is a problem', () => {
+    const dir = makePackage({
+      'plain.ts': `import { Controller, Get, Input, Output, Post } from '@leyyo/core';
+export interface Ping {
+  at: string;
+}
+@Controller({ path: '/plain' })
+export class PlainController {
+  @Get('/ping')
+  ping(): Ping {
+    return { at: 'now' };
+  }
+}
+@Controller({ path: '/typed' })
+export class TypedController {
+  @Post('/')
+  @Input('velo.sales.Ping')
+  @Output('velo.sales.Ping')
+  echo(input: Ping): Ping {
+    return input;
+  }
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.class, p.message.split(',')[0]]),
+      [['PlainController', 'has handlers (ping) but no FQN']],
+    );
+    testMatch.same(result.file.handlers, {});
+  });
+
+  test('[cli-t322] Discriminated and DiscriminatedKeys record the union and its map by FQN', () => {
     const dir = makePackage({
       'garage.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Discriminated, DiscriminatedKeys } from '@leyyo/rule-types';
@@ -503,7 +560,7 @@ export class Garage {
     assert.ok(result.problems.some((p) => p.member === 'bad'));
   });
 
-  test('[14.3.6] unions are checked at build time with the rules read from the source', () => {
+  test('[cli-t323] unions are checked at build time with the rules read from the source', () => {
     const dir = makePackage({
       'garage.ts': `import { Fqn, Infer, variants } from '@leyyo/core';
 import { FQN } from './namespace.ts';
@@ -547,7 +604,7 @@ export class Garage {
     assert.ok(!messages.some((m) => m.includes('Bus | velo.sales.Van')));
   });
 
-  test('[14.3.7] a type alias written as Discriminated keeps its map', () => {
+  test('[cli-t324] a type alias written as Discriminated keeps its map', () => {
     const dir = makePackage({
       'vehicle.ts': `import type { Discriminated } from '@leyyo/rule-types';
 
@@ -571,7 +628,7 @@ export type Vehicle = Discriminated<'type', { cr: Car; tr: Truck }>;
     });
   });
 
-  test('[14.3.8] a member of an enum used as a type is its literal, so it names a union member', () => {
+  test('[cli-t325] a member of an enum used as a type is its literal, so it names a union member', () => {
     const dir = makePackage({
       'fleet.ts': `export enum VehicleKind {
   Car = 'car',
@@ -593,7 +650,7 @@ export type Fleet = Car | Truck;
     testMatch.same(result.file.types['velo.sales.Car']?.fields?.['type'], { type: "'car'" });
   });
 
-  test('[14.3.9] a union member another member holds is a problem', () => {
+  test('[cli-t326] a union member another member holds is a problem', () => {
     const dir = makePackage({
       'contact.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Format } from '@leyyo/rule-types';
@@ -620,7 +677,7 @@ export class Contact {
     assert.ok(result.problems[0]?.message.includes('leyyo.core.Email is part of string'));
   });
 
-  test('[14.3.10] what a class or a field says twice is a warning', () => {
+  test('[cli-t327] what a class or a field says twice is a warning', () => {
     const dir = makePackage({
       'abc.ts': `import { Dto, Email as IsEmail, Field, Fqn, Infer, ServerSet, Strict } from '@leyyo/core';
 import type { Email, leyyo, ServerSet as Server } from '@leyyo/rule-types';
@@ -664,7 +721,7 @@ export class Def {
     }
   });
 
-  test('[14.3.11] rules a format covers, limits given twice and rules declared the same', () => {
+  test('[cli-t328] rules a format covers, limits given twice and rules declared the same', () => {
     const dir = makePackage({
       'rules.ts': `import { defineValidator, ruleRelations } from '@leyyo/core';
 
@@ -704,7 +761,7 @@ export class Abc {
       );
     }
   });
-  test('[14.3.12] key rules of a whole interface are rules of its record (site card cross-field-keys)', () => {
+  test('[cli-t329] key rules of a whole interface are rules of its record (site card cross-field-keys)', () => {
     const dir = makePackage({
       'refund-target.ts': `
 // leyyo-sample-start: cli#2
@@ -736,8 +793,8 @@ export interface RefundTarget
   });
 });
 
-describe('[14.4] settings, notes and JSDoc', () => {
-  test('[14.4.1] leyyo.fill replaces and ignores types; an unused setting is noted', () => {
+describe('settings, notes and JSDoc', () => {
+  test('[cli-t330] leyyo.fill replaces and ignores types; an unused setting is noted', () => {
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({
         name: '@acme/sales',
@@ -768,7 +825,7 @@ export class Price {
     );
   });
 
-  test('[14.4.2] JSDoc tags, a union of formats, a redundant tag and a global name are noted', () => {
+  test('[cli-t331] JSDoc tags, a union of formats, a redundant tag and a global name are noted', () => {
     const dir = makePackage({
       'doc.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Format } from '@leyyo/rule-types';
@@ -800,7 +857,7 @@ export class Doc {
   });
 });
 
-describe('[14.5] other packages and applications', () => {
+describe('other packages and applications', () => {
   /** A package `@acme/shop` with a types-only dependency `@acme/geo-types` and its records. */
   function makeShop(keywords: string[]): string {
     const dir = testKit.tempFolder({
@@ -840,7 +897,7 @@ export class Customer {
     return dir;
   }
 
-  test('[14.5.1] a shape of another package is found by its types.json and noted in packages', () => {
+  test('[cli-t332] a shape of another package is found by its types.json and noted in packages', () => {
     const result = generateTypes(makeShop(['x-be-component']), []);
     testMatch.same(result.problems, []);
     testMatch.same(result.file.types['velo.shop.Customer']?.fields, {
@@ -851,7 +908,7 @@ export class Customer {
     assert.equal(result.file.merged, undefined);
   });
 
-  test('[14.5.2] an application merges the records it reaches into its own file', () => {
+  test('[cli-t333] an application merges the records it reaches into its own file', () => {
     const result = generateTypes(makeShop(['x-bare-app']), []);
     assert.equal(result.file.merged, true);
     testMatch.same(Object.keys(result.file.types).sort(), [

@@ -8,6 +8,7 @@ import { logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { cli, generate, generateKinds } from '@leyyo/cli';
+import { listOf, readManifest } from '@leyyo/cli-manifest';
 
 afterEach(() => {
   logger.$testReset();
@@ -32,8 +33,8 @@ function makePackage(keywords: readonly string[] = ['x-be-component'], hasFqn = 
 
 const read = (dir: string, file: string): string => fs.readFileSync(path.join(dir, file), 'utf8');
 
-describe('[4.1] generate', () => {
-  test('[4.1.1] fqn writes src/namespace.ts and refuses a malformed prefix', () => {
+describe('generate', () => {
+  test('[cli-t160] fqn writes src/namespace.ts and refuses a malformed prefix', () => {
     const dir = makePackage();
     assert.ok(
       read(dir, 'src/namespace.ts').includes("export const FQN = defineNamespace('velo.sales');"),
@@ -44,7 +45,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.2] error: the class with its params, export, text and test', () => {
+  test('[cli-t161] error: the class with its params, export, text and test', () => {
     const dir = makePackage();
     const result = generate(dir, 'error', 'order-locked', {
       flags: { parent: 'conflict', params: 'orderId:integer,lockedBy' },
@@ -79,7 +80,7 @@ describe('[4.1] generate', () => {
     assert.ok(test.includes("const e = new OrderLockedError(1, 'x');"));
   });
 
-  test('[4.1.3] exports stay in path order and tests take the next free number', () => {
+  test('[cli-t162] exports stay in path order and tests take the next free number', () => {
     const dir = makePackage();
     generate(dir, 'error', 'PaymentFailedError', { flags: { message: "Can't pay" } });
     generate(dir, 'config', 'Orders', {
@@ -103,14 +104,14 @@ describe('[4.1] generate', () => {
     assert.ok(config.includes("@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })"));
     assert.ok(config.includes('/** `ORDERS_TIMEOUT_MS`. */'));
     assert.ok(config.includes("@Field('leyyo.core.PlainText') @Url() baseUrl!: string;"));
-    assert.ok(config.includes("@Field('leyyo.core.Integer') timeoutMs: number = 3000;"));
+    assert.ok(config.includes("@Field('leyyo.core.Integer') timeoutMs = 3000;"));
     assert.ok(
       config.includes("@Field('leyyo.core.PlainText | undefined') @Secret() token?: string;"),
     );
     assert.ok(read(dir, 'test/orders.config.test.ts').includes("describe('[2.1] OrdersConfig'"));
   });
 
-  test('[4.1.4] dto: fields, generics and the derived ones', () => {
+  test('[cli-t163] dto: fields, generics and the derived ones', () => {
     const dir = makePackage();
     generate(dir, 'dto', 'CreateUser', { flags: { fields: 'name:text,age:integer=18' } });
     generate(dir, 'dto', 'UpdateUserDto', { flags: { from: 'CreateUser', partial: 'true' } });
@@ -119,7 +120,8 @@ describe('[4.1] generate', () => {
     generate(dir, 'dto', 'Page', { flags: { generic: 'T', fields: 'items:T[]' } });
     assert.ok(
       read(dir, 'src/create-user.dto.ts').includes(
-        "@Field('leyyo.core.Integer') age: number = 18;",
+        // No annotation a literal already gives (no-inferrable-types, cli-33).
+        "@Field('leyyo.core.Integer') age = 18;",
       ),
     );
     const update = read(dir, 'src/update-user.dto.ts');
@@ -144,7 +146,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.5] validator: the definition, its text and a test with a probe', () => {
+  test('[cli-t164] validator: the definition, its text and a test with a probe', () => {
     const dir = makePackage();
     generate(dir, 'validator', 'is-even', { flags: { option: 'integer' } });
     const code = read(dir, 'src/validators/is-even.ts');
@@ -158,7 +160,31 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.6] contract, controller and remote of one resource', () => {
+  test('[cli-t432] a contract gets its FQN, so lists and remotes name it; without a namespace it fails', () => {
+    const dir = makePackage();
+    generate(dir, 'contract', 'Order', { flags: { routes: 'one' } });
+    const api = read(dir, 'src/order.api.ts');
+    assert.ok(
+      api.includes("@HttpApi('/orders')\n@Fqn(FQN.of('OrderApi'))\nexport class OrderApi {"),
+    );
+    assert.ok(api.includes("import { FQN } from './namespace.ts';"));
+    assert.ok(api.includes("import { Field, Fqn, Input, Output } from '@leyyo/core';"));
+    const listing = listOf('contracts', [readManifest(dir)]);
+    testMatch.same(
+      listing?.rows.map((r) => r[(listing.columns as string[]).indexOf('fqn')]),
+      ['velo.sales.OrderApi'],
+    );
+    assert.equal(
+      keyOf(
+        testTool.errorOf(() =>
+          generate(makePackage(['x-be-component'], false), 'contract', 'Order'),
+        ),
+      ),
+      'leyyo.cli.generate.no-fqn',
+    );
+  });
+
+  test('[cli-t165] contract, controller and remote of one resource', () => {
     const dir = makePackage();
     const contract = generate(dir, 'contract', 'Order', { flags: { routes: 'list,one,remove' } });
     testMatch.same(contract.notes, [
@@ -207,7 +233,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.7] nothing is overwritten and a dry run writes nothing', () => {
+  test('[cli-t166] nothing is overwritten and a dry run writes nothing', () => {
     const dir = makePackage();
     generate(dir, 'error', 'Gone');
     const index = read(dir, 'src/index.ts');
@@ -221,7 +247,7 @@ describe('[4.1] generate', () => {
     assert.equal(fs.existsSync(path.join(dir, 'src/order.dto.ts')), false);
   });
 
-  test('[4.1.8] an app imports in tests by path and exports nothing', () => {
+  test('[cli-t167] an app imports in tests by path and exports nothing', () => {
     const dir = makePackage(['x-bare-app']);
     const result = generate(dir, 'error', 'Gone', { flags: { parent: 'gone' } });
     assert.ok(!result.files.map((f) => path.relative(dir, f.file)).includes('src/index.ts'));
@@ -232,7 +258,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.9] wrong input fails with its key', () => {
+  test('[cli-t168] wrong input fails with its key', () => {
     const plain = makePackage(undefined, false);
     assert.equal(
       keyOf(testTool.errorOf(() => generate(plain, 'error', 'X'))),
@@ -261,7 +287,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.10] a monorepo root needs -w', () => {
+  test('[cli-t169] a monorepo root needs -w', () => {
     const root = testKit.tempFolder({}).path;
     fs.writeFileSync(
       path.join(root, 'package.json'),
@@ -282,7 +308,7 @@ describe('[4.1] generate', () => {
     assert.equal(fs.existsSync(path.join(dir, 'src/namespace.ts')), true);
   });
 
-  test('[4.1.11] leyyo g reads the flags of the command line', async () => {
+  test('[cli-t170] leyyo g reads the flags of the command line', async () => {
     const dir = makePackage();
     await cli.one(['g', 'error', 'Locked', '--parent', 'locked', '--params=id:integer'], dir);
     await cli.one(['generate', 'dto', 'Order', '--dry-run', '-w', 'ignored'], dir);
@@ -335,7 +361,7 @@ describe('[4.1] generate', () => {
     ]);
   });
 
-  test('[4.1.12] literal: its own file, the registration, the texts in value order and a test', () => {
+  test('[cli-t171] literal: its own file, the registration, the texts in value order and a test', () => {
     const dir = makePackage();
     generate(dir, 'literal', 'order-status', { flags: { values: 'draft,in-progress,closed' } });
     assert.equal(
@@ -378,7 +404,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.13] literal --no-type: lists in src/constants.ts, one import and one export line', () => {
+  test('[cli-t172] literal --no-type: lists in src/constants.ts, one import and one export line', () => {
     const dir = makePackage();
     generate(dir, 'literal', 'Priority', { flags: { values: 'low,high', 'no-type': 'true' } });
     generate(dir, 'literal', 'Channel', { flags: { values: 'web,mobile', 'no-type': 'true' } });
@@ -413,7 +439,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.14] literal in an app: the test loads literals.ts and a note asks for its import', () => {
+  test('[cli-t173] literal in an app: the test loads literals.ts and a note asks for its import', () => {
     const dir = makePackage(['x-bare-app']);
     const result = generate(dir, 'literal', 'Mode', { flags: { values: 'on,off' } });
     testMatch.same(result.notes, [
@@ -425,7 +451,7 @@ describe('[4.1] generate', () => {
     testMatch.same(generate(dir, 'literal', 'Kind', { flags: { values: 'a' } }).notes, []);
   });
 
-  test('[4.1.15] asl: the interface and the rules of each field', () => {
+  test('[cli-t174] asl: the interface and the rules of each field', () => {
     const dir = makePackage();
     generate(dir, 'asl', 'SalesCtx', {
       flags: {
@@ -460,7 +486,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.16] enum, type, view and group', () => {
+  test('[cli-t175] enum, type, view and group', () => {
     const dir = makePackage();
     const result = generate(dir, 'enum', 'PaymentMethod', {
       flags: { values: 'credit-card,bank-transfer' },
@@ -492,7 +518,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.17] decorator, pipe, rule and preset', () => {
+  test('[cli-t176] decorator, pipe, rule and preset', () => {
     const dir = makePackage();
     generate(dir, 'decorator', 'Tag', {
       flags: { targets: 'method,field', option: 'leyyo.core.PlainText', repeat: 'multiple' },
@@ -531,7 +557,7 @@ describe('[4.1] generate', () => {
     assert.ok(title.includes("export const Title = Preset(Field('leyyo.core.PlainText'), Pii());"));
   });
 
-  test('[4.1.18] middleware of each kind', () => {
+  test('[cli-t177] middleware of each kind', () => {
     const dir = makePackage();
     generate(dir, 'middleware', 'Identify');
     assert.ok(read(dir, 'src/middleware/identify.ts').includes('callback: () => undefined,'));
@@ -557,7 +583,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.19] service, settings, overrider and unit', () => {
+  test('[cli-t178] service, settings, overrider and unit', () => {
     const dir = makePackage();
     generate(dir, 'service', 'Price', { flags: { hooks: 'ready,shutdown' } });
     const service = read(dir, 'src/price.service.ts');
@@ -593,7 +619,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.20] an area and a provider of it', () => {
+  test('[cli-t179] an area and a provider of it', () => {
     const dir = makePackage();
     generate(dir, 'area', 'Storage');
     const area = read(dir, 'src/storage.provider.ts');
@@ -621,7 +647,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.21] resource and test', () => {
+  test('[cli-t180] resource and test', () => {
     const dir = makePackage();
     generate(dir, 'resource', 'Invoice', { flags: { routes: 'one', 'no-remote': 'true' } });
     assert.equal(fs.existsSync(path.join(dir, 'src/invoice.api.ts')), true);
@@ -631,7 +657,7 @@ describe('[4.1] generate', () => {
     assert.ok(read(dir, 'test/order-flow.test.ts').includes("  test.todo('[4.1.2] can\\'t add');"));
   });
 
-  test('[4.1.22] workspace: set up like a sibling and listed in the root', () => {
+  test('[cli-t181] workspace: set up like a sibling and listed in the root', () => {
     const root = testKit.tempFolder({}).path;
     const write = (file: string, data: unknown): void => {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -695,7 +721,7 @@ describe('[4.1] generate', () => {
       'leyyo.cli.generate.no-monorepo',
     );
   });
-  test('[4.1.23] resolver: one query, with the type of its fields when given', () => {
+  test('[cli-t182] resolver: one query, with the type of its fields when given', () => {
     const dir = makePackage();
     const plain = generate(dir, 'resolver', 'OrderResolver');
     testMatch.same(plain.notes, [
@@ -726,7 +752,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.24] listener and producer of broker events', () => {
+  test('[cli-t183] listener and producer of broker events', () => {
     const dir = makePackage();
     const result = generate(dir, 'listener', 'Order', {
       flags: {
@@ -786,7 +812,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.25] scheduler, socket and grpc', () => {
+  test('[cli-t184] scheduler, socket and grpc', () => {
     const dir = makePackage();
     generate(dir, 'scheduler', 'Invoice', { flags: { pattern: '0 3 * * *', 'on-start': 'true' } });
     const job = read(dir, 'src/invoice.scheduler.ts');
@@ -831,7 +857,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.26] subscriber and publisher of pub/sub channels', () => {
+  test('[cli-t185] subscriber and publisher of pub/sub channels', () => {
     const dir = makePackage();
     const result = generate(dir, 'subscriber', 'LocalCache', {
       flags: { channels: 'caches.entry-changed,settings.*', dto: 'EntryChanged', pubsub: 'events' },
@@ -868,7 +894,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.27] subscriber and publisher of MQTT topics', () => {
+  test('[cli-t186] subscriber and publisher of MQTT topics', () => {
     const dir = makePackage();
     const result = generate(dir, 'mqtt-subscriber', 'Telemetry', {
       flags: { topics: 'devices/+/telemetry,alerts/#', dto: 'Reading', qos: '1', mqtt: 'devices' },
@@ -909,7 +935,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.28] worker and dispatcher of queue jobs', () => {
+  test('[cli-t187] worker and dispatcher of queue jobs', () => {
     const dir = makePackage();
     const result = generate(dir, 'worker', 'WelcomeMail', {
       flags: {
@@ -948,7 +974,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.29] grpc-api: a code-first contract, its test writing the .proto; a grpc controller of it', () => {
+  test('[cli-t188] grpc-api: a code-first contract, its test writing the .proto; a grpc controller of it', () => {
     const dir = makePackage();
     const result = generate(dir, 'grpc-api', 'Order', {
       flags: { package: 'orders.v1', methods: 'getOrder,watchOrders:server' },
@@ -979,7 +1005,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.30] proto init writes the buf files of a contracts package; proto runs buf', async () => {
+  test('[cli-t189] proto init writes the buf files of a contracts package; proto runs buf', async () => {
     const dir = makePackage();
     const runs: string[] = [];
     const shell = {
@@ -1003,7 +1029,7 @@ describe('[4.1] generate', () => {
     testMatch.same(runs, ['npx buf dep update', 'npx buf generate', 'npx buf lint']);
   });
 
-  test('[4.1.31] grpc-api --from-proto: DTOs, literals and a contract bound to the generated service', () => {
+  test('[cli-t190] grpc-api --from-proto: DTOs, literals and a contract bound to the generated service', () => {
     const dir = makePackage();
     const image = {
       file: [
@@ -1161,7 +1187,7 @@ describe('[4.1] generate', () => {
     assert.ok(result.notes.join(' ').includes('gen/shop/v1/order_pb.ts is not in src yet'));
   });
 
-  test('[4.1.32] workspace: the role names the folder, the package is {name}-{role}', () => {
+  test('[cli-t191] workspace: the role names the folder, the package is {name}-{role}', () => {
     const root = path.join(testKit.tempFolder({}).path, 'iam-mono');
     const write = (file: string, data: unknown): void => {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -1202,7 +1228,7 @@ describe('[4.1] generate', () => {
     assert.equal(service['private'], true);
   });
 
-  test('[4.1.33] a new export joins an export Prettier broke over lines, and goes after one', () => {
+  test('[cli-t192] a new export joins an export Prettier broke over lines, and goes after one', () => {
     const dir = makePackage();
     fs.writeFileSync(
       path.join(dir, 'src/index.ts'),
@@ -1236,7 +1262,7 @@ describe('[4.1] generate', () => {
     );
   });
 
-  test('[4.1.34] graphql --from: DTOs, literals, unions, resolvers, federation and the schema test of an SDL', () => {
+  test('[cli-t193] graphql --from: DTOs, literals, unions, resolvers, federation and the schema test of an SDL', () => {
     const dir = makePackage(['x-be-component'], false);
     generate(dir, 'fqn', 'velo.catalog');
     const named = (name: string): unknown => ({ kind: 'named', name });
@@ -1409,7 +1435,7 @@ describe('[4.1] generate', () => {
     assert.ok(notes.includes('@leyyo/graphql-federation'));
   });
 
-  test('[4.1.35] graphql without --from, or with an SDL the project cannot read, says what to do', () => {
+  test('[cli-t194] graphql without --from, or with an SDL the project cannot read, says what to do', () => {
     const dir = makePackage(['x-be-component'], false);
     generate(dir, 'fqn', 'velo.catalog');
     assert.equal(

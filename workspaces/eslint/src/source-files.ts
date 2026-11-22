@@ -18,7 +18,10 @@ export interface SourceFiles {
   relativeOf(filename: string): string | undefined;
   /** The `src/namespace.ts` of the package of a file; `undefined` outside a `src` folder. */
   fqnFileOf(filename: string): string | undefined;
-  /** The prefix of `defineNamespace('<prefix>')` in the package's `src/namespace.ts`, if it has one. */
+  /**
+   * The prefix of `defineNamespace('<prefix>')` in the package's `src/namespace.ts`, or the one
+   * derived from the package name for `defineNamespace()`; `undefined` without one.
+   */
   fqnPrefixOf(filename: string): string | undefined;
   /** Whether the file is a test (`*.test.ts`, `*.spec.ts`). */
   isTest(filename: string): boolean;
@@ -60,13 +63,33 @@ class SourceFilesImpl implements SourceFiles {
     if (cached?.mtimeMs === mtimeMs) {
       return cached.prefix;
     }
-    const prefix = sourceNames.fqnPrefixOf(fs.readFileSync(file, 'utf8'));
+    const text = fs.readFileSync(file, 'utf8');
+    // `defineNamespace()` derives the prefix from the package name (common-220).
+    const prefix = sourceNames.fqnPrefixOf(
+      text,
+      sourceNames.isNamespaceDerived(text) ? this._packageNameOf(file) : undefined,
+    );
     this._prefixes.set(file, { mtimeMs, prefix });
     return prefix;
   }
 
   isTest(filename: string): boolean {
     return /\.(test|spec)\.[cm]?[jt]sx?$/.test(filename);
+  }
+
+  /** The name in the package.json next to the `src` folder of `namespaceFile`. */
+  private _packageNameOf(namespaceFile: string): string | undefined {
+    try {
+      const json = JSON.parse(
+        fs.readFileSync(
+          path.join(path.dirname(path.dirname(namespaceFile)), 'package.json'),
+          'utf8',
+        ),
+      ) as { name?: unknown };
+      return typeof json.name === 'string' ? json.name : undefined;
+    } catch {
+      return undefined;
+    }
   }
 }
 

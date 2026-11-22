@@ -40,10 +40,11 @@ class SourcePackagesImpl implements SourcePackages {
     const text =
       program?.getSourceFile(fqnFile)?.text ??
       (fs.existsSync(fqnFile) ? fs.readFileSync(fqnFile, 'utf8') : undefined);
+    const name = typeof json['name'] === 'string' ? json['name'] : path.basename(dir);
     return {
       dir,
-      name: typeof json['name'] === 'string' ? json['name'] : path.basename(dir),
-      fqnPrefix: text === undefined ? undefined : sourceNames.fqnPrefixOf(text),
+      name,
+      fqnPrefix: text === undefined ? undefined : sourceNames.fqnPrefixOf(text, name),
       json,
     };
   }

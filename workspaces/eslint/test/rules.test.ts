@@ -2,6 +2,7 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { Linter, RuleTester } from 'eslint';
 import parser from '@typescript-eslint/parser';
+import { testMatch } from '@leyyo/core/testing';
 import leyyo from '@leyyo/cli-eslint';
 
 RuleTester.describe = describe;
@@ -26,8 +27,8 @@ const service = (count: number, extra = ''): string =>
 const controller = (count: number): string =>
   `import { Get } from '@leyyo/common-http';\nimport { Controller } from '@leyyo/server';\n@Controller()\nexport class OrderController {\n${methods(count, (i) => `  @Get('/${String(i)}') g${String(i)}(): number { return ${String(i)}; }`)}\n}\n`;
 
-describe('[1.1] leyyo/max-methods', () => {
-  test('[1.1.1] the plugin has both rules', () => {
+describe('leyyo/max-methods', () => {
+  test('[cli-t271] the plugin has both rules', () => {
     assert.ok(maxMethods !== undefined && maxEndpoints !== undefined);
   });
 
@@ -71,8 +72,8 @@ describe('[1.1] leyyo/max-methods', () => {
   }
 });
 
-describe('[1.2] leyyo/max-endpoints', () => {
-  test('[1.2.1] a method with two routes is one endpoint', () => {
+describe('leyyo/max-endpoints', () => {
+  test('[cli-t272] a method with two routes is one endpoint', () => {
     const linter = new Linter();
     const two = controller(10).replace("@Get('/1')", "@Get('/1') @Get('/one')");
     const messages = linter.verify(two, {
@@ -117,8 +118,8 @@ describe('[1.2] leyyo/max-endpoints', () => {
   }
 });
 
-describe('[1.3] recommended config', () => {
-  test('[1.3.1] the size rules warn with the defaults; tests leave out length and nesting', () => {
+describe('recommended config', () => {
+  test('[cli-t273] the size rules warn with the defaults; tests leave out length and nesting', () => {
     const [main, tests] = leyyo.configs.recommended;
     assert.deepEqual(main?.rules, {
       'leyyo/max-methods': ['warn', { max: 10 }],
@@ -130,6 +131,9 @@ describe('[1.3] recommended config', () => {
       'leyyo/developer-error-key': 'error',
       'leyyo/developer-warning-key': 'error',
       'leyyo/prefer-fqn-of': 'warn',
+      'leyyo/no-native-error': 'error',
+      'leyyo/no-node-assert': 'error',
+      'leyyo/test-only-call': 'error',
       'max-params': ['warn', 4],
       'max-lines-per-function': ['warn', { max: 60, skipBlankLines: true, skipComments: true }],
       complexity: ['warn', 15],
@@ -145,7 +149,7 @@ describe('[1.3] recommended config', () => {
     });
   });
 
-  test('[1.3.2] a project lints with it', () => {
+  test('[cli-t274] a project lints with it', () => {
     const linter = new Linter({ configType: 'flat' });
     const messages = linter.verify(
       service(11),
@@ -158,7 +162,7 @@ describe('[1.3] recommended config', () => {
     );
   });
 
-  test('[1.3.3] a disable comment above the decorators silences it', () => {
+  test('[cli-t275] a disable comment above the decorators silences it', () => {
     const linter = new Linter({ configType: 'flat' });
     const code = service(11).replace(
       '@Injectable()',
@@ -170,5 +174,47 @@ describe('[1.3] recommended config', () => {
       'src/order.service.ts',
     );
     assert.deepEqual(messages, []);
+  });
+});
+
+describe('leyyo/no-native-error, leyyo/no-node-assert, leyyo/test-only-call', () => {
+  test('[cli-t433] the error and test rules ship with the plugin; tests may create native errors, assert and call $test', () => {
+    const linter = new Linter({ configType: 'flat' });
+    const config = [
+      {
+        files: ['**/*.ts'],
+        languageOptions: { parser, ecmaVersion: 'latest' as const, sourceType: 'module' as const },
+      },
+      ...leyyo.configs.recommended,
+    ];
+    const ids = (code: string, filename: string): string[] =>
+      linter
+        .verify(code, config, { filename })
+        .map((m) => m.ruleId ?? '')
+        .filter((id) => /^leyyo\/(no-native-error|no-node-assert|test-only-call)$/.test(id));
+    const code = [
+      "import { strict as assert } from 'node:assert';",
+      "const e = new Error('x');",
+      'class MyError extends TypeError {}',
+      "export function f(): void { if (e) { throw 'plain'; } }",
+      'export const p = Promise.reject({ a: 1 });',
+      'registry.$testReset();',
+      'export const g = { $testReset() { other.$testClear(); } };',
+      'testResets.register(() => store.$testReset());',
+      'assert.ok(MyError);',
+    ].join('\n');
+    testMatch.same(ids(code, 'src/a.ts'), [
+      'leyyo/no-node-assert',
+      'leyyo/no-native-error',
+      'leyyo/no-native-error',
+      'leyyo/no-native-error',
+      'leyyo/no-native-error',
+      'leyyo/test-only-call',
+    ]);
+    testMatch.same(ids(code, 'test/a.test.ts'), [
+      'leyyo/no-native-error',
+      'leyyo/no-native-error',
+      'leyyo/no-native-error',
+    ]);
   });
 });

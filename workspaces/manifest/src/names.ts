@@ -150,6 +150,10 @@ const ERROR_KEY = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]
 const WARNING_KEY = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/;
 /** The FQN prefix of `src/namespace.ts`: `export const FQN = defineNamespace('<prefix>')`. */
 const NAMESPACE_CALL = /defineNamespace\(\s*['"]([^'"]+)['"]\s*\)/;
+/** A namespace derived from the package name: `export const FQN = defineNamespace()`. */
+const NAMESPACE_DERIVED = /defineNamespace\(\s*\)/;
+/** A derived prefix: dotted identifier segments (`namespaceTool.derive` of `@leyyo/core`). */
+const DERIVED_PREFIX = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
 /** What `FQN.of('…')` takes: dotted lowercase groups, then a PascalCase name. */
 const FQN_REST = /^(?:[a-z][a-z0-9-]*\.)*[A-Z][A-Za-z0-9]*$/;
 
@@ -202,8 +206,20 @@ export interface SourceNames {
   isWarningKey(key: string): boolean;
   /** The fixes of a developer warning key: `-` to `.` as the fix, lower dot case as a suggestion. */
   warningKeyFix(key: string): KeyFix;
-  /** The prefix of `defineNamespace('<prefix>')` in the text of a `src/namespace.ts`. */
-  fqnPrefixOf(text: string): string | undefined;
+  /**
+   * The prefix of `defineNamespace('<prefix>')` in the text of a `src/namespace.ts`; for
+   * `defineNamespace()` the one derived from `packageName` (common-220), when it is given.
+   */
+  fqnPrefixOf(text: string, packageName?: string): string | undefined;
+  /** Whether the text of a `src/namespace.ts` derives its prefix: `defineNamespace()`. */
+  isNamespaceDerived(text: string): boolean;
+  /**
+   * The namespace derived from a package name, the rule of `namespaceTool.derive` of
+   * `@leyyo/core`: the scope and the name without `@` and dashes (`@acme/sales-api` →
+   * `acme.salesapi`, `sales-api` → `salesapi`); `undefined` when the result is no valid prefix.
+   * This module imports nothing, so the rule is written here too; a test compares both.
+   */
+  derivedNamespaceOf(packageName: string): string | undefined;
   /**
    * The argument of `FQN.of(...)` that makes `value` when the package's prefix is `prefix`
    * (`leyyo.sales.OrderStatus` → `OrderStatus`); `undefined` when `value` is no FQN of it.
@@ -313,8 +329,22 @@ class SourceNamesImpl implements SourceNames {
     return WARNING_KEY.test(lower) ? { suggestion: lower } : {};
   }
 
-  fqnPrefixOf(text: string): string | undefined {
-    return NAMESPACE_CALL.exec(text)?.[1];
+  fqnPrefixOf(text: string, packageName?: string): string | undefined {
+    const given = NAMESPACE_CALL.exec(text)?.[1];
+    if (given !== undefined || packageName === undefined || !this.isNamespaceDerived(text)) {
+      return given;
+    }
+    return this.derivedNamespaceOf(packageName);
+  }
+
+  isNamespaceDerived(text: string): boolean {
+    return NAMESPACE_DERIVED.test(text);
+  }
+
+  derivedNamespaceOf(packageName: string): string | undefined {
+    const name = packageName.startsWith('@') ? packageName.slice(1) : packageName;
+    const prefix = name.replace('/', '.').replaceAll('-', '');
+    return DERIVED_PREFIX.test(prefix) ? prefix : undefined;
   }
 
   fqnRestOf(value: string, prefix: string): string | undefined {

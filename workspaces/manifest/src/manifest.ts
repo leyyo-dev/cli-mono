@@ -205,6 +205,12 @@ export interface Manifest {
   readonly project?: string;
   /** The FQN prefix of `src/namespace.ts`. */
   readonly fqnPrefix: string | undefined;
+  /**
+   * The namespace and where it comes from: `derivedFrom` names the package name a
+   * `defineNamespace()` derived it from (common-220). `@leyyo/core` reads it as the lock of the
+   * package (`namespaceTool.lockOf`); missing in older manifests and without a namespace.
+   */
+  readonly namespace?: { readonly prefix: string; readonly derivedFrom?: string };
   readonly entries: readonly ManifestEntry[];
   /** The number of classes of each source file, relative to the package (`fil.1.4`). */
   readonly classes: Readonly<Record<string, number>>;

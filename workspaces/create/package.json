@@ -1,7 +1,7 @@
 {
   "name": "@leyyo/create",
-  "version": "2.0.28",
-  "description": "npm create @leyyo <name>: a new Leyyo monorepo from the templates of the leyyo command line",
+  "version": "2.0.29",
+  "description": "npm create @leyyo <name>: a new Leyyo application (or monorepo) from the templates of the leyyo command line",
   "keywords": [
     "leyyo",
     "create",
@@ -56,11 +56,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.0",
+    "@leyyo/core": "^2.0.77",
     "@leyyo/cli": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.0",
+    "@leyyo/core": "^2.0.77",
     "@leyyo/cli": "*",
     "@leyyo/http": "^2.0.0",
     "@leyyo/server": "^2.0.0",

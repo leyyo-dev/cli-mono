@@ -1,34 +1,43 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineNamespace, DeveloperError } from '@leyyo/core';
+import { defineNamespace, DeveloperError, namespaceTool } from '@leyyo/core';
+import { packageNamespace } from '@leyyo/cli-manifest';
 import { writeBanners } from '../local/files.ts';
 import { nodeShell, type Shell } from '../shell.ts';
 
 /** Options of `newProject`. */
 export interface NewProjectOptions {
-  /** The npm scope of the packages; `@leyyo` by default. */
+  /**
+   * Today's library monorepo `<name>-mono` with its base workspace and the repository tooling of
+   * Leyyo, for platform and library authors; without it one application (cli-413).
+   */
+  readonly isMono?: boolean;
+  /** The npm scope of the packages (`@acme`); none by default. */
   readonly scope?: string;
-  /** The GitHub organization of the repository; `leyyonet` by default. */
+  /** The GitHub organization of the repository; none by default (no repository fields). */
   readonly github?: string;
   /** One sentence for the package.json files and the READMEs. */
   readonly description?: string;
-  /** The FQN prefix of the base package; `<scope>.<name>` by default (`leyyo.sales`). */
+  /**
+   * The FQN prefix, written in `src/namespace.ts`; by default it is derived from the package
+   * name (`namespaceTool.derive` of `@leyyo/core`, common-220) and locked in package.json.
+   */
   readonly fqn?: string;
   /** The author; `git config user.name` by default. */
   readonly author?: string;
   /** The range of `@leyyo/core`; the registry's latest version by default. */
   readonly core?: string;
-  /** Runs `git init` and sets the hooks folder; `true` by default. */
+  /** Runs `git init` (and sets the hooks folder of a monorepo); `true` by default. */
   readonly isGitInit?: boolean;
-  /** Writes the README banners; `true` by default. */
+  /** Writes the README banners of a monorepo; `true` by default. */
   readonly isBanner?: boolean;
   readonly shell?: Shell;
 }
 
 /** What `newProject` made. */
 export interface NewProjectResult {
-  /** The folder of the new monorepo. */
+  /** The folder of the new project. */
   readonly dir: string;
   /** Its files, relative to `dir`. */
   readonly files: readonly string[];
@@ -41,13 +50,28 @@ const NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const SCOPE = /^@[a-z0-9][a-z0-9._-]*$/;
 /** A GitHub organization: letters, digits and single dashes, at most 39 characters. */
 const GITHUB = /^(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
-/** Used when the registry cannot be asked for the latest `@leyyo/core`. */
-const FALLBACK_CORE = '^4.1.44';
-/** Used when the registry cannot be asked for the latest `@leyyo/build`. */
-const FALLBACK_BUILD = '^4.1.14';
-/** The range of `@leyyo/cli-eslint` when the registry cannot be asked: the first with its rules. */
-const FALLBACK_ESLINT = '^2.0.21';
-const TEMPLATES = fileURLToPath(new URL('../assets/templates/mono', import.meta.url));
+/**
+ * The packages whose latest version a new project asks the registry for, by placeholder, with
+ * the range used when the registry cannot be asked.
+ */
+const VERSIONED: Readonly<Record<string, readonly [string, string]>> = {
+  __V_CORE__: ['@leyyo/core', '^2.0.0'],
+  __V_COMMON_HTTP__: ['@leyyo/common-http', '^2.0.0'],
+  __V_SECURITY__: ['@leyyo/security', '^2.0.0'],
+  __V_SERVER__: ['@leyyo/server', '^2.0.0'],
+  __V_SERVER_NODE__: ['@leyyo/server-node', '^2.0.0'],
+  __V_BUILD__: ['@leyyo/build', '^2.0.0'],
+  __V_CLI_ESLINT__: ['@leyyo/cli-eslint', '^2.0.21'],
+  __V_CLI_RUNNER__: ['@leyyo/cli-runner', '^2.0.0'],
+  __V_TEST__: ['@leyyo/test', '^2.0.0'],
+};
+/** The placeholders of the monorepo templates, older names of the same versions. */
+const MONO_ALIASES: Readonly<Record<string, string>> = {
+  __CORE__: '__V_CORE__',
+  __BUILD__: '__V_BUILD__',
+  __ESLINT__: '__V_CLI_ESLINT__',
+};
+const TEMPLATES = fileURLToPath(new URL('../assets/templates', import.meta.url));
 
 /** The path a template is written to: `dot-gitignore.tpl` → `.gitignore`. */
 function targetOf(relative: string): string {
@@ -59,28 +83,13 @@ function targetOf(relative: string): string {
 }
 
 /**
- * The FQN prefix `leyyo new` gives a package, from its name: `@velo/orders` → `velo.orders`, a
- * name without a scope under `@leyyo` (`orders` → `leyyo.orders`), as `leyyo new` defaults the
- * scope. The quick fix of `@leyyo/cli-ts` that adds `src/namespace.ts` proposes it.
+ * The FQN prefix `leyyo new` gives a package, from its name: the namespace derived from it
+ * (`namespaceTool.derive` of `@leyyo/core`: `@velo/orders` → `velo.orders`, `bike-rental` →
+ * `bikerental`). The quick fix of `@leyyo/cli-ts` that adds `src/namespace.ts` proposes it.
+ * @throws {DeveloperError} `leyyo.core.fqn.underivable` when the name gives no valid prefix.
  */
 export function defaultFqnPrefix(packageName: string): string {
-  const [scope, name] = packageName.startsWith('@')
-    ? [
-        packageName.slice(0, packageName.indexOf('/')),
-        packageName.slice(packageName.indexOf('/') + 1),
-      ]
-    : ['@leyyo', packageName];
-  return fqnOf(scope, name);
-}
-
-/** The FQN prefix of a name: `leyyo.sales`; dashes are dropped when the FQN refuses them. */
-function fqnOf(scope: string, name: string): string {
-  const head = scope.replace(/^@/, '').replaceAll('-', '');
-  try {
-    return defineNamespace(`${head}.${name}`).prefix;
-  } catch {
-    return `${head}.${name.replaceAll('-', '')}`;
-  }
+  return namespaceTool.derive(packageName);
 }
 
 /**
@@ -118,6 +127,38 @@ function checkOption(
 /** How long `leyyo new` waits for an answer of the registry or git; a fallback is used then. */
 const ASK_TIMEOUT_MS = 10_000;
 
+/**
+ * Asks the registry for the latest versions of `packages` at once (`npm view <pkg> version`, all
+ * in parallel in one Node.js process), so a new project waits for one answer, not one per
+ * package; a package the registry does not answer is missing from the result.
+ */
+function askVersions(
+  shell: Shell,
+  packages: readonly string[],
+  cwd: string,
+): Readonly<Record<string, string>> {
+  if (packages.length === 0) {
+    return {};
+  }
+  const script = [
+    "const { execFile } = require('node:child_process');",
+    'const names = process.argv.slice(1);',
+    'Promise.all(names.map((n) => new Promise((r) => execFile(',
+    "  'npm', ['view', n, 'version'], { timeout: 10000, shell: process.platform === 'win32' },",
+    "  (e, out) => r([n, e ? '' : String(out).trim()]),",
+    ')))).then((all) => process.stdout.write(JSON.stringify(Object.fromEntries(all))));',
+  ].join('\n');
+  try {
+    const answer = ask(shell, process.execPath, ['-e', script, ...packages], cwd);
+    const parsed = JSON.parse(answer === '' ? '{}' : answer) as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'),
+    );
+  } catch {
+    return {};
+  }
+}
+
 function ask(shell: Shell, command: string, args: readonly string[], cwd: string): string {
   try {
     return shell.capture(command, args, cwd, ASK_TIMEOUT_MS);
@@ -127,26 +168,33 @@ function ask(shell: Shell, command: string, args: readonly string[], cwd: string
 }
 
 /**
- * Creates a Leyyo monorepo `<name>-mono` in `parent` from the templates of the CLI: the root
+ * Creates a Leyyo project in `parent` from the templates of the CLI. By default one application
+ * `<name>` (cli-413): `src/main.ts` serving `GET /hello` of `src/hello.controller.ts` on port 3000,
+ * a test on the test kit, `npm run dev`, `npm start` and `npm test`, `AGENTS.md` with `CLAUDE.md`
+ * and `.cursor/rules` pointing to it (cli-415), its namespace derived from the package name and
+ * locked in package.json (common-220). With `isMono` the library monorepo `<name>-mono`: the root
  * (package.json, tsconfig, ESLint, Prettier, Vitest, knip, the commit hook) and the base
- * workspace `workspaces/base` (`<scope>/<name>`); then `git init` and the README banners.
+ * workspace `workspaces/base`, with the README banners. Then `git init`.
  * @throws {DeveloperError} `leyyo.cli.new.invalid-name` (not kebab-case), `leyyo.cli.new.exists`,
- * `leyyo.cli.new.invalid-option` (a scope, a GitHub organization or an FQN that is not valid).
+ * `leyyo.cli.new.invalid-option` (a scope, a GitHub organization or an FQN that is not valid),
+ * `leyyo.core.fqn.underivable` (a scope and name that give no namespace).
  */
 export function newProject(
   parent: string,
   name: string | undefined,
   options: NewProjectOptions = {},
 ): NewProjectResult {
-  const base = (name ?? '').trim().replace(/-mono$/, '');
+  const isMono = options.isMono === true;
+  const trimmed = (name ?? '').trim();
+  const base = isMono ? trimmed.replace(/-mono$/, '') : trimmed;
   if (!NAME.test(base)) {
     throw new DeveloperError(
       'leyyo.cli.new.invalid-name',
-      `A project name is kebab-case, e.g. leyyo new sales: "${name ?? ''}"`,
+      `A project name is kebab-case, e.g. leyyo new sales-api: "${name ?? ''}"`,
       {
         name,
-        hint: 'The name becomes the folder <name>-mono and the package <scope>/<name>; both are kebab-case.',
-        fix: 'Use lowercase words and digits joined by dashes, starting with a letter: leyyo new sales-orders.',
+        hint: 'The name becomes the folder and the package name; both are kebab-case.',
+        fix: 'Use lowercase words and digits joined by dashes, starting with a letter: leyyo new sales-api.',
       },
     );
   }
@@ -179,7 +227,8 @@ export function newProject(
       );
     }
   }
-  const dir = path.join(path.resolve(parent), `${base}-mono`);
+  const folder = isMono ? `${base}-mono` : base;
+  const dir = path.join(path.resolve(parent), folder);
   if (fs.existsSync(dir)) {
     throw new DeveloperError('leyyo.cli.new.exists', `${dir} exists already`, {
       dir,
@@ -188,26 +237,47 @@ export function newProject(
     });
   }
   const shell = options.shell ?? nodeShell;
-  const scope = options.scope ?? '@leyyo';
-  const fqn = options.fqn ?? fqnOf(scope, base);
-  const latest =
-    options.core === undefined ? ask(shell, 'npm', ['view', '@leyyo/core', 'version'], parent) : '';
-  const latestBuild = ask(shell, 'npm', ['view', '@leyyo/build', 'version'], parent);
-  const latestEslint = ask(shell, 'npm', ['view', '@leyyo/cli-eslint', 'version'], parent);
-  const values: Readonly<Record<string, string>> = {
-    __SCOPE__: scope,
+  const packageName = options.scope === undefined ? base : `${options.scope}/${base}`;
+  const fqn = options.fqn ?? namespaceTool.derive(packageName);
+  const values: Record<string, string> = {
+    // Before the other names: without a scope `__SCOPE__/__NAME__` is the name alone.
+    '__SCOPE__/': options.scope === undefined ? '' : `${options.scope}/`,
+    __PACKAGE__: packageName,
     __NAME__: base,
-    __GITHUB__: options.github ?? 'leyyonet',
-    __DESCRIPTION__: options.description ?? `The ${base.replaceAll('-', ' ')} packages of Leyyo`,
+    __GITHUB__: options.github ?? '',
+    __DESCRIPTION__:
+      options.description ??
+      (isMono ? `The ${base.replaceAll('-', ' ')} packages` : `${base}, a Leyyo application`),
     __AUTHOR__: options.author ?? ask(shell, 'git', ['config', 'user.name'], parent),
     __FQN__: fqn,
-    __CORE__: options.core ?? (/^\d+\.\d+\.\d+/.test(latest) ? `^${latest}` : FALLBACK_CORE),
-    __BUILD__: /^\d+\.\d+\.\d+/.test(latestBuild) ? `^${latestBuild}` : FALLBACK_BUILD,
-    __ESLINT__: /^\d+\.\d+\.\d+/.test(latestEslint) ? `^${latestEslint}` : FALLBACK_ESLINT,
+    __NAMESPACE_ARG__: options.fqn === undefined ? '' : `'${options.fqn}'`,
   };
+  const wanted = Object.entries(VERSIONED).filter(
+    ([key]) =>
+      !(key === '__V_CORE__' && options.core !== undefined) &&
+      (!isMono || Object.values(MONO_ALIASES).includes(key)),
+  );
+  const latest = askVersions(
+    shell,
+    wanted.map(([, [pkg]]) => pkg),
+    parent,
+  );
+  for (const [key, [pkg, fallback]] of Object.entries(VERSIONED)) {
+    const version = latest[pkg] ?? '';
+    values[key] =
+      key === '__V_CORE__' && options.core !== undefined
+        ? options.core
+        : /^\d+\.\d+\.\d+/.test(version)
+          ? `^${version}`
+          : fallback;
+  }
+  for (const [alias, key] of Object.entries(MONO_ALIASES)) {
+    values[alias] = values[key] ?? '';
+  }
+  const templates = path.join(TEMPLATES, isMono ? 'mono' : 'app');
   const files: string[] = [];
-  for (const relative of fs.readdirSync(TEMPLATES, { recursive: true, encoding: 'utf8' }).sort()) {
-    const source = path.join(TEMPLATES, relative);
+  for (const relative of fs.readdirSync(templates, { recursive: true, encoding: 'utf8' }).sort()) {
+    const source = path.join(templates, relative);
     if (!fs.statSync(source).isFile()) {
       continue;
     }
@@ -220,23 +290,59 @@ export function newProject(
     fs.writeFileSync(path.join(dir, target), content);
     files.push(target.split(path.sep).join('/'));
   }
-  fs.chmodSync(path.join(dir, '.githooks', 'pre-commit'), 0o755);
+  for (const file of files.filter((f) => f.endsWith('package.json'))) {
+    tidyPackage(
+      path.join(dir, file),
+      options.github === undefined,
+      // A monorepo keeps the field: the doctor asks for it (g:npm.5.4).
+      !isMono && values['__AUTHOR__'] === '',
+    );
+  }
+  if (!isMono && options.fqn === undefined) {
+    // The derived namespace is locked from the start (common-220): a later rename of the
+    // package fails the build instead of changing every FQN silently.
+    packageNamespace.writeLock(dir, { prefix: fqn, derivedFrom: packageName });
+  }
+  if (isMono) {
+    fs.chmodSync(path.join(dir, '.githooks', 'pre-commit'), 0o755);
+  }
   if (options.isGitInit !== false) {
     shell.run('git', ['init', '-b', 'main'], dir);
-    shell.run('git', ['config', 'core.hooksPath', '.githooks'], dir);
+    if (isMono) {
+      shell.run('git', ['config', 'core.hooksPath', '.githooks'], dir);
+    }
   }
-  if (options.isBanner !== false) {
+  if (isMono && options.isBanner !== false) {
     writeBanners(dir);
   }
   return {
     dir,
     files,
-    next: [
-      `cd ${base}-mono`,
-      'npm install',
-      'npm run check',
-      `leyyo commit "${base}-mono: the first commit"`,
-      `leyyo g fqn ${fqn} -w base (before the first leyyo g of a kind with an FQN)`,
-    ],
+    next: isMono
+      ? [
+          `cd ${folder}`,
+          'npm install',
+          'npm run check',
+          `leyyo commit "${folder}: the first commit"`,
+          `leyyo g fqn ${fqn} -w base (before the first leyyo g of a kind with an FQN)`,
+        ]
+      : [`cd ${folder}`, 'npm install', 'npm run dev', 'curl http://localhost:3000/hello'],
   };
+}
+
+/**
+ * Removes what a package.json of a template cannot know: the repository fields without a GitHub
+ * organization, the author without a name.
+ */
+function tidyPackage(file: string, isWithoutGithub: boolean, isWithoutAuthor: boolean): void {
+  const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+  if (isWithoutGithub) {
+    delete json['homepage'];
+    delete json['bugs'];
+    delete json['repository'];
+  }
+  if (isWithoutAuthor) {
+    delete json['author'];
+  }
+  fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
 }

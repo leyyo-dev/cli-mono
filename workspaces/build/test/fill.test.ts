@@ -25,8 +25,8 @@ function makePackage(files: Readonly<Record<string, string>>): string {
   }).path;
 }
 
-describe('[9.3] leyyo-build', () => {
-  test('[9.3.1] the manifest is not written while a @Field() is empty', () => {
+describe('leyyo-build', () => {
+  test('[cli-t262] the manifest is not written while a @Field() is empty', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {

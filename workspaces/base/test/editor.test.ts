@@ -76,8 +76,8 @@ const read = (root: string, file: string): string => fs.readFileSync(path.join(r
 const json = (root: string, file: string): Record<string, unknown> =>
   JSON.parse(read(root, file)) as Record<string, unknown>;
 
-describe('[17.1] leyyo editor', () => {
-  test('[17.1.1] writes tasks, run configurations and schema mappings for both editors', () => {
+describe('leyyo editor', () => {
+  test('[cli-t151] writes tasks, run configurations and schema mappings for both editors', () => {
     const root = project();
     const result = editorFiles.write(root);
     testMatch.same(result.notes, []);
@@ -136,7 +136,7 @@ describe('[17.1] leyyo editor', () => {
     assert.ok(xml.includes('value="node_modules/.cache/leyyo/settings.schema.json"'));
   });
 
-  test('[17.1.2] merges into the files of the developer and changes nothing the second time', () => {
+  test('[cli-t152] merges into the files of the developer and changes nothing the second time', () => {
     const root = project({
       '.vscode/tasks.json': JSON.stringify({
         version: '2.0.0',
@@ -180,7 +180,7 @@ describe('[17.1] leyyo editor', () => {
     testMatch.same(editorFiles.write(root), { written: [], notes: [] });
   });
 
-  test('[17.1.3] a file with comments, no schemas installed and one editor asked', () => {
+  test('[cli-t153] a file with comments, no schemas installed and one editor asked', () => {
     const commented = '// mine\n{ "editor.tabSize": 2 }\n';
     const root = project({ '.vscode/settings.json': commented }, false);
     const result = editorFiles.write(root, { isVscode: true });
@@ -191,14 +191,14 @@ describe('[17.1] leyyo editor', () => {
     assert.match(result.notes[0] ?? '', /@leyyo\/cli-schemas is not installed/);
   });
 
-  test('[17.1.4] leyyo editor writes the editor whose folder exists', async () => {
+  test('[cli-t154] leyyo editor writes the editor whose folder exists', async () => {
     const root = project({ '.idea/.gitkeep': '' });
     await cli.one(['editor'], root, quiet);
     assert.equal(fs.existsSync(path.join(root, '.vscode')), false);
     assert.ok(fs.existsSync(path.join(root, '.idea/runConfigurations/leyyo_all_show.xml')));
   });
 
-  test('[17.1.5] the plugin of @leyyo/cli-ts in the tsconfig and the TypeScript of the project in VS Code', () => {
+  test('[cli-t155] the plugin of @leyyo/cli-ts in the tsconfig and the TypeScript of the project in VS Code', () => {
     const base = [
       '// Shared by every workspace.',
       '{',

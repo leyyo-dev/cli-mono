@@ -80,8 +80,8 @@ export class ProductController extends EntityController(ProductApi, Product) {}
 `,
 };
 
-describe('[8.1] entity models', () => {
-  test('[8.1.1] reads the entities with their FQN, pair, portion, relations and search fields', () => {
+describe('entity models', () => {
+  test('[cli-t286] reads the entities with their FQN, pair, portion, relations and search fields', () => {
     const manifest = readManifest(makePackage(FILES));
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
     const product = byName['Product'];
@@ -122,7 +122,7 @@ describe('[8.1] entity models', () => {
     assert.equal(byName['ProductStatus'].fqn, 'velo.shop.ProductStatus');
   });
 
-  test('[8.1.2] leyyo list entities and models', () => {
+  test('[cli-t287] leyyo list entities and models', () => {
     const manifest = readManifest(makePackage(FILES));
     const entities = listOf('entities', [manifest]);
     testMatch.same(entities?.columns, [
@@ -160,7 +160,7 @@ describe('[8.1] entity models', () => {
     );
   });
 
-  test('[8.1.3] an entity is still a DTO for OpenAPI, and keeps its fields', () => {
+  test('[cli-t288] an entity is still a DTO for OpenAPI, and keeps its fields', () => {
     const manifest = readManifest(
       makePackage({
         ...FILES,

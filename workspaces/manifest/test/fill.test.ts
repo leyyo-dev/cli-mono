@@ -45,8 +45,8 @@ const COMPANY: Manifest = {
 const read = (dir: string, file: string): string =>
   fs.readFileSync(path.join(dir, 'src', file), 'utf8');
 
-describe('[9.1] fill', () => {
-  test('[9.1.1] an empty @Field() gets the TypeScript type as it is written', () => {
+describe('fill', () => {
+  test('[cli-t289] an empty @Field() gets the TypeScript type as it is written', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {
@@ -64,7 +64,7 @@ export class A {
     assert.equal(result.files.length, 1);
   });
 
-  test('[9.1.2] names of a dependency and of the package become their FQNs', () => {
+  test('[cli-t290] names of a dependency and of the package become their FQNs', () => {
     const dir = makePackage({
       'line.ts': `import { Field, Fqn } from '@leyyo/core';
 import { FQN } from './namespace.ts';
@@ -88,7 +88,7 @@ export class A {
     assert.ok(text.includes("@Field('velo.sales.Line[]') lines"));
   });
 
-  test('[9.1.3] optional fields, literals, Date and initializers', () => {
+  test('[cli-t291] optional fields, literals, Date and initializers', () => {
     const dir = makePackage({
       'a.ts': `import { Field as F } from '@leyyo/core';
 export class A {
@@ -113,7 +113,7 @@ export class A {
     assert.ok(read(dir, 'a.ts').includes('@F() note?: string;'));
   });
 
-  test('[9.1.4] a generic DTO gets params on its @Dto; a type parameter stays as it is', () => {
+  test('[cli-t292] a generic DTO gets params on its @Dto; a type parameter stays as it is', () => {
     const dir = makePackage({
       'page.ts': `import { Dto, Field } from '@leyyo/core';
 @Dto()
@@ -128,7 +128,7 @@ export class Page<T> {
     assert.ok(text.includes("@Field('T[]')"));
   });
 
-  test('[9.1.5] a narrower written type is kept; one that does not fit is a mismatch', () => {
+  test('[cli-t293] a narrower written type is kept; one that does not fit is a mismatch', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {
@@ -151,7 +151,7 @@ export class A {
     assert.ok(read(dir, 'a.ts').includes("@Field('number') total"));
   });
 
-  test('[9.1.6] a type without an expression is a problem and stays empty', () => {
+  test('[cli-t294] a type without an expression is a problem and stays empty', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 import { Remote } from '@acme/unknown';
@@ -175,7 +175,7 @@ export class A {
     testMatch.same(result.files, []);
   });
 
-  test('[9.1.7] a class argument is never touched', () => {
+  test('[cli-t295] a class argument is never touched', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 class B {}
@@ -188,7 +188,7 @@ export class A {
     testMatch.same([...result.changes, ...result.mismatches], []);
   });
 
-  test('[9.1.8] an optional unknown or any gets no | undefined', () => {
+  test('[cli-t296] an optional unknown or any gets no | undefined', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {
@@ -205,7 +205,7 @@ export class A {
     );
   });
 
-  test('[9.1.9] optional members of a tuple are its lengths; a lone rest member is its array', () => {
+  test('[cli-t297] optional members of a tuple are its lengths; a lone rest member is its array', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 export class A {
@@ -239,7 +239,7 @@ export class A {
     assert.ok(narrowsType(named, named));
   });
 
-  test('[9.1.10] a name not imported is only the one declared in its file', () => {
+  test('[cli-t298] a name not imported is only the one declared in its file', () => {
     const dir = makePackage({
       'status.ts': `export const StatusItems = ['open', 'closed'] as const;
 export type Status = (typeof StatusItems)[number];
@@ -289,7 +289,7 @@ export class Missing {
     assert.ok(messages.includes('Line is neither imported nor declared in missing.ts'));
   });
 
-  test('[9.1.11] @Input and @Output get the types of their method', () => {
+  test('[cli-t299] @Input and @Output get the types of their method', () => {
     const dir = makePackage({
       'line.ts': `import { Field, Fqn } from '@leyyo/core';
 import { FQN } from './namespace.ts';
@@ -334,7 +334,7 @@ export class C {
     fillTypes(dir, [], { isWrite: true, isUpdate: true });
     assert.ok(read(dir, 'c.ts').includes("@Input('string') @Out('boolean') bad"));
   });
-  test('[9.1.12] a format type is filled with the FQN of its validator', () => {
+  test('[cli-t300] a format type is filled with the FQN of its validator', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 import type { Constrained, Format } from '@leyyo/rule-types';
@@ -363,7 +363,7 @@ export class A {
     );
   });
 
-  test('[9.1.13] a format type of a package is read from its declaration files', () => {
+  test('[cli-t301] a format type of a package is read from its declaration files', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
 import type { Iban } from '@leyyo/rule-types';
@@ -398,7 +398,7 @@ export class A {
     assert.ok(read(dir, 'a.ts').includes("@Field('leyyo.rule.IsIban')"));
   });
 
-  test('[9.1.14] a Discriminated field of a @Field class gets its @Discriminator', () => {
+  test('[cli-t302] a Discriminated field of a @Field class gets its @Discriminator', () => {
     const dir = makePackage({
       'garage.ts': `import { Field } from '@leyyo/core';
 import type { Discriminated } from '@leyyo/rule-types';
@@ -426,7 +426,7 @@ export class Garage {
     assert.equal(read(dir, 'garage.ts').split('@Discriminator(').length, 2);
   });
 
-  test('[9.1.15] a validator the format of a @Field class already implies is a warning', () => {
+  test('[cli-t303] a validator the format of a @Field class already implies is a warning', () => {
     const dir = makePackage({
       'contact.ts': `import { Email as IsEmail, Field } from '@leyyo/core';
 import type { Format } from '@leyyo/rule-types';
@@ -445,7 +445,7 @@ export class Contact {
     );
   });
 
-  test('[9.1.16] a class a rule builds is filled where its type is fixed; a type of the rule is left to the developer', () => {
+  test('[cli-t304] a class a rule builds is filled where its type is fixed; a type of the rule is left to the developer', () => {
     const dir = makePackage({
       'crud.ts': `import { defineRule, Field } from '@leyyo/core';
 
@@ -475,11 +475,11 @@ export const Crud = defineRule('velo.sales.Crud', (o: CrudOptions, Base) => {
   });
 });
 
-describe('[9.2] narrowsType', () => {
+describe('narrowsType', () => {
   const narrows = (given: string, wanted: string): boolean =>
     narrowsType(parseType(given), parseType(wanted));
 
-  test('[9.2.1] built-ins, literals, short names and arrays', () => {
+  test('[cli-t305] built-ins, literals, short names and arrays', () => {
     assert.equal(narrows('text', 'string'), true);
     assert.equal(narrows('integer', 'number'), true);
     assert.equal(narrows("'a' | 'b'", 'string'), true);
@@ -493,15 +493,15 @@ describe('[9.2] narrowsType', () => {
     assert.equal(narrows('object', 'unknown'), true);
   });
 
-  test('[9.2.2] undefined and null are kept as the TypeScript type has them', () => {
+  test('[cli-t306] undefined and null are kept as the TypeScript type has them', () => {
     assert.equal(narrows('leyyo.core.PlainText | undefined', 'string | undefined'), true);
     assert.equal(narrows('text', 'string | undefined'), false);
     assert.equal(narrows('leyyo.core.PlainText | null', 'string'), false);
   });
 });
 
-describe('[9.3] defineShape', () => {
-  test('[9.3.1] fill writes the FQN of defineShape from its type argument', () => {
+describe('defineShape', () => {
+  test('[cli-t307] fill writes the FQN of defineShape from its type argument', () => {
     const dir = makePackage({
       'account.ts': `import { defineShape, Exclude } from '@leyyo/core';
 export interface Account {
@@ -521,7 +521,7 @@ defineShape<Account>({ password: [Exclude()] });
     assert.ok(read(dir, 'account.ts').includes("defineShape<Account>('velo.sales.Account', {"));
   });
 
-  test('[9.3.2] a written FQN that is not the one of its type is a mismatch', () => {
+  test('[cli-t308] a written FQN that is not the one of its type is a mismatch', () => {
     const dir = makePackage({
       'account.ts': `import { defineShape } from '@leyyo/core';
 export interface Account {

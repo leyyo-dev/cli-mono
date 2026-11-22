@@ -5,8 +5,8 @@ import { guardSuite } from '@leyyo/test/vitest';
 
 guardSuite(2, '@leyyo/cli', () => import('@leyyo/cli'));
 
-describe('[2.1] one copy per process', () => {
-  test('[2.1.3] depends on no other workspace but the light manifest reader, which build uses alone', () => {
+describe('one copy per process', () => {
+  test('[cli-t195] depends on no other workspace but the light manifest reader, which build uses alone', () => {
     const json = (file: string): Record<string, Record<string, string> | undefined> =>
       JSON.parse(fs.readFileSync(new URL(file, import.meta.url), 'utf8')) as Record<
         string,

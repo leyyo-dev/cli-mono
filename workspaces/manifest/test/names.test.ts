@@ -1,10 +1,11 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
+import { namespaceTool } from '@leyyo/core';
 import { sourceNames } from '@leyyo/cli-manifest/names';
 
-describe('[17.1] source names', () => {
-  test('[17.1.1] file names follow the stereotype of the one class or definition', () => {
+describe('source names', () => {
+  test('[cli-t345] file names follow the stereotype of the one class or definition', () => {
     testMatch.same(
       sourceNames.fileProblems({
         file: 'src/order.ts',
@@ -51,7 +52,7 @@ describe('[17.1] source names', () => {
     );
   });
 
-  test('[17.1.2] topics, channels, queues and MQTT topics, with the derived form', () => {
+  test('[cli-t346] topics, channels, queues and MQTT topics, with the derived form', () => {
     assert.equal(sourceNames.topicProblem('event', 'orders.order-created'), undefined);
     assert.equal(sourceNames.topicProblem('channel', 'settings.*'), undefined);
     assert.equal(sourceNames.topicProblem('message', 'Anything'), undefined);
@@ -72,7 +73,7 @@ describe('[17.1] source names', () => {
     assert.equal(sourceNames.topicProblem('publish-topic', 'devices/+/x')?.suggestion, undefined);
   });
 
-  test('[17.1.3] keys of developer errors and warnings', () => {
+  test('[cli-t347] keys of developer errors and warnings', () => {
     assert.ok(sourceNames.isErrorKey('leyyo.core.dto.no-type'));
     assert.ok(!sourceNames.isErrorKey('leyyo'));
     testMatch.same(sourceNames.errorKeyFix('Leyyo.Core.No-Type'), { fix: 'leyyo.core.no-type' });
@@ -90,7 +91,7 @@ describe('[17.1] source names', () => {
     });
   });
 
-  test('[17.1.4] FQNs of the own scope', () => {
+  test('[cli-t348] FQNs of the own scope', () => {
     assert.equal(
       sourceNames.fqnPrefixOf("export const FQN = defineNamespace('velo.sales');"),
       'velo.sales',
@@ -102,10 +103,25 @@ describe('[17.1] source names', () => {
     assert.equal(sourceNames.fqnRestOf('leyyo.http.HttpConfig', 'velo.sales'), undefined);
   });
 
-  test('[17.1.5] an FQN named after another class or definition', () => {
+  test('[cli-t349] an FQN named after another class or definition', () => {
     assert.equal(sourceNames.fqnRenamed('velo.orders.Ordr', 'Order'), 'velo.orders.Order');
     assert.equal(sourceNames.fqnRenamed('Ordr', 'Order'), 'Order');
     assert.equal(sourceNames.fqnRenamed('velo.orders.Order', 'Order'), undefined);
     assert.equal(sourceNames.fqnRenamed('Order', 'Order'), undefined);
+  });
+
+  test('[cli-t425] defineNamespace() derives the prefix from the package name, as the core does', () => {
+    const derived = 'export const FQN = defineNamespace();';
+    assert.equal(sourceNames.isNamespaceDerived(derived), true);
+    assert.equal(sourceNames.fqnPrefixOf(derived), undefined);
+    assert.equal(sourceNames.fqnPrefixOf(derived, '@acme/sales-api'), 'acme.salesapi');
+    assert.equal(
+      sourceNames.fqnPrefixOf("export const FQN = defineNamespace('velo.sales');", '@acme/x'),
+      'velo.sales',
+    );
+    for (const name of ['@acme/sales-api', 'sales-api', 'my-api', '@a-b/c-d-e']) {
+      assert.equal(sourceNames.derivedNamespaceOf(name), namespaceTool.derive(name), name);
+    }
+    assert.equal(sourceNames.derivedNamespaceOf('@acme/1st'), undefined);
   });
 });

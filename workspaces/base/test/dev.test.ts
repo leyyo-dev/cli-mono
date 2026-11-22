@@ -137,8 +137,8 @@ const options = (home: string, more: DevOptions = {}): DevOptions => ({
   ...more,
 });
 
-describe('[16.1] the catalog and the servers of a service', () => {
-  test('[16.1.1] drivers name their servers; add and remove of leyyo.dev change them', async () => {
+describe('the catalog and the servers of a service', () => {
+  test('[cli-t127] drivers name their servers; add and remove of leyyo.dev change them', async () => {
     const { root, home } = makeApp(
       {
         '@leyyo/sql-postgres': '^2.0.0',
@@ -175,7 +175,7 @@ describe('[16.1] the catalog and the servers of a service', () => {
     );
   });
 
-  test('[16.1.2] the user file, then leyyo.dev, override the catalog', async () => {
+  test('[cli-t128] the user file, then leyyo.dev, override the catalog', async () => {
     const { root, home, envFile } = makeApp(
       { '@leyyo/sql-postgres': '^2.0.0' },
       { servers: { postgres: { ports: { '5432': 5433 } } } },
@@ -195,7 +195,7 @@ describe('[16.1] the catalog and the servers of a service', () => {
     assert.ok(env.includes('SQL_POSTGRES_PASSWORD=secret\n'));
   });
 
-  test('[16.1.3] wrong overrides fail before docker is asked', async () => {
+  test('[cli-t129] wrong overrides fail before docker is asked', async () => {
     const bad = makeApp({}, { servers: { foo: { ports: { '1': 1 } } } });
     const shell = new DockerShell();
     assert.equal(
@@ -217,8 +217,8 @@ describe('[16.1] the catalog and the servers of a service', () => {
   });
 });
 
-describe('[16.2] the containers', () => {
-  test('[16.2.1] a missing image is pulled and run; a missing container is run; the network is made', async () => {
+describe('the containers', () => {
+  test('[cli-t130] a missing image is pulled and run; a missing container is run; the network is made', async () => {
     const { root, home } = makeApp({
       '@leyyo/sql-postgres': '^2.0.0',
       '@leyyo/cache-redis': '^2.0.0',
@@ -245,7 +245,7 @@ describe('[16.2] the containers', () => {
     assert.ok(!postgres.includes('--network'));
   });
 
-  test('[16.2.2] a stopped container is started, a paused one unpaused, a running one used; none is stopped or removed', async () => {
+  test('[cli-t131] a stopped container is started, a paused one unpaused, a running one used; none is stopped or removed', async () => {
     const { root, home } = makeApp({
       '@leyyo/sql-postgres': '^2.0.0',
       '@leyyo/cache-redis': '^2.0.0',
@@ -268,7 +268,7 @@ describe('[16.2] the containers', () => {
     assert.ok(!shell.execs.some((e) => e.includes('rs.initiate')));
   });
 
-  test('[16.2.3] an amd64 image gets --platform; a new container runs its setup once, a failed step only warns', async () => {
+  test('[cli-t132] an amd64 image gets --platform; a new container runs its setup once, a failed step only warns', async () => {
     const { root, home } = makeApp({
       '@leyyo/sql-mssql': '^2.0.0',
       '@leyyo/document-mongodb': '^2.0.0',
@@ -292,7 +292,7 @@ describe('[16.2] the containers', () => {
     assert.ok(shell.runs.includes('npm run dev'));
   });
 
-  test('[16.2.4] a server that does not answer, or no docker, fails before the service starts', async () => {
+  test('[cli-t133] a server that does not answer, or no docker, fails before the service starts', async () => {
     const { root, home } = makeApp(
       { '@leyyo/cache-redis': '^2.0.0' },
       { servers: { redis: { ready: { timeoutSec: 2 } } } },
@@ -312,8 +312,8 @@ describe('[16.2] the containers', () => {
   });
 });
 
-describe('[16.3] the .env of the service', () => {
-  test('[16.3.1] comments, order and the developer values stay; missing keys are added, empty ones filled', () => {
+describe('the .env of the service', () => {
+  test('[cli-t134] comments, order and the developer values stay; missing keys are added, empty ones filled', () => {
     const text = '# mine\nPORT=8041\n\nSQL_POSTGRES_HOST=db.local\nSQL_POSTGRES_USER=\n';
     const merged = mergeEnv(text, [
       {
@@ -347,7 +347,7 @@ describe('[16.3] the .env of the service', () => {
     assert.equal(mergeEnv('', [{ title: 'x', values: { A: '1' } }]).text, '# leyyo dev: x\nA=1\n');
   });
 
-  test('[16.3.2] leyyo dev writes the .env of the application; --no-env leaves it', async () => {
+  test('[cli-t135] leyyo dev writes the .env of the application; --no-env leaves it', async () => {
     const { root, home, envFile } = makeApp(
       { '@leyyo/cache-redis': '^2.0.0' },
       undefined,
@@ -369,8 +369,8 @@ describe('[16.3] the .env of the service', () => {
   });
 });
 
-describe('[16.4] running the service', () => {
-  test('[16.4.1] an application port on a host port of the catalog fails before anything runs', async () => {
+describe('running the service', () => {
+  test('[cli-t136] an application port on a host port of the catalog fails before anything runs', async () => {
     const shell = new DockerShell();
     const fromEnv = makeApp({ '@leyyo/sql-postgres': '^2.0.0' }, undefined, 'PORT=6379\n');
     assert.equal(
@@ -393,7 +393,7 @@ describe('[16.4] running the service', () => {
     testMatch.same(shell.runs, []);
   });
 
-  test('[16.4.2] --dry-run reports the commands and the .env changes and runs nothing', async () => {
+  test('[cli-t137] --dry-run reports the commands and the .env changes and runs nothing', async () => {
     const { root, home, envFile } = makeApp({ '@leyyo/sql-postgres': '^2.0.0' });
     const shell = new DockerShell({ 'my-aspire-dashboard': 'exited' });
     const result = await dev(shell, root, options(home, { isDryRun: true }));
@@ -416,7 +416,7 @@ describe('[16.4] running the service', () => {
     );
   });
 
-  test('[16.4.3] the dashboard runs and the service gets its OTLP endpoint; --no-dashboard leaves both out', async () => {
+  test('[cli-t138] the dashboard runs and the service gets its OTLP endpoint; --no-dashboard leaves both out', async () => {
     const { root, home } = makeApp({});
     const shell = new DockerShell(
       {},
@@ -441,7 +441,7 @@ describe('[16.4] running the service', () => {
     assert.equal(off.serviceEnv?.['SQL_MIGRATE_ON_START'], 'true');
   });
 
-  test('[16.4.4] leyyo dev reads its flags', async () => {
+  test('[cli-t139] leyyo dev reads its flags', async () => {
     const { root, home, envFile } = makeApp({ '@leyyo/cache-redis': '^2.0.0' });
     const shell = new DockerShell({ 'my-redis': 'running' });
     // The command reads ~/.leyyo/dev.json of the home folder: the test's own.

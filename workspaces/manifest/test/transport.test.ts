@@ -43,8 +43,8 @@ export class OrderSocket {
     "@GrpcController(OrderService)\nexport class OrderGrpc {\n  @GrpcMethod('getOrder') getOrder(): Promise<unknown> { return x(); }\n}\n",
 };
 
-describe('[7.1] transport hosts', () => {
-  test('[7.1.1] the manifest reads listeners, producers, schedulers, WebSocket and gRPC controllers', () => {
+describe('transport hosts', () => {
+  test('[cli-t350] the manifest reads listeners, producers, schedulers, WebSocket and gRPC controllers', () => {
     const manifest = readManifest(makePackage(FILES));
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
     testMatch.same(manifest.entries.map((e) => `${e.kind} ${e.name}`).sort(), [
@@ -69,7 +69,7 @@ describe('[7.1] transport hosts', () => {
     );
   });
 
-  test('[7.1.2] listings of events, schedulers, sockets and gRPC methods', () => {
+  test('[cli-t351] listings of events, schedulers, sockets and gRPC methods', () => {
     const manifest = readManifest(makePackage(FILES));
     testMatch.same(
       listOf('events', [manifest])?.rows.map((r) => r.slice(1, 4).join(' ')),
@@ -92,12 +92,12 @@ describe('[7.1] transport hosts', () => {
     ]);
   });
 
-  test('[7.1.3] topics and file names are rules of @leyyo/cli-eslint, not of the manifest', () => {
+  test('[cli-t352] topics and file names are rules of @leyyo/cli-eslint, not of the manifest', () => {
     const dir = makePackage(FILES);
     testMatch.same(manifestProblems(dir, readManifest(dir)), []);
   });
 
-  test('[7.1.4] pub/sub subscribers and publishers are events too; their channels follow nam.9', () => {
+  test('[cli-t353] pub/sub subscribers and publishers are events too; their channels follow nam.9', () => {
     const dir = makePackage({
       'local-cache.subscriber.ts': `
 @Subscriber()
@@ -131,7 +131,7 @@ export class LocalCachePublisher {
     );
     testMatch.same(manifestProblems(dir, manifest), []);
   });
-  test('[7.1.5] MQTT subscribers and publishers are events too; their topics follow nam.2.1', () => {
+  test('[cli-t354] MQTT subscribers and publishers are events too; their topics follow nam.2.1', () => {
     const dir = makePackage({
       'telemetry.subscriber.ts': `
 @MqttSubscriber({ mqtt: 'devices' })
@@ -170,7 +170,7 @@ export class CommandPublisher {
     testMatch.same(manifestProblems(dir, manifest), []);
   });
 
-  test('[7.1.6] queue workers and dispatchers are listed as jobs; their queues follow nam.9', () => {
+  test('[cli-t355] queue workers and dispatchers are listed as jobs; their queues follow nam.9', () => {
     const dir = makePackage({
       'welcome-mail.worker.ts': `
 @Worker({ connection: 'jobs' })
@@ -204,7 +204,7 @@ export class MailDispatcher {
     testMatch.same(manifestProblems(dir, manifest), []);
   });
 
-  test('[7.1.7] a decorator counts only when it comes from its leyyo package (prd.4.4)', () => {
+  test('[cli-t356] a decorator counts only when it comes from its leyyo package (prd.4.4)', () => {
     const manifest = readManifest(
       makePackage({
         'other.ts': `

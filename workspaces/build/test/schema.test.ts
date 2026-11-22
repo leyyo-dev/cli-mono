@@ -84,8 +84,8 @@ function run(
   return { code: runBuild(args, dir, sink), out };
 }
 
-describe('[18.1] leyyo-build schema', () => {
-  test('[18.1.1] writes the SDL of the built package to dist/schema.graphql', () => {
+describe('leyyo-build schema', () => {
+  test('[cli-t263] writes the SDL of the built package to dist/schema.graphql', () => {
     const dir = makePackage(CATALOG);
     const { code, out } = run(['schema'], dir);
     assert.equal(code, 0, out);
@@ -95,7 +95,7 @@ describe('[18.1] leyyo-build schema', () => {
     assert.ok(sdl.includes('type Bike {\n  model: String!\n  frameSizeCm: Int!\n}'), sdl);
   });
 
-  test('[18.1.2] a package without @leyyo/graphql gets no schema', () => {
+  test('[cli-t264] a package without @leyyo/graphql gets no schema', () => {
     const dir = makePackage(CATALOG, false);
     const { code, out } = run(['schema'], dir);
     assert.equal(code, 1);
@@ -103,19 +103,19 @@ describe('[18.1] leyyo-build schema', () => {
     assert.equal(fs.existsSync(path.join(dir, SCHEMA_FILE)), false);
   });
 
-  test('[18.1.3] the package must be built first', () => {
+  test('[cli-t265] the package must be built first', () => {
     const result = graphqlSchema.write(makePackage(undefined));
     assert.ok(!result.isWritten);
     assert.ok(result.reason.includes('dist/index.js is missing'), result.reason);
   });
 
-  test('[18.1.4] a package without a @GraphqlQuery fails with the reason', () => {
+  test('[cli-t266] a package without a @GraphqlQuery fails with the reason', () => {
     const result = graphqlSchema.write(makePackage(NO_QUERY));
     assert.ok(!result.isWritten);
     assert.ok(result.reason.includes('needs at least one @GraphqlQuery'), result.reason);
   });
 
-  test('[18.1.5] a folder without a package.json', () => {
+  test('[cli-t267] a folder without a package.json', () => {
     const dir = testKit.tempFolder({}).path;
     const { code, out } = run(['schema', '.'], dir);
     assert.equal(code, 1);

@@ -7,7 +7,8 @@ let isFormatSet = false;
 
 /**
  * Runs `npm create @leyyo <name> [flags]`: `leyyo new` of the leyyo command line, which creates
- * the monorepo `<name>-mono` in `pwd`. Answers the exit code.
+ * the application `<name>` in `pwd` (with `--mono` the monorepo `<name>-mono`). Answers the exit
+ * code.
  */
 export async function create(
   args: readonly string[] = process.argv.slice(2),

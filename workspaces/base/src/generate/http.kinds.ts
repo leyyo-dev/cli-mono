@@ -59,7 +59,9 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     input.options['path'] ?? `/${kebabOf([...words.slice(0, -1), pluralOf(words.at(-1) ?? '')])}`;
   const inputs: string[] = [];
   const http = new Set(['HttpApi', 'contract']);
-  const core = new Set(['Input']);
+  // A contract is named by its FQN (cli-33): remotes, records and lists find it by it.
+  input.workspace.fqnPrefix(input.draft);
+  const core = new Set(['Fqn', 'Input']);
   if (has('one', 'update', 'remove')) {
     http.add('Path');
     core.add('Field');
@@ -164,11 +166,13 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     [
       `import { ${sorted(core)} } from '@leyyo/core';`,
       `import { ${sorted(http)} } from '@leyyo/common-http';`,
+      `import { FQN } from '${input.workspace.specifier(file, input.workspace.src('namespace.ts'))}';`,
       `import { ${dto} } from '${input.workspace.specifier(file, dtoFile)}';`,
       '',
       ...inputs,
       `/** The HTTP API of the ${pluralOf(noun)}: \`${resourcePath}\`. */`,
       `@HttpApi('${resourcePath}')`,
+      `@Fqn(FQN.of('${cls}'))`,
       `export class ${cls} {`,
       ...methods,
       '}',

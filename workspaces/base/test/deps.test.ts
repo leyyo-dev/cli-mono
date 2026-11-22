@@ -53,8 +53,8 @@ function makeRepo(): string {
 
 const LATEST = { '@leyyo/core': '5.0.1', '@leyyo/server': '4.1.21' };
 
-describe('[6.1] dependencies', () => {
-  test('[6.1.1] info: ranges, copies, the registry version, old ranges and second copies', () => {
+describe('dependencies', () => {
+  test('[cli-t122] info: ranges, copies, the registry version, old ranges and second copies', () => {
     const root = makeRepo();
     const infos = dependencyInfo(new RegistryShell(LATEST), root);
     testMatch.same(
@@ -77,7 +77,7 @@ describe('[6.1] dependencies', () => {
     assert.equal(types?.isOutdated, false);
   });
 
-  test('[6.1.2] info: the scope and the registry are passed on; own packages are not asked', () => {
+  test('[cli-t123] info: the scope and the registry are passed on; own packages are not asked', () => {
     const root = makeRepo();
     const shell = new RegistryShell({ '@acme/base': '9.9.9' });
     const infos = dependencyInfo(shell, root, { scope: '@acme', registry: 'http://r' });
@@ -98,7 +98,7 @@ describe('[6.1] dependencies', () => {
     ]);
   });
 
-  test('[6.1.3] update raises old ranges, keeps links, writes and installs', () => {
+  test('[cli-t124] update raises old ranges, keeps links, writes and installs', () => {
     const root = makeRepo();
     const shell = new RegistryShell(LATEST);
     const file = path.join(root, 'workspaces/base/package.json');
@@ -128,7 +128,7 @@ describe('[6.1] dependencies', () => {
     testMatch.same(shell.commands, ['npm install']);
   });
 
-  test('[6.1.4] leyyo info and leyyo update run as commands', async () => {
+  test('[cli-t125] leyyo info and leyyo update run as commands', async () => {
     const root = makeRepo();
     const shell = new RegistryShell(LATEST);
     await cli.one(['info'], root, shell);
@@ -142,7 +142,7 @@ describe('[6.1] dependencies', () => {
     await assert.rejects(cli.one(['info', '--registry', 'nope'], root, shell), { message: /nope/ });
   });
 
-  test('[6.1.5] a newer version inside a range is not outdated: nothing to raise', () => {
+  test('[cli-t126] a newer version inside a range is not outdated: nothing to raise', () => {
     const root = makeRepo();
     const shell = new RegistryShell({ '@leyyo/core': '4.1.44', '@leyyo/server': '4.1.21' });
     assert.equal(

@@ -56,8 +56,8 @@ function makeRepo(): string {
 
 const read = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-describe('[11.1] texts export', () => {
-  test('[11.1.1] writes one file { version, name, type, data } per catalog, empty where no text is known', async () => {
+describe('texts export', () => {
+  test('[cli-t250] writes one file { version, name, type, data } per catalog, empty where no text is known', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en,tr', '--out', 'out'], root);
     const out = path.join(root, 'out');
@@ -88,7 +88,7 @@ describe('[11.1] texts export', () => {
     testMatch.like(read(path.join(out, 'velo.orders.Order#meta.json')), { type: 'entity' });
   });
 
-  test('[11.1.2] needs languages; texts takes export or send', async () => {
+  test('[cli-t251] needs languages; texts takes export or send', async () => {
     const root = makeRepo();
     await assert.rejects(cli.one(['texts', 'export'], root), DeveloperError);
     await assert.rejects(cli.one(['texts', 'export', '--languages', 'EN!'], root), DeveloperError);
@@ -97,7 +97,7 @@ describe('[11.1] texts export', () => {
   });
 });
 
-describe('[11.2] texts send', () => {
+describe('texts send', () => {
   const kept = new Map<string, unknown>();
   const auth: (string | undefined)[] = [];
   let server: http.Server;
@@ -137,7 +137,7 @@ describe('[11.2] texts send', () => {
     );
   });
 
-  test('[11.2.1] adds only what the server lacks, never overwriting a text', async () => {
+  test('[cli-t252] adds only what the server lacks, never overwriting a text', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en,tr', '--out', 'out'], root);
     kept.set('velo.orders#errors', {
@@ -169,7 +169,7 @@ describe('[11.2] texts send', () => {
     vi.unstubAllEnvs();
   });
 
-  test('[11.2.2] a file of another version is refused', async () => {
+  test('[cli-t253] a file of another version is refused', async () => {
     const root = makeRepo();
     write(path.join(root, 'old.json'), {
       version: '0.0',
@@ -183,7 +183,7 @@ describe('[11.2] texts send', () => {
     );
   });
 
-  test('[11.2.3] the token goes only over https or to this machine', async () => {
+  test('[cli-t254] the token goes only over https or to this machine', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en', '--out', 'out'], root);
     const before = auth.length;
@@ -197,7 +197,7 @@ describe('[11.2] texts send', () => {
     assert.equal(auth.length, before);
   });
 
-  test('[11.2.4] a server that does not answer ends the call after the timeout', async () => {
+  test('[cli-t255] a server that does not answer ends the call after the timeout', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en', '--out', 'out'], root);
     const silent = http.createServer(() => undefined);
@@ -221,7 +221,7 @@ describe('[11.2] texts send', () => {
     }
   });
 
-  test('[11.2.5] a command of the shell that hangs is ended after its timeout', () => {
+  test('[cli-t256] a command of the shell that hangs is ended after its timeout', () => {
     const started = Date.now();
     assert.throws(
       () =>
@@ -236,7 +236,7 @@ describe('[11.2] texts send', () => {
     assert.ok(Date.now() - started < 5_000);
   });
 
-  test('[11.2.6] an error answer of the server fails the send with its status', async () => {
+  test('[cli-t257] an error answer of the server fails the send with its status', async () => {
     const root = makeRepo();
     await cli.one(['texts', 'export', '--languages', 'en', '--out', 'out'], root);
     const broken = http.createServer((_req, res) => {

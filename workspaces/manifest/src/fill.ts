@@ -108,6 +108,9 @@ const KEYWORDS: Readonly<Partial<Record<SyntaxKind, string>>> = {
   [SyntaxKind.AnyKeyword]: 'any',
   [SyntaxKind.ObjectKeyword]: 'object',
   [SyntaxKind.UndefinedKeyword]: 'undefined',
+  // A handler's `(_input: void)` or `: void` / `Promise<void>` return is no value to the core
+  // (common-145): recorded as `undefined`, so it gets no input and may return no output.
+  [SyntaxKind.VoidKeyword]: 'undefined',
 };
 
 /** Built-ins of a type expression that narrow a TypeScript built-in. */

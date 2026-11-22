@@ -39,8 +39,8 @@ const setVersion = (pwd: string, workspace: string, version: string): void => {
   fs.writeFileSync(file, JSON.stringify({ ...json, version }));
 };
 
-describe('[1.1] cluster', () => {
-  test('[1.1.1] cluster.yaml has defaults; an unknown default registry is refused', () => {
+describe('cluster', () => {
+  test('[cli-t71] cluster.yaml has defaults; an unknown default registry is refused', () => {
     const file = parseClusterFile('folders: [leyyo]');
     testMatch.like(file, { name: 'cluster', root: '.', folders: ['leyyo'], prefixes: [] });
     assert.equal(file.registry.default, 'verdaccio');
@@ -57,7 +57,7 @@ describe('[1.1] cluster', () => {
     );
   });
 
-  test('[1.1.2] finds cluster.yaml upwards, skips prefixes and orders users after used', () => {
+  test('[cli-t72] finds cluster.yaml upwards, skips prefixes and orders users after used', () => {
     const { pwd } = standard();
     const cluster = Cluster.find(path.join(pwd('app-mono'), 'workspaces'), new FakeShell());
     const names = cluster.projects.map((p) => p.name);
@@ -86,12 +86,12 @@ describe('[1.1] cluster', () => {
     );
   });
 
-  test('[1.1.3] versions are ordered by their numbers, a pre-release before its version', () => {
+  test('[cli-t73] versions are ordered by their numbers, a pre-release before its version', () => {
     const sorted = ['4.1.10', '4.1.9', '4.2.0-beta.1', '4.2.0'].sort(compareVersions);
     testMatch.same(sorted, ['4.1.9', '4.1.10', '4.2.0-beta.1', '4.2.0']);
   });
 
-  test('[1.1.4] pre-releases follow semver: beta.2 before rc.1, beta.10 after beta.9', () => {
+  test('[cli-t74] pre-releases follow semver: beta.2 before rc.1, beta.10 after beta.9', () => {
     const sorted = ['4.2.0-rc.1', '4.2.0-beta.10', '4.2.0', '4.2.0-beta.2', '4.2.0-beta.9'].sort(
       compareVersions,
     );
@@ -105,8 +105,8 @@ describe('[1.1] cluster', () => {
   });
 });
 
-describe('[1.2] state', () => {
-  test('[1.2.1] a dirty or staged project is changed; the ones using it are affected', () => {
+describe('state', () => {
+  test('[cli-t75] a dirty or staged project is changed; the ones using it are affected', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['http-mono'] = 2;
@@ -132,8 +132,8 @@ describe('[1.2] state', () => {
   });
 });
 
-describe('[1.3] publish', () => {
-  test('[1.3.1] changed projects publish in order, users whose ranges they leave follow', async () => {
+describe('publish', () => {
+  test('[cli-t76] changed projects publish in order, users whose ranges they leave follow', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
@@ -169,7 +169,7 @@ describe('[1.3] publish', () => {
     assert.equal(cluster.projectOf(pwd('core-mono')).staged, undefined);
   });
 
-  test('[1.3.2] an unstaged change stops the publish', async () => {
+  test('[cli-t77] an unstaged change stops the publish', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['http-mono'] = 1;
@@ -197,7 +197,7 @@ describe('[1.3] publish', () => {
     );
   });
 
-  test('[1.3.3] a failure skips the projects that use it; only limits the targets', async () => {
+  test('[cli-t78] a failure skips the projects that use it; only limits the targets', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
@@ -226,7 +226,7 @@ describe('[1.3] publish', () => {
     );
   });
 
-  test('[1.3.4] there is no --force: a changed project without its own message never publishes', async () => {
+  test('[cli-t79] there is no --force: a changed project without its own message never publishes', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['http-mono'] = 1;
@@ -244,7 +244,7 @@ describe('[1.3] publish', () => {
     assert.ok(!JSON.stringify(cli.help('all')).includes('force'));
   });
 
-  test('[1.3.5] a build number stays in every range: only the changed project publishes', async () => {
+  test('[cli-t80] a build number stays in every range: only the changed project publishes', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
@@ -258,7 +258,7 @@ describe('[1.3] publish', () => {
     ) as { peerDependencies: Record<string, string> };
     assert.equal(http.peerDependencies['@leyyo/core'], '^4.1.29');
   });
-  test('[1.3.6] a project committed but not in the registry publishes; its users follow', async () => {
+  test('[cli-t81] a project committed but not in the registry publishes; its users follow', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     // leyyo commit raised core to a major and committed it: clean, nothing staged, pushed.
@@ -284,7 +284,7 @@ describe('[1.3] publish', () => {
     testMatch.like(again, { published: [], current: [], upToDate: [] });
   });
 
-  test('[1.3.7] commits not pushed make a project pending too', async () => {
+  test('[cli-t82] commits not pushed make a project pending too', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.ahead['server-mono'] = 1;
@@ -296,7 +296,7 @@ describe('[1.3] publish', () => {
     testMatch.same(summary.upToDate, ['@leyyo/server-mono']);
   });
 
-  test('[1.3.8] a project whose publish puts nothing into the registry is not reported published', async () => {
+  test('[cli-t83] a project whose publish puts nothing into the registry is not reported published', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['http-mono'] = 1;
@@ -317,7 +317,7 @@ describe('[1.3] publish', () => {
     );
   });
 
-  test('[1.3.9] a registry that does not answer stops the publish before anything runs', async () => {
+  test('[cli-t84] a registry that does not answer stops the publish before anything runs', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.isRegistryDown = true;
@@ -327,8 +327,8 @@ describe('[1.3] publish', () => {
   });
 });
 
-describe('[1.4] commands', () => {
-  test('[1.4.1] leyyo stages, shows and reads versions of the project of the folder', async () => {
+describe('commands', () => {
+  test('[cli-t85] leyyo stages, shows and reads versions of the project of the folder', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     const lines = logger.$testCapture();
@@ -362,7 +362,7 @@ describe('[1.4] commands', () => {
     );
   });
 
-  test('[1.4.2] leyyo-all shows, runs a command everywhere and publishes', async () => {
+  test('[cli-t86] leyyo-all shows, runs a command everywhere and publishes', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     const lines = logger.$testCapture();
@@ -403,7 +403,7 @@ describe('[1.4] commands', () => {
     );
   });
 
-  test('[1.4.3] leyyo-all fails when a project fails: every command, doctor and publish', async () => {
+  test('[cli-t87] leyyo-all fails when a project fails: every command, doctor and publish', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.failingEvery.add('server-mono');

@@ -85,12 +85,19 @@ export function parseFields(
   });
 }
 
+/** The TypeScript types a literal initializer gives by itself. */
+const INFERRED: ReadonlySet<string> = new Set(['number', 'string', 'boolean']);
+
 /** The declaration of a field in a DTO: `@Field('leyyo.core.PlainText | undefined') note?: string;`. */
 export function fieldLine(field: FieldSpec, decorators = ''): string {
   const type = field.isOptional ? `${field.type} | undefined` : field.type;
   const head = `@Field('${type}')${decorators === '' ? '' : ` ${decorators}`}`;
   if (field.initializer !== undefined) {
-    return `  ${head} ${field.name}: ${field.tsType} = ${field.initializer};`;
+    // A literal of a primitive type gives the type itself; an annotation there is refused by
+    // `@typescript-eslint/no-inferrable-types` of the project's lint (cli-33).
+    return INFERRED.has(field.tsType)
+      ? `  ${head} ${field.name} = ${field.initializer};`
+      : `  ${head} ${field.name}: ${field.tsType} = ${field.initializer};`;
   }
   return field.isOptional
     ? `  ${head} ${field.name}?: ${field.tsType};`

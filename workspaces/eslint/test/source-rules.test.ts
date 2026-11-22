@@ -28,7 +28,7 @@ const SERVICE =
 const CONFIG =
   "import { Config } from '@leyyo/core';\n@Config('velo.MoreConfig', { prefix: 'MORE' })\nexport class MoreConfig {}\n";
 
-describe('[2.1] leyyo/file-name and leyyo/config-folder', () => {
+describe('leyyo/file-name and leyyo/config-folder', () => {
   tester.run('leyyo/file-name', ruleOf('file-name'), {
     valid: [
       { code: SERVICE, filename: 'pkg/src/order.service.ts' },
@@ -93,7 +93,7 @@ describe('[2.1] leyyo/file-name and leyyo/config-folder', () => {
   });
 });
 
-describe('[2.2] leyyo/hook-import', () => {
+describe('leyyo/hook-import', () => {
   const loader = (body: string): string =>
     `import { Injectable, OnBootstrap, OnReady } from '@leyyo/core';\n@Injectable()\nexport class Loader {\n${body}\n}\n`;
   tester.run('leyyo/hook-import', ruleOf('hook-import'), {
@@ -151,7 +151,7 @@ describe('[2.2] leyyo/hook-import', () => {
   });
 });
 
-describe('[2.3] leyyo/topic-name', () => {
+describe('leyyo/topic-name', () => {
   tester.run('leyyo/topic-name', ruleOf('topic-name'), {
     valid: [
       "import { Listener, OnEvent } from '@leyyo/broker';\n@Listener()\nexport class L {\n  @OnEvent('orders.order-created', 'orders.order-paid') a(): void {}\n}\n",
@@ -218,7 +218,7 @@ describe('[2.3] leyyo/topic-name', () => {
   });
 });
 
-describe('[2.4] leyyo/developer-error-key and leyyo/developer-warning-key', () => {
+describe('leyyo/developer-error-key and leyyo/developer-warning-key', () => {
   const core =
     "import { DeveloperError, DeveloperWarning, developerWarnings, Suppress } from '@leyyo/core';\n";
   tester.run('leyyo/developer-error-key', ruleOf('developer-error-key'), {
@@ -311,7 +311,7 @@ describe('[2.4] leyyo/developer-error-key and leyyo/developer-warning-key', () =
   });
 });
 
-describe('[2.5] leyyo/prefer-fqn-of', () => {
+describe('leyyo/prefer-fqn-of', () => {
   const root = testKit.tempFolder({
     'src/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
@@ -371,8 +371,8 @@ describe('[2.5] leyyo/prefer-fqn-of', () => {
   });
 });
 
-describe('[2.6] recommended config', () => {
-  test('[2.6.1] the naming rules are errors, prefer-fqn-of a warning', () => {
+describe('recommended config', () => {
+  test('[cli-t276] the naming rules are errors, prefer-fqn-of a warning', () => {
     const rules = leyyo.configs.recommended[0]?.rules ?? {};
     assert.deepEqual(
       Object.fromEntries(
@@ -388,11 +388,14 @@ describe('[2.6] recommended config', () => {
         'leyyo/developer-error-key': 'error',
         'leyyo/developer-warning-key': 'error',
         'leyyo/prefer-fqn-of': 'warn',
+        'leyyo/no-native-error': 'error',
+        'leyyo/no-node-assert': 'error',
+        'leyyo/test-only-call': 'error',
       },
     );
   });
 
-  test('[2.6.2] a project lints with every rule on', () => {
+  test('[cli-t277] a project lints with every rule on', () => {
     const linter = new Linter({ configType: 'flat' });
     const messages = linter.verify(
       "import { DeveloperError } from '@leyyo/core';\nthrow new DeveloperError('Sales.Bad');\n",

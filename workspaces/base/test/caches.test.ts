@@ -40,13 +40,13 @@ function machine(): { tmp: string; home: string } {
   return { tmp, home };
 }
 
-describe('[13.1] test temp folders', () => {
-  test('[13.1.1] each test file runs in a temp folder of its own, named after this repository', () => {
+describe('test temp folders', () => {
+  test('[cli-t63] each test file runs in a temp folder of its own, named after this repository', () => {
     assert.equal(testTemp.prefix, 'leyyo-test-cli-mono-');
     assert.equal(path.basename(os.tmpdir()).startsWith(testTemp.prefix), true);
   });
 
-  test('[13.1.2] a run sweeps the folders of this repository left a day ago; the rest stay', () => {
+  test('[cli-t64] a run sweeps the folders of this repository left a day ago; the rest stay', () => {
     const outer = fs.mkdtempSync(path.join(os.tmpdir(), 'outer-'));
     const old = folderOf(path.join(outer, `${testTemp.prefix}old`), 1, true);
     const fresh = folderOf(path.join(outer, `${testTemp.prefix}new`), 1, false);
@@ -64,8 +64,8 @@ describe('[13.1] test temp folders', () => {
   });
 });
 
-describe('[13.2] compile cache of the processes the CLI starts', () => {
-  test('[13.2.1] NODE_COMPILE_CACHE is one folder of the cache home; a value the developer set stays', () => {
+describe('compile cache of the processes the CLI starts', () => {
+  test('[cli-t65] NODE_COMPILE_CACHE is one folder of the cache home; a value the developer set stays', () => {
     assert.equal(
       cacheTool.compileCacheDir({ XDG_CACHE_HOME: '/c' }),
       path.join('/c', 'leyyo', 'node-compile-cache'),
@@ -87,7 +87,7 @@ describe('[13.2] compile cache of the processes the CLI starts', () => {
     });
   });
 
-  test('[13.2.2] capture and run hand it to the command, also with an env of their own', () => {
+  test('[cli-t66] capture and run hand it to the command, also with an env of their own', () => {
     const { home } = machine();
     vi.stubEnv('XDG_CACHE_HOME', home);
     vi.stubEnv('NODE_COMPILE_CACHE', '');
@@ -107,8 +107,8 @@ describe('[13.2] compile cache of the processes the CLI starts', () => {
   });
 });
 
-describe('[13.3] leyyo caches', () => {
-  test('[13.3.1] finds the compile caches and the leyyo-* temp folders; only old ones of other versions or leyyo are stale', () => {
+describe('leyyo caches', () => {
+  test('[cli-t67] finds the compile caches and the leyyo-* temp folders; only old ones of other versions or leyyo are stale', () => {
     const { tmp, home } = machine();
     const own = path.join(home, 'leyyo', 'node-compile-cache');
     const current = folderOf(path.join(own, 'v26.1.0-arm64-aa-501'), 10, true);
@@ -164,7 +164,7 @@ describe('[13.3] leyyo caches', () => {
     );
   });
 
-  test('[13.3.2] shows the sizes and removes nothing; --apply removes only the stale folders', async () => {
+  test('[cli-t68] shows the sizes and removes nothing; --apply removes only the stale folders', async () => {
     const { home } = machine();
     vi.stubEnv('XDG_CACHE_HOME', home);
     vi.stubEnv('NODE_COMPILE_CACHE', '');
@@ -194,7 +194,7 @@ describe('[13.3] leyyo caches', () => {
     });
   });
 
-  test('[13.3.3] sizes for people', () => {
+  test('[cli-t69] sizes for people', () => {
     testMatch.same(
       [0, 512, 1024, 3.4 * 1024 * 1024, 1.6 * 1024 ** 3, 2 * 1024 ** 5].map((b) =>
         cacheTool.formatSize(b),
@@ -202,7 +202,7 @@ describe('[13.3] leyyo caches', () => {
       ['0 B', '512 B', '1.0 KB', '3.4 MB', '1.6 GB', '2048.0 TB'],
     );
   });
-  test('[13.3.4] a shared NODE_COMPILE_CACHE loses only the folders Node named; a temp folder written into stays', () => {
+  test('[cli-t70] a shared NODE_COMPILE_CACHE loses only the folders Node named; a temp folder written into stays', () => {
     const { tmp, home } = machine();
     // The developer points the compile cache at a folder other tools use too.
     const shared = path.join(home, 'shared');

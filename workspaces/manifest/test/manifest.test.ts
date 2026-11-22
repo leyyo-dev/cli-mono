@@ -101,8 +101,8 @@ export class S3StorageProvider extends StorageProvider { static create() { retur
     "@Dto()\nexport class OrderDto { @Field('text') id!: string; @Field('integer') total?: number; }\n",
 };
 
-describe('[1.1] manifest', () => {
-  test('[1.1.1] reads the classes with a role and the definitions of a package', () => {
+describe('manifest', () => {
+  test('[cli-t338] reads the classes with a role and the definitions of a package', () => {
     const manifest = readManifest(makePackage(FILES));
     testMatch.same(manifest.package, { name: '@acme/sales', version: '1.2.3' });
     assert.equal(manifest.fqnPrefix, 'velo.sales');
@@ -205,7 +205,7 @@ describe('[1.1] manifest', () => {
     );
   });
 
-  test('[1.1.2] a package without sources or an FQN scope has an empty manifest', () => {
+  test('[cli-t339] a package without sources or an FQN scope has an empty manifest', () => {
     const dir = testKit.tempFolder({ 'package.json': '{}' }).path;
     testMatch.same(readManifest(dir), {
       version: 1,
@@ -217,7 +217,7 @@ describe('[1.1] manifest', () => {
       ruleRelations: [],
     });
   });
-  test('[1.1.3] reads GraphQL resolvers with their fields', () => {
+  test('[cli-t340] reads GraphQL resolvers with their fields', () => {
     const dir = makePackage({
       'order.resolver.ts': `
 import { Input, Output } from '@leyyo/core';
@@ -283,7 +283,7 @@ export class OrderResolver {
     );
   });
 
-  test('[1.1.4] a config section without a prefix reads the fields under their own keys', () => {
+  test('[cli-t341] a config section without a prefix reads the fields under their own keys', () => {
     const dir = makePackage({
       'config/platform.config.ts': `
 import { Config, Field } from '@leyyo/core';
@@ -302,8 +302,8 @@ export class PlatformConfig {
   });
 });
 
-describe('[1.2] listings', () => {
-  test('[1.2.1] config, routes and errors as a table, JSON and Markdown', () => {
+describe('listings', () => {
+  test('[cli-t342] config, routes and errors as a table, JSON and Markdown', () => {
     const manifest = readManifest(makePackage(FILES));
     const config = listOf('config', [manifest]);
     testMatch.same(config?.rows, [
@@ -348,8 +348,8 @@ describe('[1.2] listings', () => {
   });
 });
 
-describe('[1.3] checks', () => {
-  test('[1.3.1] missing texts; file names are rules of @leyyo/cli-eslint', () => {
+describe('checks', () => {
+  test('[cli-t343] missing texts; file names are rules of @leyyo/cli-eslint', () => {
     const dir = makePackage({
       ...FILES,
       // An error next to the main class of its file stays there (fil.1.4).
@@ -376,8 +376,8 @@ describe('[1.3] checks', () => {
   });
 });
 
-describe('[1.4] project group', () => {
-  test('[1.4.1] the manifest carries the project of the monorepo, or leyyo.project of the package', () => {
+describe('project group', () => {
+  test('[cli-t344] the manifest carries the project of the monorepo, or leyyo.project of the package', () => {
     const root = vitestKit.tempFolder({
       'gateway-mono/package.json': JSON.stringify({
         name: '@acme/gateway-mono',

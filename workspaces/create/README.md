@@ -24,24 +24,33 @@
 
 # @leyyo/create
 
-npm create @leyyo <name>: a new Leyyo monorepo from the templates of the leyyo command line
+npm create @leyyo <name>: a new Leyyo application (or monorepo) from the templates of the leyyo
+command line
 
 ```bash
-npm create @leyyo sales
+npm create @leyyo my-api
+cd my-api
+npm install
+npm run dev
 ```
 
-creates `sales-mono` in the current folder: the root of a Leyyo monorepo (package.json, tsconfig,
-ESLint, Prettier, Vitest, knip, the commit hook) and its base workspace `workspaces/base`
-(`@leyyo/sales`), then runs `git init` and writes the README banners. It is `leyyo new` of
-`@leyyo/cli-runner` without installing the CLI; the flags are the same:
+creates the application `my-api` in the current folder: `src/main.ts` serving `GET /hello` of
+`src/hello.controller.ts` on port 3000, a test on the test kit (`npm test`), `npm start`,
+`AGENTS.md` for coding agents (with `CLAUDE.md` and `.cursor/rules` pointing to it), its namespace
+derived from the package name and locked in package.json; then `git init`. With `--mono` it
+creates `my-api-mono` instead, a library monorepo for platform and library authors: the root
+(package.json, tsconfig, ESLint, Prettier, Vitest, knip, the commit hook) and its base workspace
+`workspaces/base`, with the README banners. It is `leyyo new` of `@leyyo/cli-runner` without
+installing the CLI; the flags are the same:
 
-| Flag                 | Default                                  |
-| -------------------- | ---------------------------------------- |
-| `--scope @velo`      | `@leyyo`                                 |
-| `--github velo-dev`  | `leyyonet`                               |
-| `--doc "<sentence>"` | `The <name> packages of Leyyo`           |
-| `--fqn velo.x`       | `<scope>.<name>`                         |
-| `--author "<name>"`  | `git config user.name`                   |
-| `--core ^4.1.44`     | the latest `@leyyo/core` of the registry |
-| `--no-git`           | runs `git init`                          |
-| `--no-banner`        | writes the banners                       |
+| Flag                 | Default                                                       |
+| -------------------- | ------------------------------------------------------------- |
+| `--mono`             | one application                                               |
+| `--scope @velo`      | none: the package is `<name>`                                 |
+| `--github velo-dev`  | none: no repository fields                                    |
+| `--doc "<sentence>"` | `<name>, a Leyyo application` / `The <name> packages`         |
+| `--fqn velo.x`       | derived from the package name (`@velo/my-api` → `velo.myapi`) |
+| `--author "<name>"`  | `git config user.name`                                        |
+| `--core ^2.0.76`     | the latest `@leyyo/core` of the registry                      |
+| `--no-git`           | runs `git init`                                               |
+| `--no-banner`        | writes the banners (`--mono`)                                 |
