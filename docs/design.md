@@ -2,7 +2,7 @@
 
 Decisions behind the commands of the CLI that are not obvious from their code. What a command
 does is in the READMEs of `workspaces/base` and `workspaces/runner`; the reasons are in
-`docs/use-cases.md`; open work is in `docs/todo.md`.
+`docs/use-cases.md`; open work is in `docs/todo.md` of leyyo/common-mono.
 
 ## `leyyo dev`: the local environment of one service (2026-11-18)
 
