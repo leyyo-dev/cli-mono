@@ -198,6 +198,7 @@ class Extractor {
             ? { targets: base.targets }
             : {}),
           ...(e.repeat === undefined && base.repeat !== undefined ? { repeat: base.repeat } : {}),
+          ...(base.endpoint === true ? { endpoint: true as const } : {}),
         };
       }
       const conflicts = [
@@ -963,6 +964,7 @@ class Extractor {
           ? required.getElements().map((e) => e.getText())
           : undefined;
       add(specKind, name, {
+        ...(callee === 'defineEndpoint' ? { endpoint: true as const } : {}),
         ...(defVar === undefined ? {} : { defVar }),
         ...(requiresClass === undefined ? {} : { requiresClass }),
         fqn: this._fqn(propOf(first, 'fqn'), name),

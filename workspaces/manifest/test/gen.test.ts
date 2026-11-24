@@ -4,7 +4,7 @@ import { testKit } from '@leyyo/test';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { generateTypes, TYPES_FILE, typesText } from '@leyyo/cli-manifest';
+import { generateTypes, readManifest, TYPES_FILE, typesText } from '@leyyo/cli-manifest';
 
 /** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
@@ -916,5 +916,304 @@ export class Customer {
       'velo.geo.Country',
       'velo.shop.Customer',
     ]);
+  });
+});
+
+describe('the gaps of a first application (cli-421, cli-436)', () => {
+  test('[cli-t448] a handler input that is an interface not exported is told to be exported', () => {
+    const dir = makePackage({
+      'orders.ts': `import { Controller, Fqn, Post } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+interface CreateOrder {
+  total: number;
+}
+@Controller({ path: '/orders' })
+@Fqn(FQN.of('OrderController'))
+export class OrderController {
+  @Post('/')
+  create(input: CreateOrder): string {
+    return String(input.total);
+  }
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.member, p.message]),
+      [
+        [
+          'create',
+          "CreateOrder is an interface that is not exported, so it has no FQN; export it (export interface CreateOrder) and it is recorded under the package's prefix",
+        ],
+      ],
+    );
+    testMatch.same(result.file.handlers, {
+      'velo.sales.OrderController.create': { output: 'string' },
+    });
+  });
+
+  test('[cli-t449] a stream return records the type of its items', () => {
+    const dir = makePackage({
+      'feed.ts': `import { Controller, Fqn, Get } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+export interface Tick {
+  at: string;
+}
+@Controller({ path: '/feed' })
+@Fqn(FQN.of('FeedController'))
+export class FeedController {
+  @Get('/ticks')
+  ticks(): AsyncIterable<Tick> {
+    return (async function* () {})();
+  }
+  @Get('/counts')
+  async *counts(): AsyncGenerator<number> {
+    yield 1;
+  }
+  @Get('/later')
+  later(): Promise<AsyncIterableIterator<Tick>> {
+    return Promise.resolve((async function* () {})());
+  }
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.handlers, {
+      'velo.sales.FeedController.counts': { output: 'number' },
+      'velo.sales.FeedController.later': { output: 'velo.sales.Tick' },
+      'velo.sales.FeedController.ticks': { output: 'velo.sales.Tick' },
+    });
+  });
+
+  test('[cli-t450] an alias of Pick, Omit, Partial or Record is a record of its expression', () => {
+    const dir = makePackage({
+      'runs.ts': `import { Fqn, Infer } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+export interface RunRecord {
+  runId: string;
+  status: string;
+  startedAt: string;
+}
+/** The newest run of a job. */
+export type PreviousRun = Pick<RunRecord, 'runId' | 'status'>;
+export type RunPatch = Partial<Omit<RunRecord, 'runId'>>;
+export type Prices = Record<string, number>;
+@Infer()
+@Fqn(FQN.of('JobState'))
+export class JobState {
+  previous?: PreviousRun;
+  patch!: RunPatch;
+  prices!: Prices;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    const types = result.file.types;
+    testMatch.like(types, {
+      'velo.sales.PreviousRun': { alias: "Pick<velo.sales.RunRecord, 'runId' | 'status'>" },
+      'velo.sales.RunPatch': { alias: "Partial<Omit<velo.sales.RunRecord, 'runId'>>" },
+      'velo.sales.Prices': { alias: 'Record<string, number>' },
+    });
+    testMatch.same(types['velo.sales.JobState']?.fields, {
+      previous: { type: 'velo.sales.PreviousRun | undefined' },
+      patch: { type: 'velo.sales.RunPatch' },
+      prices: { type: 'velo.sales.Prices' },
+    });
+  });
+
+  test('[cli-t451] an indexed access is the type of that property', () => {
+    const dir = makePackage({
+      'view.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Order } from './order.ts';
+import { FQN } from './namespace.ts';
+@Infer()
+@Fqn(FQN.of('OrderView'))
+export class OrderView {
+  status!: Order['status'];
+  first!: Order['lines'][number];
+  note!: Order['note'];
+  wrong!: Order['missing'];
+}
+`,
+      'order.ts': `export interface Line {
+  sku: string;
+}
+export interface Order {
+  status: 'draft' | 'sent';
+  lines: Line[];
+  note?: string;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => p.member),
+      ['wrong'],
+    );
+    testMatch.same(result.file.types['velo.sales.OrderView']?.fields, {
+      status: { type: "'draft' | 'sent'" },
+      first: { type: 'velo.sales.Line' },
+      note: { type: 'string | undefined' },
+    });
+  });
+
+  test('[cli-t452] endpoints of defineEndpoint and undecorated overrides are handlers', () => {
+    const lib = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/jobs', version: '1.0.0' }),
+      'src/job.ts': `import { builtin, defineEndpoint, Input, RawOutput } from '@leyyo/core';
+const runDef = builtin('velo.jobs.Run', () => defineEndpoint({ fqn: 'velo.jobs.Run', context: 'cron' }));
+export const Run = runDef.factory(() => runDef.decorate());
+export class BaseJob {
+  @runDef.decorate()
+  @Input('unknown')
+  @RawOutput()
+  run(ctx: unknown): Promise<unknown> {
+    return Promise.resolve(ctx);
+  }
+  @runDef.decorate()
+  @Input('unknown')
+  summary(): unknown {
+    return undefined;
+  }
+}
+`,
+    }).path;
+    const jobs = readManifest(lib);
+    testMatch.like(
+      jobs.entries.find((e) => e.name === 'Run'),
+      { kind: 'decorator', endpoint: true, defVar: 'runDef' },
+    );
+    const dir = makePackage({
+      'jobs.ts': `import { Controller, Fqn, Injectable, Input, Post } from '@leyyo/core';
+import { BaseJob, Run } from '@acme/jobs';
+import { FQN } from './namespace.ts';
+export interface Batch {
+  size: number;
+}
+export interface Report {
+  total: number;
+}
+@Injectable()
+@Fqn(FQN.of('Reporter'))
+export class Reporter {
+  @Run()
+  report(input: Batch): Promise<Report> {
+    return Promise.resolve({ total: input.size });
+  }
+}
+@Injectable()
+@Fqn(FQN.of('NightlyJob'))
+export class NightlyJob extends BaseJob {
+  override run(ctx: Batch): Promise<Report> {
+    return Promise.resolve({ total: ctx.size });
+  }
+  override summary(): Report {
+    return { total: 0 };
+  }
+}
+@Controller({ path: '/base' })
+@Fqn(FQN.of('LocalBase'))
+export class LocalBase {
+  @Post('/')
+  @Input('velo.sales.Batch')
+  send(input: Batch): Report {
+    return { total: input.size };
+  }
+}
+@Controller({ path: '/child' })
+@Fqn(FQN.of('LocalChild'))
+export class LocalChild extends LocalBase {
+  override send(input: Batch): Report {
+    return { total: input.size + 1 };
+  }
+}
+`,
+    });
+    const result = generateTypes(dir, [jobs]);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.handlers, {
+      'velo.sales.LocalBase.send': { input: 'velo.sales.Batch', output: 'velo.sales.Report' },
+      'velo.sales.LocalChild.send': { output: 'velo.sales.Report' },
+      // run: the input declared and the output raw in the parent; summary: its output.
+      'velo.sales.NightlyJob.summary': { output: 'velo.sales.Report' },
+      'velo.sales.Reporter.report': { input: 'velo.sales.Batch', output: 'velo.sales.Report' },
+    });
+  });
+
+  test('[cli-t453] a raw input or output is never recorded; a declared one needs no record', () => {
+    const dir = makePackage({
+      'hooks.ts': `import { Controller, Fqn, Get, Input, Output, Post, RawInput, RawOutput } from '@leyyo/core';
+import type { HttpRequest } from '@acme/server';
+import type { PageQuery } from '@acme/http';
+import { FQN } from './namespace.ts';
+export interface Count {
+  name: string;
+}
+@Controller({ path: '/hooks' })
+@Fqn(FQN.of('HookController'))
+export class HookController {
+  @Post('/:channel')
+  @RawInput()
+  @Output('undefined')
+  async send(request: HttpRequest): Promise<void> {
+    await Promise.resolve(request);
+  }
+  @Get('/:channel')
+  @RawInput()
+  @RawOutput()
+  poll(request: HttpRequest): HttpRequest {
+    return request;
+  }
+  @Get('/counts')
+  @Input('velo.http.PageQuery')
+  counts(input: PageQuery): Promise<Count[]> {
+    return Promise.resolve([{ name: String(input) }]);
+  }
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.foreign, []);
+    testMatch.same(result.file.handlers, {
+      'velo.sales.HookController.counts': { output: 'velo.sales.Count[]' },
+      'velo.sales.HookController.send': { output: 'undefined' },
+    });
+  });
+
+  test("[cli-t454] what waits for another package's types is kept apart from the problems", () => {
+    const dir = makePackage({
+      'customer.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Address } from '@acme/geo';
+import { FQN } from './namespace.ts';
+export class Note {
+  text!: string;
+}
+@Infer()
+@Fqn(FQN.of('Customer'))
+export class Customer {
+  name!: string;
+  address!: Address;
+  note!: Note;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.member, p.message]),
+      [
+        [
+          'note',
+          "Note has no FQN in @acme/sales; give it one (@Fqn(FQN), defineLiteral(..., FQN.of('Note')))",
+        ],
+      ],
+    );
+    testMatch.same(
+      result.foreign.map((p) => [p.member, p.message]),
+      [['address', 'Address comes from @acme/geo, which has no leyyo manifest']],
+    );
+    testMatch.same(result.file.types['velo.sales.Customer']?.fields, { name: { type: 'string' } });
   });
 });

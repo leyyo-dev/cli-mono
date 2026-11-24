@@ -168,6 +168,22 @@ describe('new', () => {
       keyOf(() => newProject(parent, 'c', { ...options, github: 'acme/../x' })),
       'leyyo.cli.new.invalid-option',
     );
+    const fixOf = (fn: () => unknown): unknown => {
+      try {
+        fn();
+      } catch (e) {
+        return (e as DeveloperError).params['fix'];
+      }
+      return undefined;
+    };
+    assert.match(
+      String(fixOf(() => newProject(parent, 'b', { ...options, scope: 'acme' }))),
+      /--scope=@acme/,
+    );
+    assert.match(
+      String(fixOf(() => newProject(parent, 'c', { ...options, github: 'a/b' }))),
+      /--github=acme-labs/,
+    );
     assert.equal(
       keyOf(() => newProject(parent, 'd', { ...options, fqn: 'Not Valid' })),
       'leyyo.cli.new.invalid-option',

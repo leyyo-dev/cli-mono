@@ -170,7 +170,12 @@ export class A {
       result.problems.map((p) => p.member),
       ['shape', 'remote', 'fn', 'mystery'],
     );
-    assert.ok(result.problems[0]?.message.includes('Shape has no FQN in @acme/sales'));
+    // An interface that is not exported is told to be exported, not to get an @Fqn (cli-436).
+    assert.ok(
+      result.problems[0]?.message.includes(
+        'Shape is an interface that is not exported, so it has no FQN; export it (export interface Shape)',
+      ),
+    );
     assert.ok(result.problems[1]?.message.includes('@acme/unknown, which has no leyyo manifest'));
     testMatch.same(result.files, []);
   });

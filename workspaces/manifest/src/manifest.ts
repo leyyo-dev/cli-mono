@@ -165,6 +165,11 @@ export interface ManifestEntry {
   readonly hooks?: readonly string[];
   /** The public methods a service declares itself (not `_x`, `$x`, accessors), for `sty.3.2`. */
   readonly methods?: readonly string[];
+  /**
+   * A decorator defined by `defineEndpoint`: the methods it is on are handlers, recorded by
+   * `leyyo gen` like routes.
+   */
+  readonly endpoint?: true;
   /** The variable that holds a decorator definition (`injectableDef`), for references to it. */
   readonly defVar?: string;
   /** Decorators one of which the class must carry (`requiresClass`), as written. */

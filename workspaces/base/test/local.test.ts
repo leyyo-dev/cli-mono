@@ -616,6 +616,7 @@ describe('commit and guard', () => {
     const failed = testTool.errorOf(() => resetCommit(npmFake(), root, '2.0.0')) as DeveloperError;
     assert.equal(failed.code, 'leyyo.cli.reset.failed');
     assert.equal(typeof failed.params['hint'], 'string');
+    assert.match(String(failed.params['fix']), /run leyyo reset again/);
     assert.equal(failed.$causes[0]?.name, 'CliCommandError');
     fs.rmSync(path.join(root, '.git/index.lock'));
     assert.equal(read(aFile).version, '4.1.7');
@@ -648,6 +649,7 @@ describe('commit and guard', () => {
     fs.chmodSync(path.join(root, '.git/hooks/pre-commit'), 0o755);
     const refused = testTool.errorOf(() => commit(nodeShell, root, 'refused')) as DeveloperError;
     assert.equal(refused.code, 'leyyo.cli.commit.failed');
+    assert.match(String(refused.params['fix']), /run leyyo commit again/);
     assert.equal(read(aFile).version, '4.1.7');
     assert.equal(
       git(root, 'diff', '--cached', '--name-only'),

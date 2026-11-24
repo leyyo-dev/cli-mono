@@ -12,6 +12,7 @@ import {
   type SourceFile,
   type TypeAliasDeclaration,
   type TypeElementTypes,
+  type TypeNode as TsTypeNode,
 } from 'ts-morph';
 import { HANDLER_KINDS, readManifest, VERBS } from './extract.ts';
 import { packageNamespace } from './package-namespace.ts';
@@ -128,6 +129,12 @@ export interface GenResult {
   readonly isWritten: boolean;
   readonly problems: readonly FillProblem[];
   readonly warnings: readonly FillProblem[];
+  /**
+   * What is open only because of types of other packages (no FQN or no record there): the
+   * package cannot fix it itself, so it never fails `leyyo gen`; those fields and signatures are
+   * left out until the other package records them.
+   */
+  readonly foreign: readonly FillProblem[];
 }
 
 /** Options of `generateTypes`. */
@@ -157,6 +164,7 @@ export function generateTypes(
   const writer = new TypeWriter(own, deps, project, dir);
   const problems: FillProblem[] = [];
   const warnings: FillProblem[] = [];
+  const foreign: FillProblem[] = [];
   const types: Record<string, TypeRecord> = {};
   const handlers: Record<string, HandlerRecord> = {};
   const shapes = shapesOf(dir, project, own, problems);
@@ -164,18 +172,18 @@ export function generateTypes(
   writer.useSettings(fillSettingsOf(dir));
   warnings.push(...formatNameWarnings(dir, project));
   for (const [, shape] of shapes) {
-    const record = shapeRecordOf(dir, shape, writer, problems, warnings);
+    const record = shapeRecordOf(dir, shape, writer, problems, warnings, foreign);
     if (record !== undefined) {
       types[shape.fqn] = record;
     }
   }
   for (const file of project.getSourceFiles()) {
     for (const cls of file.getClasses()) {
-      Object.assign(handlers, handlersOf(dir, file, cls, own, writer, problems));
+      Object.assign(handlers, handlersOf(dir, file, cls, own, deps, writer, problems, foreign));
       if (decoratorOf(file, cls.getDecorators(), 'Infer') === undefined) {
         continue;
       }
-      const record = recordOf(dir, file, cls, own, writer, problems, warnings);
+      const record = recordOf(dir, file, cls, own, writer, problems, warnings, foreign);
       if (record !== undefined) {
         types[record.fqn] = record.record;
       }
@@ -231,6 +239,7 @@ export function generateTypes(
     isWritten: isStale && options.isWrite === true,
     problems,
     warnings,
+    foreign,
   };
 }
 
@@ -243,6 +252,7 @@ function recordOf(
   writer: TypeWriter,
   problems: FillProblem[],
   warnings: FillProblem[],
+  foreign: FillProblem[],
 ): { fqn: string; record: TypeRecord } | undefined {
   const name = cls.getName() ?? '(anonymous)';
   const relative = relativeOf(dir, file);
@@ -269,7 +279,7 @@ function recordOf(
     ) {
       continue;
     }
-    const scope: Scope = { file, params: new Set(params), problems: [], warnings: [] };
+    const scope: Scope = { file, params: new Set(params), problems: [], warnings: [], foreign: [] };
     const memberPlace = { ...place, line: p.getStartLineNumber(), member: p.getName() };
     const typeNode = p.getTypeNode();
     const reading =
@@ -285,7 +295,7 @@ function recordOf(
     }
     const field = fieldOf(reading, p.hasQuestionToken());
     if (field === undefined) {
-      problems.push(...scope.problems.map((message) => ({ ...memberPlace, message })));
+      settle(scope, memberPlace, problems, foreign);
       continue;
     }
     fields[p.getName()] = { ...field, ...docTagsOf(p) };
@@ -304,6 +314,17 @@ function recordOf(
       fields,
     },
   };
+}
+
+/** Moves what a scope found into the problems of the run, the other packages' apart. */
+function settle(
+  scope: Scope,
+  place: Omit<FillProblem, 'message'>,
+  problems: FillProblem[],
+  foreign: FillProblem[],
+): void {
+  problems.push(...scope.problems.map((message) => ({ ...place, message })));
+  foreign.push(...(scope.foreign ?? []).map((message) => ({ ...place, message })));
 }
 
 /** The field of a record from what the type writer read; `undefined` without a type. */
@@ -348,7 +369,9 @@ function shapesOf(
   const prefix = own.fqnPrefix;
   for (const file of project.getSourceFiles()) {
     const interfaces = file.getInterfaces().filter((i) => i.isExported());
-    const aliases = file.getTypeAliases().filter((a) => a.isExported() && isShapeAlias(a));
+    const aliases = file
+      .getTypeAliases()
+      .filter((a) => a.isExported() && (isShapeAlias(a) || isUtilityAlias(a)));
     if ((interfaces.length > 0 || aliases.length > 0) && prefix === undefined) {
       problems.push({
         file: relativeOf(dir, file),
@@ -383,6 +406,35 @@ function shapesOf(
   return shapes;
 }
 
+/** The utility types a shape may be an alias of: their expression is its record. */
+const UTILITY_ALIASES: ReadonlySet<string> = new Set([
+  'Pick',
+  'Omit',
+  'Partial',
+  'Required',
+  'Record',
+  'Readonly',
+]);
+
+/**
+ * Whether a type alias is one of a utility type (`Pick<Order, 'id'>`, `Record<string, Price>`),
+ * written with the global, not with a namesake the file imports.
+ */
+function isUtilityAlias(alias: TypeAliasDeclaration): boolean {
+  const node = alias.getTypeNode();
+  if (node === undefined || !Node.isTypeReference(node) || node.getTypeArguments().length === 0) {
+    return false;
+  }
+  const name = node.getTypeName().getText();
+  const file = alias.getSourceFile();
+  const isImported = file
+    .getImportDeclarations()
+    .some((d) =>
+      d.getNamedImports().some((n) => (n.getAliasNode() ?? n.getNameNode()).getText() === name),
+    );
+  return UTILITY_ALIASES.has(name) && !isImported;
+}
+
 /** The record of a shape: the fields of its members, its parents and its markers. */
 function shapeRecordOf(
   dir: string,
@@ -390,6 +442,7 @@ function shapeRecordOf(
   writer: TypeWriter,
   problems: FillProblem[],
   warnings: FillProblem[],
+  foreign: FillProblem[],
 ): TypeRecord | undefined {
   const fields: Record<string, TypeField> = {};
   const parents: string[] = [];
@@ -408,7 +461,13 @@ function shapeRecordOf(
     class: shape.name,
     member: undefined,
   };
-  const scopeOf = (): Scope => ({ file, params: new Set(params), problems: [], warnings: [] });
+  const scopeOf = (): Scope => ({
+    file,
+    params: new Set(params),
+    problems: [],
+    warnings: [],
+    foreign: [],
+  });
   // An interface: its parents (tags as rules and markers, other types as parents) and members.
   for (const iface of shape.interfaces) {
     for (const heritage of iface.getExtends()) {
@@ -428,7 +487,7 @@ function shapeRecordOf(
           scope,
         );
         if (parent === undefined) {
-          problems.push(...scope.problems.map((message) => ({ ...place, message })));
+          settle(scope, place, problems, foreign);
         } else {
           parents.push(parent);
         }
@@ -444,7 +503,7 @@ function shapeRecordOf(
     const scope = scopeOf();
     const reading = writer.convertField(aliasNode, scope);
     if (reading.type === undefined) {
-      problems.push(...scope.problems.map((message) => ({ ...place, message })));
+      settle(scope, place, problems, foreign);
       return undefined;
     }
     return {
@@ -455,8 +514,23 @@ function shapeRecordOf(
         : { discriminatorKeys: reading.discriminatorKeys }),
     };
   }
+  // `type PreviousRun = Pick<RunRecord, 'runId' | 'status'>`, `type Prices = Record<string, Price>`:
+  // the expression, which the core maps over the record it names.
+  if (shape.alias !== undefined && aliasNode !== undefined && isUtilityAlias(shape.alias)) {
+    const scope = scopeOf();
+    const type = writer.convert(aliasNode, scope);
+    if (type === undefined) {
+      settle(scope, place, problems, foreign);
+      return undefined;
+    }
+    return {
+      ...docTagsOf(shape.alias),
+      ...(params.length === 0 ? {} : { params }),
+      alias: formatType(type),
+    };
+  }
   if (aliasNode !== undefined && Node.isUnionTypeNode(aliasNode)) {
-    return unionRecordOf(aliasNode.getTypeNodes(), writer, scopeOf(), place, problems);
+    return unionRecordOf(aliasNode.getTypeNodes(), writer, scopeOf(), place, problems, foreign);
   }
   const parts =
     aliasNode === undefined
@@ -476,7 +550,7 @@ function shapeRecordOf(
         scope,
       );
       if (parent === undefined) {
-        problems.push(...scope.problems.map((message) => ({ ...place, message })));
+        settle(scope, place, problems, foreign);
       } else {
         parents.push(parent);
       }
@@ -494,7 +568,7 @@ function shapeRecordOf(
     if (!Node.isPropertySignature(member)) {
       continue;
     }
-    const field = shapeFieldOf(member, writer, scopeOf(), place, problems, warnings);
+    const field = shapeFieldOf(member, writer, scopeOf(), place, problems, warnings, foreign);
     if (field !== undefined) {
       // A field declared again wins over an earlier one (a merged declaration, a narrower type).
       fields[member.getName()] = field;
@@ -518,6 +592,7 @@ function shapeFieldOf(
   place: Omit<FillProblem, 'message'>,
   problems: FillProblem[],
   warnings: FillProblem[],
+  foreign: FillProblem[],
 ): TypeField | undefined {
   const memberPlace = { ...place, line: member.getStartLineNumber(), member: member.getName() };
   const typeNode = member.getTypeNode();
@@ -536,7 +611,7 @@ function shapeFieldOf(
   warnings.push(...(scope.warnings ?? []).map((message) => ({ ...memberPlace, message })));
   const field = fieldOf(reading, member.hasQuestionToken());
   if (field === undefined) {
-    problems.push(...scope.problems.map((message) => ({ ...memberPlace, message })));
+    settle(scope, memberPlace, problems, foreign);
     return undefined;
   }
   return { ...field, ...docTagsOf(member) };
@@ -568,67 +643,209 @@ function unionRecordOf(
   scope: Scope,
   place: Omit<FillProblem, 'message'>,
   problems: FillProblem[],
+  foreign: FillProblem[],
 ): TypeRecord | undefined {
   const items = parts.map((part) => writer.convert(part, scope));
   if (!items.every((i): i is TypeNode => i !== undefined)) {
-    problems.push(...scope.problems.map((message) => ({ ...place, message })));
+    settle(scope, place, problems, foreign);
     return undefined;
   }
   return { alias: formatType(unionType(...items)) };
 }
 
 /**
- * The signatures of the handlers of a class (routes and transport handlers), by
- * `{class FQN}.{method}`: the type of the first parameter as the input, the return type
- * (`Promise<T>` as `T`) as the output.
+ * The decorators that make a method a handler, besides the routes and the transport handlers of
+ * `VERBS` and `HANDLER_KINDS`: the decorators of the package and of its dependencies defined by
+ * `defineEndpoint`, by their exported name and by the variable of their definition.
+ */
+function endpointNamesOf(own: Manifest, deps: readonly Manifest[]): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const e of [own, ...deps].flatMap((m) => m.entries)) {
+    if (e.endpoint === true) {
+      names.add(e.name);
+      if (e.defVar !== undefined) {
+        names.add(e.defVar);
+      }
+    }
+  }
+  return names;
+}
+
+/** What the decorators of a handler say of its input and its output. */
+interface HandlerDecorators {
+  /** Whether it is a handler: a route, a transport handler or an endpoint of `defineEndpoint`. */
+  readonly isHandler: boolean;
+  /** The decorators written on the method itself. */
+  readonly own: ReadonlySet<string>;
+  /** The decorators of the method it overrides, up its parents, when it overrides one. */
+  readonly inherited: ReadonlySet<string>;
+}
+
+/**
+ * The decorators of a method and, when it overrides one, of the method of its parents: an
+ * undecorated override (`override run(ctx)` of a job) is a handler when what it overrides is one
+ * and takes its `@Input` / `@Output`. A parent of the package is read from its source, one of a
+ * dependency from the decorators its manifest records.
+ */
+function handlerDecoratorsOf(
+  cls: ClassDeclaration,
+  method: MethodDeclaration,
+  deps: readonly Manifest[],
+  endpoints: ReadonlySet<string>,
+): HandlerDecorators {
+  const nameOf = (d: { getExpression(): Node; getCallExpression(): Node | undefined }): string => {
+    const call = d.getCallExpression();
+    const expression =
+      call !== undefined && Node.isCallExpression(call) ? call.getExpression() : d.getExpression();
+    return expression.getText().split('.')[0] ?? '';
+  };
+  const own = new Set(method.getDecorators().map((d) => nameOf(d)));
+  const inherited = new Set<string>();
+  if (method.hasOverrideKeyword()) {
+    const name = method.getName();
+    let parent = cls.getBaseClass();
+    let parentName = cls.getExtends()?.getExpression().getText();
+    for (let depth = 0; depth < 8 && parentName !== undefined; depth++) {
+      if (parent !== undefined) {
+        for (const d of parent.getMethod(name)?.getDecorators() ?? []) {
+          inherited.add(nameOf(d));
+        }
+        parentName = parent.getExtends()?.getExpression().getText();
+        parent = parent.getBaseClass();
+        continue;
+      }
+      const usages = deps.flatMap((m) => m.usages ?? []).filter((u) => u.class === parentName);
+      for (const u of usages) {
+        if (u.member === name && u.target === 'method') {
+          inherited.add(u.decorator);
+        }
+      }
+      parentName = usages[0]?.parent;
+    }
+  }
+  const isHandler = [...own, ...inherited].some(
+    (d) => VERBS[d] !== undefined || HANDLER_KINDS[d] !== undefined || endpoints.has(d),
+  );
+  return { isHandler, own, inherited };
+}
+
+/** How the input or the output of a handler is recorded. */
+type Recording = 'strict' | 'quiet' | 'none';
+
+/**
+ * How the input (`Input`, `NoInput`, `RawInput`) or the output (`Output`, `RawOutput`) of a
+ * handler is recorded: never when it is raw (a record would make it raw and typed) or its parent
+ * declares it; quietly (recorded when it converts, no problem when it does not) when the method
+ * declares it itself or is an override, whose contract's record serves it; else strictly.
+ */
+function recordingOf(
+  decorators: HandlerDecorators,
+  isOverride: boolean,
+  raw: string,
+  declared: readonly string[],
+): Recording {
+  const all = [...decorators.own, ...decorators.inherited];
+  if (all.includes(raw) || declared.some((d) => decorators.inherited.has(d))) {
+    return 'none';
+  }
+  return isOverride || declared.some((d) => decorators.own.has(d)) ? 'quiet' : 'strict';
+}
+
+/**
+ * The type a handler returns, as the core reads it: `Promise<T>` as `T`, and the item `T` of a
+ * stream (`AsyncIterable<T>`, `AsyncIterableIterator<T>`, `AsyncGenerator<T>`), whose items go
+ * through the pipeline one by one.
+ */
+function outputNodeOf(method: MethodDeclaration): TsTypeNode | undefined {
+  let node = method.getReturnTypeNode();
+  for (let depth = 0; depth < 4 && node !== undefined && Node.isTypeReference(node); depth++) {
+    const name = node.getTypeName().getText();
+    const [first] = node.getTypeArguments();
+    if (first === undefined || !STREAMS.has(name)) {
+      break;
+    }
+    node = first;
+  }
+  return node;
+}
+
+/** The wrappers of a return whose first type argument is what a handler gives. */
+const STREAMS: ReadonlySet<string> = new Set([
+  'Promise',
+  'AsyncIterable',
+  'AsyncIterableIterator',
+  'AsyncGenerator',
+]);
+
+/**
+ * The signatures of the handlers of a class (routes, transport handlers, endpoints of
+ * `defineEndpoint` and the overrides of any of them), by `{class FQN}.{method}`: the type of the
+ * first parameter as the input, the return type (`Promise<T>` and a stream of `T` as `T`) as the
+ * output.
  */
 function handlersOf(
   dir: string,
   file: SourceFile,
   cls: ClassDeclaration,
   own: Manifest,
+  deps: readonly Manifest[],
   writer: TypeWriter,
   problems: FillProblem[],
+  foreign: FillProblem[],
 ): Record<string, HandlerRecord> {
   const name = cls.getName();
   const relative = relativeOf(dir, file);
   const fqn = own.entries.find((e) => e.name === name && e.file === relative)?.fqn;
   const out: Record<string, HandlerRecord> = {};
+  const endpoints = endpointNamesOf(own, deps);
+  const handlers = cls
+    .getMethods()
+    .map((method) => ({ method, decorators: handlerDecoratorsOf(cls, method, deps, endpoints) }))
+    .filter((h) => h.decorators.isHandler);
   if (fqn === undefined) {
     // Records are keyed by the class FQN (cli-29): without one, the signatures of its own handlers
     // cannot be recorded, and the core refuses an untyped input or output at the start. An
     // override takes the record of its contract, and @Input / @Output need none.
-    const unrecorded = cls.getMethods().filter((m) => isHandler(m) && needsRecord(m));
+    const unrecorded = handlers.filter((h) => needsRecord(h.method, h.decorators));
     if (unrecorded.length > 0) {
       problems.push({
         file: relative,
         line: cls.getStartLineNumber(),
         class: name ?? '(anonymous)',
         member: undefined,
-        message: `has handlers (${unrecorded.map((m) => m.getName()).join(', ')}) but no FQN, so their signatures cannot be recorded and the core refuses them at the start; give the class @Fqn(FQN.of('${name ?? 'Name'}'))`,
+        message: `has handlers (${unrecorded.map((h) => h.method.getName()).join(', ')}) but no FQN, so their signatures cannot be recorded and the core refuses them at the start; give the class @Fqn(FQN.of('${name ?? 'Name'}'))`,
       });
     }
     return out;
   }
   const params = new Set(cls.getTypeParameters().map((t) => t.getName()));
-  for (const method of cls.getMethods()) {
-    if (!isHandler(method)) {
-      continue;
-    }
-    const scope: Scope = { file, params, problems: [], warnings: [] };
+  for (const { method, decorators } of handlers) {
+    const isOverride = method.hasOverrideKeyword();
+    const place = {
+      file: relative,
+      line: method.getStartLineNumber(),
+      class: name ?? '(anonymous)',
+      member: method.getName(),
+    };
+    const convert = (node: TsTypeNode | undefined, recording: Recording): TypeNode | undefined => {
+      if (node === undefined || recording === 'none') {
+        return undefined;
+      }
+      const scope: Scope = { file, params, problems: [], warnings: [], foreign: [] };
+      const type = writer.convert(node, scope);
+      if (recording === 'strict') {
+        settle(scope, place, problems, foreign);
+      }
+      return type;
+    };
     const [first] = method.getParameters();
-    const inputNode = first?.getTypeNode();
-    const outputNode = method.getReturnTypeNode();
-    const input = inputNode === undefined ? undefined : writer.convert(inputNode, scope);
-    const output = outputNode === undefined ? undefined : writer.convert(outputNode, scope);
-    problems.push(
-      ...scope.problems.map((message) => ({
-        file: relative,
-        line: method.getStartLineNumber(),
-        class: name ?? '(anonymous)',
-        member: method.getName(),
-        message,
-      })),
+    const input = convert(
+      first?.getTypeNode(),
+      recordingOf(decorators, isOverride, 'RawInput', ['Input', 'NoInput']),
+    );
+    const output = convert(
+      outputNodeOf(method),
+      recordingOf(decorators, isOverride, 'RawOutput', ['Output']),
     );
     if (input !== undefined || output !== undefined) {
       out[`${fqn}.${method.getName()}`] = {
@@ -642,25 +859,20 @@ function handlersOf(
 
 /**
  * Whether a handler needs its signature recorded: it is not an override (whose contract's record
- * serves it) and it has a typed parameter without `@Input` or a typed return without `@Output`.
+ * serves it) and it has a typed parameter without `@Input` (`@NoInput`, `@RawInput`) or a typed
+ * return without `@Output` (`@RawOutput`).
  */
-function needsRecord(method: MethodDeclaration): boolean {
+function needsRecord(method: MethodDeclaration, decorators: HandlerDecorators): boolean {
   if (method.hasOverrideKeyword()) {
     return false;
   }
-  const has = (decorator: string): boolean =>
-    method.getDecorators().some((d) => d.getName() === decorator);
+  const has = (decorator: string): boolean => decorators.own.has(decorator);
   const [first] = method.getParameters();
-  const isInputOpen = first?.getTypeNode() !== undefined && !has('Input') && !has('NoInput');
-  const isOutputOpen = method.getReturnTypeNode() !== undefined && !has('Output');
+  const isInputOpen =
+    first?.getTypeNode() !== undefined && !has('Input') && !has('NoInput') && !has('RawInput');
+  const isOutputOpen =
+    method.getReturnTypeNode() !== undefined && !has('Output') && !has('RawOutput');
   return isInputOpen || isOutputOpen;
-}
-
-/** Whether a method is a route (`@Get`, `@Post`, ...) or a handler of a transport. */
-function isHandler(method: MethodDeclaration): boolean {
-  return method
-    .getDecorators()
-    .some((d) => VERBS[d.getName()] !== undefined || HANDLER_KINDS[d.getName()] !== undefined);
 }
 
 /** The `@deprecated`, `@example` and `@since` of the JSDoc of a declaration. */

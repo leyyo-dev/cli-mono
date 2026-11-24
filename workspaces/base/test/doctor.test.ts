@@ -456,4 +456,77 @@ describe('doctor', () => {
       ),
     );
   });
+
+  /** An application of `leyyo new` (no --mono), in a user's scope. */
+  function app(): string {
+    const parent = testKit.tempFolder({}).path;
+    return newProject(parent, 'shop', {
+      shell: quiet,
+      scope: '@acme',
+      github: 'acme-labs',
+      isGitInit: false,
+      isBanner: false,
+    }).dir;
+  }
+
+  test("[cli-t455] an application of leyyo new is checked by an application's rules; --fix keeps its scripts", () => {
+    const root = app();
+    const file = path.join(root, 'package.json');
+    const before = fs.readFileSync(file, 'utf8');
+    // No keywords, license, banner or commit guard: the rules of leyyo's own repositories.
+    testMatch.same(
+      doctor(root).problems.map((p) => `${p.rule} ${p.file} ${String(p.isWarning)}`),
+      ['leyyo.cli.gen src/assets/leyyo/types.json true'],
+    );
+    const fixed = doctor(root, { isFix: true });
+    testMatch.same(
+      fixed.fixed.map((p) => p.rule),
+      ['leyyo.cli.gen'],
+    );
+    assert.ok(fs.existsSync(path.join(root, 'src/assets/leyyo/types.json')));
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    testMatch.same(doctor(root), { problems: [], fixed: [] });
+  });
+
+  test('[cli-t456] an application with a broken .gitignore, an ignored lock and a type gen cannot write', () => {
+    const root = app();
+    fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\npackage-lock.json\n');
+    fs.rmSync(path.join(root, '.nvmrc'));
+    write(
+      path.join(root, 'src/orders.controller.ts'),
+      `import { Controller, Fqn, Post } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+interface CreateOrder {
+  total: number;
+}
+@Controller({ path: '/orders' })
+@Fqn(FQN.of('OrdersController'))
+export class OrdersController {
+  @Post('/')
+  create(input: CreateOrder): string {
+    return String(input.total);
+  }
+}
+`,
+    );
+    const { problems } = doctor(root);
+    testMatch.same(
+      problems.filter((p) => p.isWarning !== true).map((p) => `${p.rule} ${p.file}`),
+      [
+        'leyyo.cli.app .gitignore',
+        'g:git.3.4 .gitignore',
+        'g:tol.2.2 .nvmrc',
+        'leyyo.cli.gen src/orders.controller.ts:9',
+      ],
+    );
+    assert.match(
+      problems.find((p) => p.rule === 'leyyo.cli.gen' && p.isWarning !== true)?.message ?? '',
+      /export interface CreateOrder/,
+    );
+    doctor(root, { isFix: true });
+    assert.equal(
+      fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
+      'node_modules/\ndist/\n.env\n',
+    );
+  });
 });

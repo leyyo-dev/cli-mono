@@ -104,12 +104,7 @@ function valueFor(target: string, value: string): string {
  * Checks an option that goes into code (TypeScript, JSON keys) as it is.
  * @throws {DeveloperError} `leyyo.cli.new.invalid-option`.
  */
-function checkOption(
-  option: string,
-  value: string | undefined,
-  pattern: RegExp,
-  fix: string,
-): void {
+function checkOption(option: 'scope' | 'github', value: string | undefined, pattern: RegExp): void {
   if (value !== undefined && !pattern.test(value)) {
     throw new DeveloperError(
       'leyyo.cli.new.invalid-option',
@@ -118,7 +113,10 @@ function checkOption(
         option,
         value,
         hint: `--${option} is written into the package names and the code of the new project as it is; only the characters of its rule are safe there.`,
-        fix,
+        fix:
+          option === 'scope'
+            ? 'Give an npm scope: @ and lowercase letters, digits, dashes, dots or underscores, e.g. --scope=@acme.'
+            : 'Give a GitHub organization: letters, digits and single dashes, at most 39 characters, e.g. --github=acme-labs.',
       },
     );
   }
@@ -198,18 +196,8 @@ export function newProject(
       },
     );
   }
-  checkOption(
-    'scope',
-    options.scope,
-    SCOPE,
-    'Give an npm scope: @ and lowercase letters, digits, dashes, dots or underscores, e.g. --scope=@acme.',
-  );
-  checkOption(
-    'github',
-    options.github,
-    GITHUB,
-    'Give a GitHub organization: letters, digits and single dashes, at most 39 characters, e.g. --github=acme-labs.',
-  );
+  checkOption('scope', options.scope, SCOPE);
+  checkOption('github', options.github, GITHUB);
   if (options.fqn !== undefined) {
     try {
       defineNamespace(options.fqn);

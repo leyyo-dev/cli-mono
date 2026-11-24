@@ -174,23 +174,40 @@ function inStep(
       throw e;
     }
     const cause = e instanceof Error ? e.message : String(e);
-    const message = `leyyo ${command} failed; nothing was committed: ${cause}`;
-    const params = {
-      root,
-      cause,
-      isRestored,
-      hint: isRestored
-        ? `leyyo ${command} writes the versions, stages them and commits them as one step; a step failed, so the files it wrote and the index were put back as they were.`
-        : `leyyo ${command} failed, and the files it wrote were written back, but the index could not be put back (see the log).`,
-      fix: isRestored
-        ? 'Read the cause: a held .git/index.lock (another git, an IDE; remove the lock once nothing runs), a pre-commit hook that refused (its output is above), a file that cannot be written. Fix it and run the command again.'
-        : `Put the index back by hand (git reset -q -- ${[...before.keys()].join(' ')}), fix the cause and run the command again.`,
-    };
-    // One literal key per command (y:err.2.4).
+    const files = [...before.keys()].join(' ');
+    // One literal key, message, hint and fix per command (y:err.2.4), so each has its page.
     const failed =
       command === 'commit'
-        ? new DeveloperError('leyyo.cli.commit.failed', message, params)
-        : new DeveloperError('leyyo.cli.reset.failed', message, params);
+        ? new DeveloperError(
+            'leyyo.cli.commit.failed',
+            `leyyo commit failed; nothing was committed: ${cause}`,
+            {
+              root,
+              cause,
+              isRestored,
+              hint: isRestored
+                ? 'leyyo commit raises the versions, stages them and commits as one step; a step failed, so the files it wrote and the index were put back as they were.'
+                : 'leyyo commit failed; the files it wrote were written back, but the index could not be put back (see the log).',
+              fix: isRestored
+                ? 'Read the cause: a held .git/index.lock (another git, an IDE; remove the lock once nothing runs), a pre-commit hook that refused (its output is above), a file that cannot be written. Fix it and run leyyo commit again.'
+                : `Put the index back by hand (git reset -q -- ${files}), fix the cause and run leyyo commit again.`,
+            },
+          )
+        : new DeveloperError(
+            'leyyo.cli.reset.failed',
+            `leyyo reset failed; nothing was committed: ${cause}`,
+            {
+              root,
+              cause,
+              isRestored,
+              hint: isRestored
+                ? 'leyyo reset writes the versions and ranges, stages them and commits as one step; a step failed, so the files it wrote and the index were put back as they were.'
+                : 'leyyo reset failed; the files it wrote were written back, but the index could not be put back (see the log).',
+              fix: isRestored
+                ? 'Read the cause: a held .git/index.lock (another git, an IDE; remove the lock once nothing runs), a pre-commit hook that refused (its output is above), a file that cannot be written. Fix it and run leyyo reset again.'
+                : `Put the index back by hand (git reset -q -- ${files}), fix the cause and run leyyo reset again.`,
+            },
+          );
     if (e instanceof Error) {
       failed.$causes.push(e);
     }

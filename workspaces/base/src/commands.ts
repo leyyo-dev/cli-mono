@@ -622,6 +622,14 @@ const ONE: Readonly<Record<string, Command>> = {
             member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
           });
         }
+        // Types of other packages: left out until those packages record them; never a failure.
+        for (const p of result.foreign) {
+          log.warn(`${p.message} (another package's type; left out)`, {
+            workspace,
+            file: `${p.file}:${String(p.line)}`,
+            member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
+          });
+        }
         if (result.isWritten) {
           log.info('written', { workspace, file: path.relative(ctx.pwd, result.path) });
         } else if (result.isStale) {
@@ -739,7 +747,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   doctor: {
     description:
-      'Checks the project against the mechanical rules (keywords, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; --fix fixes what it can',
+      'Checks the project against the mechanical rules (keywords, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; an application of leyyo new gets the rules that fit it (.gitignore, .nvmrc, its sources, types.json of leyyo gen) and keeps its own scripts; --fix fixes what it can',
     run: async (ctx, parsed) => {
       const isFix = parsed.flags['fix'] === 'true';
       const checked = doctor(ctx.root, { isFix });

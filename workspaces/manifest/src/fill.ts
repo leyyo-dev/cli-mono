@@ -21,11 +21,13 @@ import {
   type ClassExpression,
   type Decorator,
   type ExpressionWithTypeArguments,
+  type IndexedAccessTypeNode,
   ModuleKind,
   ModuleResolutionKind,
   Node,
   Project,
   type PropertyDeclaration,
+  type PropertySignature,
   type SourceFile,
   SyntaxKind,
   type TypeAliasDeclaration,
@@ -141,6 +143,12 @@ export interface Scope {
   formats?: string[];
   /** Set when a type is ignored by the project's `leyyo.fill` settings: the field is left. */
   isIgnored?: boolean;
+  /**
+   * Where the problems with types of other packages go (a type that has no FQN or no record
+   * there), when the caller keeps them apart: the package cannot fix them itself (`leyyo gen`
+   * notes them and still passes). Without it they are problems like any other.
+   */
+  foreign?: string[];
 }
 
 /** The `leyyo.fill` settings of a project's package.json. */
@@ -303,7 +311,85 @@ export class TypeWriter {
     if (Node.isTypeReference(node)) {
       return this._enumMember(node) ?? this._reference(node, scope);
     }
+    if (Node.isIndexedAccessTypeNode(node)) {
+      return this._indexed(node, scope);
+    }
     this._fail(node, scope, 'this kind of type');
+    return undefined;
+  }
+
+  /**
+   * An indexed access (`Order['status']`, `Order['lines'][number]`): the type of that property of
+   * an interface, a class or an object type alias of the package, converted in its own file.
+   */
+  private _indexed(node: IndexedAccessTypeNode, scope: Scope): TypeNode | undefined {
+    const object = node.getObjectTypeNode();
+    const index = node.getIndexTypeNode();
+    if (index.getKind() === SyntaxKind.NumberKeyword) {
+      const whole = this.convert(object, scope);
+      if (whole?.kind === 'array') {
+        return whole.item;
+      }
+      if (whole !== undefined) {
+        this._fail(node, scope, 'an index of a type that is no array');
+      }
+      return undefined;
+    }
+    const literal = Node.isLiteralTypeNode(index) ? index.getLiteral() : undefined;
+    const key =
+      literal !== undefined && Node.isStringLiteral(literal)
+        ? literal.getLiteralValue()
+        : undefined;
+    const member =
+      key !== undefined && Node.isTypeReference(object) && Node.isIdentifier(object.getTypeName())
+        ? this._memberOf(object.getTypeName().getText(), key, scope)
+        : undefined;
+    const typeNode = member?.getTypeNode();
+    if (member === undefined || typeNode === undefined) {
+      this._fail(
+        node,
+        scope,
+        'an indexed access of a type that is not a shape or a class of the package',
+      );
+      return undefined;
+    }
+    const inner: Scope = { ...scope, file: member.getSourceFile(), params: new Set() };
+    const type = this.convert(typeNode, inner);
+    if (inner.isIgnored === true) {
+      scope.isIgnored = true;
+    }
+    return type === undefined || !member.hasQuestionToken() ? type : withUndefined(type);
+  }
+
+  /** The property `key` of an interface, a class or an object type alias of the package. */
+  private _memberOf(
+    name: string,
+    key: string,
+    scope: Scope,
+  ): PropertySignature | PropertyDeclaration | undefined {
+    const imported = this._importsOf(scope.file).get(name);
+    const file =
+      imported === undefined
+        ? scope.file
+        : imported.from.startsWith('.')
+          ? imported.target
+          : undefined;
+    const original = imported?.name ?? name;
+    if (file === undefined) {
+      return undefined;
+    }
+    const iface = file.getInterface(original);
+    if (iface !== undefined) {
+      return iface.getProperty(key);
+    }
+    const cls = file.getClass(original);
+    if (cls !== undefined) {
+      return cls.getProperty(key);
+    }
+    const aliased = file.getTypeAlias(original)?.getTypeNode();
+    if (aliased !== undefined && Node.isTypeLiteral(aliased)) {
+      return aliased.getProperty(key);
+    }
     return undefined;
   }
 
@@ -870,7 +956,9 @@ export class TypeWriter {
       }
     }
     if (manifest === undefined) {
-      scope.problems.push(`${name} comes from ${String(from)}, which has no leyyo manifest`);
+      (scope.foreign ?? scope.problems).push(
+        `${name} comes from ${String(from)}, which has no leyyo manifest`,
+      );
       return undefined;
     }
     let entries = manifest.entries.filter((e) => e.name === original && e.fqn !== undefined);
@@ -900,11 +988,17 @@ export class TypeWriter {
     if (fqns.length === 0 && shape !== undefined) {
       return shape;
     }
-    scope.problems.push(
-      fqns.length === 0
-        ? `${original} has no FQN in ${manifest.package.name}; give it one (@Fqn(FQN), defineLiteral(..., FQN.of('${original}')))`
-        : `${original} has several FQNs in ${manifest.package.name}: ${fqns.join(', ')}`,
-    );
+    const unexported =
+      manifest === this._own && fqns.length === 0 && imported === undefined
+        ? unexportedShapeOf(scope.file, name)
+        : undefined;
+    const message =
+      unexported !== undefined
+        ? `${original} is ${unexported === 'interface' ? 'an interface' : 'a type alias'} that is not exported, so it has no FQN; export it (export ${unexported} ${original}) and it is recorded under the package's prefix`
+        : fqns.length === 0
+          ? `${original} has no FQN in ${manifest.package.name}; give it one (@Fqn(FQN), defineLiteral(..., FQN.of('${original}')))`
+          : `${original} has several FQNs in ${manifest.package.name}: ${fqns.join(', ')}`;
+    (manifest === this._own ? scope.problems : (scope.foreign ?? scope.problems)).push(message);
     return undefined;
   }
 
@@ -1841,6 +1935,18 @@ function fillShapes(
       }
     }
   }
+}
+
+/**
+ * `interface` or `type` when `name` is an interface or an object type alias of `file` that is not
+ * exported (exported, it is a shape with an FQN); `undefined` otherwise.
+ */
+function unexportedShapeOf(file: SourceFile, name: string): 'interface' | 'type' | undefined {
+  if (file.getInterface(name)?.isExported() === false) {
+    return 'interface';
+  }
+  const alias = file.getTypeAlias(name);
+  return alias?.isExported() === false && isShapeAlias(alias) ? 'type' : undefined;
 }
 
 /** Whether a type alias is a shape: an object type, an intersection or a union of them. */

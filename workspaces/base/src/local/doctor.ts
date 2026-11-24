@@ -6,9 +6,11 @@ import {
   decoratorProblems,
   dependencyManifests,
   fillTypes,
+  generateTypes,
   type Manifest,
   manifestProblems,
   readManifest,
+  TYPES_FILE,
 } from '@leyyo/cli-manifest';
 import { checkConvert } from '../convert/convert-check.ts';
 import { writeBanner } from './files.ts';
@@ -560,10 +562,106 @@ function checkBuildTool(root: string, json: Json, workspaces: readonly string[])
   ];
 }
 
+/** What `.gitignore` of an application keeps out: what the template of `leyyo new` writes. */
+const APP_GITIGNORE = ['node_modules/', 'dist/', '.env'];
+
+/**
+ * Whether the project is a user's application (`leyyo new` without `--mono`): a single package
+ * outside the `@leyyo` scope with no type keyword of a library, a monorepo or a site. The rules of
+ * leyyo's own repositories (keywords, package.json fields, the scripts of the monorepo template,
+ * banners, the commit guard, `commands/`) do not apply to it; its own scripts are its own.
+ */
+function isApplication(json: Json | undefined, isMonorepo: boolean): boolean {
+  if (json === undefined || isMonorepo) {
+    return false;
+  }
+  const name = textOf(json['name']) ?? '';
+  const keywords = (json['keywords'] ?? []) as string[];
+  const isLibraryType = keywords.some(
+    (k) => TYPES.includes(k) && k !== 'x-bare-app' && k !== 'x-nest-app',
+  );
+  return !name.startsWith('@leyyo/') && name !== 'create-leyyo' && !isLibraryType;
+}
+
+/**
+ * The checks of a user's application: `.gitignore` (dependencies, the build and `.env` stay out,
+ * the lock is committed), `.nvmrc`, its sources as any package's (the manifest, the decorators,
+ * `leyyo fill`, `src/assets`) and its `types.json` (`leyyo gen`).
+ */
+function checkApplication(root: string, json: Json): Finding[] {
+  const found: Finding[] = [];
+  const gitignore = path.join(root, '.gitignore');
+  const lines = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8').split('\n') : [];
+  const missing = APP_GITIGNORE.filter((entry) => !lines.some((l) => l.trim() === entry));
+  if (missing.length > 0) {
+    found.push({
+      rule: 'leyyo.cli.app',
+      file: '.gitignore',
+      message: `missing entries: ${missing.join(', ')} (the dependencies, the build and the secrets of .env stay out of git)`,
+      isFixable: true,
+      fix: () => {
+        const text = fs.existsSync(gitignore)
+          ? fs.readFileSync(gitignore, 'utf8').replace(/\n*$/, '\n')
+          : '';
+        fs.writeFileSync(gitignore, `${text}${missing.join('\n')}\n`);
+      },
+    });
+  }
+  found.push(
+    ...checkRoot(root, json, false).filter((f) => ['g:git.3.4', 'g:tol.2.2'].includes(f.rule)),
+  );
+  found.push(...checkSources(root, '', json, undefined));
+  found.push(...typesFindings(root));
+  return found;
+}
+
+/**
+ * What `leyyo gen` says of an application: a `types.json` that is missing or out of date is a
+ * warning (`npm run dev`, `build` and `test` write it; `--fix` writes it now), a type it cannot
+ * record a problem (the core refuses such a handler at the start), a type of another package it
+ * waits for a warning.
+ */
+function typesFindings(dir: string): Finding[] {
+  const deps = dependencyManifests(dir);
+  const result = generateTypes(dir, deps);
+  const where = (p: { readonly class: string; readonly member: string | undefined }): string =>
+    p.member === undefined ? p.class : `${p.class}.${p.member}`;
+  return [
+    ...(result.isStale
+      ? [
+          {
+            rule: 'leyyo.cli.gen',
+            file: TYPES_FILE,
+            message: 'types.json is missing or out of date; leyyo gen writes it',
+            isFixable: true,
+            isWarning: true as const,
+            fix: () => {
+              generateTypes(dir, deps, { isWrite: true });
+            },
+          },
+        ]
+      : []),
+    ...result.problems.map((p) => ({
+      rule: 'leyyo.cli.gen',
+      file: `${p.file}:${String(p.line)}`,
+      message: `${where(p)}: ${p.message}`,
+      isFixable: false,
+    })),
+    ...result.foreign.map((p) => ({
+      rule: 'leyyo.cli.gen',
+      file: `${p.file}:${String(p.line)}`,
+      message: `${where(p)}: ${p.message} (another package's type; left out)`,
+      isFixable: false,
+      isWarning: true as const,
+    })),
+  ];
+}
+
 /**
  * Checks a leyyo project against the mechanical rules (keywords, package.json fields, scripts,
- * `.gitignore`, the commit hook, `.nvmrc`, banners, `src/assets`, the package guard); with
- * `isFix`, fixes what it can and answers the rest.
+ * `.gitignore`, the commit hook, `.nvmrc`, banners, `src/assets`, the package guard); a user's
+ * application against the rules that fit it (`checkApplication`). With `isFix`, fixes what it
+ * can and answers the rest.
  */
 export function doctor(root: string, options: { readonly isFix?: boolean } = {}): DoctorResult {
   const json = jsonFile.read(path.join(root, 'package.json'));
@@ -574,11 +672,14 @@ export function doctor(root: string, options: { readonly isFix?: boolean } = {})
   // An x-site builds with Astro, not with tsc and leyyo-build (key.1.1).
   const isSite = ((json?.['keywords'] ?? []) as string[]).includes(SITE);
   const rootScripts = isSite ? SITE_SCRIPTS : isMonorepo ? canonical.root : canonical.workspace;
-  const findings = [
-    ...checkRoot(root, json, isSite),
-    ...checkPackage(root, '', isMonorepo, github, rootScripts),
-    ...workspaces.flatMap((w) => checkPackage(root, w, true, github, canonical.workspace)),
-  ];
+  const findings =
+    json !== undefined && isApplication(json, isMonorepo)
+      ? checkApplication(root, json)
+      : [
+          ...checkRoot(root, json, isSite),
+          ...checkPackage(root, '', isMonorepo, github, rootScripts),
+          ...workspaces.flatMap((w) => checkPackage(root, w, true, github, canonical.workspace)),
+        ];
   if (json !== undefined && !isSite) {
     findings.push(...checkBuildTool(root, json, workspaces));
   }
