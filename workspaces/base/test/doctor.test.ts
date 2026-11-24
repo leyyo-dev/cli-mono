@@ -32,7 +32,7 @@ function healthy(): string {
     // A repository of leyyo itself: its scope and organization.
     isMono: true,
     scope: '@leyyo',
-    github: 'leyyonet',
+    github: 'leyyo-dev',
     isGitInit: false,
     core: '^4.1.44',
   }).dir;

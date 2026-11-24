@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-ts",
-  "version": "2.0.32",
+  "version": "2.0.33",
   "description": "TypeScript language service plugin: Leyyo completions, diagnostics and quick fixes in VS Code and IntelliJ (FQNs of defineNamespace, the editor features the area packages bring through \"leyyo\": { \"editor\" }), on the engine of @leyyo/cli",
   "keywords": [
     "leyyo",
@@ -10,13 +10,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/cli-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/cli-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/cli-mono/issues"
+    "url": "https://github.com/leyyo-dev/cli-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/cli-mono.git",
+    "url": "git+https://github.com/leyyo-dev/cli-mono.git",
     "directory": "workspaces/ts"
   },
   "license": "ISC",

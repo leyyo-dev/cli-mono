@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-manifest",
-  "version": "2.0.36",
+  "version": "2.0.37",
   "description": "The static manifest reader of a Leyyo package (ts-morph): its classes, definitions, errors, literals, config and routes, the listings, the build-time checks and the types of empty @Field()s",
   "keywords": [
     "leyyo",
@@ -10,13 +10,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/cli-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/cli-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/cli-mono/issues"
+    "url": "https://github.com/leyyo-dev/cli-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/cli-mono.git",
+    "url": "git+https://github.com/leyyo-dev/cli-mono.git",
     "directory": "workspaces/manifest"
   },
   "license": "ISC",

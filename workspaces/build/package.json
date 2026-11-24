@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/build",
-  "version": "2.0.32",
+  "version": "2.0.33",
   "description": "The leyyo-build bin of a Leyyo package: writes its static manifest (dist/leyyo.manifest.json) at the end of its build, and its GraphQL SDL (dist/schema.graphql) when it asks for it",
   "keywords": [
     "leyyo",
@@ -8,13 +8,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/cli-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/cli-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/cli-mono/issues"
+    "url": "https://github.com/leyyo-dev/cli-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/cli-mono.git",
+    "url": "git+https://github.com/leyyo-dev/cli-mono.git",
     "directory": "workspaces/build"
   },
   "license": "ISC",
@@ -53,7 +53,7 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/cli-manifest": "^2.0.0",
+    "@leyyo/cli-manifest": "^2.0.36",
     "@leyyo/core": "^2.0.77",
     "@leyyo/graphql": "^2.0.0"
   },

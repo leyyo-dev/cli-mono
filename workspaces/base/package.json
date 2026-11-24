@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli",
-  "version": "2.0.54",
+  "version": "2.0.55",
   "description": "The engine of the leyyo command line: the cluster of monorepos, their graph, status and cascade publish",
   "keywords": [
     "leyyo",
@@ -11,13 +11,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/cli-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/cli-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/cli-mono/issues"
+    "url": "https://github.com/leyyo-dev/cli-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/cli-mono.git",
+    "url": "git+https://github.com/leyyo-dev/cli-mono.git",
     "directory": "workspaces/base"
   },
   "license": "ISC",
@@ -55,7 +55,7 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/cli-manifest": "^2.0.0",
+    "@leyyo/cli-manifest": "^2.0.36",
     "@leyyo/common-http": "^2.0.0",
     "@leyyo/core": "^2.0.77",
     "@leyyo/http": "^2.0.0",

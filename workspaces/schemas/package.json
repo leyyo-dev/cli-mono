@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-schemas",
-  "version": "2.0.28",
+  "version": "2.0.29",
   "description": "JSON schemas (draft 2020-12) of the Leyyo files (texts, settings, cluster.yaml) for completion in VS Code and IntelliJ; leyyo editor maps them",
   "keywords": [
     "leyyo",
@@ -8,13 +8,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/cli-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/cli-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/cli-mono/issues"
+    "url": "https://github.com/leyyo-dev/cli-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/cli-mono.git",
+    "url": "git+https://github.com/leyyo-dev/cli-mono.git",
     "directory": "workspaces/schemas"
   },
   "license": "ISC",
