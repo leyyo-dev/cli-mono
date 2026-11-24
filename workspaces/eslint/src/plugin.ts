@@ -14,8 +14,11 @@ import { topicName } from './rules/topic-name.ts';
 
 /** The files whose length and nesting are not limited: tests. */
 const TEST_FILES = ['**/*.test.ts', '**/*.spec.ts'];
-/** The sources of tests, helpers included, which may use node:assert and $test methods. */
-const TEST_SOURCES = [...TEST_FILES, '**/test/**/*.ts'];
+/**
+ * The sources of tests, helpers included, which may use node:assert and $test methods: the test
+ * files, their folders and the `/testing` entry points that ship shared suites.
+ */
+const TEST_SOURCES = [...TEST_FILES, '**/test/**/*.ts', '**/src/testing/**/*.ts'];
 
 /** The ESLint plugin of the Leyyo rules, with its `recommended` config. */
 export interface LeyyoPlugin extends ESLint.Plugin {
