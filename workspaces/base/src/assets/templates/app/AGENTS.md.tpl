@@ -25,8 +25,8 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
 
 ## The few rules of a first service
 
-- A controller is a class with `@Controller()` and `@Fqn(FQN.of('Name'))`; `FQN` comes from
-  `src/namespace.ts`. Its routes use `@Get`, `@Post`, ... of `@leyyo/common-http`.
+- A controller is a class with `@Controller()` and `@Fqn(FQN)` (the class name is added; write
+  `FQN.of('Other')` only for another name); `FQN` comes from `src/namespace.ts`. Its routes use `@Get`, `@Post`, ... of `@leyyo/common-http`.
 - Every route says who may call it: a security decorator of `@leyyo/security` (`@Authenticate`,
   a permission rule) or `@Public()` for a route open to everyone; in production and staging a
   route that says neither is closed.

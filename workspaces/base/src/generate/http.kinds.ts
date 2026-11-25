@@ -172,7 +172,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
       ...inputs,
       `/** The HTTP API of the ${pluralOf(noun)}: \`${resourcePath}\`. */`,
       `@HttpApi('${resourcePath}')`,
-      `@Fqn(FQN.of('${cls}'))`,
+      '@Fqn(FQN)',
       `export class ${cls} {`,
       ...methods,
       '}',

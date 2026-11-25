@@ -164,9 +164,7 @@ describe('generate', () => {
     const dir = makePackage();
     generate(dir, 'contract', 'Order', { flags: { routes: 'one' } });
     const api = read(dir, 'src/order.api.ts');
-    assert.ok(
-      api.includes("@HttpApi('/orders')\n@Fqn(FQN.of('OrderApi'))\nexport class OrderApi {"),
-    );
+    assert.ok(api.includes("@HttpApi('/orders')\n@Fqn(FQN)\nexport class OrderApi {"));
     assert.ok(api.includes("import { FQN } from './namespace.ts';"));
     assert.ok(api.includes("import { Field, Fqn, Input, Output } from '@leyyo/core';"));
     const listing = listOf('contracts', [readManifest(dir)]);

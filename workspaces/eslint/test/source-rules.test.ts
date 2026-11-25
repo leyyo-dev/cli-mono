@@ -371,8 +371,60 @@ describe('leyyo/prefer-fqn-of', () => {
   });
 });
 
+describe('leyyo/fqn-short-form', () => {
+  const head = "import { Fqn } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\n";
+  tester.run('leyyo/fqn-short-form', ruleOf('fqn-short-form'), {
+    valid: [
+      { code: `${head}@Fqn(FQN)\nexport class OrderService {}\n` },
+      { code: `${head}@Fqn(FQN.of('Orders'))\nexport class OrderService {}\n` },
+      { code: `${head}@Fqn(FQN.of('orders.OrderService'))\nexport class OrderService {}\n` },
+    ],
+    invalid: [
+      {
+        code: `${head}@Fqn(FQN.of('OrderService'))\nexport class OrderService {}\n`,
+        errors: [
+          {
+            message:
+              "@Fqn(FQN.of('OrderService')) on the class OrderService is @Fqn(FQN); the class name is added",
+          },
+        ],
+        output: `${head}@Fqn(FQN)\nexport class OrderService {}\n`,
+      },
+    ],
+  });
+});
+
+describe('leyyo/namespace-private', () => {
+  const root = testKit.tempFolder({
+    'src/namespace.ts':
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+  }).path;
+  const file = (name: string): string => path.join(root, name);
+  tester.run('leyyo/namespace-private', ruleOf('namespace-private'), {
+    valid: [
+      {
+        code: "export const FQN = defineNamespace('velo.sales');",
+        filename: file('src/namespace.ts'),
+      },
+      {
+        code: "import { FQN } from './namespace.ts';\nexport const NAME = FQN.of('Order');\nexport { Order } from './order.ts';",
+        filename: file('src/index.ts'),
+      },
+    ],
+    invalid: [
+      { code: "export { FQN } from './namespace.ts';", filename: file('src/index.ts'), errors: 1 },
+      { code: "export * from './namespace.ts';", filename: file('src/index.ts'), errors: 1 },
+      {
+        code: "import { FQN as SALES } from './namespace.ts';\nexport { SALES };",
+        filename: file('src/index.ts'),
+        errors: 1,
+      },
+    ],
+  });
+});
+
 describe('recommended config', () => {
-  test('[cli-t276] the naming rules are errors, prefer-fqn-of a warning', () => {
+  test('[cli-t276] the naming rules are errors, prefer-fqn-of and fqn-short-form warnings', () => {
     const rules = leyyo.configs.recommended[0]?.rules ?? {};
     assert.deepEqual(
       Object.fromEntries(
@@ -388,6 +440,8 @@ describe('recommended config', () => {
         'leyyo/developer-error-key': 'error',
         'leyyo/developer-warning-key': 'error',
         'leyyo/prefer-fqn-of': 'warn',
+        'leyyo/fqn-short-form': 'warn',
+        'leyyo/namespace-private': 'error',
         'leyyo/no-native-error': 'error',
         'leyyo/no-node-assert': 'error',
         'leyyo/test-only-call': 'error',

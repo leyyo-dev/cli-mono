@@ -9,6 +9,8 @@ import { maxMethods } from './rules/max-methods.ts';
 import { noNativeError } from './rules/no-native-error.ts';
 import { noNodeAssert } from './rules/no-node-assert.ts';
 import { preferFqnOf } from './rules/prefer-fqn-of.ts';
+import { fqnShortForm } from './rules/fqn-short-form.ts';
+import { namespacePrivate } from './rules/namespace-private.ts';
 import { testOnlyCall } from './rules/test-only-call.ts';
 import { topicName } from './rules/topic-name.ts';
 
@@ -35,6 +37,8 @@ const rules = {
   'developer-error-key': developerErrorKey,
   'developer-warning-key': developerWarningKey,
   'prefer-fqn-of': preferFqnOf,
+  'fqn-short-form': fqnShortForm,
+  'namespace-private': namespacePrivate,
   'no-native-error': noNativeError,
   'no-node-assert': noNodeAssert,
   'test-only-call': testOnlyCall,
@@ -43,11 +47,12 @@ const rules = {
 /**
  * The plugin: the size rules (`leyyo/max-methods`, `leyyo/max-endpoints`) and the naming rules of
  * single files (`leyyo/file-name`, `leyyo/config-folder`, `leyyo/hook-import`, `leyyo/topic-name`,
- * `leyyo/developer-error-key`, `leyyo/developer-warning-key`, `leyyo/prefer-fqn-of`) and the
+ * `leyyo/developer-error-key`, `leyyo/developer-warning-key`, `leyyo/prefer-fqn-of`,
+ * `leyyo/fqn-short-form`, `leyyo/namespace-private`) and the
  * rules of errors and tests (`leyyo/no-native-error`, `leyyo/no-node-assert`,
  * `leyyo/test-only-call`, cli-33: until then every repository wrote them in its own config).
  * `configs.recommended` turns them on with the size rules of ESLint itself: the size rules and
- * `prefer-fqn-of` `warn`, the others `error`; it leaves out the length and nesting of tests, and
+ * `prefer-fqn-of` and `fqn-short-form` `warn`, the others `error`; it leaves out the length and nesting of tests, and
  * lets tests create native errors, import node:assert and call $test methods. A
  * project changes a limit or a level in its own `eslint.config`, after the recommended config.
  */
@@ -71,6 +76,8 @@ plugin.configs.recommended.push(
       'leyyo/developer-error-key': 'error',
       'leyyo/developer-warning-key': 'error',
       'leyyo/prefer-fqn-of': 'warn',
+      'leyyo/fqn-short-form': 'warn',
+      'leyyo/namespace-private': 'error',
       'leyyo/no-native-error': 'error',
       'leyyo/no-node-assert': 'error',
       'leyyo/test-only-call': 'error',

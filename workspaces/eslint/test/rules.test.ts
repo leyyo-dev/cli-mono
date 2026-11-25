@@ -131,6 +131,8 @@ describe('recommended config', () => {
       'leyyo/developer-error-key': 'error',
       'leyyo/developer-warning-key': 'error',
       'leyyo/prefer-fqn-of': 'warn',
+      'leyyo/fqn-short-form': 'warn',
+      'leyyo/namespace-private': 'error',
       'leyyo/no-native-error': 'error',
       'leyyo/no-node-assert': 'error',
       'leyyo/test-only-call': 'error',
