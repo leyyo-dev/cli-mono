@@ -437,6 +437,38 @@ export type Loose = Card | Other;
     testMatch.same(Object.keys(generateTypes(dir, []).file.types), ['velo.sales.Order']);
   });
 
+  test('[cli-t465] a literal of a types-only package is written out; a template literal is a text', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/sales-types', leyyo: { fqn: 'velo.sales' } }),
+      'src/status.ts': [
+        '// leyyo-define:literal',
+        "const ITEMS = ['open', 'closed'] as const;",
+        'export type Status = (typeof ITEMS)[number];',
+        '// leyyo-define:literal',
+        "export const TypeCodeItems = ['us', 'gr'] as const;",
+        'export type TypeCode = (typeof TypeCodeItems)[number];',
+        'export type TypedId<T extends TypeCode> = `${T}.${string}`;',
+        '',
+      ].join('\n'),
+      'src/index.ts': [
+        "import type { Status, TypedId } from './status.ts';",
+        'export interface Order {',
+        '  status: Status;',
+        "  user: TypedId<'us'>;",
+        '}',
+        '',
+      ].join('\n'),
+    }).path;
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.Order'], {
+      fields: {
+        status: { type: "'open' | 'closed'" },
+        user: { type: 'leyyo.core.PlainText' },
+      },
+    });
+  });
+
   test('[cli-t321] the signatures of the routes are recorded by class FQN and method', () => {
     const dir = makePackage({
       'orders.ts': `import { Controller, Fqn, Post } from '@leyyo/core';

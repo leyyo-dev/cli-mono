@@ -229,6 +229,7 @@ export class TypeWriter {
   private _shapes: ReadonlyMap<string, string> = new Map();
   /** The declaration files of packages, to read their format types; with module resolution. */
   private _types: Project | undefined;
+  private _isTypesOnly: boolean | undefined;
   private readonly _packageFiles = new Map<string, SourceFile | undefined>();
   private readonly _deps: readonly Manifest[];
   private readonly _imports = new Map<SourceFile, ReadonlyMap<string, Imported>>();
@@ -809,8 +810,97 @@ export class TypeWriter {
     if (name === 'Date' && args.length === 0) {
       return refType('date');
     }
+    // A literal of a package that registers nothing (a types-only package, `lit.1.4`) has no FQN:
+    // its values are written out, and a template literal is a text (cli-465).
+    const literal = scope.params.has(name) ? undefined : this._literalAliasOf(name, scope);
+    if (literal !== undefined) {
+      const probe: Scope = { file: scope.file, params: scope.params, problems: [] };
+      const known = this._fqnOf(name, probe);
+      if (known === undefined) {
+        return literal;
+      }
+      return refType(known, ...args);
+    }
     const fqn = this._fqnOf(name, scope);
     return fqn === undefined ? undefined : refType(fqn, ...args);
+  }
+
+  /**
+   * Whether this package neither depends on nor imports `@leyyo/core`, so it registers nothing
+   * (a types-only package, `lit.1.4`).
+   */
+  private _typesOnly(): boolean {
+    if (this._isTypesOnly === undefined) {
+      const file = path.join(this._dir, 'package.json');
+      const json = fs.existsSync(file)
+        ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, Record<string, string>>)
+        : {};
+      const dependsOnCore = ['dependencies', 'peerDependencies'].some(
+        (k) => json[k]?.['@leyyo/core'] !== undefined,
+      );
+      const importsCore = this._project
+        .getSourceFiles()
+        .some((f) =>
+          f.getImportDeclarations().some((d) => d.getModuleSpecifierValue() === '@leyyo/core'),
+        );
+      this._isTypesOnly = !dependsOnCore && !importsCore;
+    }
+    return this._isTypesOnly;
+  }
+
+  /**
+   * The values of a type alias that is a literal, read with the type checker, so
+   * `(typeof ITEMS)[number]` and its declaration file (`readonly ["a", "b"]`) read alike: one value
+   * or a union of strings, numbers or booleans; a template literal (`` `${T}.${string}` ``) is a
+   * text. `undefined` for any other alias or name. The alias is found in the file, a module of the
+   * package, or another package's declaration files.
+   */
+  private _literalAliasOf(name: string, scope: Scope): TypeNode | undefined {
+    const imported = this._importsOf(scope.file).get(name);
+    let alias: TypeAliasDeclaration | undefined;
+    if (imported === undefined) {
+      alias = scope.file.getTypeAlias(name);
+    } else if (imported.from.startsWith('.')) {
+      alias = imported.target?.getTypeAlias(imported.name);
+    } else {
+      const declaration = this._packageFile(imported.from)
+        ?.getExportedDeclarations()
+        .get(imported.name)
+        ?.find((d) => Node.isTypeAliasDeclaration(d));
+      alias =
+        declaration !== undefined && Node.isTypeAliasDeclaration(declaration)
+          ? declaration
+          : undefined;
+    }
+    // A literal of this package counts only when the package registers nothing; one of a package
+    // with @leyyo/core is registered with defineLiteral and named by its FQN.
+    if (alias === undefined || (imported?.from.startsWith('.') !== false && !this._typesOnly())) {
+      return undefined;
+    }
+    const type = alias.getType();
+    if (type.isTemplateLiteral()) {
+      return refType('leyyo.core.PlainText');
+    }
+    const parts = type.isUnion() ? type.getUnionTypes() : [type];
+    const values: (string | number | boolean)[] = [];
+    for (const part of parts) {
+      const value = part.isBooleanLiteral()
+        ? part.getText() === 'true'
+        : part.isStringLiteral() || part.isNumberLiteral()
+          ? part.getLiteralValue()
+          : undefined;
+      if (value === undefined || typeof value === 'object') {
+        return undefined;
+      }
+      values.push(value);
+    }
+    const [only] = values;
+    if (only === undefined) {
+      return undefined;
+    }
+    return values.length === 1
+      ? literalType(only)
+      : unionType(...values.map((v) => literalType(v)));
   }
 
   /**
