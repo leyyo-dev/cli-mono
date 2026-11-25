@@ -2,9 +2,18 @@ import type { Rule } from 'eslint';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/types';
 import { RULES_URL } from '../constants.ts';
 
+/** The class decorators whose first argument names the class: the namespace adds the class name. */
+const CLASS_NAMERS: ReadonlySet<string> = new Set([
+  'Fqn',
+  'ErrorDef',
+  'Config',
+  'Settings',
+  'Entity',
+]);
+
 /**
  * `leyyo/fqn-short-form`: `@Fqn(FQN.of('OrderService'))` on the class `OrderService` is written
- * `@Fqn(FQN)`; the namespace adds the class name itself (`fqn.of(context.name)` of `@leyyo/core`).
+ * `@Fqn(FQN)`, and so is the first argument of `@ErrorDef`, `@Config`, `@Settings` and `@Entity`; the namespace adds the class name itself (`fqn.of(context.name)` of `@leyyo/core`).
  * `FQN.of(...)` stays for another name than the class's (a renamed class, a sub-namespace). The fix
  * rewrites it.
  */
@@ -18,7 +27,8 @@ export const fqnShortForm: Rule.RuleModule = {
     },
     schema: [],
     messages: {
-      short: "@Fqn(FQN.of('{{name}}')) on the class {{name}} is @Fqn(FQN); the class name is added",
+      short:
+        "FQN.of('{{name}}') of @{{decorator}} on the class {{name}} is FQN; the class name is added",
     },
   },
   create(context) {
@@ -32,12 +42,13 @@ export const fqnShortForm: Rule.RuleModule = {
         if (
           call.type !== AST_NODE_TYPES.CallExpression ||
           call.callee.type !== AST_NODE_TYPES.Identifier ||
-          call.callee.name !== 'Fqn' ||
-          call.arguments.length !== 1
+          !CLASS_NAMERS.has(call.callee.name) ||
+          call.arguments.length === 0
         ) {
           continue;
         }
         const [argument] = call.arguments;
+        const decoratorName = call.callee.name;
         if (
           argument?.type !== AST_NODE_TYPES.CallExpression ||
           argument.callee.type !== AST_NODE_TYPES.MemberExpression ||
@@ -56,7 +67,7 @@ export const fqnShortForm: Rule.RuleModule = {
         context.report({
           loc: argument.loc,
           messageId: 'short',
-          data: { name },
+          data: { name, decorator: decoratorName },
           fix: (fixer) => fixer.replaceTextRange(argument.range, namespace),
         });
       }

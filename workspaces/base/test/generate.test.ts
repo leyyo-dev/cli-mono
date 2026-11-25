@@ -62,8 +62,9 @@ describe('generate', () => {
     const code = read(dir, 'src/errors/order-locked.error.ts');
     assert.ok(code.includes("import { ConflictError, ErrorDef } from '@leyyo/core';"));
     assert.ok(code.includes("import { FQN } from '../namespace.ts';"));
-    assert.ok(code.includes("message: 'Order locked: {{orderId}}, {{lockedBy}}',"));
-    assert.ok(code.includes("fqn: FQN.of('OrderLockedError'),"));
+    assert.ok(
+      code.includes("@ErrorDef(FQN, { message: 'Order locked: {{orderId}}, {{lockedBy}}' })"),
+    );
     assert.ok(code.includes('export class OrderLockedError extends ConflictError {'));
     assert.ok(code.includes('constructor(orderId: number, lockedBy: string) {'));
     assert.ok(code.includes('get lockedBy(): string {'));
@@ -99,7 +100,9 @@ describe('generate', () => {
         "export { PaymentFailedError } from './errors/payment-failed.error.ts';",
       ],
     );
-    assert.ok(read(dir, 'src/errors/payment-failed.error.ts').includes("message: 'Can\\'t pay',"));
+    assert.ok(
+      read(dir, 'src/errors/payment-failed.error.ts').includes("message: 'Can\\'t pay' })"),
+    );
     const config = read(dir, 'src/config/orders.config.ts');
     assert.ok(config.includes("@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })"));
     assert.ok(config.includes('/** `ORDERS_TIMEOUT_MS`. */'));

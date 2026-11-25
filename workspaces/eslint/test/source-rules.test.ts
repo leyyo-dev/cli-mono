@@ -385,10 +385,15 @@ describe('leyyo/fqn-short-form', () => {
         errors: [
           {
             message:
-              "@Fqn(FQN.of('OrderService')) on the class OrderService is @Fqn(FQN); the class name is added",
+              "FQN.of('OrderService') of @Fqn on the class OrderService is FQN; the class name is added",
           },
         ],
         output: `${head}@Fqn(FQN)\nexport class OrderService {}\n`,
+      },
+      {
+        code: "@ErrorDef(FQN.of('OutOfStockError'), { message: 'x' })\nexport class OutOfStockError {}\n",
+        errors: 1,
+        output: "@ErrorDef(FQN, { message: 'x' })\nexport class OutOfStockError {}\n",
       },
     ],
   });
@@ -423,6 +428,33 @@ describe('leyyo/namespace-private', () => {
   });
 });
 
+describe('leyyo/error-def-fqn', () => {
+  tester.run('leyyo/error-def-fqn', ruleOf('error-def-fqn'), {
+    valid: [
+      {
+        code: "@ErrorDef(FQN, { message: 'Out of stock' })\nexport class OutOfStockError extends ConflictError {}",
+      },
+      {
+        code: "@ErrorDef({ message: 'Out of stock' })\nexport class OutOfStockError extends ConflictError {}",
+      },
+    ],
+    invalid: [
+      {
+        code: "@ErrorDef({ message: 'Out of stock', fqn: FQN })\nexport class OutOfStockError extends ConflictError {}",
+        errors: 1,
+        output:
+          "@ErrorDef(FQN, { message: 'Out of stock' })\nexport class OutOfStockError extends ConflictError {}",
+      },
+      {
+        code: "@ErrorDef({ fqn: FQN.of('OutOfStockError') })\nexport class OutOfStockError extends ConflictError {}",
+        errors: 1,
+        output:
+          "@ErrorDef(FQN.of('OutOfStockError'))\nexport class OutOfStockError extends ConflictError {}",
+      },
+    ],
+  });
+});
+
 describe('recommended config', () => {
   test('[cli-t276] the naming rules are errors, prefer-fqn-of and fqn-short-form warnings', () => {
     const rules = leyyo.configs.recommended[0]?.rules ?? {};
@@ -442,6 +474,7 @@ describe('recommended config', () => {
         'leyyo/prefer-fqn-of': 'warn',
         'leyyo/fqn-short-form': 'warn',
         'leyyo/namespace-private': 'error',
+        'leyyo/error-def-fqn': 'warn',
         'leyyo/no-native-error': 'error',
         'leyyo/no-node-assert': 'error',
         'leyyo/test-only-call': 'error',

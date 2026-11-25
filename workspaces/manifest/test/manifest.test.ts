@@ -24,7 +24,7 @@ const FILES: Readonly<Record<string, string>> = {
   'errors/order-locked.error.ts': `
 import { ConflictError, ErrorDef } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
-@ErrorDef({ message: 'Order {{orderId}} is locked by {{lockedBy}}', fqn: FQN.of('OrderLockedError') })
+@ErrorDef(FQN, { message: 'Order {{orderId}} is locked by {{lockedBy}}' })
 export class OrderLockedError extends ConflictError {}
 `,
   'config/orders.config.ts': `

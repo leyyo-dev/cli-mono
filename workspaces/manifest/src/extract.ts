@@ -490,7 +490,11 @@ class Extractor {
     };
     switch (kind) {
       case 'error': {
-        const options = decorator('ErrorDef')?.getArguments()[0];
+        // `@ErrorDef(FQN, { ... })`, or the older `@ErrorDef({ fqn, ... })`.
+        const [first, second] = decorator('ErrorDef')?.getArguments() ?? [];
+        const isOld = first !== undefined && Node.isObjectLiteralExpression(first);
+        const options = isOld ? first : second;
+        const given = isOld ? propOf(first, 'fqn') : first;
         const message = stringOf(propOf(options, 'message'));
         const statusText = propOf(options, 'status')?.getText();
         const status =
@@ -498,7 +502,7 @@ class Extractor {
         entry = {
           ...entry,
           ...(status === undefined ? {} : { status }),
-          fqn: this._fqn(propOf(options, 'fqn'), name) ?? entry.fqn,
+          fqn: this._fqn(given, name) ?? entry.fqn,
           ...(message === undefined
             ? {}
             : { message, params: [...message.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1] ?? '') }),
