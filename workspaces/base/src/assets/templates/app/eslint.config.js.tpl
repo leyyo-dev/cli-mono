@@ -16,7 +16,7 @@ export default defineConfig(
   },
   // This file is JavaScript: no type information.
   { files: ['**/*.js'], extends: [tseslint.configs.disableTypeChecked] },
-  // The rules of Leyyo (size limits, file names, FQNs); all of them warn.
+  // The rules of Leyyo (size limits, file names, FQNs); they warn, but namespace-private is an error.
   leyyo.configs.recommended,
   prettier,
 );

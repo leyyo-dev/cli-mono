@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-manifest",
-  "version": "2.0.40",
+  "version": "2.0.41",
   "description": "The static manifest reader of a Leyyo package (ts-morph): its classes, definitions, errors, literals, config and routes, the listings, the build-time checks and the types of empty @Field()s",
   "keywords": [
     "leyyo",
@@ -45,7 +45,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",

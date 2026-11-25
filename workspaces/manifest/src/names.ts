@@ -92,6 +92,7 @@ export const DEFINER_KINDS: Readonly<
  */
 export const FQN_CALLEES: ReadonlySet<string> = new Set([
   'Fqn',
+  'ErrorDef',
   'Config',
   'Settings',
   'Entity',

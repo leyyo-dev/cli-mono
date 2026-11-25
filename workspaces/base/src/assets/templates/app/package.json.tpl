@@ -16,7 +16,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "leyyo gen --watch --run \"node --env-file-if-exists=.env --import tsx src/main.ts\"",
@@ -45,7 +45,7 @@
     "@leyyo/cli-eslint": "__V_CLI_ESLINT__",
     "@leyyo/cli-runner": "__V_CLI_RUNNER__",
     "@leyyo/test": "__V_TEST__",
-    "@types/node": "^26.6.5",
+    "@types/node": "^24.19.4",
     "esbuild": "^0.28.2",
     "eslint": "^10.13.0",
     "eslint-config-prettier": "^10.1.8",

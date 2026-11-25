@@ -168,7 +168,7 @@ describe('doctor', () => {
     fs.rmSync(path.join(root, '.nvmrc'));
     await assert.rejects(cli.one(['doctor'], root, quiet), { message: /1 problem in / });
     await cli.one(['doctor', '--fix'], root, quiet);
-    assert.equal(fs.readFileSync(path.join(root, '.nvmrc'), 'utf8'), '26\n');
+    assert.equal(fs.readFileSync(path.join(root, '.nvmrc'), 'utf8'), '24\n');
   });
 
   test('[cli-t145] the root keywords, an Angular workspace, the build tool and a single package', () => {

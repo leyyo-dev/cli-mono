@@ -25,7 +25,7 @@
     "workspaces/base"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "npm run build --workspaces",
@@ -48,7 +48,7 @@
     "@eslint/js": "^10.0.1",
     "@leyyo/build": "__BUILD__",
     "@leyyo/cli-eslint": "__ESLINT__",
-    "@types/node": "^26.6.5",
+    "@types/node": "^24.19.4",
     "@vitest/coverage-v8": "^5.0.5",
     "@vitest/eslint-plugin": "^1.6.28",
     "esbuild": "^0.28.2",

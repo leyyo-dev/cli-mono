@@ -1,6 +1,6 @@
 # __PACKAGE__
 
-A [Leyyo](https://leyyo.dev) application (Node.js 26, TypeScript, ES modules). Leyyo looks like
+A [Leyyo](https://leyyo.dev) application (Node.js 24 or later, TypeScript, ES modules). Leyyo looks like
 NestJS at first sight but is not NestJS: do not write NestJS code here.
 
 ## Run it

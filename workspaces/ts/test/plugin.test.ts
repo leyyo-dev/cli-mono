@@ -176,7 +176,7 @@ describe('FQNs', () => {
     const error = [
       "import { ConflictError, ErrorDef } from '@leyyo/core';",
       "import { FQN } from '../namespace.ts';",
-      "@ErrorDef({ message: 'Out of stock', fqn: FQN.of('OutOfStock') })",
+      "@ErrorDef(FQN.of('OutOfStock'), { message: 'Out of stock' })",
       'export class OutOfStockError extends ConflictError {}',
       "@Fqn('velo.orders.Line')",
       'export class LineDto {}',
@@ -209,7 +209,7 @@ describe('FQNs', () => {
     assert.equal(fixes[0]?.description, "Name the FQN after the class: FQN.of('OutOfStockError')");
     assert.ok(
       apply(error, fixes[0].changes[0]?.textChanges ?? []).includes(
-        "fqn: FQN.of('OutOfStockError')",
+        "@ErrorDef(FQN.of('OutOfStockError'), {",
       ),
     );
     // Another code at the place gets no fix of the plugin.

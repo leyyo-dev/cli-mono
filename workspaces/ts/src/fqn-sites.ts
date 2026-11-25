@@ -2,6 +2,15 @@ import type ts from 'typescript';
 import { FQN_CALLEES } from '@leyyo/cli-manifest/names';
 import type { TypeScript } from './types.ts';
 
+/** The class decorators whose first argument names the class; `FQN` there adds the class name. */
+const CLASS_NAMERS: ReadonlySet<string> = new Set([
+  'Fqn',
+  'ErrorDef',
+  'Config',
+  'Settings',
+  'Entity',
+]);
+
 /** How an FQN is written: `FQN.of('Name')`, a string (`@Fqn('a.b.Name')`) or the scope (`@Fqn(FQN)`). */
 type FqnForm = 'of' | 'string' | 'scope';
 
@@ -194,14 +203,17 @@ class FqnSitesImpl implements FqnSites {
     );
   }
 
-  /** Whether `FQN` is the whole argument of `@Fqn(FQN)`. */
+  /**
+   * Whether `FQN` is the first argument of a class decorator that adds the class name:
+   * `@Fqn(FQN)`, `@ErrorDef(FQN, ...)`, `@Config(FQN, ...)`, `@Settings(FQN)`, `@Entity(FQN, ...)`.
+   */
   private _isFqnScope(ts: TypeScript, node: ts.Identifier): boolean {
     const call = node.parent;
     return (
       ts.isCallExpression(call) &&
       call.arguments[0] === node &&
       ts.isIdentifier(call.expression) &&
-      call.expression.text === 'Fqn' &&
+      CLASS_NAMERS.has(call.expression.text) &&
       ts.isDecorator(call.parent)
     );
   }
