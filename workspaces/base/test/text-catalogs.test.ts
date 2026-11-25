@@ -108,7 +108,7 @@ describe('texts send', () => {
     FetchProvider.create().attach();
     server = http.createServer((req, res) => {
       auth.push(req.headers.authorization);
-      const name = decodeURIComponent((req.url ?? '').replace('/leyyo/text-catalogs/', ''));
+      const name = decodeURIComponent((req.url ?? '').replace('/leyyo/i18n/catalogs/', ''));
       if (req.method === 'GET') {
         const found = kept.get(name);
         res.writeHead(found === undefined ? 404 : 200, { 'content-type': 'application/json' });

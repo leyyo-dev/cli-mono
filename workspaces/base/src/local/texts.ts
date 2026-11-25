@@ -171,7 +171,7 @@ export function exportTexts(
 
 /**
  * Sends catalog files to a text server: for each one it reads the server's catalog
- * (`GET /leyyo/text-catalogs/:name`, 404 when it has none), adds only the texts the server lacks
+ * (`GET /leyyo/i18n/catalogs/:name`, 404 when it has none), adds only the texts the server lacks
  * (`textCatalogFiles.merge`, an existing text is never overwritten) and writes it back
  * (`PUT`) when anything was added. The token of `LEYYO_TEXT_SERVER_TOKEN` goes as a bearer token,
  * so the URL is `https`, or plain `http` only to this machine (`localhost`, `127.0.0.1`, `[::1]`).
@@ -206,7 +206,7 @@ export async function sendTexts(
   const sent: TextsSent[] = [];
   for (const file of files) {
     const incoming = textCatalogFiles.read(JSON.parse(fs.readFileSync(file, 'utf8')) as unknown);
-    const at = `/leyyo/text-catalogs/${encodeURIComponent(incoming.name)}`;
+    const at = `/leyyo/i18n/catalogs/${encodeURIComponent(incoming.name)}`;
     const read = await call(client, 'GET', at);
     const current = read === undefined ? undefined : textCheck.catalog(read);
     const merged = textCatalogFiles.merge(current, incoming);
