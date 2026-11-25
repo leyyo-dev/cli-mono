@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { findClass } from './basic.kinds.ts';
-import { addTest, folderOf, needs, type Kind } from './kind.ts';
+import { addTest, folderOf, needs, withFqn, type Kind } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, sentenceOf } from './names.ts';
 import { sdlImport } from './sdl-import.ts';
 
@@ -22,7 +22,7 @@ const resolver: Kind = {
     const type = input.options['type'];
     const typeFile = type === undefined ? undefined : findClass(input, type);
     const prefix = input.workspace.fqnPrefix(input.draft);
-    const content = [
+    const content = withFqn(input, file, [
       `import { DeveloperError, Output } from '@leyyo/core';`,
       `import { GraphqlQuery, GraphqlResolver } from '@leyyo/graphql';`,
       ...(type === undefined || typeFile === undefined
@@ -42,7 +42,7 @@ const resolver: Kind = {
       '  }',
       '}',
       '',
-    ].join('\n');
+    ]).join('\n');
     input.draft.create(file, content);
     needs(input, '@leyyo/graphql');
     input.workspace.addExport(input.draft, file, [cls]);

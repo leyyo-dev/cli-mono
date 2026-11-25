@@ -36,7 +36,7 @@ export function folderOf(input: KindInput, ...fallback: string[]): string {
 /** Notes a package the generated code imports when the workspace does not depend on it. */
 export function needs(input: KindInput, name: string): void {
   if (!input.workspace.uses(name) && !input.notes.some((n) => n.includes(name))) {
-    input.notes.push(`add the dependency ${name}: npm i ${name} -w ${input.workspace.name}`);
+    input.notes.push(`add the dependency ${name}: ${input.workspace.installOf(name)}`);
   }
 }
 
@@ -92,6 +92,60 @@ export function addTest(
 export function fqnImport(input: KindInput, file: string): string {
   return `import { FQN } from '${input.workspace.specifier(file, input.workspace.src('namespace.ts'))}';`;
 }
+
+/**
+ * Names the classes of a generated file from the namespace of the package: `@Fqn(FQN)` right above
+ * each `export class` line that has none, so the FQN is set before the stereotype decorator reads
+ * it. `Fqn` joins the import of `@leyyo/core`, and the import of `src/namespace.ts` follows the
+ * other imports.
+ * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` when the package has no `src/namespace.ts`.
+ */
+export function withFqn(input: KindInput, file: string, lines: readonly string[]): string[] {
+  if (!lines.some((l) => l.startsWith('export class '))) {
+    return [...lines];
+  }
+  input.workspace.fqnPrefix(input.draft);
+  const out: string[] = [];
+  for (const line of lines) {
+    if (line.startsWith('export class ') && !isNamed(out)) {
+      out.push('@Fqn(FQN)');
+    }
+    out.push(line);
+  }
+  if (!out.includes('@Fqn(FQN)')) {
+    return out;
+  }
+  const core = out.findIndex((l) => l.endsWith(" from '@leyyo/core';"));
+  const coreLine = out[core];
+  if (coreLine === undefined) {
+    out.unshift(`import { Fqn } from '@leyyo/core';`);
+  } else if (!/[{ ,]Fqn[ ,}]/.test(coreLine)) {
+    const names = /^import \{ (.*) \} from/.exec(coreLine)?.[1]?.split(', ') ?? [];
+    out[core] = `import { ${[...names, 'Fqn'].sort().join(', ')} } from '@leyyo/core';`;
+  }
+  const namespaceImport = fqnImport(input, file);
+  if (!out.includes(namespaceImport)) {
+    out.splice(out.findLastIndex((l) => l.startsWith('import ')) + 1, 0, namespaceImport);
+  }
+  return out;
+}
+
+/** Whether the decorators right above the end of `lines` name the class already (`@Settings(FQN)`). */
+function isNamed(lines: readonly string[]): boolean {
+  for (
+    let index = lines.length - 1;
+    index >= 0 && lines[index]?.startsWith('@') === true;
+    index--
+  ) {
+    if (NAMING.test(lines[index] ?? '')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The class decorators that take the namespace and name the class themselves. */
+const NAMING = /^@(?:Fqn|Config|Settings|ErrorDef|Entity)\(FQN\b/;
 
 /** A JSDoc line: the given text, or a sentence made of the words. */
 export function docOf(input: KindInput, words: readonly string[]): string {

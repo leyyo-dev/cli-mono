@@ -2,7 +2,7 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { basicKinds, findClass } from './basic.kinds.ts';
 import { protoImport } from './proto-import.ts';
-import { addTest, docOf, folderOf, needs, type Kind, type KindInput } from './kind.ts';
+import { addTest, docOf, folderOf, needs, type Kind, type KindInput, withFqn } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, wordsOf } from './names.ts';
 
 /** A topic (`nam.9.1`): `<domain>.<event-name>`, kebab-case segments, never a `.dlq` of its own. */
@@ -43,16 +43,30 @@ function methodOf(name: string): string {
   return camelOf(wordsOf(name.split('.').at(-1) ?? name));
 }
 
-/** The DTO of `--dto`, found in `src` or written as an empty DTO next to the file. */
+/**
+ * The DTO of `--dto`: an interface of `src` by its name (`BikeRented` or `BikeRentedDto`), checked
+ * by its FQN from types.json (`@Input('velo.rentals.BikeRented')`); else a DTO class of `src`, or an
+ * empty one written next to the file.
+ */
 function dtoOf(
   input: KindInput,
   file: string,
-): { readonly name: string; readonly line: string } | undefined {
+): { readonly name: string; readonly line: string; readonly input: string } | undefined {
   const given = input.options['dto'];
   if (given === undefined) {
     return undefined;
   }
   const name = `${pascalOf(baseWordsOf(given, 'dto'))}Dto`;
+  for (const candidate of [pascalOf(wordsOf(given)), name]) {
+    const found = findInterface(input, candidate);
+    if (found !== undefined) {
+      return {
+        name: candidate,
+        line: `import type { ${candidate} } from '${input.workspace.specifier(file, found)}';`,
+        input: `'${input.workspace.fqnPrefix(input.draft)}.${candidate}'`,
+      };
+    }
+  }
   let dtoFile: string;
   try {
     dtoFile = findClass(input, name);
@@ -60,7 +74,17 @@ function dtoOf(
     basicKinds['dto']?.run({ ...input, name, options: { dir: input.options['dir'] } });
     dtoFile = findClass(input, name);
   }
-  return { name, line: `import { ${name} } from '${input.workspace.specifier(file, dtoFile)}';` };
+  return {
+    name,
+    line: `import { ${name} } from '${input.workspace.specifier(file, dtoFile)}';`,
+    input: name,
+  };
+}
+
+/** The file in `src` that exports interface `name`, if any. */
+function findInterface(input: KindInput, name: string): string | undefined {
+  const pattern = new RegExp(`export interface ${name}\\b`);
+  return input.workspace.sources(input.draft).find((f) => pattern.test(input.draft.read(f) ?? ''));
 }
 
 /** A method that is not written yet: it fails with a developer error naming it. */
@@ -82,7 +106,18 @@ function stub(
   ];
 }
 
-/** Writes a host class with its test of the stereotype. */
+/** The host kinds whose handlers a security layer guards (`leyyo.core.security.none`). */
+const RECEIVERS: ReadonlySet<string> = new Set([
+  'listener',
+  'subscriber',
+  'mqtt-subscriber',
+  'worker',
+  'scheduler',
+  'ws-controller',
+  'grpc-controller',
+]);
+
+/** Writes a host class, named from the namespace, with its test of the stereotype. */
 function emitHost(
   input: KindInput,
   file: string,
@@ -90,8 +125,13 @@ function emitHost(
   kind: string,
   lines: readonly string[],
 ): void {
-  input.draft.create(file, `${lines.join('\n')}\n`);
+  input.draft.create(file, `${withFqn(input, file, lines).join('\n')}\n`);
   input.workspace.addExport(input.draft, file, [cls]);
+  if (RECEIVERS.has(kind) && !input.workspace.uses('@leyyo/security')) {
+    input.notes.push(
+      `no security layer yet: ${cls} gets the warning leyyo.core.security.none at start; mark it @Public() of @leyyo/security when it is open on purpose, or attach a security provider`,
+    );
+  }
   addTest(
     input,
     file,
@@ -132,7 +172,7 @@ const listener: Kind = {
     const methods = events.flatMap((topic) => [
       `  /** Handles \`${topic}\`. */`,
       `  @OnEvent('${topic}')`,
-      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...(dto === undefined ? [] : [`  @Input(${dto.input})`]),
       ...stub(input, cls, methodOf(topic), `${methodOf(topic)}(): Promise<void>`, '').slice(1),
       '',
     ]);
@@ -180,7 +220,7 @@ const producer: Kind = {
     const methods = events.flatMap((topic) => [
       `  /** Publishes \`${topic}\`. */`,
       `  @Publish('${topic}')`,
-      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...(dto === undefined ? [] : [`  @Input(${dto.input})`]),
       `  ${methodOf(topic)}(data: ${dto?.name ?? 'unknown'}, options?: ProduceOptions): Promise<void> {`,
       '    return published(data, options);',
       '  }',
@@ -240,7 +280,7 @@ const subscriber: Kind = {
     const methods = channels.flatMap((channel) => [
       `  /** Handles \`${channel}\`. */`,
       `  @OnChannel('${channel}')`,
-      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...(dto === undefined ? [] : [`  @Input(${dto.input})`]),
       ...stub(
         input,
         cls,
@@ -294,7 +334,7 @@ const publisher: Kind = {
     const methods = channels.flatMap((channel) => [
       `  /** Publishes to \`${channel}\`. */`,
       `  @Emit('${channel}')`,
-      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...(dto === undefined ? [] : [`  @Input(${dto.input})`]),
       `  ${methodOf(channel)}(data: ${dto?.name ?? 'unknown'}, options?: EmitOptions): Promise<void> {`,
       '    return emitted(data, options);',
       '  }',
@@ -378,7 +418,7 @@ const mqttSubscriber: Kind = {
     const methods = topics.flatMap((topic) => [
       `  /** Handles \`${topic}\`. */`,
       `  @OnTopic('${topic}'${spec.length === 0 ? '' : `, { ${spec.join(', ')} }`})`,
-      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...(dto === undefined ? [] : [`  @Input(${dto.input})`]),
       ...stub(
         input,
         cls,
@@ -441,7 +481,7 @@ const mqttPublisher: Kind = {
     const methods = topics.flatMap((topic) => [
       `  /** Publishes to \`${topic}\`. */`,
       `  @PublishTopic('${topic}'${spec.length === 0 ? '' : `, { ${spec.join(', ')} }`})`,
-      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...(dto === undefined ? [] : [`  @Input(${dto.input})`]),
       `  ${topicMethodOf(topic)}(data: ${dto?.name ?? 'unknown'}, options?: PublishTopicOptions): Promise<void> {`,
       '    return publishedTopic(data, options);',
       '  }',
@@ -491,7 +531,7 @@ const worker: Kind = {
     const methods = queues.flatMap((queue) => [
       `  /** Runs the jobs of \`${queue}\`. */`,
       `  @OnJob('${queue}'${concurrency === undefined ? '' : `, { concurrency: ${concurrency} }`})`,
-      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...(dto === undefined ? [] : [`  @Input(${dto.input})`]),
       ...stub(input, cls, methodOf(queue), `${methodOf(queue)}(): Promise<void>`, '').slice(1),
       '',
     ]);
@@ -538,7 +578,7 @@ const dispatcher: Kind = {
     const methods = queues.flatMap((queue) => [
       `  /** Adds a job to \`${queue}\`; answers its id. */`,
       `  @Enqueue('${queue}')`,
-      ...(dto === undefined ? [] : [`  @Input(${dto.name})`]),
+      ...(dto === undefined ? [] : [`  @Input(${dto.input})`]),
       `  ${methodOf(queue)}(data: ${dto?.name ?? 'unknown'}, options?: DispatchOptions): Promise<string> {`,
       '    return enqueued(data, options);',
       '  }',
@@ -785,7 +825,7 @@ const grpcApi: Kind = {
     });
     input.draft.create(
       file,
-      `${[
+      `${withFqn(input, file, [
         `import { GrpcApi, Rpc, rpcContract } from '@leyyo/grpc';`,
         '',
         `/**`,
@@ -797,7 +837,7 @@ const grpcApi: Kind = {
         members.length === 0
           ? `export class ${cls} {}`
           : [`export class ${cls} {`, members.join('\n\n'), '}'].join('\n'),
-      ].join('\n')}\n`,
+      ]).join('\n')}\n`,
     );
     input.workspace.addExport(input.draft, file, [cls]);
     addTest(

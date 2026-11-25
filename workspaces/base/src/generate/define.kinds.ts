@@ -2,7 +2,7 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { findClass } from './basic.kinds.ts';
 import { fieldLine, parseFields, sampleOf } from './fields.ts';
-import { addTest, docOf, folderOf, fqnImport, type Kind, type KindInput } from './kind.ts';
+import { addTest, docOf, folderOf, fqnImport, type Kind, type KindInput, withFqn } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, sentenceOf, wordsOf } from './names.ts';
 
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -27,7 +27,7 @@ function emit(
   stereotype: { readonly name: string; readonly marked: string; readonly kind: string },
   testImports: readonly string[] = [],
 ): void {
-  input.draft.create(file, `${lines.join('\n')}\n`);
+  input.draft.create(file, `${withFqn(input, file, lines).join('\n')}\n`);
   input.workspace.addExport(input.draft, file, exported);
   addTest(
     input,
@@ -537,7 +537,7 @@ const settings: Kind = {
         fqnImport(input, file),
         '',
         `/** ${docOf(input, [...words, 'settings']).replace(/\.$/, '')}; read with \`settings.get(${name})\`. */`,
-        `@Settings(FQN.of('${name}'))`,
+        '@Settings(FQN)',
         fields.length === 0
           ? `export class ${name} {}`
           : [`export class ${name} {`, ...fields.map((f) => fieldLine(f)), '}'].join('\n'),

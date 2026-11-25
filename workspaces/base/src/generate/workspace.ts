@@ -154,6 +154,25 @@ export class Workspace {
     );
   }
 
+  /**
+   * The npm command that adds packages to it: `npm i @leyyo/broker`, with `-w <name>` only inside a
+   * monorepo (a folder above has a package.json with workspaces), where npm needs it (cli-463).
+   */
+  installOf(packages: string): string {
+    return this._isInMonorepo() ? `npm i ${packages} -w ${this.name}` : `npm i ${packages}`;
+  }
+
+  private _isInMonorepo(): boolean {
+    for (let dir = path.dirname(this.dir); ; dir = path.dirname(dir)) {
+      if (readJson(path.join(dir, 'package.json'))?.workspaces !== undefined) {
+        return true;
+      }
+      if (path.dirname(dir) === dir) {
+        return false;
+      }
+    }
+  }
+
   /** Whether the package depends on `name` in any way (dependencies, peer, dev). */
   uses(name: string): boolean {
     const { dependencies, peerDependencies, devDependencies } = this._json;

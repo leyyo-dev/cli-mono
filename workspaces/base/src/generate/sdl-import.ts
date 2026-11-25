@@ -213,7 +213,7 @@ class SdlImportImpl implements SdlImport {
           reason,
           hint: 'The SDL is parsed with the graphql package of the project, and its scalars are read back with @leyyo/graphql.',
           fix: reason.startsWith('missing ')
-            ? `Install them first: npm i @leyyo/graphql graphql -w ${input.workspace.name}`
+            ? `Install them first: ${input.workspace.installOf('@leyyo/graphql graphql')}`
             : `Fix the SDL (${from}); graphql's parse says where.`,
         },
       );

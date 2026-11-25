@@ -246,7 +246,7 @@ const config: Kind = {
       fqnImport(input, file),
       '',
       `/** ${docOf(input, words).replace(/\.$/, '')} (\`${prefix}_*\`). */`,
-      `@Config(FQN.of('${cls}'), { prefix: '${prefix}' })`,
+      `@Config(FQN, { prefix: '${prefix}' })`,
       fields.length === 0
         ? `export class ${cls} {}`
         : [

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { basicKinds, findClass } from './basic.kinds.ts';
 import { fieldLine, parseFields } from './fields.ts';
-import { addTest, folderOf, needs, type Kind, type KindInput } from './kind.ts';
+import { addTest, folderOf, needs, withFqn, type Kind, type KindInput } from './kind.ts';
 import {
   baseWordsOf,
   camelOf,
@@ -67,6 +67,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     core.add('Field');
     inputs.push(
       `/** The id of ${withArticle(words.join(' '))} in the path. */`,
+      '@Fqn(FQN)',
       `export class ${pascal}IdDto {`,
       `  @Path() @Field('leyyo.core.PlainText') ${id}!: string;`,
       '}',
@@ -77,6 +78,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     core.add('Field');
     inputs.push(
       `/** The fields of a new ${words.join(' ')}. */`,
+      '@Fqn(FQN)',
       `export class New${pascal}Dto {`,
       ...parseFields(fields).map((f) => fieldLine(f)),
       '}',
@@ -86,6 +88,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
   if (has('update')) {
     inputs.push(
       `/** The changed fields of ${withArticle(words.join(' '))} and its id. */`,
+      '@Fqn(FQN)',
       `export class ${pascal}ChangeDto extends New${pascal}Dto {`,
       `  @Path() @Field('leyyo.core.PlainText') ${id}!: string;`,
       '}',
@@ -96,6 +99,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     http.add('PageQuery');
     inputs.push(
       `/** The search of the ${pluralOf(words.join(' '))}: paging and filters. */`,
+      '@Fqn(FQN)',
       `export class ${pascal}Query extends PageQuery {}`,
       '',
     );
@@ -255,14 +259,14 @@ const controller: Kind = {
     const ownPath = input.options['path'];
     let content: string;
     if (ownPath !== undefined) {
-      content = [
+      content = withFqn(input, file, [
         `import { Controller } from '@leyyo/server';`,
         '',
         `/** The endpoints of \`${ownPath}\`. */`,
         `@Controller({ path: '${ownPath}' })`,
         `export class ${cls} {}`,
         '',
-      ].join('\n');
+      ]).join('\n');
     } else {
       const api = contractOf(input, words);
       const source = input.draft.read(api.file) ?? '';
@@ -284,7 +288,7 @@ const controller: Kind = {
           a.startsWith('.') === b.startsWith('.') ? a.localeCompare(b) : a.startsWith('.') ? 1 : -1,
         )
         .map(([spec, names]) => `import type { ${[...names].sort().join(', ')} } from '${spec}';`);
-      content = [
+      content = withFqn(input, file, [
         `import { DeveloperError } from '@leyyo/core';`,
         `import { Controller } from '@leyyo/server';`,
         ...imports.filter((i) => !i.includes("from '.")),
@@ -308,7 +312,7 @@ const controller: Kind = {
           .join('\n\n'),
         '}',
         '',
-      ].join('\n');
+      ]).join('\n');
     }
     input.draft.create(file, content);
     needs(input, '@leyyo/server');
@@ -351,7 +355,7 @@ const remote: Kind = {
     const timeout = input.options['timeout'] ?? '5000';
     input.draft.create(
       file,
-      [
+      withFqn(input, file, [
         `import { config } from '@leyyo/core';`,
         `import { Remote } from '@leyyo/http';`,
         `import { ${configName} } from '${input.workspace.specifier(file, configFile)}';`,
@@ -361,7 +365,7 @@ const remote: Kind = {
         `@Remote({ baseUrl: () => config.get(${configName}).baseUrl, timeoutMs: ${timeout} })`,
         `export class ${cls} extends ${api.cls} {}`,
         '',
-      ].join('\n'),
+      ]).join('\n'),
     );
     needs(input, '@leyyo/http');
     input.workspace.addExport(input.draft, file, [cls]);

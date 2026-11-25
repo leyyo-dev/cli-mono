@@ -104,7 +104,7 @@ describe('generate', () => {
       read(dir, 'src/errors/payment-failed.error.ts').includes("message: 'Can\\'t pay' })"),
     );
     const config = read(dir, 'src/config/orders.config.ts');
-    assert.ok(config.includes("@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })"));
+    assert.ok(config.includes("@Config(FQN, { prefix: 'ORDERS' })"));
     assert.ok(config.includes('/** `ORDERS_TIMEOUT_MS`. */'));
     assert.ok(config.includes("@Field('leyyo.core.PlainText') @Url() baseUrl!: string;"));
     assert.ok(config.includes("@Field('leyyo.core.Integer') timeoutMs = 3000;"));
@@ -189,7 +189,7 @@ describe('generate', () => {
     const dir = makePackage();
     const contract = generate(dir, 'contract', 'Order', { flags: { routes: 'list,one,remove' } });
     testMatch.same(contract.notes, [
-      'add the dependency @leyyo/common-http: npm i @leyyo/common-http -w @acme/sales',
+      'add the dependency @leyyo/common-http: npm i @leyyo/common-http',
     ]);
     const api = read(dir, 'src/order.api.ts');
     assert.ok(api.includes("@HttpApi('/orders')"));
@@ -588,7 +588,9 @@ describe('generate', () => {
     const dir = makePackage();
     generate(dir, 'service', 'Price', { flags: { hooks: 'ready,shutdown' } });
     const service = read(dir, 'src/price.service.ts');
-    assert.ok(service.includes("import { Injectable, OnReady, OnShutdown } from '@leyyo/core';"));
+    assert.ok(
+      service.includes("import { Fqn, Injectable, OnReady, OnShutdown } from '@leyyo/core';"),
+    );
     assert.ok(service.includes('  @OnShutdown()\n  stop(): void {'));
     assert.equal(
       keyOf(testTool.errorOf(() => generate(dir, 'service', 'X', { flags: { hooks: 'never' } }))),
@@ -603,7 +605,9 @@ describe('generate', () => {
       'leyyo.cli.generate.no-target',
     );
     generate(dir, 'settings', 'Worker', { flags: { fields: 'batchSize:integer=500' } });
-    assert.ok(read(dir, 'src/worker.settings.ts').includes("@Settings(FQN.of('WorkerSettings'))"));
+    assert.ok(
+      read(dir, 'src/worker.settings.ts').includes('@Settings(FQN)\nexport class WorkerSettings'),
+    );
     assert.equal(
       keyOf(
         testTool.errorOf(() =>
@@ -725,9 +729,7 @@ describe('generate', () => {
   test('[cli-t182] resolver: one query, with the type of its fields when given', () => {
     const dir = makePackage();
     const plain = generate(dir, 'resolver', 'OrderResolver');
-    testMatch.same(plain.notes, [
-      'add the dependency @leyyo/graphql: npm i @leyyo/graphql -w @acme/sales',
-    ]);
+    testMatch.same(plain.notes, ['add the dependency @leyyo/graphql: npm i @leyyo/graphql']);
     const resolver = read(dir, 'src/order.resolver.ts');
     assert.ok(resolver.includes('@GraphqlResolver()'));
     assert.ok(resolver.includes('export class OrderResolver {'));
@@ -753,6 +755,30 @@ describe('generate', () => {
     );
   });
 
+  test('[cli-t469] a dependency note names the workspace only inside a monorepo', () => {
+    const root = testKit.tempFolder({}).path;
+    fs.writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({ name: 'sales-mono', private: true, workspaces: ['workspaces/api'] }),
+    );
+    const dir = path.join(root, 'workspaces/api');
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: '@acme/sales-api', version: '1.0.0', keywords: ['x-be-component'] }),
+    );
+    fs.writeFileSync(path.join(dir, 'src/index.ts'), "import './guard.ts';\n");
+    generate(dir, 'fqn', 'velo.sales');
+    const result = generate(dir, 'listener', 'Order', {
+      flags: { events: 'orders.order-created' },
+    });
+    assert.ok(
+      result.notes.includes(
+        'add the dependency @leyyo/broker: npm i @leyyo/broker -w @acme/sales-api',
+      ),
+    );
+  });
+
   test('[cli-t183] listener and producer of broker events', () => {
     const dir = makePackage();
     const result = generate(dir, 'listener', 'Order', {
@@ -762,13 +788,18 @@ describe('generate', () => {
         purpose: 'billing',
       },
     });
-    assert.ok(
-      result.notes.includes('add the dependency @leyyo/broker: npm i @leyyo/broker -w @acme/sales'),
-    );
+    assert.ok(result.notes.includes('add the dependency @leyyo/broker: npm i @leyyo/broker'));
     const listener = read(dir, 'src/order.listener.ts');
     assert.ok(listener.includes("import { Listener, OnEvent } from '@leyyo/broker';"));
     assert.ok(listener.includes("import { OrderCreatedDto } from './order-created.dto.ts';"));
-    assert.ok(listener.includes("@Listener({ purpose: 'billing' })"));
+    assert.ok(
+      listener.includes(
+        "@Listener({ purpose: 'billing' })\n@Fqn(FQN)\nexport class OrderListener {",
+      ),
+    );
+    assert.ok(listener.includes("import { DeveloperError, Fqn, Input } from '@leyyo/core';"));
+    assert.ok(listener.includes("import { FQN } from './namespace.ts';"));
+    assert.ok(result.notes.some((n) => n.includes('leyyo.core.security.none')));
     assert.ok(
       listener.includes(
         "  @OnEvent('orders.order-paid')\n  @Input(OrderCreatedDto)\n  orderPaid(): Promise<void> {",
@@ -785,6 +816,18 @@ describe('generate', () => {
         '  orderCreated(data: OrderCreatedDto, options?: ProduceOptions): Promise<void> {\n    return published(data, options);',
       ),
     );
+    // An interface of src is checked by its FQN from types.json, and no DTO class is written.
+    fs.writeFileSync(
+      path.join(dir, 'src/bike-rented.ts'),
+      'export interface BikeRented {\n  hours: number;\n}\n',
+    );
+    generate(dir, 'producer', 'Rental', {
+      flags: { events: 'rentals.bike-rented', dto: 'BikeRented' },
+    });
+    const rental = read(dir, 'src/rental.producer.ts');
+    assert.ok(rental.includes("import type { BikeRented } from './bike-rented.ts';"));
+    assert.ok(rental.includes("  @Input('velo.sales.BikeRented')\n  bikeRented(data: BikeRented,"));
+    assert.ok(!fs.existsSync(path.join(dir, 'src/bike-rented.dto.ts')));
     generate(dir, 'producer', 'Audit', { flags: { events: 'audit.entry-written' } });
     assert.ok(
       read(dir, 'src/audit.producer.ts').includes(
@@ -840,7 +883,7 @@ describe('generate', () => {
     );
     const grpc = read(dir, 'src/order.grpc.ts');
     assert.ok(grpc.includes("import { OrderService } from './gen/order_pb.ts';"));
-    assert.ok(grpc.includes('@GrpcController(OrderService)\nexport class OrderGrpc {'));
+    assert.ok(grpc.includes('@GrpcController(OrderService)\n@Fqn(FQN)\nexport class OrderGrpc {'));
     assert.ok(grpc.includes("  @GrpcMethod('getOrder')\n  getOrder(): Promise<unknown> {"));
     assert.equal(
       keyOf(testTool.errorOf(() => generate(dir, 'grpc', 'X'))),
@@ -863,9 +906,7 @@ describe('generate', () => {
     const result = generate(dir, 'subscriber', 'LocalCache', {
       flags: { channels: 'caches.entry-changed,settings.*', dto: 'EntryChanged', pubsub: 'events' },
     });
-    assert.ok(
-      result.notes.includes('add the dependency @leyyo/pubsub: npm i @leyyo/pubsub -w @acme/sales'),
-    );
+    assert.ok(result.notes.includes('add the dependency @leyyo/pubsub: npm i @leyyo/pubsub'));
     const subscriber = read(dir, 'src/local-cache.subscriber.ts');
     assert.ok(subscriber.includes("import { OnChannel, Subscriber } from '@leyyo/pubsub';"));
     assert.ok(subscriber.includes("@Subscriber({ pubsub: 'events' })"));
@@ -900,9 +941,7 @@ describe('generate', () => {
     const result = generate(dir, 'mqtt-subscriber', 'Telemetry', {
       flags: { topics: 'devices/+/telemetry,alerts/#', dto: 'Reading', qos: '1', mqtt: 'devices' },
     });
-    assert.ok(
-      result.notes.includes('add the dependency @leyyo/mqtt: npm i @leyyo/mqtt -w @acme/sales'),
-    );
+    assert.ok(result.notes.includes('add the dependency @leyyo/mqtt: npm i @leyyo/mqtt'));
     const subscriber = read(dir, 'src/telemetry.subscriber.ts');
     assert.ok(subscriber.includes("@MqttSubscriber({ mqtt: 'devices' })"));
     assert.ok(
@@ -946,9 +985,7 @@ describe('generate', () => {
         connection: 'jobs',
       },
     });
-    assert.ok(
-      result.notes.includes('add the dependency @leyyo/queue: npm i @leyyo/queue -w @acme/sales'),
-    );
+    assert.ok(result.notes.includes('add the dependency @leyyo/queue: npm i @leyyo/queue'));
     const worker = read(dir, 'src/welcome-mail.worker.ts');
     assert.ok(worker.includes("@Worker({ connection: 'jobs' })"));
     assert.ok(
@@ -981,7 +1018,9 @@ describe('generate', () => {
       flags: { package: 'orders.v1', methods: 'getOrder,watchOrders:server' },
     });
     const api = read(dir, 'src/order.grpc-api.ts');
-    assert.ok(api.includes("@GrpcApi('orders.v1.OrderService')\nexport class OrderGrpcApi {"));
+    assert.ok(
+      api.includes("@GrpcApi('orders.v1.OrderService')\n@Fqn(FQN)\nexport class OrderGrpcApi {"),
+    );
     assert.ok(api.includes('  @Rpc()\n  getOrder(input: unknown): Promise<unknown> {'));
     assert.ok(
       api.includes(
@@ -997,7 +1036,7 @@ describe('generate', () => {
     assert.ok(controller.includes("import { OrderGrpcApi } from './order.grpc-api.ts';"));
     assert.ok(
       controller.includes(
-        '@GrpcController(OrderGrpcApi)\nexport class OrderGrpc extends OrderGrpcApi {}',
+        '@GrpcController(OrderGrpcApi)\n@Fqn(FQN)\nexport class OrderGrpc extends OrderGrpcApi {}',
       ),
     );
     assert.equal(
