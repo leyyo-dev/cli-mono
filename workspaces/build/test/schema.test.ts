@@ -92,7 +92,7 @@ describe('leyyo-build schema', () => {
     assert.equal(out, `schema written: ${SCHEMA_FILE}\n`);
     const sdl = fs.readFileSync(path.join(dir, SCHEMA_FILE), 'utf8');
     assert.ok(sdl.includes('type Query {\n  bikes: [Bike!]\n}'), sdl);
-    assert.ok(sdl.includes('type Bike {\n  model: String!\n  frameSizeCm: Int!\n}'), sdl);
+    assert.ok(sdl.includes('type Bike {\n  model: String!\n  frameSizeCm: Float!\n}'), sdl);
   });
 
   test('[cli-t264] a package without @leyyo/graphql gets no schema', () => {
