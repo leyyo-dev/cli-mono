@@ -1599,12 +1599,22 @@ function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise
 
 /**
  * The command of `leyyo gen --watch --run`: started in a process group of its own, so a restart
- * stops the whole command (a shell and the server it started); Ctrl-C and a stop of the watch
- * stop it too. `start` answers once it ended with 0.
+ * stops the whole command (a shell and the server it started); Ctrl-C, a stop of the watch and a
+ * closed terminal stop it too. A stop sends `SIGTERM` to the group, waits for it to end (a server
+ * drains), and sends `SIGKILL` after `STOP_WAIT_MS`, so the server never outlives the watch; the
+ * group is killed again when the process exits by any other way. `start` answers once it ended
+ * with 0.
  */
+/** The signals that stop `leyyo gen --watch --run`: Ctrl-C, a stop, a closed terminal. */
+const STOP_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+/** How long a stop waits for the command to end before it kills it. */
+const STOP_WAIT_MS = 5000;
+
 class WatchedCommand {
   private _child: ChildProcess | undefined;
   private _isRestarting = false;
+  private _isStopping = false;
   private _done: (() => void) | undefined;
 
   constructor(
@@ -1614,19 +1624,49 @@ class WatchedCommand {
 
   start(): Promise<void> {
     const stop = (): void => {
-      this._kill();
-      process.exit(130);
+      this._stop();
     };
-    process.once('SIGINT', stop);
-    process.once('SIGTERM', stop);
+    // The last word: a group still there when the process ends any other way is killed.
+    const onExit = (): void => {
+      this._kill('SIGKILL');
+    };
+    for (const signal of STOP_SIGNALS) {
+      process.on(signal, stop);
+    }
+    process.on('exit', onExit);
     return new Promise<void>((resolve) => {
       this._done = () => {
-        process.off('SIGINT', stop);
-        process.off('SIGTERM', stop);
+        for (const signal of STOP_SIGNALS) {
+          process.off(signal, stop);
+        }
+        process.off('exit', onExit);
         resolve();
       };
       this._spawn();
     });
+  }
+
+  /** Stops the command (`SIGTERM`, then `SIGKILL` after `STOP_WAIT_MS`) and ends the process. */
+  private _stop(): void {
+    if (this._isStopping) {
+      return;
+    }
+    this._isStopping = true;
+    const child = this._child;
+    if (child === undefined) {
+      process.exit(130);
+    }
+    const timer = setTimeout(() => {
+      this._kill('SIGKILL');
+      process.exit(130);
+    }, STOP_WAIT_MS);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      // The rest of the group (a server the shell started) goes with it.
+      this._kill('SIGKILL');
+      process.exit(130);
+    });
+    this._kill('SIGTERM');
   }
 
   /** Stops the running command and starts it again. */
@@ -1636,7 +1676,7 @@ class WatchedCommand {
       return;
     }
     this._isRestarting = true;
-    this._kill();
+    this._kill('SIGTERM');
   }
 
   private _spawn(): void {
@@ -1652,6 +1692,9 @@ class WatchedCommand {
       genLog.error('the command could not start', e, { run: this._run });
     });
     child.on('exit', (code) => {
+      if (this._isStopping) {
+        return;
+      }
       this._child = undefined;
       if (this._isRestarting) {
         this._isRestarting = false;
@@ -1669,13 +1712,14 @@ class WatchedCommand {
     });
   }
 
-  private _kill(): void {
+  /** Sends the signal to the command's process group; a group that ended already is skipped. */
+  private _kill(signal: NodeJS.Signals): void {
     const pid = this._child?.pid;
     if (pid === undefined) {
       return;
     }
     try {
-      process.kill(-pid, 'SIGTERM');
+      process.kill(-pid, signal);
     } catch {
       // The group ended already.
     }
