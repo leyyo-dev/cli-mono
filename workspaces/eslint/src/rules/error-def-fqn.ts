@@ -4,7 +4,10 @@ import { RULES_URL } from '../constants.ts';
 
 /**
  * `leyyo/error-def-fqn`: the FQN of an error class comes first, `@ErrorDef(FQN, { message })`, like
- * `@Config(FQN, ...)` and `@Settings(FQN)`; the older `@ErrorDef({ fqn, message })` is rewritten.
+ * `@Config(FQN, ...)` and `@Settings(FQN)`; the older `@ErrorDef({ fqn, message })` is rewritten
+ * when its FQN comes from the namespace (`FQN`, `FQN.of('X')`). A hand-typed text is reported
+ * without a fix: `ErrorDef` takes a namespace or an `FqnName`, never a plain string, so moving the
+ * text first would not compile; the developer names it from `src/namespace.ts` instead.
  */
 export const errorDefFqn: Rule.RuleModule = {
   meta: {
@@ -17,6 +20,8 @@ export const errorDefFqn: Rule.RuleModule = {
     schema: [],
     messages: {
       first: 'the FQN of @ErrorDef comes first: @ErrorDef({{fqn}}, { ... })',
+      typed:
+        'the FQN of @ErrorDef comes first, from the namespace of the package: @ErrorDef(FQN, { ... }) with FQN of src/namespace.ts (not the text {{fqn}})',
     },
   },
   create(context) {
@@ -48,6 +53,13 @@ export const errorDefFqn: Rule.RuleModule = {
         }
         const fqnText = source.getText(fqn.value as never);
         const rest = options.properties.filter((p) => p !== fqn);
+        if (
+          fqn.value.type === AST_NODE_TYPES.Literal ||
+          fqn.value.type === AST_NODE_TYPES.TemplateLiteral
+        ) {
+          context.report({ loc: options.loc, messageId: 'typed', data: { fqn: fqnText } });
+          return;
+        }
         context.report({
           loc: options.loc,
           messageId: 'first',

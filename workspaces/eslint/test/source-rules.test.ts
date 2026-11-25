@@ -451,6 +451,12 @@ describe('leyyo/error-def-fqn', () => {
         output:
           "@ErrorDef(FQN.of('OutOfStockError'))\nexport class OutOfStockError extends ConflictError {}",
       },
+      {
+        // A hand-typed text is reported but never moved: ErrorDef takes no plain string first.
+        code: "@ErrorDef({ message: 'Late', fqn: 'leyyo.sms.SmsTimeoutError' })\nexport class SmsTimeoutError extends GatewayTimeoutError {}",
+        errors: [{ messageId: 'typed' }],
+        output: null,
+      },
     ],
   });
 });
