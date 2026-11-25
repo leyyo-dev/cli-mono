@@ -27,6 +27,7 @@ export {
   type CacheScanOptions,
   type CacheTool,
 } from './local/cache.ts';
+export { idCounter, type IdCheck, type IdCounter } from './local/ids.ts';
 export {
   dependencyInfo,
   updateDependencies,

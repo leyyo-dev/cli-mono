@@ -23,6 +23,7 @@ import { doctor } from './local/doctor.ts';
 import { doctorLint } from './local/doctor-lint.ts';
 import { editorFiles } from './local/editor.ts';
 import { cacheTool } from './local/cache.ts';
+import { idCounter } from './local/ids.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
 import { newProject } from './new/new-project.ts';
@@ -138,6 +139,7 @@ const VALUE_FLAGS = new Set([
   'fqn',
   'author',
   'core',
+  'root',
 ]);
 
 /** Where a command runs: the folder, the shell, and the cluster and project when it needs them. */
@@ -205,7 +207,7 @@ export interface Cli {
   /**
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
-   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `generate` (`g`), `new`, `info`, `update`,
+   * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `id`, `generate` (`g`), `new`, `info`, `update`,
    * `doctor`, `editor`, `fill`, `gen`, `codemod`, `convert`, `start`, `dev`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
@@ -965,6 +967,31 @@ const ONE: Readonly<Record<string, Command>> = {
     description: 'Deletes node_modules/ of this project (the lock file stays)',
     run: (ctx) => {
       ctx.shell.run('npx', remove(['node_modules', 'workspaces/*/node_modules']), ctx.root);
+    },
+  },
+  id: {
+    description:
+      "Takes the next ids of a project from the org's docs/ids.json (found upwards, or --root <folder>): id <project> [count] [--kind t|u|e|d]; --check checks every id of the org",
+    run: (ctx, parsed) => {
+      const root = parsed.flags['root'];
+      const file =
+        root === undefined
+          ? idCounter.find(ctx.pwd)
+          : path.join(path.resolve(ctx.pwd, root), 'docs', 'ids.json');
+      if (parsed.flags['check'] === 'true') {
+        const result = idCounter.check(file);
+        for (const problem of result.problems) {
+          log.error('id problem', undefined, { problem });
+        }
+        if (result.problems.length > 0) {
+          throw new CliCommandError({ command: 'id --check', project: path.dirname(file) });
+        }
+        log.info('ids ok', { ids: result.ids, tests: result.tests });
+        return;
+      }
+      const [project = '', count = '1'] = parsed.words;
+      const ids = idCounter.take(file, project, Number(count), parsed.flags['kind'] ?? '');
+      process.stdout.write(`${ids.join('\n')}\n`);
     },
   },
   caches: {
