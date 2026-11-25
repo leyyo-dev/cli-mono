@@ -60,7 +60,7 @@ hand:
   later.
 - **IntelliJ** (WebStorm, IDEA Ultimate) uses the project's `node_modules/typescript` by default
   (_Settings_ → _Languages & Frameworks_ → _TypeScript_) and loads the plugins of the tsconfig; its
-  Node interpreter (same page) must be Node 26.
+  Node interpreter (same page) must be Node 24 or later.
 - The editor's log tells what was loaded: lines starting with `[@leyyo/cli-ts]` in the tsserver log
   (VS Code: _TypeScript: Open TS Server log_).
 
