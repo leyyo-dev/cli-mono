@@ -774,7 +774,7 @@ const ONE: Readonly<Record<string, Command>> = {
       if (failing.length > 0) {
         throw new DeveloperError(
           'leyyo.cli.doctor.problems',
-          `${String(failing.length)} problems in ${ctx.root}`,
+          `${String(failing.length)} problem${failing.length === 1 ? '' : 's'} in ${ctx.root}`,
           {
             count: failing.length,
             hint: 'leyyo doctor checks the mechanical rules of the project; each problem above names its rule and file.',

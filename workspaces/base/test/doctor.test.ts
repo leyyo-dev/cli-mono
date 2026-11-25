@@ -166,7 +166,7 @@ describe('doctor', () => {
     const root = healthy();
     await cli.one(['doctor'], root, quiet);
     fs.rmSync(path.join(root, '.nvmrc'));
-    await assert.rejects(cli.one(['doctor'], root, quiet), { message: /1 problems/ });
+    await assert.rejects(cli.one(['doctor'], root, quiet), { message: /1 problem in / });
     await cli.one(['doctor', '--fix'], root, quiet);
     assert.equal(fs.readFileSync(path.join(root, '.nvmrc'), 'utf8'), '26\n');
   });
