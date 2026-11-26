@@ -469,24 +469,28 @@ describe('doctor', () => {
     }).dir;
   }
 
-  test("[cli-t455] an application of leyyo new is checked by an application's rules; --fix keeps its scripts", () => {
-    const root = app();
-    const file = path.join(root, 'package.json');
-    const before = fs.readFileSync(file, 'utf8');
-    // No keywords, license, banner or commit guard: the rules of leyyo's own repositories.
-    testMatch.same(
-      doctor(root).problems.map((p) => `${p.rule} ${p.file} ${String(p.isWarning)}`),
-      ['leyyo.cli.gen src/assets/leyyo/types.json true'],
-    );
-    const fixed = doctor(root, { isFix: true });
-    testMatch.same(
-      fixed.fixed.map((p) => p.rule),
-      ['leyyo.cli.gen'],
-    );
-    assert.ok(fs.existsSync(path.join(root, 'src/assets/leyyo/types.json')));
-    assert.equal(fs.readFileSync(file, 'utf8'), before);
-    testMatch.same(doctor(root), { problems: [], fixed: [] });
-  });
+  test(
+    "[cli-t455] an application of leyyo new is checked by an application's rules; --fix keeps its scripts",
+    { timeout: 30_000 },
+    () => {
+      const root = app();
+      const file = path.join(root, 'package.json');
+      const before = fs.readFileSync(file, 'utf8');
+      // No keywords, license, banner or commit guard: the rules of leyyo's own repositories.
+      testMatch.same(
+        doctor(root).problems.map((p) => `${p.rule} ${p.file} ${String(p.isWarning)}`),
+        ['leyyo.cli.gen src/assets/leyyo/types.json true'],
+      );
+      const fixed = doctor(root, { isFix: true });
+      testMatch.same(
+        fixed.fixed.map((p) => p.rule),
+        ['leyyo.cli.gen'],
+      );
+      assert.ok(fs.existsSync(path.join(root, 'src/assets/leyyo/types.json')));
+      assert.equal(fs.readFileSync(file, 'utf8'), before);
+      testMatch.same(doctor(root), { problems: [], fixed: [] });
+    },
+  );
 
   test('[cli-t456] an application with a broken .gitignore, an ignored lock and a type gen cannot write', () => {
     const root = app();

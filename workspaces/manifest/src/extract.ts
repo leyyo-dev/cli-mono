@@ -9,6 +9,7 @@ import {
   Project,
   type PropertyDeclaration,
   type SourceFile,
+  type VariableDeclaration,
   Scope,
   SyntaxKind,
   VariableDeclarationKind,
@@ -212,6 +213,19 @@ class Extractor {
           ...(base.endpoint === true ? { endpoint: true as const } : {}),
         };
       }
+      // A definition takes the JSDoc of the declaration it is known by when it has none of its
+      // own (`defineLiteral(OrderStatusItems, ...)`: the type of the literal, the enum), and
+      // always the one of its factory (`export const Injectable = injectableDef.factory(...)`),
+      // which speaks to the user, not the one of the definition (`injectableDef`).
+      const isFactory = e.defVar !== undefined && e.defVar !== e.name;
+      const named =
+        (e.doc === undefined || isFactory) && e.kind !== 'ws-live'
+          ? (this._docOfName(e.name) ??
+            (e.kind === 'literal' ? this._docOfName(`${e.name}Items`) : undefined))
+          : undefined;
+      if (named !== undefined) {
+        e = { ...e, doc: named };
+      }
       const conflicts = [
         ...(e.defVar === undefined ? [] : (this._conflicts.get(e.defVar) ?? [])),
         ...(this._conflicts.get(e.name) ?? []),
@@ -299,21 +313,66 @@ class Extractor {
     }
   }
 
-  /** The FQN an argument names: a string, `FQN.of('X')`, or `FQN` (with the class name). */
-  private _fqn(node: Node | undefined, name: string): string | undefined {
-    const text = stringOf(node);
+  /**
+   * The FQN an argument names: a string, `FQN.of('X')`, `FQN` (with the class name), or a `const`
+   * of the package that holds one of them (`@Config(BROKER_KAFKA_CONFIG, ...)` with
+   * `export const BROKER_KAFKA_CONFIG = 'leyyo.broker.kafka.BrokerKafkaConfig'`, in the same file
+   * or imported from another file of the package).
+   */
+  private _fqn(node: Node | undefined, name: string, depth = 0): string | undefined {
+    let at = node;
+    while (
+      at !== undefined &&
+      (Node.isAsExpression(at) ||
+        Node.isSatisfiesExpression(at) ||
+        Node.isParenthesizedExpression(at))
+    ) {
+      at = at.getExpression();
+    }
+    const text = stringOf(at);
     if (text !== undefined) {
       return text;
     }
-    const raw = node?.getText();
-    if (raw === undefined || this._prefix === undefined) {
+    const raw = at?.getText();
+    if (at === undefined || raw === undefined) {
       return undefined;
+    }
+    if (raw === 'FQN') {
+      return this._prefix === undefined ? undefined : `${this._prefix}.${name}`;
     }
     const of = /^FQN\.of\(\s*['"]([^'"]+)['"]\s*\)$/.exec(raw)?.[1];
     if (of !== undefined) {
-      return `${this._prefix}.${of}`;
+      return this._prefix === undefined ? undefined : `${this._prefix}.${of}`;
     }
-    return raw === 'FQN' ? `${this._prefix}.${name}` : undefined;
+    if (!Node.isIdentifier(at) || depth > 5) {
+      return undefined;
+    }
+    return this._fqn(this._constant(at)?.getInitializer(), name, depth + 1);
+  }
+
+  /**
+   * The `const` an identifier names: in its file, or imported from another file of the package
+   * (by its name there, also through a barrel). `undefined` for a `let`, a parameter, a name
+   * imported from another package or one not found.
+   */
+  private _constant(identifier: Node): VariableDeclaration | undefined {
+    const file = identifier.getSourceFile();
+    const used = identifier.getText();
+    const imported = this._importsOf(file).get(used);
+    if (imported !== undefined && !imported.from.startsWith('.')) {
+      return undefined;
+    }
+    const name = imported?.name ?? used;
+    const declaration =
+      (imported === undefined ? file.getVariableDeclaration(name) : undefined) ??
+      this._project
+        .getSourceFiles()
+        .map((f) => f.getVariableDeclaration(name))
+        .find((d) => d?.isExported() === true);
+    return declaration?.getVariableStatement()?.getDeclarationKind() ===
+      VariableDeclarationKind.Const
+      ? declaration
+      : undefined;
   }
 
   private _base(
@@ -323,14 +382,113 @@ class Extractor {
     kind: string,
     isExported: boolean,
   ): ManifestEntry {
+    const doc = this._doc(node);
     return {
       kind,
       name,
       fqn: undefined,
+      ...(doc === undefined ? {} : { doc }),
       file: path.relative(this._dir, file.getFilePath()).split(path.sep).join('/'),
       line: node.getStartLineNumber(),
       isExported,
     };
+  }
+
+  /**
+   * The first sentence of the JSDoc of a class, or of the statement a definition call stands in
+   * (`export const X = defineY(...)`, `defineY(...);`, also inside `builtin(...)`). A call nested
+   * in other code (a `wsLive(...)` in a list) has none.
+   */
+  private _doc(node: Node): string | undefined {
+    let at: Node = node;
+    for (;;) {
+      if (Node.isClassDeclaration(at) || Node.isStatement(at)) {
+        return Node.isJSDocable(at) ? this._sentence(at) : undefined;
+      }
+      const parent: Node | undefined = at.getParent();
+      const isWrapper =
+        Node.isCallExpression(at) ||
+        Node.isArrowFunction(at) ||
+        Node.isAsExpression(at) ||
+        Node.isSatisfiesExpression(at) ||
+        Node.isVariableDeclaration(at) ||
+        Node.isVariableDeclarationList(at);
+      // A call is wrapped only as the body of an arrow (`builtin('x', () => define(...))`) or
+      // as an argument of `builtin(...)`, never as an element of a list or an object.
+      if (!isWrapper || parent === undefined || Node.isArrayLiteralExpression(parent)) {
+        return undefined;
+      }
+      if (
+        Node.isCallExpression(parent) &&
+        parent.getExpression() !== at &&
+        parent.getExpression().getText() !== 'builtin'
+      ) {
+        return undefined;
+      }
+      at = parent;
+    }
+  }
+
+  /** The doc of what a definition names: a type, an enum, a class or an exported `const`. */
+  private _docOfName(name: string): string | undefined {
+    for (const file of this._project.getSourceFiles()) {
+      const found =
+        file.getTypeAlias(name) ??
+        file.getEnum(name) ??
+        file.getInterface(name) ??
+        file.getClass(name) ??
+        file.getVariableStatement(name);
+      const doc = found === undefined ? undefined : this._sentence(found);
+      if (doc !== undefined) {
+        return doc;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * The first sentence of the nearest JSDoc of a node, on one line: its description up to the
+   * first `.`, `!` or `?` followed by a space (not inside backticks, not after `e.g.`, `i.e.`,
+   * `vs.`, `cf.`), else its first paragraph; `{@link X}` becomes `X`, a label wins over the target.
+   */
+  private _sentence(node: Node): string | undefined {
+    if (!Node.isJSDocable(node)) {
+      return undefined;
+    }
+    // The inner text, not the description: TypeScript reads `@Field` inside backticks as a tag.
+    const lines = (node.getJsDocs().at(-1)?.getInnerText() ?? '').split('\n');
+    const tag = lines.findIndex((l) => /^\s*@\w/.test(l));
+    const description = (tag === -1 ? lines : lines.slice(0, tag)).join('\n').split('```')[0] ?? '';
+    const paragraph =
+      description
+        .trim()
+        .split(/\n\s*\n/)[0]
+        ?.replace(
+          /\{@link(?:code|plain)?\s+([^}\s|]+)(?:\s*\|\s*|\s+)?([^}]*)\}/g,
+          (_all, target: string, label: string) => (label.trim() === '' ? target : label.trim()),
+        )
+        .replace(/\s+/g, ' ')
+        .trim() ?? '';
+    if (paragraph === '') {
+      return undefined;
+    }
+    let isCode = false;
+    for (let index = 0; index < paragraph.length; index++) {
+      const char = paragraph[index];
+      if (char === '`') {
+        isCode = !isCode;
+      } else if (
+        !isCode &&
+        (char === '.' || char === '!' || char === '?') &&
+        (index + 1 === paragraph.length || paragraph[index + 1] === ' ')
+      ) {
+        const sentence = paragraph.slice(0, index + 1);
+        if (!/(?:^|[\s(])(?:e\.g|i\.e|vs|cf)\.$/.test(sentence)) {
+          return sentence;
+        }
+      }
+    }
+    return paragraph;
   }
 
   private _fields(cls: ClassDeclaration, prefix?: string): ManifestField[] {

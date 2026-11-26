@@ -252,6 +252,37 @@ running it; an honest `(unknown)` where the setup is computed, never a guessed t
 
 **cli-u487** cli-t484, cli-t485, cli-t486
 
+## The manifest names every FQN and says what each entry does (2026-11-26)
+
+**Situation.** A package names the FQN of a config section with a constant, because the same
+string is its token in `.configure(...)` (`@Config(BROKER_KAFKA_CONFIG, { prefix: 'BROKER_KAFKA'
+})`). The site and the listings read the manifest of `@leyyo/build`, not the running code: with
+the constant unread, 183 of 250 config sections of the leyyo packages had no FQN there, and no
+entry had a sentence saying what it does, so a page of a decorator or a check showed only its kind
+and its package.
+
+**In NestJS.** There is no manifest; a provider token or a decorator is documented only where a
+person writes it down again (a README, a compodoc page built from the sources).
+
+**What Leyyo offers.** The manifest follows a `const` of the package to the string or the
+`FQN.of('X')` it holds, in the same file or imported from another (renamed, through a barrel):
+all 250 config sections have their FQN now. Every entry carries `doc`, the first sentence of its
+JSDoc: of the class, of the definition's statement, else of its factory, the type of its literal
+or its enum (1455 of 1498 entries of the leyyo packages). A name imported from another package
+(`import { REMOTE_CONFIG } from '@acme/remote'`), a `let` or a parameter is not followed: the FQN
+stays missing rather than taken from a const of the same name elsewhere. An entry without a JSDoc
+has no `doc`, and a Live plug in a list never borrows the JSDoc of the statement around it.
+
+**What it brings.** The site, `leyyo list` and an agent reading `llms.md` take the FQN and the
+summary from the same file the build writes, without loading the package; the JSDoc written once
+in the code is the text of the page.
+
+**cli-u493** cli-t489, cli-t490
+
+**cli-u494** cli-t491, cli-t492
+
+**cli-e495** cli-t490, cli-t492
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

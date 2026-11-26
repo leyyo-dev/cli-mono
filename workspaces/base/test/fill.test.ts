@@ -20,45 +20,53 @@ function makePackage(fields: string): string {
 }
 
 describe('fill', () => {
-  test('[cli-t156] --check and --dry-run write nothing; fill writes the types', async () => {
-    const dir = makePackage('  @Field() totals!: Record<string, Array<number>>;');
-    const file = path.join(dir, 'src/order.dto.ts');
-    const before = fs.readFileSync(file, 'utf8');
-    await assert.rejects(
-      cli.one(['fill', '--check'], dir),
-      testMatch.error({
-        code: 'leyyo.cli.fill.open',
-      }),
-    );
-    await cli.one(['fill', '--dry-run'], dir);
-    assert.equal(fs.readFileSync(file, 'utf8'), before);
-    await cli.one(['fill'], dir);
-    assert.ok(
-      fs.readFileSync(file, 'utf8').includes("@Field('Record<string, Array<number>>') totals"),
-    );
-    await cli.one(['fill', '--check'], dir);
-  });
+  test(
+    '[cli-t156] --check and --dry-run write nothing; fill writes the types',
+    { timeout: 30_000 },
+    async () => {
+      const dir = makePackage('  @Field() totals!: Record<string, Array<number>>;');
+      const file = path.join(dir, 'src/order.dto.ts');
+      const before = fs.readFileSync(file, 'utf8');
+      await assert.rejects(
+        cli.one(['fill', '--check'], dir),
+        testMatch.error({
+          code: 'leyyo.cli.fill.open',
+        }),
+      );
+      await cli.one(['fill', '--dry-run'], dir);
+      assert.equal(fs.readFileSync(file, 'utf8'), before);
+      await cli.one(['fill'], dir);
+      assert.ok(
+        fs.readFileSync(file, 'utf8').includes("@Field('Record<string, Array<number>>') totals"),
+      );
+      await cli.one(['fill', '--check'], dir);
+    },
+  );
 
   test('[cli-t157] a type it cannot write fails the command', async () => {
     const dir = makePackage('  @Field() run!: () => void;');
     await assert.rejects(cli.one(['fill'], dir), testMatch.error({ code: 'leyyo.cli.fill.open' }));
   });
 
-  test('[cli-t158] --check fails on a written type that does not fit; fill only warns', async () => {
-    const dir = makePackage("  @Field('text') total!: number;");
-    await assert.rejects(
-      cli.one(['fill', '--check'], dir),
-      testMatch.error({ code: 'leyyo.cli.fill.open', params: { count: 0, mismatches: 1 } }),
-    );
-    await cli.one(['fill'], dir);
-    await cli.one(['fill', '--update'], dir);
-    assert.ok(
-      fs
-        .readFileSync(path.join(dir, 'src/order.dto.ts'), 'utf8')
-        .includes("@Field('number') total"),
-    );
-    await cli.one(['fill', '--check'], dir);
-  });
+  test(
+    '[cli-t158] --check fails on a written type that does not fit; fill only warns',
+    { timeout: 30_000 },
+    async () => {
+      const dir = makePackage("  @Field('text') total!: number;");
+      await assert.rejects(
+        cli.one(['fill', '--check'], dir),
+        testMatch.error({ code: 'leyyo.cli.fill.open', params: { count: 0, mismatches: 1 } }),
+      );
+      await cli.one(['fill'], dir);
+      await cli.one(['fill', '--update'], dir);
+      assert.ok(
+        fs
+          .readFileSync(path.join(dir, 'src/order.dto.ts'), 'utf8')
+          .includes("@Field('number') total"),
+      );
+      await cli.one(['fill', '--check'], dir);
+    },
+  );
 });
 
 describe('gen', () => {

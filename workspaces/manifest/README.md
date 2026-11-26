@@ -52,7 +52,16 @@ and answers what it defines:
 - definitions: literals and enums (their values, followed into other files), types, validators,
   pipes, decorators (targets, repeat), middleware (enricher, check, interceptor; contexts), class
   rules, units, context fields, views, groups and provider areas;
-- the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/namespace.ts`;
+- the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/namespace.ts`,
+  also through a `const` of the package that holds one (`@Config(BROKER_KAFKA_CONFIG, ...)` with
+  `export const BROKER_KAFKA_CONFIG = 'leyyo.broker.kafka.BrokerKafkaConfig'`, in the same file or
+  imported from another file, also renamed or through a barrel); a name imported from another
+  package, a `let` or a parameter leaves it missing, never guessed;
+- the first sentence of the JSDoc of each (`doc`, on one line, `{@link X}` as `X`; backticks and
+  `e.g.` don't end it): of the class, or of the statement of a definition; a decorator, check or
+  interceptor made with a factory (`export const Signed = def.factory(...)`) takes the factory's,
+  a literal the one of its type (`OrderStatus`, else `OrderStatusItems`), an enum its own. An
+  entry without a JSDoc in the package has none (a literal whose list another package defines);
 - the Live plugs of `@leyyo/websocket-live` (kind `ws-live`): every `wsLive(options)` call,
   wherever it stands (`.ws({ plugs: [wsLive(...)] })`), with whether the calls are on, whether
   events are given and the topics with their permission and isolation. A value read through a

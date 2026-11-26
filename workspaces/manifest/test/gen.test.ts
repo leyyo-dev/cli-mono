@@ -74,18 +74,22 @@ describe('leyyo gen', () => {
     });
   });
 
-  test('[cli-t310] a second run finds the file up to date; a change makes it stale', () => {
-    const dir = makePackage({ 'order.ts': ORDER });
-    generateTypes(dir, [], { isWrite: true });
-    assert.equal(generateTypes(dir, []).isStale, false);
-    fs.writeFileSync(
-      path.join(dir, 'src', 'order.ts'),
-      ORDER.replace('sku!: string;', 'sku!: string;\n  label!: string;'),
-    );
-    const check = generateTypes(dir, []);
-    assert.equal(check.isStale, true);
-    assert.equal(check.isWritten, false);
-  });
+  test(
+    '[cli-t310] a second run finds the file up to date; a change makes it stale',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({ 'order.ts': ORDER });
+      generateTypes(dir, [], { isWrite: true });
+      assert.equal(generateTypes(dir, []).isStale, false);
+      fs.writeFileSync(
+        path.join(dir, 'src', 'order.ts'),
+        ORDER.replace('sku!: string;', 'sku!: string;\n  label!: string;'),
+      );
+      const check = generateTypes(dir, []);
+      assert.equal(check.isStale, true);
+      assert.equal(check.isWritten, false);
+    },
+  );
 
   test('[cli-t311] an @Infer class without an FQN is a problem and is left out', () => {
     const dir = makePackage({

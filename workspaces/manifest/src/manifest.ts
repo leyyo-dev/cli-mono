@@ -149,6 +149,12 @@ export interface ManifestEntry {
   readonly name: string;
   /** Its FQN when it has one. */
   readonly fqn: string | undefined;
+  /**
+   * The first sentence of its JSDoc, on one line (`{@link X}` as `X`): of the class, of the
+   * statement of a definition (`export const X = defineY(...)`), else of what a definition names
+   * (the type of a literal, the enum, the variable of a type). Missing without a JSDoc.
+   */
+  readonly doc?: string;
   /** The file, relative to the package (`src/errors/order-locked.error.ts`). */
   readonly file: string;
   readonly line: number;

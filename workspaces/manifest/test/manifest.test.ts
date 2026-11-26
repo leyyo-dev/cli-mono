@@ -394,3 +394,174 @@ describe('project group', () => {
     assert.equal(readManifest(makePackage({})).project, undefined);
   });
 });
+
+describe('FQN constants', () => {
+  test('[cli-t489] a section names its FQN with a const of its file or of another file', () => {
+    const dir = makePackage({
+      'namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'config/kafka.config.ts': `
+import { Config, Field } from '@leyyo/core';
+export const SALES_KAFKA_CONFIG = 'velo.sales.SalesKafkaConfig';
+@Config(SALES_KAFKA_CONFIG, { prefix: 'SALES_KAFKA' })
+export class SalesKafkaConfig {
+  @Field('leyyo.core.PlainText') brokers!: string;
+}
+`,
+      'tokens.ts': `
+import { FQN } from './namespace.ts';
+export const SALES_SETTINGS = FQN.of('SalesSettings');
+export const ORDER_LOCKED = 'velo.sales.OrderLockedError' as const;
+`,
+      'settings/sales.settings.ts': `
+import { Field, Settings } from '@leyyo/core';
+import { SALES_SETTINGS as TOKEN } from '../tokens.ts';
+@Settings(TOKEN)
+export class SalesSettings {
+  @Field('integer') batchSize = 500;
+}
+`,
+      'errors/order-locked.error.ts': `
+import { ConflictError, ErrorDef } from '@leyyo/core';
+import { ORDER_LOCKED } from '../tokens.ts';
+const LOCKED = ORDER_LOCKED;
+@ErrorDef(LOCKED, { message: 'Order {{orderId}} is locked' })
+export class OrderLockedError extends ConflictError {}
+`,
+    });
+    const byName = Object.fromEntries(readManifest(dir).entries.map((e) => [e.name, e.fqn]));
+    testMatch.like(byName, {
+      SalesKafkaConfig: 'velo.sales.SalesKafkaConfig',
+      SalesSettings: 'velo.sales.SalesSettings',
+      OrderLockedError: 'velo.sales.OrderLockedError',
+    });
+  });
+
+  test('[cli-t490] a name of another package, a let or a parameter leaves the FQN missing', () => {
+    const dir = makePackage({
+      'config/remote.config.ts': `
+import { Config, Field } from '@leyyo/core';
+import { REMOTE_CONFIG } from '@acme/remote';
+@Config(REMOTE_CONFIG, { prefix: 'REMOTE' })
+export class RemoteConfig {
+  @Field('leyyo.core.PlainText') url!: string;
+}
+`,
+      'config/changing.config.ts': `
+import { Config, Field } from '@leyyo/core';
+let CHANGING = 'velo.sales.ChangingConfig';
+@Config(CHANGING, { prefix: 'CHANGING' })
+export class ChangingConfig {
+  @Field('leyyo.core.PlainText') url!: string;
+}
+`,
+      'local.ts': "export const REMOTE_CONFIG = 'velo.sales.NotThisOne';\n",
+    });
+    const byName = Object.fromEntries(readManifest(dir).entries.map((e) => [e.name, e]));
+    assert.equal(byName['RemoteConfig']?.fqn, undefined);
+    assert.equal(byName['ChangingConfig']?.fqn, undefined);
+  });
+});
+
+describe('docs', () => {
+  test('[cli-t491] every entry carries the first sentence of its JSDoc', () => {
+    const dir = makePackage({
+      'namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'errors/order-locked.error.ts': `
+import { ConflictError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
+/**
+ * An order another user is editing, e.g. in the back office.
+ * It is told apart from {@link OrderGoneError} by its status.
+ * @see OrderGoneError
+ */
+@ErrorDef(FQN, { message: 'Order {{orderId}} is locked' })
+export class OrderLockedError extends ConflictError {}
+`,
+      'config/orders.config.ts': `
+import { Config, Field } from '@leyyo/core';
+/**
+ * The orders, \`ORDERS_*\`: read like \`@Config(FQN) class X { @Field('text') a!: string }\`.
+ * More here.
+ */
+@Config('velo.sales.OrdersConfig', { prefix: 'ORDERS' })
+export class OrdersConfig {
+  @Field('integer') timeoutMs = 3000;
+}
+`,
+      'validators/is-even.ts': `
+/** An even number! Odd ones fail. */
+export const IsEven = defineValidator({ fqn: FQN.of('IsEven'), message: 'Must be even', check: () => undefined });
+`,
+      'decorators/tag.ts': `
+/** Definition of \`@Tag\`. */
+const tagDef = builtin('velo.sales.Tag', () =>
+  registry.define<string>({ fqn: FQN.of('Tag'), targets: ['method'] }),
+);
+/** Groups endpoints in the document */
+export const Tag = tagDef.factory((label: string) => tagDef.decorate(label));
+`,
+      'middleware/check.ts': `
+const def = defineCheck({ fqn: FQN.of('Signed'), contexts: ['http'], callback: () => undefined });
+/** Refuses a call without a signature. */
+export const Signed = def.factory(() => def.decorate());
+`,
+      'order-status.ts': `
+// leyyo-define:literal
+const ITEMS = ['draft', 'in-progress'] as const;
+/** Where an order stands: \`draft\` or \`in-progress\`. */
+export type OrderStatus = (typeof ITEMS)[number];
+export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
+`,
+      'literals.ts': `
+import { defineLiteral } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+import { OrderStatusItems } from './order-status.ts';
+defineLiteral(OrderStatusItems, FQN.of('OrderStatus'));
+`,
+      'payment.ts': `
+/** How an order is paid. */
+export enum PaymentMethod { Card = 'card', Bank = 'bank' }
+defineEnum(PaymentMethod, 'velo.sales.PaymentMethod');
+`,
+    });
+    const byName = Object.fromEntries(readManifest(dir).entries.map((e) => [e.name, e.doc]));
+    testMatch.like(byName, {
+      OrderLockedError: 'An order another user is editing, e.g. in the back office.',
+      OrdersConfig:
+        "The orders, `ORDERS_*`: read like `@Config(FQN) class X { @Field('text') a!: string }`.",
+      IsEven: 'An even number!',
+      Tag: 'Groups endpoints in the document',
+      Signed: 'Refuses a call without a signature.',
+      OrderStatus: 'Where an order stands: `draft` or `in-progress`.',
+      PaymentMethod: 'How an order is paid.',
+    });
+  });
+
+  test('[cli-t492] an entry without a JSDoc has no doc; a Live plug never borrows one', () => {
+    const dir = makePackage({
+      'order.ts': `
+// A line comment, not a JSDoc.
+@Dto()
+export class OrderDto { @Field('text') id!: string; }
+`,
+      'main.ts': `
+import { wsLive } from '@leyyo/websocket-live';
+/** The application. */
+export const app = server.ws({ plugs: [wsLive({ calls: true })] });
+`,
+      'links.ts': `
+/**
+ * See {@link OrderDto | the order} and {@link OrderDto}.
+ */
+@Dto()
+export class LinkDto { @Field('text') id!: string; }
+`,
+    });
+    const entries = readManifest(dir).entries;
+    assert.equal(entries.find((e) => e.name === 'OrderDto')?.doc, undefined);
+    assert.equal(entries.find((e) => e.kind === 'ws-live')?.doc, undefined);
+    assert.equal(entries.find((e) => e.name === 'LinkDto')?.doc, 'See the order and OrderDto.');
+  });
+});

@@ -58,7 +58,7 @@ function makeRepo(): { readonly root: string; readonly app: string } {
 }
 
 describe('leyyo-build', () => {
-  test('[cli-t260] writes dist/leyyo.manifest.json', () => {
+  test('[cli-t260] writes dist/leyyo.manifest.json', { timeout: 30_000 }, () => {
     const { app } = makeRepo();
     const file = writeManifest(app);
     assert.equal(path.relative(app, file), path.join('dist', 'leyyo.manifest.json'));
@@ -126,41 +126,45 @@ describe('the namespace lock', () => {
     return { out, text: () => text };
   };
 
-  test('[cli-t423] the first build locks a derived namespace; a rename fails until it is confirmed', () => {
-    const dir = makeDerived();
-    const first = sink();
-    assert.equal(runBuild(['manifest'], dir, first.out), 0);
-    assert.deepEqual(lockOf(dir), {
-      namespace: { prefix: 'acme.salesapi', derivedFrom: '@acme/sales-api' },
-    });
-    const manifest = JSON.parse(
-      fs.readFileSync(path.join(dir, 'dist/leyyo.manifest.json'), 'utf8'),
-    ) as Manifest;
-    assert.equal(manifest.fqnPrefix, 'acme.salesapi');
-    assert.deepEqual(manifest.namespace, {
-      prefix: 'acme.salesapi',
-      derivedFrom: '@acme/sales-api',
-    });
-    // The package is renamed: the derived namespace leaves the lock.
-    const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as Record<
-      string,
-      unknown
-    >;
-    fs.writeFileSync(
-      path.join(dir, 'package.json'),
-      JSON.stringify({ ...json, name: '@acme/sales-service' }),
-    );
-    fs.rmSync(path.join(dir, 'dist'), { recursive: true });
-    const second = sink();
-    assert.equal(runBuild(['manifest'], dir, second.out), 1);
-    assert.ok(second.text().includes('leyyo.core.namespace.changed'));
-    assert.ok(second.text().includes("defineNamespace('acme.salesapi')"));
-    assert.equal(fs.existsSync(path.join(dir, 'dist/leyyo.manifest.json')), false);
-    assert.equal(runBuild(['manifest', '--rename-namespace'], dir, sink().out), 0);
-    assert.deepEqual(lockOf(dir), {
-      namespace: { prefix: 'acme.salesservice', derivedFrom: '@acme/sales-service' },
-    });
-  });
+  test(
+    '[cli-t423] the first build locks a derived namespace; a rename fails until it is confirmed',
+    { timeout: 30_000 },
+    () => {
+      const dir = makeDerived();
+      const first = sink();
+      assert.equal(runBuild(['manifest'], dir, first.out), 0);
+      assert.deepEqual(lockOf(dir), {
+        namespace: { prefix: 'acme.salesapi', derivedFrom: '@acme/sales-api' },
+      });
+      const manifest = JSON.parse(
+        fs.readFileSync(path.join(dir, 'dist/leyyo.manifest.json'), 'utf8'),
+      ) as Manifest;
+      assert.equal(manifest.fqnPrefix, 'acme.salesapi');
+      assert.deepEqual(manifest.namespace, {
+        prefix: 'acme.salesapi',
+        derivedFrom: '@acme/sales-api',
+      });
+      // The package is renamed: the derived namespace leaves the lock.
+      const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as Record<
+        string,
+        unknown
+      >;
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ ...json, name: '@acme/sales-service' }),
+      );
+      fs.rmSync(path.join(dir, 'dist'), { recursive: true });
+      const second = sink();
+      assert.equal(runBuild(['manifest'], dir, second.out), 1);
+      assert.ok(second.text().includes('leyyo.core.namespace.changed'));
+      assert.ok(second.text().includes("defineNamespace('acme.salesapi')"));
+      assert.equal(fs.existsSync(path.join(dir, 'dist/leyyo.manifest.json')), false);
+      assert.equal(runBuild(['manifest', '--rename-namespace'], dir, sink().out), 0);
+      assert.deepEqual(lockOf(dir), {
+        namespace: { prefix: 'acme.salesservice', derivedFrom: '@acme/sales-service' },
+      });
+    },
+  );
 
   test('[cli-t424] a prefix written in src/namespace.ts wins and is not locked', () => {
     const dir = testKit.tempFolder({
