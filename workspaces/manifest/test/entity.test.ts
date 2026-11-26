@@ -71,7 +71,7 @@ import { Product } from './entities/product.ts';
 export class ProductApi extends EntityApi(Product) {}
 `,
   'product.controller.ts': `
-import { Controller } from '@leyyo/common-http';
+import { Controller } from '@leyyo/server';
 import { EntityController } from '@leyyo/entity-http';
 import { ProductApi } from './product.api.ts';
 import { Product } from './entities/product.ts';
