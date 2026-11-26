@@ -194,7 +194,7 @@ export class FakeShell implements Shell {
         this.published[label] ??
         (registryOf(cwd).includes(label) ? label.slice(label.lastIndexOf('@') + 1) : undefined);
       if (value === undefined) {
-        throw new RangeError('not published');
+        throw new RangeError('E404 Not Found: not published');
       }
       return value;
     }

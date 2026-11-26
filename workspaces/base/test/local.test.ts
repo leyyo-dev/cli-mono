@@ -893,6 +893,45 @@ describe('publish', () => {
     );
   });
 
+  test('[cli-t473] a registry that gives no clear answer stops the publish; a refused version the registry has is skipped', async () => {
+    const { pwd } = makeCluster({
+      'demo-mono': [
+        { name: 'demo', version: '2.0.0' },
+        { name: 'demo-two', version: '1.0.0' },
+      ],
+    });
+    const root = pwd('demo-mono');
+    // A lookup that times out is no missing version: nothing is published.
+    class Slow extends FakeShell {
+      override capture(command: string, args: readonly string[], cwd: string): string {
+        if (command === 'npm' && args[0] === 'view') {
+          throw new RangeError('npm error code ETIMEDOUT');
+        }
+        return super.capture(command, args, cwd);
+      }
+    }
+    const slow = new Slow();
+    await assert.rejects(publish(slow, root), RangeError);
+    assert.equal(slow.runs.filter((r) => r.includes('npm publish')).length, 0);
+    // npm refuses demo, which another run published meanwhile: skipped, demo-two still goes out.
+    class Racing extends FakeShell {
+      override run(command: string, args: readonly string[], cwd: string): void {
+        if (command === 'npm' && args[0] === 'publish' && args[1] === './workspaces/demo') {
+          this.published['@leyyo/demo@2.0.0'] = '2.0.0';
+          throw new RangeError('npm error code EPUBLISHCONFLICT');
+        }
+        super.run(command, args, cwd);
+      }
+    }
+    const racing = new Racing();
+    await publish(racing, root);
+    assert.ok(
+      racing.runs.includes(
+        'demo-mono: npm publish ./workspaces/demo-two --registry http://localhost:4873',
+      ),
+    );
+  });
+
   test('[cli-t228] the local commands run through leyyo', async () => {
     const root = makeRepo();
     const lines = logger.$testCapture();

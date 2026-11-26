@@ -297,10 +297,18 @@ export class Cluster {
         log.info('committed, not pushed', { project: project.name, ahead: project.git?.ahead });
         continue;
       }
-      const missing = publishTargets(project.pwd)
-        .filter((t) => !t.isPrivate)
-        .map((t) => `${t.name}@${t.version}`)
-        .find((label) => !isPublished(this.shell, project.pwd, label, url, REGISTRY_TIMEOUT_MS));
+      let missing: string | undefined;
+      try {
+        missing = publishTargets(project.pwd)
+          .filter((t) => !t.isPrivate)
+          .map((t) => `${t.name}@${t.version}`)
+          .find((label) => !isPublished(this.shell, project.pwd, label, url, REGISTRY_TIMEOUT_MS));
+      } catch {
+        // The overview goes on; publish asks again and stops on its own.
+        project.isPending = true;
+        log.warn('the registry did not answer', { project: project.name, registry: url });
+        continue;
+      }
       if (missing !== undefined) {
         project.isPending = true;
         log.info('committed, not published', { project: project.name, package: missing });

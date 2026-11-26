@@ -614,8 +614,27 @@ export async function publish(
   loadCheck(shell, pending);
   for (const p of pending) {
     const rel = path.relative(root, p.dir);
-    // The leading ./ keeps npm from reading the path as a GitHub repository.
-    shell.run('npm', ['publish', rel === '' ? '.' : `./${rel}`, '--registry', url], root);
+    try {
+      // The leading ./ keeps npm from reading the path as a GitHub repository.
+      shell.run('npm', ['publish', rel === '' ? '.' : `./${rel}`, '--registry', url], root);
+    } catch (e) {
+      // npm refuses a version the registry has: another run published it meanwhile, or the
+      // registry answered late. It is there, so the run goes on with the next package.
+      let isThere = false;
+      try {
+        isThere = isPublished(shell, root, p.label, url);
+      } catch {
+        // No clear answer: the refusal of npm stands.
+      }
+      if (!isThere) {
+        throw e;
+      }
+      log.warn('skip, npm refused a version the registry has already', {
+        package: p.label,
+        registry: key,
+      });
+      continue;
+    }
     log.info('published', { package: p.label, registry: key });
   }
   return pending;
@@ -673,8 +692,12 @@ function loadCheck(shell: Shell, targets: readonly PublishTarget[]): void {
 }
 
 /**
- * Whether the registry at `url` has the package version `label` (`name@version`); a failure
- * (`E404`) counts as missing. `timeoutMs` bounds the question (the default of `capture`).
+ * Whether the registry at `url` has the package version `label` (`name@version`). Only an answer
+ * that the registry has no such version (`E404`) counts as missing; any other failure (no answer
+ * in `timeoutMs`, a refused connection, an error of the registry) is thrown, since reading it as
+ * missing would publish a version that is there already. `timeoutMs` bounds the question (the
+ * default of `capture`).
+ * @throws {CliCommandError} when the registry gives no clear answer.
  */
 export function isPublished(
   shell: Shell,
@@ -692,7 +715,24 @@ export function isPublished(
         timeoutMs,
       ) !== ''
     );
-  } catch {
-    return false;
+  } catch (e) {
+    if (isNotFound(e)) {
+      return false;
+    }
+    throw e;
   }
+}
+
+/** Whether a failed `npm view` says the registry has no such package or version (`E404`). */
+function isNotFound(e: unknown): boolean {
+  const all = [e, ...((e as { $causes?: readonly unknown[] }).$causes ?? [])];
+  // The error of the child process carries npm's stderr as a Buffer; ours carry a message.
+  const textOf = (v: unknown): string =>
+    typeof v === 'string' ? v : Buffer.isBuffer(v) ? v.toString('utf8') : '';
+  return all.some((c) => {
+    const { stderr, message } = c as { stderr?: unknown; message?: unknown };
+    return /\bE404\b|404 Not Found|is not in this registry/i.test(
+      `${textOf(stderr)} ${textOf(message)}`,
+    );
+  });
 }
