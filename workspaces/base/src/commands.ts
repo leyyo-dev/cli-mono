@@ -1706,6 +1706,24 @@ class WatchedCommand {
     this._kill('SIGTERM');
   }
 
+  /**
+   * The environment of the dev server: `DEPLOY_ENV=development` when neither the shell nor the
+   * project's `.env` states `DEPLOY_ENV` or `NODE_ENV`. An unstated environment is production for
+   * the security checks of leyyo/core (`deployment.environment`), which would close the routes
+   * without security, the metrics, the API document and GraphQL introspection on the developer's
+   * own machine.
+   */
+  private _env(): NodeJS.ProcessEnv {
+    if (process.env['DEPLOY_ENV'] !== undefined || process.env['NODE_ENV'] !== undefined) {
+      return process.env;
+    }
+    const file = path.join(this._pwd, '.env');
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    return /^\s*(?:export\s+)?(?:DEPLOY_ENV|NODE_ENV)\s*=/m.test(text)
+      ? process.env
+      : { ...process.env, DEPLOY_ENV: 'development' };
+  }
+
   private _spawn(): void {
     // The command line of the developer's own script, run as the script runs it.
     const child = spawn(this._run, {
@@ -1713,6 +1731,7 @@ class WatchedCommand {
       shell: true,
       stdio: 'inherit',
       detached: true,
+      env: this._env(),
     });
     this._child = child;
     child.on('error', (e) => {

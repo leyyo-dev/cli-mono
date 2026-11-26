@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, onTestFinished, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
@@ -124,6 +124,34 @@ if (!fs.existsSync('src/later.ts')) {
       leyyo?: unknown;
     };
     assert.deepEqual(json.leyyo, { namespace: { prefix: 'myapi', derivedFrom: 'my-api' } });
+  });
+
+  test('[cli-t474] --run states DEPLOY_ENV=development when neither the shell nor .env states the environment', async () => {
+    const saved = { DEPLOY_ENV: process.env['DEPLOY_ENV'], NODE_ENV: process.env['NODE_ENV'] };
+    onTestFinished(() => {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) {
+          Reflect.deleteProperty(process.env, key);
+        } else {
+          process.env[key] = value;
+        }
+      }
+    });
+    Reflect.deleteProperty(process.env, 'DEPLOY_ENV');
+    Reflect.deleteProperty(process.env, 'NODE_ENV');
+    const files = {
+      'package.json': JSON.stringify({ name: 'my-api', version: '0.1.0' }, null, 2),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace();\n",
+      'run.cjs': "require('node:fs').writeFileSync('env.txt', String(process.env.DEPLOY_ENV));\n",
+    };
+    const bare = testKit.tempFolder(files).path;
+    await cli.one(['gen', '--watch', '--run', 'node run.cjs'], bare);
+    assert.equal(fs.readFileSync(path.join(bare, 'env.txt'), 'utf8'), 'development');
+    const stated = testKit.tempFolder({ ...files, '.env': 'DEPLOY_ENV=staging\n' }).path;
+    await cli.one(['gen', '--watch', '--run', 'node run.cjs'], stated);
+    // The .env of the project is the developer's; the dev server reads it (--env-file).
+    assert.equal(fs.readFileSync(path.join(stated, 'env.txt'), 'utf8'), 'undefined');
   });
 });
 

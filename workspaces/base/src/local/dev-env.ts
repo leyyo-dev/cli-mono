@@ -40,7 +40,9 @@ function formatOf(value: string): string {
  * reported. A key given by two blocks is written once, by the first.
  */
 export function mergeEnv(text: string, blocks: readonly EnvBlock[]): EnvMerge {
-  const lines = text === '' ? [] : text.replace(/\n$/, '').split('\n');
+  // A CRLF file keeps its line ending; `LINE` ends in `(.*)$`, which stops before a `\r`.
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
   const present = new Map<string, { index: number; value: string }>();
   lines.forEach((line, index) => {
     const match = LINE.exec(line);
@@ -75,5 +77,5 @@ export function mergeEnv(text: string, blocks: readonly EnvBlock[]): EnvMerge {
     }
   }
   const all = lines.length === 0 ? appended.slice(1) : [...lines, ...appended];
-  return { text: all.length === 0 ? '' : `${all.join('\n')}\n`, added, kept };
+  return { text: all.length === 0 ? '' : `${all.join(eol)}${eol}`, added, kept };
 }

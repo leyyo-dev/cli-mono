@@ -347,6 +347,18 @@ describe('the .env of the service', () => {
     assert.equal(mergeEnv('', [{ title: 'x', values: { A: '1' } }]).text, '# leyyo dev: x\nA=1\n');
   });
 
+  test('[cli-t476] a CRLF .env: its keys are found, an empty one is filled, CRLF stays', () => {
+    const merged = mergeEnv('# mine\r\nPORT=8041\r\nSQL_POSTGRES_USER=\r\n', [
+      { title: 'x', values: { PORT: '8040', SQL_POSTGRES_USER: 'yelmer', A: '1' } },
+    ]);
+    assert.equal(
+      merged.text,
+      '# mine\r\nPORT=8041\r\nSQL_POSTGRES_USER=yelmer\r\n\r\n# leyyo dev: x\r\nA=1\r\n',
+    );
+    testMatch.same(merged.added, ['SQL_POSTGRES_USER', 'A']);
+    testMatch.same(merged.kept, ['PORT']);
+  });
+
   test('[cli-t135] leyyo dev writes the .env of the application; --no-env leaves it', async () => {
     const { root, home, envFile } = makeApp(
       { '@leyyo/cache-redis': '^2.0.0' },

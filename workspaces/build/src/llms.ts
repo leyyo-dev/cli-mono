@@ -98,7 +98,7 @@ class LlmsDocImpl implements LlmsDoc {
     const lines: string[] = [];
     let isHeadingSeen = false;
     let isFence = false;
-    for (const line of text.split('\n')) {
+    for (const line of text.split(/\r?\n/)) {
       if (line.startsWith('```')) {
         isFence = !isFence;
       }
@@ -195,7 +195,7 @@ class LlmsDocImpl implements LlmsDoc {
         out.push({ title: current.title, body: current.lines.join('\n').trim() });
       }
     };
-    for (const line of text.split('\n')) {
+    for (const line of text.split(/\r?\n/)) {
       if (line.startsWith('```')) {
         isFence = !isFence;
       }

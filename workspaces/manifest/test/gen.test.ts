@@ -53,7 +53,7 @@ describe('leyyo gen', () => {
     const written = JSON.parse(fs.readFileSync(path.join(dir, TYPES_FILE), 'utf8')) as unknown;
     testMatch.same(written, {
       version: 1,
-      package: { name: '@acme/sales', version: '1.2.3' },
+      package: { name: '@acme/sales' },
       packages: {},
       versions: {},
       types: {
@@ -938,6 +938,35 @@ export class Customer {
     testMatch.same(result.file.packages, { 'velo.geo': '@acme/geo-types' });
     testMatch.same(result.file.versions, { '@acme/geo-types': '1.4.2' });
     assert.equal(result.file.merged, undefined);
+  });
+
+  test('[cli-t477] a version bump alone never makes the file stale; a major of a dependency does', () => {
+    const dir = makePackage({ 'order.ts': ORDER });
+    const file = path.join(dir, TYPES_FILE);
+    generateTypes(dir, [], { isWrite: true });
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: '@acme/sales', version: '1.2.4' }),
+    );
+    assert.equal(generateTypes(dir, []).isStale, false);
+    // A file written before kept the version of the package: it is not stale for it.
+    const written = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(
+      file,
+      written.replace('"name": "@acme/sales"', '"name": "@acme/sales",\n    "version": "1.0.0"'),
+    );
+    assert.equal(generateTypes(dir, []).isStale, false);
+    const shop = makeShop(['x-be-component']);
+    const shopFile = path.join(shop, TYPES_FILE);
+    generateTypes(shop, [], { isWrite: true });
+    const shopWritten = fs.readFileSync(shopFile, 'utf8');
+    assert.ok(shopWritten.includes('"@acme/geo-types": "1.4.2"'));
+    fs.writeFileSync(shopFile, shopWritten.replace('"1.4.2"', '"1.3.0"'));
+    assert.equal(generateTypes(shop, []).isStale, false);
+    fs.writeFileSync(shopFile, shopWritten.replace('"1.4.2"', '"2.0.0"'));
+    const check = generateTypes(shop, []);
+    assert.equal(check.isStale, true);
+    assert.equal(check.isWritten, false);
   });
 
   test('[cli-t333] an application merges the records it reaches into its own file', () => {

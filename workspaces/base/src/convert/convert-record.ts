@@ -174,7 +174,8 @@ class ConvertMarkersImpl implements ConvertMarkers {
   }
 
   parse(text: string, file: string): ConvertMarker[] {
-    const lines = text.split('\n');
+    // A file checked out with CRLF keeps `\r` on `split('\n')`, and `(.*)$` stops before it.
+    const lines = text.split(/\r?\n/);
     const found: ConvertMarker[] = [];
     for (let index = 0; index < lines.length; index++) {
       const match = MARKER.exec(lines[index] ?? '');

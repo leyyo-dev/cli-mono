@@ -47,6 +47,7 @@ function register(input: KindInput, items: string, file: string, fqnName: string
   const isNew = !draft.exists(literals);
   const importLine = `import { ${items} } from '${workspace.specifier(literals, file)}';`;
   draft.edit(literals, (current) => {
+    const eol = (current ?? '').includes('\r\n') ? '\r\n' : '\n';
     const lines = (
       current ??
       [
@@ -56,7 +57,7 @@ function register(input: KindInput, items: string, file: string, fqnName: string
         fqnImport(input, literals),
         '',
       ].join('\n')
-    ).split('\n');
+    ).split(/\r?\n/);
     if (lines.at(-1) === '') {
       lines.pop();
     }
@@ -73,7 +74,7 @@ function register(input: KindInput, items: string, file: string, fqnName: string
       lines.push('');
     }
     lines.push(`defineLiteral(${items}, FQN.of('${fqnName}'));`);
-    return `${lines.join('\n')}\n`;
+    return `${lines.join(eol)}${eol}`;
   });
   workspace.addSideImport(draft, literals);
   if (isNew && !workspace.isPublished) {

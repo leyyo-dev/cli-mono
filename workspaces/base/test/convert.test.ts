@@ -20,6 +20,9 @@ import {
   type Shell,
 } from '@leyyo/cli';
 
+/** The kinds of notes `leyyo convert clear` removes. */
+const NOTE_KINDS_OF_CLEAR: readonly string[] = ['replaced', 'new', 'moved', 'redundant'];
+
 /** The package.json of a NestJS service of Velo, the bicycle shop chain of the samples. */
 const PACKAGE = JSON.stringify({
   name: '@velo/rentals',
@@ -1515,6 +1518,44 @@ describe('check and clear', () => {
       convertMarkers.parse('# leyyo-convert#40:config env-keys > deploy: set X', '.env'),
       [{ id: 40, role: 'note', kind: 'config', reason: 'env-keys', fields: { deploy: 'set X' } }],
     );
+  });
+
+  test('[cli-t475] a CRLF checkout: the markers stay open for check and doctor; clear keeps CRLF', () => {
+    const fields = { problem: 'p', fix: 'f' };
+    const crlf = [
+      ...convertMarkers.start(7, 'manual', 'param-decorator', fields),
+      'code();',
+      convertMarkers.end(7),
+      convertMarkers.note(8, 'redundant', 'validation-pipe', { was: 'x' }),
+    ].join('\r\n');
+    testMatch.like(convertMarkers.parse(crlf, 'a.ts'), [
+      { id: 7, role: 'start', kind: 'manual', fields: { problem: 'p', fix: 'f' }, lines: 3 },
+      { id: 7, role: 'end', line: 5 },
+      { id: 8, role: 'note', kind: 'redundant', fields: { was: 'x' }, line: 6 },
+    ]);
+    const dir = makeNest();
+    convertNest(dir, { isWrite: true, shell: noGit });
+    const before = checkConvert(dir);
+    for (const file of convertMarkers.files(dir)) {
+      fs.writeFileSync(path.join(dir, file), read(dir, file).replace(/\r?\n/g, '\r\n'));
+    }
+    const after = checkConvert(dir);
+    testMatch.same(after?.closed, []);
+    testMatch.same(
+      after?.findings.map((f) => f.message),
+      before?.findings.map((f) => f.message),
+    );
+    const cleared = clearConvert(dir, { isWrite: true });
+    assert.equal(cleared.isRecordDeleted, false);
+    assert.ok(cleared.removed.length > 0);
+    assert.ok(
+      convertMarkers
+        .scan(dir)
+        .every((m) => m.role !== 'note' || !NOTE_KINDS_OF_CLEAR.includes(m.kind ?? '')),
+    );
+    for (const file of convertMarkers.files(dir)) {
+      assert.doesNotMatch(read(dir, file), /[^\r]\n/, file);
+    }
   });
 });
 

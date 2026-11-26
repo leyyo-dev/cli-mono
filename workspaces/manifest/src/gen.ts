@@ -100,12 +100,17 @@ export interface HandlerRecord {
 /** The content of `types.json`. */
 export interface TypesFile {
   readonly version: number;
-  readonly package: { readonly name: string; readonly version?: string | undefined };
+  /**
+   * The package the records belong to. Its version is left out: it changes on every release and
+   * would make `leyyo gen --check` fail after each version bump (nothing reads it).
+   */
+  readonly package: { readonly name: string };
   /** The package of each FQN scope the records refer to (`leyyo/cli-mono` [17]). */
   readonly packages: Readonly<Record<string, string>>;
   /**
    * The installed version of each of those packages, so the core warns when it finds another
-   * major version at runtime (leyyo/common-mono [106]).
+   * major version at runtime (leyyo/common-mono [106]). Only their majors decide whether the file
+   * is stale: a minor or patch release of a dependency does not fail `leyyo gen --check`.
    */
   readonly versions: Readonly<Record<string, string>>;
   readonly types: Readonly<Record<string, TypeRecord>>;
@@ -123,7 +128,10 @@ export interface GenResult {
   readonly file: TypesFile;
   /** The path of `types.json`, absolute. */
   readonly path: string;
-  /** Whether the file on disk differs from the generated one (or is missing). */
+  /**
+   * Whether the file on disk differs from the generated one (or is missing). The versions of
+   * `versions` count by their major only; the file keeps the ones it was generated against.
+   */
   readonly isStale: boolean;
   /** Whether the file was written. */
   readonly isWritten: boolean;
@@ -204,21 +212,23 @@ export function generateTypes(
     Object.assign(types, reachedRecords(dir, types, handlers));
   }
   const packages = Object.fromEntries(
-    [...writer.packagesUsed()].sort(([a], [b]) => a.localeCompare(b)),
+    [...writer.packagesUsed()].sort(([a], [b]) => a.localeCompare(b, 'en')),
   );
   const generated: TypesFile = {
     version: TYPES_VERSION,
-    package: { name: own.package.name, version: own.package.version },
+    package: { name: own.package.name },
     packages,
     versions: versionsOf(dir, Object.values(packages)),
     ...(isApp ? { merged: true as const } : {}),
-    types: Object.fromEntries(Object.entries(types).sort(([a], [b]) => a.localeCompare(b))),
-    handlers: Object.fromEntries(Object.entries(handlers).sort(([a], [b]) => a.localeCompare(b))),
+    types: Object.fromEntries(Object.entries(types).sort(([a], [b]) => a.localeCompare(b, 'en'))),
+    handlers: Object.fromEntries(
+      Object.entries(handlers).sort(([a], [b]) => a.localeCompare(b, 'en')),
+    ),
   };
   const target = path.join(dir, TYPES_FILE);
   const text = typesText(generated);
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
-  const isStale = current !== text;
+  const isStale = current === undefined || comparableOf(current) !== comparableOf(text);
   if (isStale && options.isWrite === true) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, text);
@@ -241,6 +251,40 @@ export function generateTypes(
     warnings,
     foreign,
   };
+}
+
+/**
+ * The text of a `types.json` as `--check` compares it: without the version of the package (an
+ * older file may still have one) and with each version of `versions` cut to its major, so a
+ * version bump alone never makes the file stale. A text that is not JSON is compared as it is.
+ */
+function comparableOf(text: string): string {
+  let content: unknown;
+  try {
+    content = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (typeof content !== 'object' || content === null || Array.isArray(content)) {
+    return text;
+  }
+  const record = content as Record<string, unknown>;
+  const pkg = record['package'];
+  const versions = record['versions'];
+  return JSON.stringify({
+    ...record,
+    ...(typeof pkg === 'object' && pkg !== null ? { package: { ...pkg, version: undefined } } : {}),
+    ...(typeof versions === 'object' && versions !== null
+      ? {
+          versions: Object.fromEntries(
+            Object.entries(versions).map(([name, v]) => [
+              name,
+              typeof v === 'string' ? v.split('.')[0] : v,
+            ]),
+          ),
+        }
+      : {}),
+  });
 }
 
 /** The record of one `@Infer` class, under its FQN from the manifest. */

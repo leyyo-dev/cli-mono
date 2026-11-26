@@ -215,8 +215,16 @@ export function clearConvert(
     }
     for (const [file, lines] of byFile) {
       const full = path.join(dir, file);
-      const text = fs.readFileSync(full, 'utf8').split('\n');
-      fs.writeFileSync(full, text.filter((_, index) => !lines.has(index + 1)).join('\n'));
+      const text = fs.readFileSync(full, 'utf8');
+      // The file keeps its own line ending (a CRLF checkout stays CRLF).
+      const eol = text.includes('\r\n') ? '\r\n' : '\n';
+      fs.writeFileSync(
+        full,
+        text
+          .split(/\r?\n/)
+          .filter((_, index) => !lines.has(index + 1))
+          .join(eol),
+      );
     }
   }
   const noted = new Set(markers.map((m) => m.id));

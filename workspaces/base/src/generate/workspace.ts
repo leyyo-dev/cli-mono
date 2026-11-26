@@ -228,7 +228,8 @@ export class Workspace {
     const index = this.src('index.ts');
     const from = this.specifier(index, file);
     draft.edit(index, (current) => {
-      const lines = (current ?? '').split('\n');
+      const eol = (current ?? '').includes('\r\n') ? '\r\n' : '\n';
+      const lines = (current ?? '').split(/\r?\n/);
       if (lines.at(-1) === '') {
         lines.pop();
       }
@@ -246,7 +247,7 @@ export class Workspace {
             from,
           ),
         );
-        return `${lines.join('\n')}\n`;
+        return `${lines.join(eol)}${eol}`;
       }
       const line = exportLine(names, from);
       const after = exports.find((e) => fromOf(e.text) > from);
@@ -260,7 +261,7 @@ export class Workspace {
         }
         lines.push(...(lines.length > 0 ? [''] : []), line);
       }
-      return `${lines.join('\n')}\n`;
+      return `${lines.join(eol)}${eol}`;
     });
   }
 
@@ -275,13 +276,14 @@ export class Workspace {
     const index = this.src('index.ts');
     const line = `import '${this.specifier(index, file)}';`;
     draft.edit(index, (current) => {
-      const lines = (current ?? '').split('\n');
+      const eol = (current ?? '').includes('\r\n') ? '\r\n' : '\n';
+      const lines = (current ?? '').split(/\r?\n/);
       if (lines.includes(line)) {
         return current ?? '';
       }
       const last = lines.findLastIndex((l) => /^import '[^']+';$/.test(l));
       lines.splice(last + 1, 0, line);
-      return lines.join('\n');
+      return lines.join(eol);
     });
   }
 

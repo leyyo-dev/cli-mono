@@ -175,7 +175,7 @@ class Extractor {
             ] as const,
         )
         .filter(([, count]) => count > 0)
-        .sort(([a], [b]) => a.localeCompare(b)),
+        .sort(([a], [b]) => a.localeCompare(b, 'en')),
     );
   }
 
@@ -208,7 +208,7 @@ class Extractor {
       return conflicts.length === 0 ? e : { ...e, conflicts };
     });
     return this._linkModels(entries).sort(
-      (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
+      (a, b) => a.kind.localeCompare(b.kind, 'en') || a.name.localeCompare(b.name, 'en'),
     );
   }
 
