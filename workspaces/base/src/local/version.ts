@@ -32,7 +32,7 @@ export function parseSemver(version: string): Parsed | undefined {
 export function compareSemver(a: string, b: string): number {
   const [x, y] = [parseSemver(a), parseSemver(b)];
   if (x === undefined || y === undefined) {
-    return a.localeCompare(b);
+    return a.localeCompare(b, 'en');
   }
   for (let index = 0; index < 3; index++) {
     const d = (x.numbers[index] ?? 0) - (y.numbers[index] ?? 0);

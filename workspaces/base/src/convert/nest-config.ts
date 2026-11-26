@@ -391,7 +391,7 @@ export function configClassText(cls: ConfigClassFact, fqn: string, note: string)
   }
   const lines = [
     note,
-    `import { ${[...names].sort((a, b) => a.localeCompare(b)).join(', ')} } from '@leyyo/core';`,
+    `import { ${[...names].sort((a, b) => a.localeCompare(b, 'en')).join(', ')} } from '@leyyo/core';`,
     '',
     `/** The keys ${cls.namespace === undefined ? '' : `of registerAs('${cls.namespace}') `}read by @nestjs/config before the conversion. */`,
     `@Config('${fqn}', { prefix: '${cls.prefix}' })`,

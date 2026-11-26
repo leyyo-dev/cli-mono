@@ -4182,7 +4182,7 @@ export class NestFile {
     }
     for (const [target, names] of named) {
       blocks.push(
-        `import { ${[...names].sort((a, b) => a.localeCompare(b)).join(', ')} } from '${this._specOf(target)}';`,
+        `import { ${[...names].sort((a, b) => a.localeCompare(b, 'en')).join(', ')} } from '${this._specOf(target)}';`,
       );
     }
     const moduleStatements = this._facts.moduleBlocks.flatMap((b) => b.statements);
@@ -4203,7 +4203,7 @@ export class NestFile {
       ...(this._facts.moduleBlocks.length === 0 && moduleImport !== undefined
         ? [`import '${moduleImport.getModuleSpecifierValue()}';`]
         : blocks),
-      `import { ${[...coreNames, ...(isRootLogger ? ['logger as rootLogger'] : [])].sort((a, b) => a.localeCompare(b)).join(', ')} } from '@leyyo/core';`,
+      `import { ${[...coreNames, ...(isRootLogger ? ['logger as rootLogger'] : [])].sort((a, b) => a.localeCompare(b, 'en')).join(', ')} } from '@leyyo/core';`,
       "import { NodeHttpProvider } from '@leyyo/server-node';",
       '',
       ...moduleStatements,
@@ -4368,7 +4368,7 @@ export class NestFile {
       }
     }
     for (const [module, names] of this.needs) {
-      const wanted = [...names].filter((n) => used.has(n)).sort((a, b) => a.localeCompare(b));
+      const wanted = [...names].filter((n) => used.has(n)).sort((a, b) => a.localeCompare(b, 'en'));
       if (wanted.length === 0) {
         continue;
       }
@@ -4383,7 +4383,7 @@ export class NestFile {
       }
     }
     for (const [file, names] of this._localNeeds) {
-      const wanted = [...names].filter((n) => used.has(n)).sort((a, b) => a.localeCompare(b));
+      const wanted = [...names].filter((n) => used.has(n)).sort((a, b) => a.localeCompare(b, 'en'));
       if (wanted.length === 0 || file === this._sf.getFilePath()) {
         continue;
       }

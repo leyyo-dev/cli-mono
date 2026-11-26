@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Manifest, ManifestEntry } from '@leyyo/cli-manifest';
+import { packageReference, type Manifest, type ManifestEntry } from '@leyyo/cli-manifest';
 
 /** Where `llms.md` is written: next to the manifest, inside `dist`, which every package ships. */
 export const LLMS_FILE = path.join('dist', 'llms.md');
@@ -11,7 +11,11 @@ export const LLMS_FILE = path.join('dist', 'llms.md');
  * version. It holds the package's README (its examples), its public API from the manifest
  * (decorators, config keys, errors, literals, the other exported roles), and the use cases of its
  * project (`docs/use-cases.md` of the monorepo) that name the package, with the NestJS way next to
- * the Leyyo way and the mistakes not to make (`tdo.3.3`).
+ * the Leyyo way and the mistakes not to make (`tdo.3.3`). Read from the code too (common-1367):
+ * "Pitfalls", the developer errors the package throws with their `hint` and `fix`, the capability
+ * flags of its drivers and its hand-written `limits.md`; and last "Signatures", its exports as
+ * compact TypeScript signatures without bodies, capped (`SignatureOptions` of
+ * `@leyyo/cli-manifest`).
  */
 export interface LlmsDoc {
   /** The text of `llms.md` for the package in `dir`, described by `manifest`. */
@@ -59,6 +63,7 @@ class LlmsDocImpl implements LlmsDoc {
       out.push('## Guide', '', readme, '');
     }
     out.push(...this._api(manifest));
+    out.push(...this._pitfalls(dir));
     const cases = this._useCases(dir, name);
     if (cases.length > 0) {
       out.push('## Use cases', '');
@@ -69,6 +74,10 @@ class LlmsDocImpl implements LlmsDoc {
       if (donts.length > 0) {
         out.push('## The NestJS way and the Leyyo way', '', ...donts.map((d) => `- ${d}`), '');
       }
+    }
+    const signatures = packageReference.signatures(dir);
+    if (signatures !== '') {
+      out.push('## Signatures', '', '```ts', signatures, '```', '');
     }
     return `${out
       .join('\n')
@@ -163,6 +172,73 @@ class LlmsDocImpl implements LlmsDoc {
       default:
         return `\`${e.name}\`${fqn}${e.values === undefined ? '' : `: ${e.values.map((v) => `'${v}'`).join(', ')}`}`;
     }
+  }
+
+  /**
+   * What goes wrong with the package: the developer errors it throws (key, message, why, fix),
+   * the capability flags of its drivers and its `limits.md` (or `docs/limits.md`) as written,
+   * its headings below `### Limits`.
+   */
+  private _pitfalls(dir: string): string[] {
+    const out: string[] = [];
+    const errors = packageReference.developerErrors(dir);
+    if (errors.length > 0) {
+      out.push('### Developer errors', '');
+      for (const e of errors) {
+        out.push(`- \`${e.key}\`${e.message === undefined ? '' : `: ${this._indent(e.message)}`}`);
+        if (e.hint !== undefined) {
+          out.push(`  - Why: ${this._indent(e.hint)}`);
+        }
+        if (e.fix !== undefined) {
+          out.push(`  - Fix: ${this._indent(e.fix)}`);
+        }
+      }
+      out.push('');
+    }
+    const capabilities = packageReference.capabilities(dir);
+    if (capabilities.length > 0) {
+      out.push('### Capabilities', '');
+      for (const c of capabilities) {
+        const flags = Object.entries(c.flags).map(
+          ([flag, value]) => `\`${flag}: ${String(value)}\``,
+        );
+        out.push(`- \`${c.owner}\`: ${flags.join(', ')}`);
+      }
+      out.push('');
+    }
+    const limits = ['limits.md', 'docs/limits.md']
+      .map((f) => path.join(dir, f))
+      .find((f) => fs.existsSync(f));
+    if (limits !== undefined) {
+      const text = this._demote(fs.readFileSync(limits, 'utf8'), 2);
+      if (text !== '') {
+        out.push('### Limits', '', text, '');
+      }
+    }
+    return out.length === 0 ? [] : ['## Pitfalls', '', ...out];
+  }
+
+  /** The lines after the first of a list item, indented below it. */
+  private _indent(text: string): string {
+    return text.replace(/\n/g, '\n    ');
+  }
+
+  /** A Markdown text without its first `# ` heading, the others `levels` deeper (not in fences). */
+  private _demote(text: string, levels: number): string {
+    const lines: string[] = [];
+    let isFence = false;
+    let isHeadingSeen = false;
+    for (const line of text.split(/\r?\n/)) {
+      if (line.startsWith('```')) {
+        isFence = !isFence;
+      }
+      if (!isFence && !isHeadingSeen && line.startsWith('# ')) {
+        isHeadingSeen = true;
+        continue;
+      }
+      lines.push(!isFence && /^#{1,4} /.test(line) ? `${'#'.repeat(levels)}${line}` : line);
+    }
+    return lines.join('\n').trim();
   }
 
   /**

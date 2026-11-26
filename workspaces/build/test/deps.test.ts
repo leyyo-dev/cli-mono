@@ -4,8 +4,8 @@ import { Writable } from 'node:stream';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testKit } from '@leyyo/test';
-import { bundleAssets, runBuild, writeManifest } from '@leyyo/build';
-import type { Manifest } from '@leyyo/cli-manifest';
+import { bundleAssets, llmsDoc, LLMS_FILE, runBuild, writeManifest } from '@leyyo/build';
+import { readManifest, type Manifest } from '@leyyo/cli-manifest';
 
 const write = (file: string, data: unknown): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -264,6 +264,58 @@ export class OrderLockedError extends BaseError {}
       text.includes(
         '## The NestJS way and the Leyyo way\n\n- @Inject in a constructor: Leyyo refuses it; in Nest it is the way',
       ),
+    );
+  });
+
+  test('[cli-t483] llms.md adds the pitfalls (developer errors, capabilities, limits.md) after the API and the signatures last', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/store', version: '1.0.0' }),
+      'README.md': '# @acme/store\n\nStores things.\n',
+      'docs/limits.md': '# Limits\n\n## Size\n\nA value is at most 1 MB.\n',
+      'src/index.ts': `import { DeveloperError } from '@leyyo/core';
+export class MemoryStore {
+  readonly capabilities = { hasTransactions: false };
+  transaction(): void {
+    throw new DeveloperError('acme.store.no-transactions', 'No transactions', {
+      hint: 'This store runs none.',
+      fix: 'Check capabilities.hasTransactions first.',
+    });
+  }
+}
+`,
+    }).path;
+    llmsDoc.write(dir, readManifest(dir));
+    const text = fs.readFileSync(path.join(dir, LLMS_FILE), 'utf8');
+    assert.ok(
+      text.includes(
+        [
+          '## Pitfalls',
+          '',
+          '### Developer errors',
+          '',
+          '- `acme.store.no-transactions`: No transactions',
+          '  - Why: This store runs none.',
+          '  - Fix: Check capabilities.hasTransactions first.',
+          '',
+          '### Capabilities',
+          '',
+          '- `MemoryStore`: `hasTransactions: false`',
+          '',
+          '### Limits',
+          '',
+          '#### Size',
+          '',
+          'A value is at most 1 MB.',
+        ].join('\n'),
+      ),
+      text,
+    );
+    assert.ok(text.indexOf('## Guide') < text.indexOf('## Pitfalls'), text);
+    assert.ok(
+      text.endsWith(
+        '## Signatures\n\n```ts\nclass MemoryStore {\n  readonly capabilities: { hasTransactions: boolean; };\n  transaction(): void;\n}\n```\n',
+      ),
+      text,
     );
   });
 });

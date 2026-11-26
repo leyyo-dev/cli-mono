@@ -54,6 +54,13 @@ and answers what it defines:
   rules, units, context fields, views, groups and provider areas;
 - the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/namespace.ts`.
 
+`packageReference` reads what `llms.md` of `@leyyo/build` adds beyond the manifest (common-1367):
+`developerErrors(dir)` (the keys of `new DeveloperError(...)` with their message, `hint` and `fix`
+when they are string literals or simple templates), `capabilities(dir)` (the `true` / `false`
+flags of a `capabilities` getter or property) and `signatures(dir, options)` (the exports as
+TypeScript signatures without bodies, from the `.d.ts` of the build or else from `src`, capped by
+`SignatureOptions`).
+
 `listOf(word, manifests)` and `renderListing(listing, 'table' | 'json' | 'md')` make the listings
 of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals
 and enums), `config`, `routes`, `services`, ... `all`);

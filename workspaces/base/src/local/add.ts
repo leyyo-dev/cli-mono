@@ -141,7 +141,7 @@ export function addPackage(
       for (const kind of kinds) {
         json[kind] = Object.fromEntries(
           Object.entries({ ...(json[kind] as Json | undefined), [name]: range }).sort(([a], [b]) =>
-            a.localeCompare(b),
+            a.localeCompare(b, 'en'),
           ),
         );
       }

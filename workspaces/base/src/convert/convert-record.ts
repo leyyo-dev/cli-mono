@@ -348,7 +348,8 @@ export function renderConvertRecord(record: ConvertRecord): string {
       ...[...reasons]
         .sort(
           ([a], [b]) =>
-            kindRank(a.split(' ')[0] ?? '') - kindRank(b.split(' ')[0] ?? '') || a.localeCompare(b),
+            kindRank(a.split(' ')[0] ?? '') - kindRank(b.split(' ')[0] ?? '') ||
+            a.localeCompare(b, 'en'),
         )
         .map(([k, n]) => `| ${k} | ${String(n)} |`),
     );
@@ -387,5 +388,5 @@ function kindRank(kind: string): number {
 }
 
 function byPlace(a: ConvertItem, b: ConvertItem): number {
-  return a.file.localeCompare(b.file) || a.line - b.line || a.id - b.id;
+  return a.file.localeCompare(b.file, 'en') || a.line - b.line || a.id - b.id;
 }

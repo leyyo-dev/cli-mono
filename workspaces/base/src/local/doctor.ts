@@ -554,7 +554,7 @@ function checkBuildTool(root: string, json: Json, workspaces: readonly string[])
           '@leyyo/build': buildRange(),
         };
         current['devDependencies'] = Object.fromEntries(
-          Object.entries(devDependencies).sort(([a], [b]) => a.localeCompare(b)),
+          Object.entries(devDependencies).sort(([a], [b]) => a.localeCompare(b, 'en')),
         );
         jsonFile.write(file, current);
       },

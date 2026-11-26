@@ -422,7 +422,7 @@ const middleware: Kind = {
           ...(kind === 'check' ? [failure] : []),
           ...(kind === 'interceptor' ? ['type HandlerContext'] : []),
         ]
-          .sort((a, b) => a.replace('type ', '').localeCompare(b.replace('type ', '')))
+          .sort((a, b) => a.replace('type ', '').localeCompare(b.replace('type ', ''), 'en'))
           .join(', ')} } from '@leyyo/core';`,
         fqnImport(input, file),
         '',

@@ -301,7 +301,7 @@ export class Workspace {
       const entity = { ...texts[root], [key]: text };
       const entries = Object.entries(entity);
       texts[root] = Object.fromEntries(
-        isSorted ? entries.sort(([a], [b]) => a.localeCompare(b)) : entries,
+        isSorted ? entries.sort(([a], [b]) => a.localeCompare(b, 'en')) : entries,
       );
       return `${JSON.stringify(texts, null, 2)}\n`;
     });

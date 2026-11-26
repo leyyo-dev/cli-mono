@@ -156,7 +156,7 @@ export function exportTexts(
   }
   fs.mkdirSync(options.out, { recursive: true });
   const written: string[] = [];
-  for (const [name, draft] of [...drafts.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [name, draft] of [...drafts.entries()].sort(([a], [b]) => a.localeCompare(b, 'en'))) {
     const values: Record<string, TextValue> = {};
     for (const [key, texts] of draft.values) {
       values[key] = Object.fromEntries(languages.map((l) => [l, texts.get(l) ?? '']));

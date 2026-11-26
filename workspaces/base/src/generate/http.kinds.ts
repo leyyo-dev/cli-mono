@@ -285,7 +285,11 @@ const controller: Kind = {
       }
       const imports = [...typeImports]
         .sort(([a], [b]) =>
-          a.startsWith('.') === b.startsWith('.') ? a.localeCompare(b) : a.startsWith('.') ? 1 : -1,
+          a.startsWith('.') === b.startsWith('.')
+            ? a.localeCompare(b, 'en')
+            : a.startsWith('.')
+              ? 1
+              : -1,
         )
         .map(([spec, names]) => `import type { ${[...names].sort().join(', ')} } from '${spec}';`);
       content = withFqn(input, file, [
