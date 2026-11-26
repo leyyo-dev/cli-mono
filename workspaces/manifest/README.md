@@ -52,7 +52,13 @@ and answers what it defines:
 - definitions: literals and enums (their values, followed into other files), types, validators,
   pipes, decorators (targets, repeat), middleware (enricher, check, interceptor; contexts), class
   rules, units, context fields, views, groups and provider areas;
-- the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/namespace.ts`.
+- the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/namespace.ts`;
+- the Live plugs of `@leyyo/websocket-live` (kind `ws-live`): every `wsLive(options)` call,
+  wherever it stands (`.ws({ plugs: [wsLive(...)] })`), with whether the calls are on, whether
+  events are given and the topics with their permission and isolation. A value read through a
+  `const` that holds a literal counts; one that is not a literal (a `let`, a parameter, a
+  function call, a spread of a call, a computed name) is left out of `live`, never guessed
+  (`hasUnknownTopics` when only some topics could not be read).
 
 `packageReference` reads what `llms.md` of `@leyyo/build` adds beyond the manifest (common-1367):
 `developerErrors(dir)` (the keys of `new DeveloperError(...)` with their message, `hint` and `fix`
@@ -64,6 +70,23 @@ TypeScript signatures without bodies, from the `.d.ts` of the build or else from
 `listOf(word, manifests)` and `renderListing(listing, 'table' | 'json' | 'md')` make the listings
 of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals
 and enums), `config`, `routes`, `services`, ... `all`);
+`leyyo list sockets` lists the handlers of the WebSocket controllers and, for each Live plug, the
+reserved types it takes (`message`: `http` with the calls, `subscribe` and `unsubscribe` with the
+events) and what it sends (`event`: `resync` and the topics, with their permission and
+isolation). What could not be read is marked `(unknown)`:
+
+```text
+package      kind     message              handler                      permission     isolation
+-----------  -------  -------------------  ---------------------------  -------------  ---------
+@acme/sales  message  orders.create        OrderSocket.create
+@acme/sales  message  http                 wsLive (src/main.ts:12)
+@acme/sales  message  subscribe            wsLive (src/main.ts:12)
+@acme/sales  message  unsubscribe          wsLive (src/main.ts:12)
+@acme/sales  event    resync               wsLive (src/main.ts:12)
+@acme/sales  event    user.record-updated  wsLive (src/main.ts:12)  list app.User  tenant
+@acme/sales  event    (unknown)            wsLive (src/main.ts:12)  (unknown)      (unknown)
+```
+
 `manifestProblems(dir, manifest)` finds missing English texts (`txt.1.5`), a check across the
 files of a package; `leyyo doctor` reports them.
 

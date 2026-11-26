@@ -39,7 +39,7 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   events: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
   jobs: ['worker', 'dispatcher'],
   schedulers: ['scheduler'],
-  sockets: ['ws-controller'],
+  sockets: ['ws-controller', 'ws-live'],
   grpc: ['grpc-controller'],
   remotes: ['remote'],
   services: ['service'],
@@ -95,6 +95,50 @@ export function emptyNoteOf(
 
 const where = (e: ManifestEntry): string => `${e.file}:${String(e.line)}`;
 
+/** What `leyyo list sockets` shows for a value the manifest could not read. */
+const UNKNOWN = '(unknown)';
+
+/**
+ * The rows of a Live plug in `leyyo list sockets`: the reserved types it takes (`message`: `http`
+ * with the calls, `subscribe` and `unsubscribe` with the events) and what it sends (`event`:
+ * `resync` and the topics, with their permission and isolation). A type whose plug part could
+ * not be read is marked `(unknown)`, as is a topic list that could not be read in full.
+ */
+function liveRows(e: ManifestEntry, pkg: string): string[][] {
+  const live = e.live ?? {};
+  const handler = `wsLive (${where(e)})`;
+  const row = (kind: string, message: string, permission = '', isolation = ''): string[] => [
+    pkg,
+    kind,
+    message,
+    handler,
+    permission,
+    isolation,
+  ];
+  const marked = (type: string, isOn: boolean | undefined): string[] =>
+    isOn === false ? [] : [isOn === true ? type : `${type} ${UNKNOWN}`];
+  const rows = [
+    ...marked('http', live.calls).map((t) => row('message', t)),
+    ...['subscribe', 'unsubscribe'].flatMap((t) =>
+      marked(t, live.hasEvents).map((m) => row('message', m)),
+    ),
+    ...marked('resync', live.hasEvents).map((t) => row('event', t)),
+    ...(live.topics ?? []).map((t) =>
+      row(
+        'event',
+        t.name,
+        t.permission === undefined
+          ? UNKNOWN
+          : [t.permission.action, t.permission.resource].filter((p) => p !== undefined).join(' '),
+        t.isolation === undefined ? UNKNOWN : t.isolation.join(', '),
+      ),
+    ),
+  ];
+  return live.hasEvents !== false && (live.topics === undefined || live.hasUnknownTopics === true)
+    ? [...rows, row('event', UNKNOWN, UNKNOWN, UNKNOWN)]
+    : rows;
+}
+
 /** The rows of one entry in the listing of `word`. */
 function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
   switch (word) {
@@ -143,7 +187,9 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
     case 'schedulers':
       return [[pkg, e.name, e.pattern ?? '', where(e)]];
     case 'sockets':
-      return (e.handlers ?? []).map((h) => [pkg, h.kind, h.name, `${e.name}.${h.member}`]);
+      return e.kind === 'ws-live'
+        ? liveRows(e, pkg)
+        : (e.handlers ?? []).map((h) => [pkg, h.kind, h.name, `${e.name}.${h.member}`, '', '']);
     case 'grpc':
       return (e.handlers ?? []).map((h) => [pkg, e.service ?? '', h.name, `${e.name}.${h.member}`]);
     case 'resolvers':
@@ -210,7 +256,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   events: ['package', 'direction', 'topic', 'handler', 'input'],
   jobs: ['package', 'direction', 'queue', 'handler', 'input'],
   schedulers: ['package', 'scheduler', 'pattern', 'file'],
-  sockets: ['package', 'kind', 'message', 'handler'],
+  sockets: ['package', 'kind', 'message', 'handler', 'permission', 'isolation'],
   grpc: ['package', 'service', 'method', 'handler'],
   remotes: ['package', 'remote', 'contract', 'file'],
   providers: ['package', 'kind', 'name', 'area', 'file'],

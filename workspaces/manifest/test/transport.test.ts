@@ -237,4 +237,140 @@ export class FromProject {
       { member: 'changed', kind: 'event', name: 'orders.order-created', input: undefined },
     ]);
   });
+  test('[cli-t484] the manifest reads the wsLive(...) calls: calls, topics, permission and isolation', () => {
+    const manifest = readManifest(
+      makePackage({
+        'main.ts': `
+import { wsLive as live } from '@leyyo/websocket-live';
+import { wsLive } from 'another-live';
+const ISOLATION = ['tenant'] as const;
+const ORDER_TOPICS = {
+  'order.record-created': { permission: { action: 'list' }, isolation: [...ISOLATION, 'region'] },
+};
+export async function start(): Promise<void> {
+  await WsLibProvider.create()
+    .ws({
+      path: '/ws',
+      plugs: [
+        live({
+          calls: true,
+          events: {
+            topics: {
+              ...ORDER_TOPICS,
+              'user.record-updated': {
+                permission: { action: 'list', resource: 'app.User' },
+                isolation: ISOLATION,
+              },
+            },
+            isolationOf: () => ({ tenant: 't1' }),
+          },
+        }),
+      ],
+    })
+    .attach();
+  wsLive({ calls: true });
+}
+`,
+        'admin.ts':
+          "import { wsLive } from '@leyyo/websocket-live';\nexport const plug = wsLive({ calls: false, events: undefined });\n",
+      }),
+    );
+    const lives = manifest.entries.filter((e) => e.kind === 'ws-live');
+    testMatch.same(
+      lives.map((e) => `${e.name} ${e.file}:${String(e.line)} ${String(e.isExported)}`),
+      ['wsLive src/admin.ts:2 false', 'wsLive src/main.ts:13 false'],
+    );
+    testMatch.same(lives[0]?.live, { calls: false, hasEvents: false, topics: [] });
+    testMatch.same(lives[1]?.live, {
+      calls: true,
+      hasEvents: true,
+      topics: [
+        {
+          name: 'order.record-created',
+          permission: { action: 'list' },
+          isolation: ['tenant', 'region'],
+        },
+        {
+          name: 'user.record-updated',
+          permission: { action: 'list', resource: 'app.User' },
+          isolation: ['tenant'],
+        },
+      ],
+    });
+  });
+
+  test('[cli-t485] what is not a literal stays unknown: options, calls, topics, permission, isolation', () => {
+    const manifest = readManifest(
+      makePackage({
+        'main.ts': `
+import { wsLive } from '@leyyo/websocket-live';
+let topics = { 'user.record-updated': { permission: { action: 'list' } } };
+const KEY = 'order.record-paid';
+export const a = wsLive(liveOptions());
+export const b = wsLive({ calls: env.isCalls, events: { topics } });
+export const c = wsLive({
+  events: {
+    topics: {
+      ...entityTopics('user'),
+      [KEY]: { permission: { action: 'list', resource: User.fqn }, isolation: [TENANT] },
+      [dynamicKey]: { permission: { action: 'list' } },
+      'note.record-created': noteTopic(),
+    },
+  },
+});
+export const d = wsLive({ ...defaults, calls: true, events: makeEvents() });
+export const e = wsLive({ calls: true, ...defaults });
+`,
+      }),
+    );
+    const byLine = Object.fromEntries(
+      manifest.entries.filter((e) => e.kind === 'ws-live').map((e) => [e.line, e.live]),
+    );
+    testMatch.same(byLine[5], {});
+    testMatch.same(byLine[6], { hasEvents: true });
+    testMatch.same(byLine[7], {
+      calls: false,
+      hasEvents: true,
+      topics: [{ name: 'order.record-paid' }, { name: 'note.record-created' }],
+      hasUnknownTopics: true,
+    });
+    testMatch.same(byLine[17], { calls: true });
+    testMatch.same(byLine[18], {});
+  });
+
+  test('[cli-t486] list sockets shows the reserved types of Live and its topics, unknowns marked', () => {
+    const manifest = readManifest(
+      makePackage({
+        ...FILES,
+        'main.ts': `
+import { wsLive } from '@leyyo/websocket-live';
+export const plugs = [
+  wsLive({ calls: true, events: { topics: { 'user.record-updated': { permission: { action: 'list', resource: 'app.User' }, isolation: ['tenant'] }, ...more() } } }),
+  wsLive({ calls: true }),
+  wsLive(options),
+];
+`,
+      }),
+    );
+    const at = (line: number): string => `wsLive (src/main.ts:${String(line)})`;
+    testMatch.same(
+      listOf('sockets', [manifest])?.rows.map((r) => r.slice(1)),
+      [
+        ['message', 'orders.create', 'OrderSocket.create', '', ''],
+        ['connect', '', 'OrderSocket.connected', '', ''],
+        ['message', 'http', at(4), '', ''],
+        ['message', 'subscribe', at(4), '', ''],
+        ['message', 'unsubscribe', at(4), '', ''],
+        ['event', 'resync', at(4), '', ''],
+        ['event', 'user.record-updated', at(4), 'list app.User', 'tenant'],
+        ['event', '(unknown)', at(4), '(unknown)', '(unknown)'],
+        ['message', 'http', at(5), '', ''],
+        ['message', 'http (unknown)', at(6), '', ''],
+        ['message', 'subscribe (unknown)', at(6), '', ''],
+        ['message', 'unsubscribe (unknown)', at(6), '', ''],
+        ['event', 'resync (unknown)', at(6), '', ''],
+        ['event', '(unknown)', at(6), '(unknown)', '(unknown)'],
+      ],
+    );
+  });
 });

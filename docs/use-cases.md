@@ -230,6 +230,28 @@ becomes a rule of the codemod.
 
 **cli-d411** cli-t95, cli-t101
 
+## The Live topics in `leyyo list sockets` (2026-11-26)
+
+**Situation.** A service turns on Live (`wsLive({ calls, events: { topics } })` of
+`@leyyo/websocket-live`): its socket now takes `http`, `subscribe` and `unsubscribe` and sends the
+record events of the declared topics. A front-end developer or a reviewer wants to see what the
+socket speaks without starting the service or reading its setup.
+
+**In NestJS.** `@nestjs/websockets` has no listing; the gateways' `@SubscribeMessage` handlers are
+found by searching the code, and what a gateway emits is not declared anywhere.
+
+**What Leyyo offers.** The static manifest reads every `wsLive(...)` call of the sources, and
+`leyyo list sockets` shows, next to the `@OnMessage` handlers, the reserved types each plug takes
+(`message`) and what it sends (`event`: `resync` and the topics with their permission and
+isolation). Options written as literals, also through a `const` that holds one, are read; what is
+not a literal (a `let`, a function call, a spread of a call, a computed name) is listed as
+`(unknown)`.
+
+**What it brings.** One table of what the socket takes and sends, read from the code without
+running it; an honest `(unknown)` where the setup is computed, never a guessed topic.
+
+**cli-u487** cli-t484, cli-t485, cli-t486
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

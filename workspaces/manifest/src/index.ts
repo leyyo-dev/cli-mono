@@ -51,6 +51,8 @@ export type {
   ManifestEntry,
   ManifestEnumField,
   ManifestField,
+  ManifestLive,
+  ManifestLiveTopic,
   ManifestModel,
   ManifestRelation,
   ManifestRoute,

@@ -56,6 +56,35 @@ export interface ManifestHandler {
   readonly input: string | undefined;
 }
 
+/**
+ * A topic of the Live events (`wsLive({ events: { topics: { 'user.record-updated': { ... } } } })`).
+ * A part that is not written as a literal is missing: the reader never guesses it.
+ */
+export interface ManifestLiveTopic {
+  readonly name: string;
+  /** The permission a subscriber needs; missing when it is not an object of string literals. */
+  readonly permission?: { readonly action: string; readonly resource?: string };
+  /** The isolation names (`[]` when left out); missing when they are not a list of string literals. */
+  readonly isolation?: readonly string[];
+}
+
+/**
+ * The Live plug of `@leyyo/websocket-live` (`wsLive(options)` in a `.ws({ plugs })`), as its
+ * options are written. A value that is not a literal (a variable that is not a `const` literal, a
+ * function call, a spread of one) is missing, never guessed; `leyyo list sockets` shows it as
+ * `(unknown)`.
+ */
+export interface ManifestLive {
+  /** Whether the calls are on (`http` taken); `false` when left out, missing when not a literal. */
+  readonly calls?: boolean;
+  /** Whether `events` is given (`subscribe`, `unsubscribe` taken, `resync` sent); missing when unknown. */
+  readonly hasEvents?: boolean;
+  /** The declared topics; missing when they cannot be read. */
+  readonly topics?: readonly ManifestLiveTopic[];
+  /** Some topics could not be read (a spread of a call, a computed name); `topics` holds the rest. */
+  readonly hasUnknownTopics?: true;
+}
+
 /** A relation of an entity to another (`@Relation(() => Brand, { inPortion, isMany })`). */
 export interface ManifestRelation {
   /** The field of the entity. */
@@ -178,6 +207,8 @@ export interface ManifestEntry {
   readonly conflicts?: readonly string[];
   /** The model of an entity (kind `entity`). */
   readonly model?: ManifestModel;
+  /** The options of a Live plug (kind `ws-live`, a `wsLive(...)` call). */
+  readonly live?: ManifestLive;
 }
 
 /** One use of a decorator on a class or a member. */

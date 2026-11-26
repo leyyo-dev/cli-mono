@@ -10,6 +10,8 @@ import {
   type PropertyDeclaration,
   type SourceFile,
   Scope,
+  SyntaxKind,
+  VariableDeclarationKind,
 } from 'ts-morph';
 import { packageNamespace } from './package-namespace.ts';
 import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from './roles.ts';
@@ -19,6 +21,8 @@ import type {
   ManifestEntry,
   ManifestEnumField,
   ManifestField,
+  ManifestLive,
+  ManifestLiveTopic,
   ManifestModel,
   ManifestRelation,
   ManifestRoute,
@@ -50,6 +54,12 @@ const DEFAULT_TARGETS: Readonly<Record<string, readonly string[]>> = {
   defineHost: ['class'],
   defineEndpoint: ['method'],
 };
+
+/** The package of the Live plug, whose `wsLive(...)` calls the manifest reads. */
+const LIVE_PACKAGE = '@leyyo/websocket-live';
+
+/** A member of an object literal: its value, left out, or not readable (a spread may set it). */
+type Member = Node | 'absent' | 'unknown';
 
 /** Text without its quotes when it is a string literal; `undefined` otherwise. */
 function stringOf(node: Node | undefined): string | undefined {
@@ -186,6 +196,7 @@ class Extractor {
         this._uses(file, cls);
       }
       this._calls(file);
+      this._lives(file);
     }
     const entries = this._entries.map((e) => {
       const original = this._aliases.get(e.name);
@@ -807,6 +818,239 @@ class Extractor {
       }
     }
     return undefined;
+  }
+
+  /**
+   * The `wsLive(...)` calls of a file, wherever they stand (`.ws({ plugs: [wsLive(...)] })`):
+   * `wsLive` of `@leyyo/websocket-live`, under any local name, or one not imported.
+   */
+  private _lives(file: SourceFile): void {
+    for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+      const callee = call.getExpression();
+      if (!Node.isIdentifier(callee) || this._nameOf(file, callee.getText()) !== 'wsLive') {
+        continue;
+      }
+      const from = this._importsOf(file).get(callee.getText())?.from;
+      if (from !== undefined && !from.startsWith('.') && from !== LIVE_PACKAGE) {
+        continue;
+      }
+      this._entries.push({
+        ...this._base(file, call, 'wsLive', 'ws-live', false),
+        live: this._live(call.getArguments()[0]),
+      });
+    }
+  }
+
+  /** The options of `wsLive(options)` as far as they are literals. */
+  private _live(options: Node | undefined): ManifestLive {
+    const object = this._literal(options);
+    if (object === undefined || !Node.isObjectLiteralExpression(object)) {
+      return {};
+    }
+    const callsMember = this._member(object, 'calls');
+    const callsNode = typeof callsMember === 'string' ? undefined : this._literal(callsMember);
+    const calls =
+      callsMember === 'absent'
+        ? false
+        : callsNode?.getKind() === SyntaxKind.TrueKeyword
+          ? true
+          : callsNode?.getKind() === SyntaxKind.FalseKeyword
+            ? false
+            : undefined;
+    const eventsMember = this._member(object, 'events');
+    const events = typeof eventsMember === 'string' ? undefined : this._literal(eventsMember);
+    const isEventsAbsent =
+      eventsMember === 'absent' || (Node.isIdentifier(events) && events.getText() === 'undefined');
+    const base: ManifestLive = calls === undefined ? {} : { calls };
+    if (isEventsAbsent) {
+      return { ...base, hasEvents: false, topics: [] };
+    }
+    if (events === undefined || !Node.isObjectLiteralExpression(events)) {
+      return base;
+    }
+    const topicsMember = this._member(events, 'topics');
+    const read =
+      typeof topicsMember === 'string' ? undefined : this._liveTopics(topicsMember, new Map());
+    return {
+      ...base,
+      hasEvents: true,
+      ...(read === undefined ? {} : { topics: [...read.topics.values()] }),
+      ...(read?.hasUnknown === true ? { hasUnknownTopics: true as const } : {}),
+    };
+  }
+
+  /**
+   * The topics of `events.topics` into `found` (a later key replaces an earlier one, as in the
+   * object); `undefined` when the object itself cannot be read.
+   */
+  private _liveTopics(
+    node: Node,
+    found: Map<string, ManifestLiveTopic>,
+    depth = 0,
+  ): { topics: Map<string, ManifestLiveTopic>; hasUnknown: boolean } | undefined {
+    const object = this._literal(node);
+    if (depth > 5 || object === undefined || !Node.isObjectLiteralExpression(object)) {
+      return undefined;
+    }
+    let hasUnknown = false;
+    for (const property of object.getProperties()) {
+      if (Node.isSpreadAssignment(property)) {
+        const inner = this._liveTopics(property.getExpression(), found, depth + 1);
+        hasUnknown ||= inner === undefined || inner.hasUnknown;
+        continue;
+      }
+      if (!Node.isPropertyAssignment(property) && !Node.isShorthandPropertyAssignment(property)) {
+        hasUnknown = true;
+        continue;
+      }
+      const nameNode = property.getNameNode();
+      const name = Node.isComputedPropertyName(nameNode)
+        ? stringOf(this._literal(nameNode.getExpression()))
+        : Node.isStringLiteral(nameNode) || Node.isNoSubstitutionTemplateLiteral(nameNode)
+          ? nameNode.getLiteralText()
+          : nameNode.getText();
+      if (name === undefined) {
+        hasUnknown = true;
+        continue;
+      }
+      const value = Node.isPropertyAssignment(property)
+        ? property.getInitializer()
+        : property.getNameNode();
+      found.set(name, this._liveTopic(name, value));
+    }
+    return { topics: found, hasUnknown };
+  }
+
+  /** A topic with its permission and isolation, each when it is written as a literal. */
+  private _liveTopic(name: string, node: Node | undefined): ManifestLiveTopic {
+    const object = this._literal(node);
+    if (object === undefined || !Node.isObjectLiteralExpression(object)) {
+      return { name };
+    }
+    const permissionMember = this._member(object, 'permission');
+    const permissionNode =
+      typeof permissionMember === 'string' ? undefined : this._literal(permissionMember);
+    let permission: ManifestLiveTopic['permission'];
+    if (permissionNode !== undefined && Node.isObjectLiteralExpression(permissionNode)) {
+      const action = this._member(permissionNode, 'action');
+      const resource = this._member(permissionNode, 'resource');
+      const actionText = typeof action === 'string' ? undefined : stringOf(this._literal(action));
+      const resourceText =
+        typeof resource === 'string' ? undefined : stringOf(this._literal(resource));
+      if (actionText !== undefined && (resource === 'absent' || resourceText !== undefined)) {
+        permission = {
+          action: actionText,
+          ...(resourceText === undefined ? {} : { resource: resourceText }),
+        };
+      }
+    }
+    const isolationMember = this._member(object, 'isolation');
+    const isolation =
+      isolationMember === 'absent'
+        ? []
+        : isolationMember === 'unknown'
+          ? undefined
+          : this._literalStrings(isolationMember);
+    return {
+      name,
+      ...(permission === undefined ? {} : { permission }),
+      ...(isolation === undefined ? {} : { isolation }),
+    };
+  }
+
+  /**
+   * A member of an object literal by name. A spread after it (or without it) may set it, so it
+   * is `unknown` then; a method or an accessor is `unknown` too.
+   */
+  private _member(object: Node, name: string): Member {
+    if (!Node.isObjectLiteralExpression(object)) {
+      return 'unknown';
+    }
+    const properties = object.getProperties();
+    const lastSpread = properties.findLastIndex((p) => Node.isSpreadAssignment(p));
+    const index = properties.findLastIndex(
+      (p) =>
+        (Node.isPropertyAssignment(p) ||
+          Node.isShorthandPropertyAssignment(p) ||
+          Node.isMethodDeclaration(p) ||
+          Node.isGetAccessorDeclaration(p)) &&
+        p.getName().replace(/^['"`]|['"`]$/g, '') === name,
+    );
+    if (index < lastSpread) {
+      return 'unknown';
+    }
+    const property = properties[index];
+    if (property === undefined) {
+      return 'absent';
+    }
+    if (Node.isPropertyAssignment(property)) {
+      return property.getInitializer() ?? 'unknown';
+    }
+    return Node.isShorthandPropertyAssignment(property) ? property.getNameNode() : 'unknown';
+  }
+
+  /**
+   * The literal a node stands for: itself without `as`, `satisfies` and parentheses, or the
+   * initializer of the `const` an identifier names (in its file, else exported by another file of
+   * the package). `undefined` for a `let`, a parameter or a name not found.
+   */
+  private _literal(node: Node | undefined, depth = 0): Node | undefined {
+    let at = node;
+    while (
+      at !== undefined &&
+      (Node.isAsExpression(at) ||
+        Node.isSatisfiesExpression(at) ||
+        Node.isParenthesizedExpression(at))
+    ) {
+      at = at.getExpression();
+    }
+    if (at === undefined || !Node.isIdentifier(at) || at.getText() === 'undefined') {
+      return at;
+    }
+    if (depth > 5) {
+      return undefined;
+    }
+    const name = at.getText();
+    const declaration =
+      at.getSourceFile().getVariableDeclaration(name) ??
+      this._project
+        .getSourceFiles()
+        .map((f) => f.getVariableDeclaration(name))
+        .find((d) => d?.isExported() === true);
+    if (
+      declaration?.getVariableStatement()?.getDeclarationKind() !== VariableDeclarationKind.Const
+    ) {
+      return undefined;
+    }
+    return this._literal(declaration.getInitializer(), depth + 1);
+  }
+
+  /**
+   * The strings of an array that holds only string literals (also through `const` names and
+   * spreads of them); `undefined` when any element is something else.
+   */
+  private _literalStrings(node: Node | undefined, depth = 0): string[] | undefined {
+    const array = this._literal(node);
+    if (depth > 5 || array === undefined || !Node.isArrayLiteralExpression(array)) {
+      return undefined;
+    }
+    const values: string[] = [];
+    for (const element of array.getElements()) {
+      if (Node.isSpreadElement(element)) {
+        const spread = this._literalStrings(element.getExpression(), depth + 1);
+        if (spread === undefined) {
+          return undefined;
+        }
+        values.push(...spread);
+        continue;
+      }
+      const text = stringOf(this._literal(element));
+      if (text === undefined) {
+        return undefined;
+      }
+      values.push(text);
+    }
+    return values;
   }
 
   /** The strings an identifier holds: an array literal, or another identifier or a spread of one. */
