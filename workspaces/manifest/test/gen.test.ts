@@ -829,6 +829,70 @@ export interface RefundTarget
   });
 });
 
+describe('own tags', () => {
+  test("[cli-t498] a project's own tags of RuleTag, in its namespace, are rules of fields and of a DTO", () => {
+    const dir = makePackage({
+      'tags.ts': `
+import type { RuleTag } from '@leyyo/rule-types';
+
+export interface TaxRuleOpt {
+  readonly rate: number;
+}
+export type TaxRule<O extends TaxRuleOpt> = RuleTag<'foobar.TaxRule', O>;
+export type SameCurrency = RuleTag<'foobar.SameCurrency'>;
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the interface form of a tag
+export interface NoRefund extends RuleTag<'foobar.NoRefund'> {}
+`,
+      'index.ts': "export type * as foobar from './tags.ts';\n",
+      'invoice.ts': `
+import type { foobar } from './index.ts';
+import type { NoRefund } from './tags.ts';
+
+export interface InvoiceDto extends foobar.SameCurrency, NoRefund {
+  vat: number & foobar.TaxRule<{ rate: 20 }>;
+  note: string & NoRefund;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    const types = result.file.types;
+    testMatch.same(Object.keys(types).sort(), ['velo.sales.InvoiceDto', 'velo.sales.TaxRuleOpt']);
+    testMatch.same(types['velo.sales.InvoiceDto'], {
+      rules: [{ fqn: 'foobar.SameCurrency' }, { fqn: 'foobar.NoRefund' }],
+      fields: {
+        vat: { type: 'number', rules: [{ fqn: 'foobar.TaxRule', options: { rate: 20 } }] },
+        note: { type: 'string', rules: [{ fqn: 'foobar.NoRefund' }] },
+      },
+    });
+  });
+
+  test('[cli-t499] an interface that only looks like a tag is a parent, not a rule', () => {
+    const dir = makePackage({
+      'base.ts': `
+import type { RuleTag as Tag } from './local.ts';
+
+export interface Base extends Tag<'foobar.Nope'> {
+  id: string;
+}
+`,
+      'local.ts': 'export interface RuleTag<F extends string> {\n  f?: F;\n}\n',
+      'order.ts': `
+import type { Base } from './base.ts';
+
+export interface Order extends Base {
+  total: number;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.file.types['velo.sales.Order']?.extends, ['velo.sales.Base']);
+    testMatch.same(result.file.types['velo.sales.Order']?.rules, undefined);
+  });
+});
+
 describe('settings, notes and JSDoc', () => {
   test('[cli-t330] leyyo.fill replaces and ignores types; an unused setting is noted', () => {
     const dir = testKit.tempFolder({

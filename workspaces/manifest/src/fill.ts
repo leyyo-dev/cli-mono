@@ -22,6 +22,7 @@ import {
   type Decorator,
   type ExpressionWithTypeArguments,
   type IndexedAccessTypeNode,
+  type InterfaceDeclaration,
   ModuleKind,
   ModuleResolutionKind,
   Node,
@@ -609,16 +610,57 @@ export class TypeWriter {
       return undefined;
     }
     const typeName = node.getTypeName();
-    if (!Node.isQualifiedName(typeName)) {
-      return undefined;
+    const tag = Node.isQualifiedName(typeName)
+      ? this._tagByName(
+          typeName.getLeft().getText(),
+          typeName.getRight().getText(),
+          node.getTypeArguments(),
+          node.getText(),
+          scope,
+        )
+      : undefined;
+    return tag ?? this._ownTag(typeName, node.getTypeArguments(), node.getText(), scope);
+  }
+
+  /**
+   * The rule of a tag the project declares itself (`foobar.TaxRule<{ rate: 20 }>`, `TaxRule<...>`):
+   * the name resolved through the project's imports and namespaces to an interface or a type
+   * alias of `RuleTag` of `@leyyo/rule-types` with its FQN; `undefined` for any other type.
+   */
+  private _ownTag(
+    name: Node,
+    typeArgs: readonly TsTypeNode[],
+    text: string,
+    scope: Scope,
+  ): ReadRule | undefined {
+    const symbol = name.getSymbol();
+    const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
+    const fqn = target
+      ?.getDeclarations()
+      .map((d) =>
+        Node.isInterfaceDeclaration(d) || Node.isTypeAliasDeclaration(d) ? tagFqnOf(d) : undefined,
+      )
+      .find((f) => f !== undefined);
+    return fqn === undefined ? undefined : this._withOptions(fqn, typeArgs, text, scope);
+  }
+
+  /** A rule of `fqn` with the first type argument, written as literals, as its options. */
+  private _withOptions(
+    fqn: string,
+    typeArgs: readonly TsTypeNode[],
+    text: string,
+    scope: Scope,
+  ): ReadRule {
+    const [arg] = typeArgs;
+    if (arg === undefined) {
+      return { fqn };
     }
-    return this._tagByName(
-      typeName.getLeft().getText(),
-      typeName.getRight().getText(),
-      node.getTypeArguments(),
-      node.getText(),
-      scope,
-    );
+    const options = literalValueOf(arg);
+    if (!options.isLiteral) {
+      scope.warnings?.push(`${text}: the options of a tag are read only as literals`);
+      return { fqn };
+    }
+    return { fqn, options: options.value };
   }
 
   /**
@@ -627,16 +669,22 @@ export class TypeWriter {
    */
   heritageTag(node: ExpressionWithTypeArguments, scope: Scope): ReadRule | undefined {
     const expression = node.getExpression();
-    if (!Node.isPropertyAccessExpression(expression)) {
-      return undefined;
+    const tag = Node.isPropertyAccessExpression(expression)
+      ? this._tagByName(
+          expression.getExpression().getText(),
+          expression.getName(),
+          node.getTypeArguments(),
+          node.getText(),
+          scope,
+        )
+      : undefined;
+    if (tag !== undefined) {
+      return tag;
     }
-    return this._tagByName(
-      expression.getExpression().getText(),
-      expression.getName(),
-      node.getTypeArguments(),
-      node.getText(),
-      scope,
-    );
+    const name = Node.isPropertyAccessExpression(expression)
+      ? expression.getNameNode()
+      : expression;
+    return this._ownTag(name, node.getTypeArguments(), node.getText(), scope);
   }
 
   /** The rule a tag `space.name` names, with its type argument read as its options. */
@@ -655,20 +703,9 @@ export class TypeWriter {
       ?.getExportDeclarations()
       .find((d) => d.getNamespaceExport()?.getName() === imported.name)
       ?.getModuleSpecifierSourceFile();
-    const fqn = tagFqnOf(target?.getInterface(name));
-    if (fqn === undefined) {
-      return undefined;
-    }
-    const [arg] = typeArgs;
-    if (arg === undefined) {
-      return { fqn };
-    }
-    const options = literalValueOf(arg);
-    if (!options.isLiteral) {
-      scope.warnings?.push(`${text}: the options of a tag are read only as literals`);
-      return { fqn };
-    }
-    return { fqn, options: options.value };
+    const declaration = target?.getInterface(name) ?? target?.getTypeAlias(name);
+    const fqn = declaration === undefined ? undefined : tagFqnOf(declaration);
+    return fqn === undefined ? undefined : this._withOptions(fqn, typeArgs, text, scope);
   }
 
   /** The type of a field with no type written: from its initializer (`port = 3000`). */
@@ -1346,9 +1383,36 @@ export class TypeWriter {
   }
 }
 
-/** The FQN a tag interface carries (`readonly [ruleTag]?: { readonly fqn: 'leyyo.rule.Trim' }`). */
-function tagFqnOf(iface: ReturnType<SourceFile['getInterface']>): string | undefined {
-  for (const property of iface?.getProperties() ?? []) {
+/**
+ * The FQN a tag carries: an interface with the member (`readonly [ruleTag]?: { readonly fqn:
+ * 'leyyo.rule.Trim' }`), or a project's own tag made with `RuleTag` of `@leyyo/rule-types`, an
+ * interface that extends it or a type alias of it (`type TaxRule<O> = RuleTag<'foobar.TaxRule', O>`);
+ * `undefined` for any other type.
+ */
+export function tagFqnOf(
+  declaration: InterfaceDeclaration | TypeAliasDeclaration,
+): string | undefined {
+  if (Node.isTypeAliasDeclaration(declaration)) {
+    const node = declaration.getTypeNode();
+    return node !== undefined && Node.isTypeReference(node)
+      ? ruleTagFqnOf(
+          declaration.getSourceFile(),
+          node.getTypeName().getText(),
+          node.getTypeArguments(),
+        )
+      : undefined;
+  }
+  for (const heritage of declaration.getExtends()) {
+    const fqn = ruleTagFqnOf(
+      declaration.getSourceFile(),
+      heritage.getExpression().getText(),
+      heritage.getTypeArguments(),
+    );
+    if (fqn !== undefined) {
+      return fqn;
+    }
+  }
+  for (const property of declaration.getProperties()) {
     const typeNode = property.getTypeNode();
     if (typeNode === undefined || !Node.isTypeLiteral(typeNode)) {
       continue;
@@ -1362,6 +1426,37 @@ function tagFqnOf(iface: ReturnType<SourceFile['getInterface']>): string | undef
     }
   }
   return undefined;
+}
+
+/**
+ * The FQN of `RuleTag<'foobar.TaxRule', O>` written in `file` as `name` with `typeArgs`: `name` is
+ * `RuleTag` of `@leyyo/rule-types` (imported, maybe renamed) and the FQN its first argument, a
+ * text literal; `undefined` for any other reference.
+ */
+function ruleTagFqnOf(
+  file: SourceFile,
+  name: string,
+  typeArgs: readonly TsTypeNode[],
+): string | undefined {
+  const isRuleTag = file
+    .getImportDeclarations()
+    .some(
+      (d) =>
+        d.getModuleSpecifierValue() === '@leyyo/rule-types' &&
+        d
+          .getNamedImports()
+          .some(
+            (n) => n.getName() === 'RuleTag' && (n.getAliasNode()?.getText() ?? 'RuleTag') === name,
+          ),
+    );
+  const [fqnNode] = typeArgs;
+  if (!isRuleTag || fqnNode === undefined || !Node.isLiteralTypeNode(fqnNode)) {
+    return undefined;
+  }
+  const literal = fqnNode.getLiteral();
+  return Node.isStringLiteral(literal) || Node.isNoSubstitutionTemplateLiteral(literal)
+    ? literal.getLiteralValue()
+    : undefined;
 }
 
 /**

@@ -27,6 +27,7 @@ import {
   isDiscriminatedRef,
   isShapeAlias,
   packageFolderOf,
+  tagFqnOf,
   unmatchedWarnings,
   type FieldReading,
   type Scope,
@@ -415,7 +416,10 @@ function shapesOf(
   const shapes = new Map<string, Shape>();
   const prefix = own.fqnPrefix;
   for (const file of project.getSourceFiles()) {
-    const interfaces = file.getInterfaces().filter((i) => i.isExported());
+    // A tag (`interface TaxRule<O> extends RuleTag<'foobar.TaxRule', O> {}`) is a rule, no shape.
+    const interfaces = file
+      .getInterfaces()
+      .filter((i) => i.isExported() && tagFqnOf(i) === undefined);
     const aliases = file
       .getTypeAliases()
       .filter((a) => a.isExported() && (isShapeAlias(a) || isUtilityAlias(a)));
