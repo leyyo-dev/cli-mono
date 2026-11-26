@@ -315,8 +315,11 @@ function recordOf(
   const params = cls.getTypeParameters().map((t) => t.getName());
   const fields: Record<string, TypeField> = {};
   for (const p of cls.getProperties()) {
+    // A `declare` field (`declare readonly _revision: number`) only types what something else
+    // writes (the repository's system fields); it is no data of the class, never input.
     if (
       p.isStatic() ||
+      p.hasDeclareKeyword() ||
       p.getScope() === TsScope.Private ||
       p.getScope() === TsScope.Protected ||
       p.getName().startsWith('#')
@@ -479,6 +482,24 @@ function isUtilityAlias(alias: TypeAliasDeclaration): boolean {
   return UTILITY_ALIASES.has(name) && !isImported;
 }
 
+/**
+ * Whether an alias is an intersection with one of its own type parameters
+ * (`type Stored<T> = T & StoredFields`).
+ */
+function isParamIntersection(node: TsTypeNode, params: readonly string[]): boolean {
+  return (
+    Node.isIntersectionTypeNode(node) &&
+    node
+      .getTypeNodes()
+      .some(
+        (part) =>
+          Node.isTypeReference(part) &&
+          part.getTypeArguments().length === 0 &&
+          params.includes(part.getTypeName().getText()),
+      )
+  );
+}
+
 /** The record of a shape: the fields of its members, its parents and its markers. */
 function shapeRecordOf(
   dir: string,
@@ -560,7 +581,13 @@ function shapeRecordOf(
   }
   // `type PreviousRun = Pick<RunRecord, 'runId' | 'status'>`, `type Prices = Record<string, Price>`:
   // the expression, which the core maps over the record it names.
-  if (shape.alias !== undefined && aliasNode !== undefined && isUtilityAlias(shape.alias)) {
+  // `type Stored<T> = T & StoredFields`: an intersection with a type parameter of its own has no
+  // fixed fields (they come with the argument), so it too is a record of its expression.
+  if (
+    shape.alias !== undefined &&
+    aliasNode !== undefined &&
+    (isUtilityAlias(shape.alias) || isParamIntersection(aliasNode, params))
+  ) {
     const scope = scopeOf();
     const type = writer.convert(aliasNode, scope);
     if (type === undefined) {

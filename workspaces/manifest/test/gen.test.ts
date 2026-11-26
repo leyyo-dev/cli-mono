@@ -1088,6 +1088,44 @@ export class JobState {
     });
   });
 
+  test('[cli-t496] a declare field is no data and is left out of the record (entity-608)', () => {
+    const dir = makePackage({
+      'bike.ts': `import { Fqn, Infer } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+interface SysUser {
+  user?: string;
+}
+@Infer()
+@Fqn(FQN.of('Bike'))
+export class Bike {
+  name!: string;
+  declare readonly _revision: number;
+  declare readonly createdBy: SysUser;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.Bike']?.fields, { name: { type: 'string' } });
+  });
+
+  test('[cli-t497] an intersection with its own type parameter is a record of its expression', () => {
+    const dir = makePackage({
+      'stored.ts': `export interface StoredFields {
+  createdAt: string;
+  _revision: number;
+}
+/** A record as it is stored. */
+export type Stored<T> = T & StoredFields;
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.like(result.file.types, {
+      'velo.sales.Stored': { params: ['T'], alias: 'T & velo.sales.StoredFields' },
+    });
+  });
+
   test('[cli-t451] an indexed access is the type of that property', () => {
     const dir = makePackage({
       'view.ts': `import { Fqn, Infer } from '@leyyo/core';
