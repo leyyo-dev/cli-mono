@@ -1,8 +1,8 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /** A command the CLI ran (`git`, `npm`) failed. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: '{{command}} failed in {{project}}',
-  fqn: 'leyyo.cli.CliCommandError',
 })
 export class CliCommandError extends BaseError {}
