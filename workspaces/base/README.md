@@ -68,8 +68,11 @@ registry:
   files of a run are drafted first, so a run that would overwrite a file writes nothing. The
   kinds are described in the README of `@leyyo/cli-runner`.
 - `newProject(parent, name, options)` creates the application `<name>` from the templates in
-  `src/assets/templates/app`: `src/main.ts` serving `GET /hello` on port 3000, a test on the test
-  kit, `npm run dev` (`leyyo gen --watch --run`), `npm start`, `npm test`, `AGENTS.md` with
+  `src/assets/templates/app`: `src/main.ts` serving `GET /hello`, `src/app-setup.service.ts`
+  attaching the HTTP server on bootstrap on the port of `PrjConfig` (`src/config/prj.config.ts`:
+  `PRJ_PORT`, else `PORT`, 1 to 65535, 3000 by default; a bad value fails the start with
+  `ConfigLoadError` naming `PRJ_PORT`), a test on the test kit, `npm run dev`
+  (`leyyo gen --watch --run`), `npm start`, `npm test`, `AGENTS.md` with
   `CLAUDE.md` and `.cursor/rules` pointing to it, and the namespace derived from the package name
   (`namespaceTool.derive` of `@leyyo/core`) locked in package.json. With `isMono` (`--mono`) it
   creates the monorepo `<name>-mono` from `src/assets/templates/mono`. Templates are `*.tpl`,
@@ -172,9 +175,9 @@ project starts the service with what it needs, in one command:
 
 1. **The servers.** The driver packages among the application's dependencies name their servers
    (the table below); `add` and `remove` of the overrides change the list. Before anything runs,
-   a port of the application (`PORT` or `SERVER_PORT` of its `.env`, `appPorts` of the overrides,
-   else 8040, the default of `@leyyo/server`) that is a host port of the catalog fails with
-   `leyyo.cli.dev.port-taken`, as does a host port two of its servers share.
+   a port of the application (`PRJ_PORT`, `PORT` or `SERVER_PORT` of its `.env`, `appPorts` of
+   the overrides, else 8040, the default of `@leyyo/server`) that is a host port of the catalog
+   fails with `leyyo.cli.dev.port-taken`, as does a host port two of its servers share.
 2. **The containers** follow the rules of the docker catalog: a missing image is pulled (with
    `--platform linux/amd64` for an amd64-only image), a missing container is run (the network
    `my` made first when its entry joins it), a stopped one started, a paused one unpaused, a

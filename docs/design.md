@@ -34,9 +34,9 @@ Decided by the user on 2026-11-18 (leyyo/common-mono todo [50]).
   key with another value is kept and reported, never overwritten, since the developer may point
   it at another server on purpose. No marker to tell "a value `leyyo dev` wrote" from "a value the
   developer wrote": the file stays plain and a second run changes nothing.
-- **Ports before anything starts.** An application port (`PORT`, `SERVER_PORT`, `appPorts`,
-  else 8040) equal to any host port of the catalog, needed or not, is an error (docker catalog
-  `dck.3.6`), as are two servers of the service on one host port.
+- **Ports before anything starts.** An application port (`PRJ_PORT`, `PORT`, `SERVER_PORT`,
+  `appPorts`, else 8040) equal to any host port of the catalog, needed or not, is an error (docker
+  catalog `dck.3.6`), as are two servers of the service on one host port.
 - **Readiness.** The first host port, then a command in the container where the server has one
   (`pg_isready`, `redis-cli ping`, ...): Docker Desktop accepts connections on a published port
   before the server inside listens, so a port alone is not enough. A timeout is a runtime failure

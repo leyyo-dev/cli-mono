@@ -150,16 +150,18 @@ scripts the doctor expects.
 **In NestJS.** `nest new` creates a working application, and does it well. It does not create a
 library monorepo set up like the team's other repositories.
 
-**What Leyyo offers.** `leyyo new my-api` creates one application: `src/main.ts` attaches the
-node server on port 3000 and starts, `src/hello.controller.ts` answers `GET /hello`, a test calls
-it through the whole pipeline without a server, and `npm run dev`, `npm test` and `npm start`
-run it. Leyyo's own concepts stay out of sight: no guard written by hand, no scope or GitHub
-organization unless given, the namespace derived from the package name and locked in package.json,
-and `leyyo gen` run by `dev`, `build` and `test`, so a handler is typed before the server sees it.
-`AGENTS.md` (with `CLAUDE.md` and `.cursor/rules` pointing to it) tells a coding agent that this
-is not NestJS. `leyyo new my-platform --mono` creates `<name>-mono` with its base workspace from
-the templates of the CLI, runs `git init` with the hooks folder set and writes the banners.
-Without installing the CLI: `npm create @leyyo <name>` or `npm create leyyo <name>`.
+**What Leyyo offers.** `leyyo new my-api` creates one application: `src/main.ts` starts it,
+`src/app-setup.service.ts` attaches the node server on bootstrap on port 3000 (`PrjConfig`),
+`src/hello.controller.ts` answers `GET /hello`, a test calls it through the whole pipeline without a
+server, and `npm run dev`, `npm test` and `npm start` run it. Leyyo's own concepts stay out of
+sight: no guard written by hand, no scope or GitHub organization unless given, the namespace derived
+from the package name and locked in package.json, and `leyyo gen` run by `dev`, `build` and `test`,
+so a handler is typed before the server sees it. `AGENTS.md` (with `CLAUDE.md` and `.cursor/rules`
+pointing to it) tells a coding agent that this is not NestJS. `leyyo new my-platform --mono` creates
+`<name>-mono` with its base workspace from the templates of the CLI, runs `git init` with the hooks
+folder set and writes the banners.
+Without installing the CLI: `npm create @leyyo <name>` or `npm create leyyo <name>`; both depend on
+a current `@leyyo/cli`, so npm never runs a new project through an old CLI of its cache.
 
 ```bash
 npm create leyyo my-api
@@ -176,7 +178,32 @@ cd my-api && npm install && npm run dev
 **What Leyyo plans.** The catalogs of lazy units generated from the manifest (cli-1); more
 templates (`--template crud`, `events`, ..., cli-420).
 
-**cli-u59** cli-t261, cli-t269, cli-t427, cli-t428
+**cli-u59** cli-t261, cli-t269, cli-t427, cli-t428, cli-t508
+
+## A new application reads its port through a config class
+
+**Situation.** A service is started with `PORT=abc`, or a port out of range. The value reaches the
+server only when it listens, and the start fails late with a socket error that names no setting.
+
+**In NestJS.** The generated `main.ts` passes `process.env.PORT ?? 3000` to `app.listen` by hand;
+`ConfigModule` checks a value only when the team writes a schema for it. A value out of range fails
+only when the server listens (`ERR_SOCKET_BAD_PORT`), and Node.js takes a value that is not a number
+as the path of a pipe.
+
+**What Leyyo offers.** `leyyo new` (and `npm create leyyo`) writes `src/config/prj.config.ts`: a
+`@Config` class `PrjConfig` with the prefix `PRJ` and one field, `port` (`@Port()`, alias `PORT`,
+3000 by default). `src/app-setup.service.ts` attaches the HTTP server in `@OnBootstrap` with
+`config.get(PrjConfig).port`; no generated file reads `process.env`. The config loads at the start,
+so `PORT=abc` or `PRJ_PORT=70000` fails there with `ConfigLoadError`, its item naming `PRJ_PORT`.
+`AGENTS.md` tells a coding agent to read every setting through such a class. `leyyo dev` reads
+`PRJ_PORT` of the `.env` too when it checks the ports against the docker catalog.
+
+**What it brings.**
+
+- A wrong port fails at the start, naming the key, not later as a socket error.
+- The first service already shows where settings live, so the next one is added the same way.
+
+**cli-u512** cli-t509
 
 ## The types of a running application stay current (2026-11-22)
 
