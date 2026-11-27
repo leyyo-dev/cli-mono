@@ -1,6 +1,6 @@
 {
   "name": "create-leyyo",
-  "version": "2.0.29",
+  "version": "2.0.30",
   "description": "npm create leyyo <name>: the same as npm create @leyyo <name>, a new Leyyo application (or monorepo)",
   "keywords": [
     "leyyo",
@@ -56,12 +56,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.77",
-    "@leyyo/create": "^2.0.0"
+    "@leyyo/core": "^2.0.77"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.77",
-    "@leyyo/create": "*"
+    "@leyyo/core": "^2.0.77"
+  },
+  "dependencies": {
+    "@leyyo/create": "^2.0.31"
   },
   "bin": {
     "create-leyyo": "bin/create.js"

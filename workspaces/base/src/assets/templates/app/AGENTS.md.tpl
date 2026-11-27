@@ -5,8 +5,9 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
 
 ## Run it
 
-- `npm run dev`: starts `src/main.ts` on port 3000 (`PORT`), restarts on every change, and keeps
-  `src/assets/leyyo/types.json` up to date (`leyyo gen`).
+- `npm run dev`: starts `src/main.ts` on port 3000 (`PRJ_PORT` or `PORT`, read by `PrjConfig` of
+  `src/config/prj.config.ts`), restarts on every change, and keeps `src/assets/leyyo/types.json` up
+  to date (`leyyo gen`).
 - `npm test`: the tests in `test/`, on the test kit of `@leyyo/test`, without a server.
 - `npm run build`, then `npm start`: the built application from `dist/`.
 - `npm run check`: types, lint, format and tests; it must pass before work is done.
@@ -21,7 +22,7 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
 | `class-validator`, `class-transformer`         | The TypeScript types (`leyyo gen`), or `@Field(...)` and the rules of Leyyo |
 | `ValidationPipe`, `ClassSerializerInterceptor` | Built in: the input is checked, the output is a whitelist of its type       |
 | `HttpException`                                | The error classes of `@leyyo/core` (`NotFoundError`, ...), or a subclass    |
-| `NestFactory.create(AppModule)`                | Attach a server provider, then `await lifecycle.start()` (`src/main.ts`)    |
+| `NestFactory.create(AppModule)`                | A server in `src/app-setup.service.ts`, then `await lifecycle.start()`      |
 
 ## The few rules of a first service
 
@@ -34,6 +35,8 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
   Both are typed: a handler with an untyped input or output is refused at start, so give them real
   types, never `any`: an exported interface (`export interface CreateOrder`; `leyyo gen` records it
   under the namespace's prefix, an interface that is not exported has no FQN) or a class.
+- Read settings through a `@Config` class in `src/config/` (`@Field` with its rules, e.g. `@Port()`),
+  never `process.env`: a bad value fails the start at the config load, naming the key.
 - Never edit `src/assets/leyyo/types.json`; `leyyo gen` writes it (`dev`, `build` and `test` run it).
 - Import every controller from `src/main.ts`, so it is registered before the start.
 - Tests call handlers through the whole pipeline with `app().call(Controller, 'method', input)`.

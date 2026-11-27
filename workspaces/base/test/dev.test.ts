@@ -389,6 +389,12 @@ describe('running the service', () => {
       await keyOf(() => dev(shell, fromEnv.root, options(fromEnv.home))),
       'leyyo.cli.dev.port-taken',
     );
+    // PRJ_PORT of the PrjConfig of leyyo new counts too.
+    const fromPrj = makeApp({ '@leyyo/sql-postgres': '^2.0.0' }, undefined, 'PRJ_PORT=6379\n');
+    assert.equal(
+      await keyOf(() => dev(shell, fromPrj.root, options(fromPrj.home))),
+      'leyyo.cli.dev.port-taken',
+    );
     const fromFile = makeApp({}, { appPorts: [18888] });
     assert.equal(
       await keyOf(() => dev(shell, fromFile.root, options(fromFile.home))),

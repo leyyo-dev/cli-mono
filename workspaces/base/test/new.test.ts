@@ -3,9 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { testMatch } from '@leyyo/core/testing';
+import { pathToFileURL } from 'node:url';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import type { DeveloperError } from '@leyyo/core';
-import { logger } from '@leyyo/core';
+import { config, ConfigLoadError, ConfigValueError, logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
 import { cli, defaultFqnPrefix, newProject, runTask, start, type Shell } from '@leyyo/cli';
 
@@ -214,6 +215,8 @@ describe('new', () => {
         '.cursor/rules/leyyo.mdc',
         'package.json',
         'src/main.ts',
+        'src/app-setup.service.ts',
+        'src/config/prj.config.ts',
         'src/hello.controller.ts',
         'src/namespace.ts',
         'test/hello.test.ts',
@@ -286,6 +289,52 @@ describe('new', () => {
     assert.equal(scripts['prestart'], undefined);
     assert.equal(scripts['start'], 'node --env-file-if-exists=.env dist/main.js');
     assert.doesNotMatch(scripts['start'] ?? '', /build/);
+  });
+
+  test('[cli-t509] an application reads its port through a config class: PORT=abc fails at the config load', async () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'my-api', {
+      shell: new RecordingShell(),
+      fqn: 'clit509.myapi',
+      isGitInit: false,
+    });
+    const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
+    // Nothing reads the environment by hand: the server takes its port from PrjConfig.
+    for (const file of ['src/main.ts', 'src/app-setup.service.ts']) {
+      assert.doesNotMatch(read(file), /process\.env/, file);
+    }
+    assert.ok(read('src/app-setup.service.ts').includes('config.get(PrjConfig).port'));
+    // The generated section, loaded with the packages of this repository.
+    fs.symlinkSync(
+      path.resolve(import.meta.dirname, '../../../node_modules'),
+      path.join(result.dir, 'node_modules'),
+      'dir',
+    );
+    const { PrjConfig } = (await import(
+      pathToFileURL(path.join(result.dir, 'src', 'config', 'prj.config.ts')).href
+    )) as { PrjConfig: new () => { port: number } };
+    try {
+      let error: unknown;
+      try {
+        config.load({ sources: [testTool.source({ PORT: 'abc' }, 'env')] });
+      } catch (e) {
+        error = e;
+      }
+      assert.ok(error instanceof ConfigLoadError);
+      const items = error.items.filter((i) => i.message.startsWith('PRJ_PORT'));
+      assert.equal(items.length, 1);
+      assert.ok(items[0] instanceof ConfigValueError);
+      assert.throws(
+        () => config.load({ sources: [testTool.source({ PRJ_PORT: '70000' }, 'env')] }),
+        ConfigLoadError,
+      );
+      config.load({ sources: [testTool.source({ PORT: '8041' }, 'env')] });
+      assert.equal(config.get(PrjConfig).port, 8041);
+      config.load({ sources: [testTool.source({}, 'env')] });
+      assert.equal(config.get(PrjConfig).port, 3000);
+    } finally {
+      config.$testReset();
+    }
   });
 
   test('[cli-t428] a scope, a GitHub organization and a written FQN prefix', () => {
