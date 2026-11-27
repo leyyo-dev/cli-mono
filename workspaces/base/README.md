@@ -72,7 +72,10 @@ registry:
   attaching the HTTP server on bootstrap on the port of `PrjConfig` (`src/config/prj.config.ts`:
   `PRJ_PORT`, else `PORT`, 1 to 65535, 3000 by default; a bad value fails the start with
   `ConfigLoadError` naming `PRJ_PORT`), a test on the test kit, `npm run dev`
-  (`leyyo gen --watch --run`), `npm start`, `npm test`, `AGENTS.md` with
+  (`leyyo gen --watch --run`), `npm start`, `npm test` (its `vitest.config.ts` sets
+  `LEYYO_LAZY=off`, so the `@Lazy()` classes load before the start in tests),
+  `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes that `leyyo gen` writes (empty at
+  first, imported first by `src/main.ts`, left out of Prettier), `AGENTS.md` with
   `CLAUDE.md` and `.cursor/rules` pointing to it, and the namespace derived from the package name
   (`namespaceTool.derive` of `@leyyo/core`) locked in package.json. With `isMono` (`--mono`) it
   creates the monorepo `<name>-mono` from `src/assets/templates/mono`. Templates are `*.tpl`,

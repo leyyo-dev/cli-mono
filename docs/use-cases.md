@@ -219,6 +219,33 @@ so the restart never meets an untyped handler. A `void` input or return is recor
 
 **cli-u60** cli-t426, cli-t422
 
+## Lazy classes recorded from their source
+
+**Situation.** A nightly job and a listener of a rare topic are marked to load on first use. Their
+area must know at start what to time and what to subscribe to, without importing their files, and
+the declaration should stay on the class, where the team reads it.
+
+**In NestJS.** Decorators are read from loaded classes only; no tool reads a `@Cron` or a message
+pattern from the source ahead of time.
+
+**What Leyyo offers.** `leyyo gen` reads every class marked `@Lazy()` with ts-morph and writes
+`src/leyyo.lazy.gen.ts`: per class its FQN, its area, the literal options of `@Scheduler` or of
+`@Listener` with the arguments of each `@OnEvent`, a hash of that declaration and a literal
+`import()` of its file. `main.ts` of `leyyo new` imports the module first, and `vitest.config.ts`
+sets `LEYYO_LAZY=off` so tests load the classes before the start. `dev`, `build` and `test` run
+`leyyo gen`; `leyyo gen --check` fails while the module is out of date. What cannot be read without
+running the class (a constant, an imported policy, a class without an FQN or not exported, a
+listener without an `@OnEvent` method) is reported with its file and line, never guessed.
+
+**What it brings.**
+
+- A lazy class needs no hand-written unit and no `lazy(...)` call; its declaration stays on it.
+- Editing a method body never makes the module stale; a new option or topic does, and the check
+  catches it before the commit.
+- A new application is ready for lazy classes from its first commit.
+
+**cli-u521** cli-t513, cli-t514, cli-t515, cli-t516, cli-t517, cli-t518
+
 ## `leyyo convert nest` (built 2026-11-20, markers and records 2026-11-21; growing in todo [3])
 
 **Situation.** A team with NestJS services wants to move to Leyyo without rewriting them by hand.

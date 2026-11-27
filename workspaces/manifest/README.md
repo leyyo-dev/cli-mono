@@ -109,6 +109,13 @@ outside `src/config` (`env.3.1`), topic, channel, queue and MQTT names (`g:nam.9
 the keys of developer errors and warnings (`err.2.2`, `err.9.2`) with their fixes, and FQNs of the
 package's own scope written by hand.
 
+`generateLazy(dir, manifest, project, isWrite)` (`LAZY_FILE`, `LazyGenRecord`, `LazyGenMethod`,
+`LazyGenResult`) writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes, as part of
+`generateTypes` (its `lazy` result; its problems join `problems`): per class its FQN, its area
+(`scheduler` for `@Scheduler`, `listener` for `@Listener` with its `@OnEvent` methods), the literal
+arguments of the decorators and their hash (`lazyRecords.hashOf` of `@leyyo/core`). The README of
+`@leyyo/cli-runner` ("Lazy classes") shows the module and its problems.
+
 `leyyo-build manifest [dir]` (the bin of `@leyyo/build`) writes `dist/leyyo.manifest.json` at the
 end of every package's `build` (`cli.3.5`), so the manifest ships with the package.
 It also carries the project group of the package (`project`, from `readProject` of
