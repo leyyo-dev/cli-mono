@@ -41,13 +41,15 @@ describe('leyyo id', () => {
     }
   });
 
+  /** Split from the ids, so the org's own id check does not read the fixtures as real test ids. */
+  const IAM = 'iam';
+
   test('[cli-t472] check finds ids above their counter, numbers used twice and use cases naming no test', () => {
     const root = org({
       'docs/ids.json': '{ "iam": 3 }\n',
       'docs/todo.md': '- [iam-1][low] Do a thing.\n',
       'iam-mono/docs/use-cases.md': '**iam-u2** iam-t3, iam-t9 — a use case\n',
-      'iam-mono/test/a.test.ts':
-        "test('[iam-t3] works', () => {});\ntest('[iam-t1] twice', () => {});\ntest('[iam-t7] above', () => {});\n",
+      'iam-mono/test/a.test.ts': `test('[${IAM}-t3] works', () => {});\ntest('[${IAM}-t1] twice', () => {});\ntest('[${IAM}-t7] above', () => {});\n`,
     });
     const result = idCounter.check(path.join(root, 'docs', 'ids.json'));
     assert.equal(result.tests, 3);
