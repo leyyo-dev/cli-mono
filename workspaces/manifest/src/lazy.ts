@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lazyRecords } from '@leyyo/core';
-import { Node, SyntaxKind, type ClassDeclaration, type Project, type SourceFile } from 'ts-morph';
+import {
+  Node,
+  SyntaxKind,
+  type ClassDeclaration,
+  type Decorator,
+  type Project,
+  type SourceFile,
+} from 'ts-morph';
 import { decoratorOf, relativeOf, type FillProblem } from './fill.ts';
 import type { Manifest } from './manifest.ts';
 
@@ -19,6 +26,11 @@ interface LazyArea {
    * decorator's arguments (`LazyGenMethod`).
    */
   readonly method?: string;
+  /**
+   * The record holds the routes of an HTTP controller (`LazyGenControllerData`): the area mounts
+   * every route at start from it, without importing the class.
+   */
+  readonly hasRoutes?: true;
 }
 
 /**
@@ -33,7 +45,47 @@ const LAZY_KINDS: Readonly<Record<string, LazyArea>> = {
   Worker: { kind: 'worker', method: 'OnJob' },
   Subscriber: { kind: 'subscriber', method: 'OnChannel' },
   MqttSubscriber: { kind: 'mqtt-subscriber', method: 'OnTopic' },
+  Controller: { kind: 'controller', hasRoutes: true },
 };
+
+/** The route decorators of `@leyyo/common-http` and their methods. */
+const ROUTE_VERBS: Readonly<Record<string, string>> = {
+  Get: 'GET',
+  Post: 'POST',
+  Put: 'PUT',
+  Patch: 'PATCH',
+  Delete: 'DELETE',
+};
+
+/**
+ * A route of a lazy controller, as its record keeps it: what the server needs to mount it at start
+ * without the class. The rest of the route (its input, answer, errors, status, middleware) is read
+ * from the class when its first call loads it.
+ */
+export interface LazyGenRoute {
+  /** The method of the class that serves it. */
+  readonly member: string;
+  /** `GET`, `POST`, ... */
+  readonly method: string;
+  /** The path below the context path: the base path of the class (`@HttpApi`, else `@Controller({ path })`) and the route's. */
+  readonly path: string;
+  /** `@Version`; 1 without it. */
+  readonly version: number;
+  /** `@EventStream` stands on it. */
+  readonly isEventStream?: true;
+  /** `@UploadStorage` of the method, else of the class. */
+  readonly uploadStorage?: unknown;
+}
+
+/**
+ * The `data` of the record of a lazy controller: the argument of `@Controller` (`{}` without one)
+ * and its routes, its own and those of the classes it extends (its contract), sorted by member,
+ * method, path and version.
+ */
+export interface LazyGenControllerData {
+  readonly options: Readonly<Record<string, unknown>>;
+  readonly routes: readonly LazyGenRoute[];
+}
 
 /**
  * A method of a lazy host class, as its record keeps it: the member and the arguments of its
@@ -182,6 +234,292 @@ function methodsOf(
   return methods.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
 }
 
+/** Joins path parts as the server does (`joinPath` of `@leyyo/common-http`): `/orders/:id`. */
+function joinPath(...parts: readonly string[]): string {
+  const joined = parts
+    .flatMap((part) => part.split('/'))
+    .filter((segment) => segment !== '')
+    .join('/');
+  return `/${joined}`;
+}
+
+/** The key that orders the routes of a record, as the server orders those of a loaded class. */
+function routeKeyOf(r: LazyGenRoute): string {
+  return `${r.member}\u0000${r.method}\u0000${r.path}\u0000${String(r.version)}`;
+}
+
+/**
+ * The class and the classes it extends, the class first; `undefined`, with a problem, when one of
+ * them is no class of the package (a contract of another package, a mixin call such as
+ * `EntityController(...)`): its decorators cannot be read from the source.
+ */
+function chainOf(
+  cls: ClassDeclaration,
+  problem: (message: string) => void,
+): ClassDeclaration[] | undefined {
+  const chain = [cls];
+  let current = cls;
+  for (;;) {
+    const written = current.getExtends();
+    if (written === undefined) {
+      return chain;
+    }
+    const base = current.getBaseClass();
+    const file = base?.getSourceFile();
+    if (base === undefined || file === undefined || file.isDeclarationFile()) {
+      problem(
+        `@Lazy() ${cls.getName() ?? '(anonymous)'} extends ${written.getText()}, which is no class of the package; the start mounts the routes of a lazy controller from its record, which leyyo gen reads from the source of the controller and of the classes it extends. Keep its contract in the package, or leave @Lazy() off`,
+      );
+      return undefined;
+    }
+    if (chain.includes(base)) {
+      return chain;
+    }
+    chain.push(base);
+    current = base;
+  }
+}
+
+/** The JSON value of the first argument of a decorator; `{ isLiteral: true }` without one. */
+function firstArgOf(decorator: Decorator): {
+  readonly isLiteral: boolean;
+  readonly value?: unknown;
+} {
+  const [first] = decorator.getArguments();
+  return first === undefined ? { isLiteral: true, value: undefined } : jsonOf(first);
+}
+
+/**
+ * The data of the record of a controller (`LazyGenControllerData`): the argument of its
+ * `@Controller` and its routes, read from the decorators of the class and of the classes it
+ * extends, as `routesOf` of `@leyyo/common-http` reads them from the loaded class: the base path of
+ * `@HttpApi` (else of `@Controller({ path })`), each `@Get`, `@Post`, ... with its path, its
+ * `@Version`, `@EventStream` and `@UploadStorage`. `undefined`, with a problem, when a part the
+ * start needs is not a literal or the class serves no route.
+ */
+function controllerDataOf(
+  cls: ClassDeclaration,
+  declared: Readonly<Record<string, unknown>>,
+  problem: (message: string) => void,
+): LazyGenControllerData | undefined {
+  const chain = chainOf(cls, problem);
+  if (chain === undefined) {
+    return undefined;
+  }
+  const className = cls.getName() ?? '(anonymous)';
+  const decoratorIn = (
+    owner: ClassDeclaration,
+    decorators: readonly Decorator[],
+    name: string,
+  ): Decorator | undefined => decoratorOf(owner.getSourceFile(), decorators, name);
+  // An object: the closure below sets it, which narrowing of a `let` would not see.
+  const state = { isLiteral: true };
+  /** The literal argument of a decorator, of the type `isOfType` accepts; a problem otherwise. */
+  const literal = (
+    decorator: Decorator,
+    name: string,
+    where: string,
+    isOfType: (value: unknown) => boolean,
+  ): unknown => {
+    const read = firstArgOf(decorator);
+    if (!read.isLiteral || !isOfType(read.value)) {
+      state.isLiteral = false;
+      problem(
+        `The argument of @${name} on ${where} of @Lazy() ${className} is not a literal value of its type; the start mounts the routes from the record, without the class. Write it inline`,
+      );
+      return undefined;
+    }
+    return read.value;
+  };
+  const isString = (value: unknown): boolean => typeof value === 'string';
+  let base: string | undefined;
+  for (const owner of chain) {
+    const api = decoratorIn(owner, owner.getDecorators(), 'HttpApi');
+    if (api !== undefined) {
+      const path = literal(api, 'HttpApi', owner.getName() ?? '(anonymous)', isString);
+      if (typeof path !== 'string') {
+        return undefined;
+      }
+      base = path;
+      break;
+    }
+  }
+  const own = declared['path'];
+  if (base === undefined && own !== undefined && typeof own !== 'string') {
+    problem(
+      `The path of @Controller on @Lazy() ${className} is not a string; a lazy controller takes its base path as a literal ('/orders'), never from the config`,
+    );
+    return undefined;
+  }
+  base ??= (own as string | undefined) ?? '';
+  /** The first decorator `name` on the methods `member` of the chain, the class's own first. */
+  const onMember = (member: string, name: string): Decorator | undefined => {
+    for (const owner of chain) {
+      for (const m of owner.getMethods()) {
+        const found =
+          m.isStatic() || m.getName() !== member
+            ? undefined
+            : decoratorIn(owner, m.getDecorators(), name);
+        if (found !== undefined) {
+          return found;
+        }
+      }
+    }
+    return undefined;
+  };
+  const onClass = (name: string): Decorator | undefined => {
+    for (const owner of chain) {
+      const found = decoratorIn(owner, owner.getDecorators(), name);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  };
+  const routes: LazyGenRoute[] = [];
+  for (const owner of chain) {
+    for (const m of owner.getMethods()) {
+      if (m.isStatic()) {
+        continue;
+      }
+      const member = m.getName();
+      for (const decorator of m.getDecorators()) {
+        const verb = Object.keys(ROUTE_VERBS).find(
+          (name) => decoratorIn(owner, [decorator], name) !== undefined,
+        );
+        if (verb === undefined) {
+          continue;
+        }
+        const where = `${owner.getName() ?? '(anonymous)'}.${member}`;
+        const sub =
+          decorator.getArguments().length === 0 ? '' : literal(decorator, verb, where, isString);
+        const versionOf = onMember(member, 'Version');
+        const version =
+          versionOf === undefined
+            ? 1
+            : literal(versionOf, 'Version', where, (v) => Number.isInteger(v));
+        const eventStream = onMember(member, 'EventStream');
+        const storageOf = onMember(member, 'UploadStorage') ?? onClass('UploadStorage');
+        const storage =
+          storageOf === undefined
+            ? undefined
+            : literal(storageOf, 'UploadStorage', where, (v) => v !== undefined && v !== null);
+        if (typeof sub !== 'string' || typeof version !== 'number' || !state.isLiteral) {
+          continue;
+        }
+        routes.push({
+          member,
+          method: ROUTE_VERBS[verb] ?? verb,
+          path: joinPath(base, sub),
+          version,
+          ...(eventStream === undefined ? {} : { isEventStream: true as const }),
+          ...(storage === undefined ? {} : { uploadStorage: storage }),
+        });
+      }
+    }
+  }
+  if (!state.isLiteral) {
+    return undefined;
+  }
+  if (routes.length === 0) {
+    problem(
+      `@Lazy() ${className} has no route (@Get, @Post, @Put, @Patch, @Delete), its own or of the class it extends; a controller without one would serve nothing`,
+    );
+    return undefined;
+  }
+  routes.sort((a, b) =>
+    routeKeyOf(a) < routeKeyOf(b) ? -1 : routeKeyOf(a) > routeKeyOf(b) ? 1 : 0,
+  );
+  return { options: declared, routes };
+}
+
+/** A controller of the package with its routes, for the conflicts between routes. */
+interface GenController {
+  readonly className: string;
+  readonly file: string;
+  readonly line: number;
+  readonly isLazy: boolean;
+  readonly routes: readonly LazyGenRoute[];
+}
+
+/**
+ * The routes no request would reach, as the server finds them at mount (`leyyo.server.route.duplicate`,
+ * `.ambiguous`): one method, version and path shape (the names of its parameters left out) served
+ * twice. Reported only when a lazy controller takes part: the server finds the others at start
+ * anyway, while a lazy one is mounted from its record.
+ */
+function conflictProblems(controllers: readonly GenController[]): FillProblem[] {
+  const problems: FillProblem[] = [];
+  const taken = new Map<
+    string,
+    { readonly where: string; readonly path: string; readonly isLazy: boolean }
+  >();
+  for (const c of controllers) {
+    for (const r of c.routes) {
+      const shape = `${r.method} ${r.path.replaceAll(/:[^/]+/g, ':')} v${String(r.version)}`;
+      const where = `${c.className}.${r.member}`;
+      const other = taken.get(shape);
+      if (other === undefined) {
+        taken.set(shape, { where, path: r.path, isLazy: c.isLazy });
+        continue;
+      }
+      if (!other.isLazy && !c.isLazy) {
+        continue;
+      }
+      const version = r.version === 1 ? '' : ` (version ${String(r.version)})`;
+      problems.push({
+        file: c.file,
+        line: c.line,
+        class: c.className,
+        member: r.member,
+        message:
+          other.path === r.path
+            ? `${r.method} ${r.path}${version} is served by both ${other.where} and ${where}; the second is never reached. Give one of them another path, method or version`
+            : `${r.method} ${other.path} of ${other.where} and ${r.method} ${r.path} of ${where}${version} take the same requests (their paths differ only in the names of their parameters); give one of them a fixed part that tells them apart`,
+      });
+    }
+  }
+  return problems;
+}
+
+/**
+ * A controller of the package that is not lazy, with the routes that can be read from its source,
+ * for the conflicts with the lazy ones; `undefined` for another class. Read quietly: what cannot
+ * be read of it is the server's to check at start.
+ */
+function eagerControllerOf(
+  cls: ClassDeclaration,
+  source: SourceFile,
+  file: string,
+): GenController | undefined {
+  const decorator = decoratorOf(source, cls.getDecorators(), 'Controller');
+  if (decorator === undefined) {
+    return undefined;
+  }
+  const options = firstArgOf(decorator);
+  const declared =
+    options.isLiteral && typeof options.value === 'object' && options.value !== null
+      ? (options.value as Record<string, unknown>)
+      : options.isLiteral && options.value === undefined
+        ? {}
+        : undefined;
+  const data =
+    declared === undefined
+      ? undefined
+      : controllerDataOf(cls, declared, () => {
+          // Quiet: the server checks an eager controller at start.
+        });
+  return data === undefined
+    ? undefined
+    : {
+        className: cls.getName() ?? '(anonymous)',
+        file,
+        line: cls.getStartLineNumber(),
+        isLazy: false,
+        routes: data.routes,
+      };
+}
+
 /** The name of the exported entry of a class: `ReportScheduler` → `reportSchedulerEntry`. */
 function entryNameOf(className: string): string {
   return `${className.charAt(0).toLowerCase()}${className.slice(1)}Entry`;
@@ -236,11 +574,16 @@ export function generateLazy(
 ): LazyGenResult {
   const problems: FillProblem[] = [];
   const records: LazyGenRecord[] = [];
+  const controllers: GenController[] = [];
   for (const source of project.getSourceFiles()) {
     const file = relativeOf(dir, source);
     for (const cls of source.getClasses()) {
       const decorators = cls.getDecorators();
       if (decoratorOf(source, decorators, 'Lazy') === undefined) {
+        const eager = eagerControllerOf(cls, source, file);
+        if (eager !== undefined) {
+          controllers.push(eager);
+        }
         continue;
       }
       const className = cls.getName() ?? '(anonymous)';
@@ -273,7 +616,7 @@ export function generateLazy(
         );
         continue;
       }
-      const [name, { kind, method }] = area;
+      const [name, { kind, method, hasRoutes }] = area;
       const [options] = decoratorOf(source, decorators, name)?.getArguments() ?? [];
       const given = options === undefined ? { isLiteral: true, value: {} } : jsonOf(options);
       // `@Worker(undefined)` gives no options, as `@Worker()`.
@@ -305,10 +648,36 @@ export function generateLazy(
         }
         data = { options: declared, methods };
       }
+      if (hasRoutes === true) {
+        const routed = controllerDataOf(cls, declared, problem);
+        if (routed === undefined) {
+          continue;
+        }
+        controllers.push({
+          className,
+          file,
+          line: cls.getStartLineNumber(),
+          isLazy: true,
+          routes: routed.routes,
+        });
+        data = { ...routed };
+      }
       records.push({ fqn, kind, file, className, data, hash: lazyRecords.hashOf(kind, data) });
     }
   }
   records.sort((a, b) => a.fqn.localeCompare(b.fqn, 'en'));
+  // The server mounts the eager controllers first and the lazy ones from their records after them,
+  // so the second of two routes, the one closed, is the lazy one.
+  controllers.sort((a, b) =>
+    a.isLazy !== b.isLazy
+      ? Number(a.isLazy) - Number(b.isLazy)
+      : a.file === b.file
+        ? a.line - b.line
+        : a.file < b.file
+          ? -1
+          : 1,
+  );
+  problems.push(...conflictProblems(controllers));
   for (const [index, r] of records.entries()) {
     if (records.findIndex((o) => o.className === r.className) !== index) {
       problems.push({

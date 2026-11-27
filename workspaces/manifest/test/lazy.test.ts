@@ -463,4 +463,241 @@ export class EmptySubscriber {
       testMatch.same(result.lazy.records, []);
     },
   );
+  test(
+    '[cli-t522] records a lazy controller with the routes of its contract and its own, each with its version, event stream and upload storage',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'orders/orders.api.ts': `import { Fqn } from '@leyyo/core';
+import { contract, EventStream, Get, HttpApi, Post, Version } from '@leyyo/common-http';
+import { FQN } from '../namespace.ts';
+
+@Fqn(FQN)
+@HttpApi('/orders')
+export class OrderApi {
+  @Get('/:orderId')
+  one(): Promise<unknown> {
+    return contract();
+  }
+
+  @Get('/:orderId')
+  @Version(2)
+  oneV2(): Promise<unknown> {
+    return contract();
+  }
+
+  @Post()
+  create(): Promise<unknown> {
+    return contract();
+  }
+
+  @Get('/changes')
+  @EventStream({ id: 'seq' })
+  changes(): AsyncIterable<unknown> {
+    return contract();
+  }
+}
+`,
+        'orders/orders.controller.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { Controller, UploadStorage } from '@leyyo/server';
+import { OrderApi } from './orders.api.ts';
+import { FQN } from '../namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Controller()
+@UploadStorage('temp')
+export class OrderController extends OrderApi {
+  override one(): Promise<unknown> {
+    return Promise.resolve({});
+  }
+}
+`,
+        'reports.controller.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { Delete, Get as Read } from '@leyyo/common-http';
+import { Controller, UploadStorage } from '@leyyo/server';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Controller({ path: 'reports/', isCaseInsensitive: true })
+export class ReportController {
+  @Read()
+  list(): void {}
+
+  @Delete('/:reportId/')
+  @UploadStorage({ spillBytes: 1024 })
+  remove(): void {}
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems, []);
+      const order = {
+        options: {},
+        routes: [
+          {
+            member: 'changes',
+            method: 'GET',
+            path: '/orders/changes',
+            version: 1,
+            isEventStream: true,
+            uploadStorage: 'temp',
+          },
+          { member: 'create', method: 'POST', path: '/orders', version: 1, uploadStorage: 'temp' },
+          {
+            member: 'one',
+            method: 'GET',
+            path: '/orders/:orderId',
+            version: 1,
+            uploadStorage: 'temp',
+          },
+          {
+            member: 'oneV2',
+            method: 'GET',
+            path: '/orders/:orderId',
+            version: 2,
+            uploadStorage: 'temp',
+          },
+        ],
+      };
+      const report = {
+        options: { path: 'reports/', isCaseInsensitive: true },
+        routes: [
+          { member: 'list', method: 'GET', path: '/reports', version: 1 },
+          {
+            member: 'remove',
+            method: 'DELETE',
+            path: '/reports/:reportId',
+            version: 1,
+            uploadStorage: { spillBytes: 1024 },
+          },
+        ],
+      };
+      testMatch.same(result.lazy.records, [
+        {
+          fqn: 'velo.sales.OrderController',
+          kind: 'controller',
+          file: 'src/orders/orders.controller.ts',
+          className: 'OrderController',
+          data: order,
+          hash: lazyRecords.hashOf('controller', order),
+        },
+        {
+          fqn: 'velo.sales.ReportController',
+          kind: 'controller',
+          file: 'src/reports.controller.ts',
+          className: 'ReportController',
+          data: report,
+          hash: lazyRecords.hashOf('controller', report),
+        },
+      ]);
+      const text = read(dir);
+      assert.ok(text.includes("load: () => import('./orders/orders.controller.ts'),"));
+      assert.ok(
+        text.includes(
+          'export const orderControllerEntry: LazyEntry<OrderController> = lazyRecords.register({',
+        ),
+      );
+
+      // A route changed on the contract makes the module stale.
+      const api = path.join(dir, 'src/orders/orders.api.ts');
+      fs.writeFileSync(api, fs.readFileSync(api, 'utf8').replace("'/changes'", "'/events'"));
+      assert.equal(generateTypes(dir, []).lazy.isStale, true);
+    },
+  );
+
+  test(
+    '[cli-t523] a lazy controller with a path that is not literal, a contract outside the package, no route or a route another controller serves is a problem',
+    { timeout: 30_000 },
+    () => {
+      const controller = (name: string, head: string, body: string, extra = ''): string =>
+        `import { Fqn, Lazy } from '@leyyo/core';
+import { Get, Post } from '@leyyo/common-http';
+import { Controller } from '@leyyo/server';
+import { OrderApi } from '@acme/orders-types';
+import { FQN } from './namespace.ts';
+${extra}
+@Fqn(FQN)
+@Lazy()
+@Controller(${head})
+export class ${name} {
+${body}
+}
+`;
+      const dir = makePackage({
+        'a.ts': controller(
+          'ConfigController',
+          '{ path: () => process.env.BASE ?? "/x" }',
+          "  @Get('/a')\n  a(): void {}",
+        ),
+        'b.ts': controller('ForeignController', '', '').replace(
+          'export class ForeignController {',
+          'export class ForeignController extends OrderApi {',
+        ),
+        'c.ts': controller(
+          'ConstantController',
+          "{ path: '/c' }",
+          '  @Get(SUB)\n  c(): void {}',
+          "const SUB = '/sub';",
+        ),
+        'd.ts': controller('EmptyController', "{ path: '/d' }", '  d(): void {}'),
+        'e.ts': controller(
+          'TwiceController',
+          "{ path: '/shared' }",
+          "  @Get('/:id')\n  one(): void {}\n\n  @Post()\n  create(): void {}",
+        ),
+        'f.ts': `import { Fqn } from '@leyyo/core';
+import { Get, Post } from '@leyyo/common-http';
+import { Controller } from '@leyyo/server';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Controller({ path: '/shared' })
+export class SharedController {
+  @Get('/:sharedId')
+  one(): void {}
+
+  @Post('/')
+  create(): void {}
+
+  @Get('/other')
+  other(): void {}
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(
+        result.lazy.problems
+          .map((p) => `${p.class}${p.member === undefined ? '' : `.${p.member}`}`)
+          .sort(),
+        [
+          'ConfigController',
+          'ConstantController',
+          'EmptyController',
+          'ForeignController',
+          'TwiceController.create',
+          'TwiceController.one',
+        ],
+      );
+      const messageOf = (member: string): string =>
+        result.lazy.problems.find((p) => p.member === member)?.message ?? '';
+      assert.ok(
+        messageOf('create').includes(
+          'is served by both SharedController.create and TwiceController.create',
+        ),
+      );
+      assert.ok(messageOf('one').includes('take the same requests'));
+      assert.ok(
+        result.lazy.problems
+          .find((p) => p.class === 'ForeignController')
+          ?.message.includes('extends OrderApi, which is no class of the package'),
+      );
+      // A conflict is reported; its record is still written, the server closes the second route.
+      testMatch.same(
+        result.lazy.records.map((r) => r.className),
+        ['TwiceController'],
+      );
+    },
+  );
 });

@@ -30,9 +30,11 @@ export {
 export {
   generateLazy,
   LAZY_FILE,
+  type LazyGenControllerData,
   type LazyGenMethod,
   type LazyGenRecord,
   type LazyGenResult,
+  type LazyGenRoute,
 } from './lazy.ts';
 export {
   fillTypes,

@@ -43,6 +43,12 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   (`Listener`/`OnEvent`, later `@Worker`/`@OnJob`, ...) names its method decorator too; its record's
   `data` is `{ options, methods: [{ member, args }] }`, sorted by member and then by the arguments,
   and the area builds the same from a loaded class for `lazyRecords.verify`.
+  `Controller` (`hasRoutes`) records `options` and `routes`, each route with `member`, `method`,
+  `path`, `version` and, when set, `isEventStream` and `uploadStorage`, read from the controller
+  and the classes of the package it extends (its contract), sorted by member, method, path and
+  version; a base outside the package is a problem, and so is a route that another controller of
+  the package serves (the lazy side is the one reported, as the server mounts it after the eager
+  ones). The server builds the same from a loaded class.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
 - Tests import `describe`/`test` from `vitest` (never `it`) and assert with `node:assert`
