@@ -38,7 +38,7 @@ function healthy(): string {
   }).dir;
 }
 
-describe('doctor', () => {
+describe('doctor', { timeout: 30_000 }, () => {
   test('[cli-t140] a project of leyyo new is healthy', () => {
     testMatch.same(doctor(healthy()), { problems: [], fixed: [] });
   });

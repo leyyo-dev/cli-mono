@@ -23,12 +23,16 @@ interface LazyArea {
 
 /**
  * The decorators whose classes may be lazy, by name, with their area. A new area adds its
- * decorator here and reads `lazyRecords.of(kind)`; one whose methods are declared too
- * (`@Worker`/`@OnJob`, `@Subscriber`/`@OnChannel`, ...) names their decorator.
+ * decorator here and reads `lazyRecords.of(kind)`; one whose methods are declared too names their
+ * decorator, and builds the same data from a loaded class with `lazyRecords.hostDataOf` of
+ * `@leyyo/core`.
  */
 const LAZY_KINDS: Readonly<Record<string, LazyArea>> = {
   Scheduler: { kind: 'scheduler' },
   Listener: { kind: 'listener', method: 'OnEvent' },
+  Worker: { kind: 'worker', method: 'OnJob' },
+  Subscriber: { kind: 'subscriber', method: 'OnChannel' },
+  MqttSubscriber: { kind: 'mqtt-subscriber', method: 'OnTopic' },
 };
 
 /**
@@ -97,6 +101,10 @@ function jsonOf(node: Node): { readonly isLiteral: boolean; readonly value?: unk
   if (Node.isNullLiteral(node)) {
     return { isLiteral: true, value: null };
   }
+  if (Node.isIdentifier(node) && node.getText() === 'undefined') {
+    // Left out of an object by JSON; a trailing argument is left out (`methodsOf`).
+    return { isLiteral: true, value: undefined };
+  }
   if (
     Node.isPrefixUnaryExpression(node) &&
     node.getOperatorToken() === SyntaxKind.MinusToken &&
@@ -162,7 +170,12 @@ function methodsOf(
         );
         return undefined;
       }
-      methods.push({ member: member.getName(), args: args.map((a) => a.value) });
+      const values = args.map((a) => a.value);
+      // Left out as the area leaves them out of a loaded class (`lazyRecords.hostDataOf`).
+      while (values.length > 0 && values.at(-1) === undefined) {
+        values.pop();
+      }
+      methods.push({ member: member.getName(), args: values });
     }
   }
   const keyOf = (m: LazyGenMethod): string => `${m.member}\u0000${JSON.stringify(m.args)}`;
@@ -262,7 +275,10 @@ export function generateLazy(
       }
       const [name, { kind, method }] = area;
       const [options] = decoratorOf(source, decorators, name)?.getArguments() ?? [];
-      const read = options === undefined ? { isLiteral: true, value: {} } : jsonOf(options);
+      const given = options === undefined ? { isLiteral: true, value: {} } : jsonOf(options);
+      // `@Worker(undefined)` gives no options, as `@Worker()`.
+      const read =
+        given.isLiteral && given.value === undefined ? { isLiteral: true, value: {} } : given;
       if (
         !read.isLiteral ||
         typeof read.value !== 'object' ||

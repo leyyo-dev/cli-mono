@@ -310,4 +310,157 @@ ${methods}
       testMatch.same(result.lazy.records, []);
     },
   );
+
+  test(
+    '[cli-t519] records lazy workers, subscribers and MQTT subscribers with the arguments of their method decorators as written',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'report.worker.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { OnJob, Worker } from '@leyyo/queue';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Worker({ connection: 'reports' })
+export class ReportWorker {
+  @OnJob('reports.build-report', { concurrency: 2 })
+  async build(): Promise<void> {}
+
+  @OnJob('reports.send-report', undefined)
+  async send(): Promise<void> {}
+}
+`,
+        'cache.subscriber.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { OnChannel, Subscriber } from '@leyyo/pubsub';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Subscriber()
+export class CacheSubscriber {
+  @OnChannel('caches.entry-changed', 'caches.entry-removed')
+  async changed(): Promise<void> {}
+}
+`,
+        'telemetry.subscriber.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@MqttSubscriber({ mqtt: 'devices' })
+export class TelemetrySubscriber {
+  @OnTopic(['devices/+/status', 'gateways/+/status'])
+  async status(): Promise<void> {}
+
+  @OnTopic('devices/+/telemetry', { qos: 1, group: 'telemetry-writer' })
+  async received(): Promise<void> {}
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.problems, []);
+      const worker = {
+        options: { connection: 'reports' },
+        methods: [
+          { member: 'build', args: ['reports.build-report', { concurrency: 2 }] },
+          // A trailing undefined is left out, as the queue leaves it out of the loaded class.
+          { member: 'send', args: ['reports.send-report'] },
+        ],
+      };
+      const subscriber = {
+        options: {},
+        methods: [{ member: 'changed', args: ['caches.entry-changed', 'caches.entry-removed'] }],
+      };
+      const mqtt = {
+        options: { mqtt: 'devices' },
+        methods: [
+          {
+            member: 'received',
+            args: ['devices/+/telemetry', { qos: 1, group: 'telemetry-writer' }],
+          },
+          { member: 'status', args: [['devices/+/status', 'gateways/+/status']] },
+        ],
+      };
+      testMatch.same(
+        result.lazy.records.map((r) => [r.fqn, r.kind, r.data, r.hash]),
+        [
+          [
+            'velo.sales.CacheSubscriber',
+            'subscriber',
+            subscriber,
+            lazyRecords.hashOf('subscriber', subscriber),
+          ],
+          ['velo.sales.ReportWorker', 'worker', worker, lazyRecords.hashOf('worker', worker)],
+          [
+            'velo.sales.TelemetrySubscriber',
+            'mqtt-subscriber',
+            mqtt,
+            lazyRecords.hashOf('mqtt-subscriber', mqtt),
+          ],
+        ],
+      );
+      assert.ok(read(dir).includes("load: () => import('./telemetry.subscriber.ts'),"));
+    },
+  );
+
+  test(
+    '[cli-t520] a lazy worker or subscriber with a queue, channel or filter that is not literal, or without a method of its area, is a problem',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'a.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { OnJob, Worker } from '@leyyo/queue';
+import { FQN } from './namespace.ts';
+
+const QUEUE = 'reports.build-report';
+
+@Fqn(FQN)
+@Lazy()
+@Worker()
+export class ConstantWorker {
+  @OnJob(QUEUE)
+  async build(): Promise<void> {}
+}
+`,
+        'b.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { OnChannel, Subscriber } from '@leyyo/pubsub';
+import { EntryChanged } from '@acme/caches-types';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Subscriber()
+export class PolicySubscriber {
+  @OnChannel(EntryChanged)
+  async changed(): Promise<void> {}
+}
+`,
+        'c.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { MqttSubscriber } from '@leyyo/mqtt';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@MqttSubscriber()
+export class EmptySubscriber {
+  received(): void {}
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems.map((p) => p.class).sort(), [
+        'ConstantWorker',
+        'EmptySubscriber',
+        'PolicySubscriber',
+      ]);
+      assert.ok(
+        result.lazy.problems
+          .find((p) => p.class === 'EmptySubscriber')
+          ?.message.includes('has no @OnTopic method'),
+      );
+      testMatch.same(result.lazy.records, []);
+    },
+  );
 });
