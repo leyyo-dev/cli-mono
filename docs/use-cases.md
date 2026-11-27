@@ -175,8 +175,9 @@ cd my-api && npm install && npm run dev
 - The templates follow the root files of the leyyo monorepos, so a change there is a change of
   the templates, not of forty repositories by hand.
 
-**What Leyyo plans.** The catalogs of lazy units generated from the manifest (cli-1); more
-templates (`--template crud`, `events`, ..., cli-420).
+**What Leyyo plans.** A class marked `@Lazy()` already gets its unit from `leyyo.lazy.gen.ts`,
+written by `leyyo gen`; the hand-written `defineUnit` units generated from the manifest are
+planned (cli-1); more templates (`--template crud`, `events`, ..., cli-420).
 
 **cli-u59** cli-t261, cli-t269, cli-t427, cli-t428, cli-t508
 
