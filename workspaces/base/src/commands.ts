@@ -605,7 +605,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   gen: {
     description:
-      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs); --check fails when the file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
+      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs), and src/leyyo.lazy.gen.ts, the records of the @Lazy() classes; --check fails when the file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
     run: (ctx, parsed): void | Promise<void> => {
       if (parsed.flags['watch'] === 'true') {
         return watchTypes(packageDirsOf(ctx, parsed), ctx.pwd, parsed.flags['run']);
@@ -632,27 +632,29 @@ const ONE: Readonly<Record<string, Command>> = {
             member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
           });
         }
-        if (result.isWritten) {
-          log.info('written', { workspace, file: path.relative(ctx.pwd, result.path) });
-        } else if (result.isStale) {
-          log.info(isCheck ? 'out of date' : 'would write', {
-            workspace,
-            file: path.relative(ctx.pwd, result.path),
-          });
-          stale++;
+        for (const written of [result, result.lazy]) {
+          if (written.isWritten) {
+            log.info('written', { workspace, file: path.relative(ctx.pwd, written.path) });
+          } else if (written.isStale) {
+            log.info(isCheck ? 'out of date' : 'would write', {
+              workspace,
+              file: path.relative(ctx.pwd, written.path),
+            });
+            stale++;
+          }
         }
         problems += result.problems.length;
       }
       if ((isCheck && stale > 0) || (problems > 0 && !parsed.isDryRun)) {
         throw new DeveloperError(
           'leyyo.cli.gen.open',
-          `${String(stale)} types.json files are out of date, ${String(problems)} types cannot be written`,
+          `${String(stale)} generated files are out of date, ${String(problems)} types cannot be written`,
           {
             stale,
             problems,
-            hint: 'The runtime reads the types of an @Infer class from types.json; an out-of-date file checks the input against old types.',
+            hint: 'The runtime reads the types of an @Infer class from types.json and starts the @Lazy() classes from src/leyyo.lazy.gen.ts; an out-of-date file checks the input against old types or starts a lazy class by an old declaration.',
             fix: isCheck
-              ? 'Run leyyo gen and commit src/assets/leyyo/types.json.'
+              ? 'Run leyyo gen and commit src/assets/leyyo/types.json and src/leyyo.lazy.gen.ts.'
               : 'Give the classes reported above an FQN (@Fqn(FQN)) and write the types that have no type expression, then run leyyo gen again.',
           },
         );
@@ -1585,7 +1587,7 @@ function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise
           member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
         });
       }
-      genLog.info(result.isWritten ? 'written' : 'up to date', {
+      genLog.info(result.isWritten || result.lazy.isWritten ? 'written' : 'up to date', {
         workspace,
         problems: result.problems.length,
       });
@@ -1602,7 +1604,8 @@ function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise
       command?.restart();
     };
     const watcher = fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
-      if (file === null || file.startsWith('assets')) {
+      // The files it writes itself never start it again.
+      if (file === null || file.startsWith('assets') || file === 'leyyo.lazy.gen.ts') {
         return;
       }
       clearTimeout(timer);

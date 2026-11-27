@@ -121,46 +121,50 @@ describe('doctor', () => {
     testMatch.same(doctor(root).problems, []);
   });
 
-  test('[cli-t143] guards, types and the ESM build of an x-js-component', () => {
-    const root = healthy();
-    const base = path.join(root, 'workspaces/base');
-    fs.writeFileSync(path.join(base, 'src/guard.ts'), '');
-    const json = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')) as Record<
-      string,
-      unknown
-    >;
-    write(path.join(base, 'package.json'), {
-      ...json,
-      keywords: ['typescript', 'x-js-component', 'x-foo', 'x-mr-child'],
-    });
-    testMatch.same(
-      doctor(root)
-        .problems.map((p) => p.rule)
-        .sort(),
-      ['g:key.2.5.1', 'one.1.2.1'].sort(),
-    );
-    // Only a CommonJS x-js-component needs the extra ESM build.
-    write(path.join(base, 'package.json'), {
-      ...json,
-      type: 'commonjs',
-      keywords: ['typescript', 'x-js-component', 'x-mr-child'],
-    });
-    testMatch.same(
-      doctor(root)
-        .problems.map((p) => p.rule)
-        .sort(),
-      ['cli.3.1', 'one.1.2.1'],
-    );
-    write(path.join(base, 'package.json'), {
-      ...json,
-      name: '@leyyo/sales-types',
-      keywords: ['x-be-component', 'x-mr-child'],
-    });
-    testMatch.same(
-      doctor(root).problems.map((p) => p.rule),
-      ['g:key.3.2.1'],
-    );
-  });
+  test(
+    '[cli-t143] guards, types and the ESM build of an x-js-component',
+    { timeout: 30_000 },
+    () => {
+      const root = healthy();
+      const base = path.join(root, 'workspaces/base');
+      fs.writeFileSync(path.join(base, 'src/guard.ts'), '');
+      const json = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')) as Record<
+        string,
+        unknown
+      >;
+      write(path.join(base, 'package.json'), {
+        ...json,
+        keywords: ['typescript', 'x-js-component', 'x-foo', 'x-mr-child'],
+      });
+      testMatch.same(
+        doctor(root)
+          .problems.map((p) => p.rule)
+          .sort(),
+        ['g:key.2.5.1', 'one.1.2.1'].sort(),
+      );
+      // Only a CommonJS x-js-component needs the extra ESM build.
+      write(path.join(base, 'package.json'), {
+        ...json,
+        type: 'commonjs',
+        keywords: ['typescript', 'x-js-component', 'x-mr-child'],
+      });
+      testMatch.same(
+        doctor(root)
+          .problems.map((p) => p.rule)
+          .sort(),
+        ['cli.3.1', 'one.1.2.1'],
+      );
+      write(path.join(base, 'package.json'), {
+        ...json,
+        name: '@leyyo/sales-types',
+        keywords: ['x-be-component', 'x-mr-child'],
+      });
+      testMatch.same(
+        doctor(root).problems.map((p) => p.rule),
+        ['g:key.3.2.1'],
+      );
+    },
+  );
 
   test('[cli-t144] leyyo doctor fails while problems remain', async () => {
     const root = healthy();

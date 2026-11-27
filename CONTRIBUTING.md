@@ -36,6 +36,10 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   2026-11-15), so VS Code needs `typescript.tsserver.nodePath` on a Node 26 when its own Node is
   older.
 - The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are.
+- `leyyo gen` writes `src/leyyo.lazy.gen.ts` beside `types.json` (`generateLazy` of
+  `workspaces/manifest/src/lazy.ts`): a `lazyRecords.register(...)` of `@leyyo/core` per `@Lazy()`
+  class, with the literal options of its area's decorator. An area that becomes lazy adds its
+  decorator to `LAZY_KINDS` there and reads `lazyRecords.of(kind)` at its start.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
 - Tests import `describe`/`test` from `vitest` (never `it`) and assert with `node:assert`

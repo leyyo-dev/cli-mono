@@ -32,5 +32,7 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     setupFiles: ['./vitest.setup.ts'],
     environment: 'node',
+    // The @Lazy() classes load before the start in tests, as if main.ts imported them.
+    env: { LEYYO_LAZY: 'off' },
   },
 });

@@ -33,6 +33,7 @@ import {
   type Scope,
 } from './fill.ts';
 import { installedDir } from './deps.ts';
+import { generateLazy, type LazyGenResult } from './lazy.ts';
 import { unionProblems, variantRulesOf } from './unions.ts';
 import type { Manifest } from './manifest.ts';
 
@@ -144,6 +145,11 @@ export interface GenResult {
    * left out until the other package records them.
    */
   readonly foreign: readonly FillProblem[];
+  /**
+   * The records of the `@Lazy()` classes (`src/leyyo.lazy.gen.ts`), written with `types.json`;
+   * their problems are in `problems` too.
+   */
+  readonly lazy: LazyGenResult;
 }
 
 /** Options of `generateTypes`. */
@@ -162,6 +168,7 @@ export function typesText(file: TypesFile): string {
  * public instance field with the type expression of its TypeScript type, the names of the package
  * and of its dependencies (`deps`) as their FQNs, a format type as its validator's FQN. A class
  * without an FQN, or a field whose type has no type expression, is a problem and is left out.
+ * With them it writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes (`lazy`).
  */
 export function generateTypes(
   dir: string,
@@ -234,6 +241,8 @@ export function generateTypes(
       Object.entries(handlers).sort(([a], [b]) => a.localeCompare(b, 'en')),
     ),
   };
+  const lazy = generateLazy(dir, own, project, options.isWrite === true);
+  problems.push(...lazy.problems);
   const target = path.join(dir, TYPES_FILE);
   const text = typesText(generated);
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
@@ -259,6 +268,7 @@ export function generateTypes(
     problems,
     warnings,
     foreign,
+    lazy,
   };
 }
 
