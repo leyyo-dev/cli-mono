@@ -172,4 +172,142 @@ export class OrderService {}
       );
     },
   );
+
+  test(
+    '[cli-t517] records a lazy listener with the options of @Listener and the topics of its @OnEvent methods, sorted',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'listeners/order.listener.ts': `import { Fqn, Input, Lazy } from '@leyyo/core';
+import { Listener, OnEvent as On } from '@leyyo/broker';
+import { FQN } from '../namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Listener({ purpose: 'billing', retries: 3 })
+export class OrderListener {
+  @On('orders.order-updated', { target: 'orders.order-paid', owner: 'payments' })
+  @Input('string')
+  async updated(data: string): Promise<void> {}
+
+  @On('orders.order-created')
+  async created(data: string): Promise<void> {}
+
+  helper(): void {}
+}
+`,
+        'listeners/audit.listener.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { Listener, OnEvent } from '@leyyo/broker';
+import { FQN } from '../namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Listener()
+export class AuditListener {
+  @OnEvent('audit.entry-written')
+  async written(): Promise<void> {}
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.problems, []);
+      const order = {
+        options: { purpose: 'billing', retries: 3 },
+        methods: [
+          { member: 'created', args: ['orders.order-created'] },
+          {
+            member: 'updated',
+            args: ['orders.order-updated', { target: 'orders.order-paid', owner: 'payments' }],
+          },
+        ],
+      };
+      const audit = {
+        options: {},
+        methods: [{ member: 'written', args: ['audit.entry-written'] }],
+      };
+      testMatch.same(result.lazy.records, [
+        {
+          fqn: 'velo.sales.AuditListener',
+          kind: 'listener',
+          file: 'src/listeners/audit.listener.ts',
+          className: 'AuditListener',
+          data: audit,
+          hash: lazyRecords.hashOf('listener', audit),
+        },
+        {
+          fqn: 'velo.sales.OrderListener',
+          kind: 'listener',
+          file: 'src/listeners/order.listener.ts',
+          className: 'OrderListener',
+          data: order,
+          hash: lazyRecords.hashOf('listener', order),
+        },
+      ]);
+      const text = read(dir);
+      assert.ok(text.includes(`  data: ${JSON.stringify(order)},`));
+      assert.ok(text.includes("load: () => import('./listeners/order.listener.ts'),"));
+
+      // A new topic on a method makes the module stale.
+      fs.writeFileSync(
+        path.join(dir, 'src/listeners/audit.listener.ts'),
+        fs
+          .readFileSync(path.join(dir, 'src/listeners/audit.listener.ts'), 'utf8')
+          .replace("'audit.entry-written'", "'audit.entry-written', 'audit.entry-removed'"),
+      );
+      assert.equal(generateTypes(dir, []).lazy.isStale, true);
+    },
+  );
+
+  test(
+    '[cli-t518] a lazy listener with a topic or options that are not literal, or without an @OnEvent method, is a problem',
+    { timeout: 30_000 },
+    () => {
+      const listener = (name: string, options: string, methods: string): string =>
+        `import { Fqn, Lazy } from '@leyyo/core';
+import { Listener, OnEvent } from '@leyyo/broker';
+import { OrderCreated } from '@acme/orders-types';
+import { FQN } from './namespace.ts';
+
+const TOPIC = 'orders.order-created';
+
+@Fqn(FQN)
+@Lazy()
+@Listener(${options})
+export class ${name} {
+${methods}
+}
+`;
+      const dir = makePackage({
+        'a.ts': listener(
+          'PolicyListener',
+          '',
+          '  @OnEvent(OrderCreated)\n  async created(): Promise<void> {}',
+        ),
+        'b.ts': listener(
+          'ConstantListener',
+          '',
+          '  @OnEvent(TOPIC)\n  async created(): Promise<void> {}',
+        ),
+        'c.ts': listener(
+          'OptionsListener',
+          '{ purpose: TOPIC }',
+          "  @OnEvent('orders.order-created')\n  async created(): Promise<void> {}",
+        ),
+        'd.ts': listener('EmptyListener', '', '  created(): void {}'),
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems.map((p) => p.class).sort(), [
+        'ConstantListener',
+        'EmptyListener',
+        'OptionsListener',
+        'PolicyListener',
+      ]);
+      assert.ok(
+        result.lazy.problems
+          .find((p) => p.class === 'EmptyListener')
+          ?.message.includes('has no @OnEvent method'),
+      );
+      testMatch.same(result.lazy.records, []);
+    },
+  );
 });

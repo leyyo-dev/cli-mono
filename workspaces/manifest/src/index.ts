@@ -27,7 +27,13 @@ export {
   type TypeRecord,
   type TypesFile,
 } from './gen.ts';
-export { generateLazy, LAZY_FILE, type LazyGenRecord, type LazyGenResult } from './lazy.ts';
+export {
+  generateLazy,
+  LAZY_FILE,
+  type LazyGenMethod,
+  type LazyGenRecord,
+  type LazyGenResult,
+} from './lazy.ts';
 export {
   fillTypes,
   narrowsType,

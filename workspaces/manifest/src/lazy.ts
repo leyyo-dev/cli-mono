@@ -1,18 +1,46 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lazyRecords } from '@leyyo/core';
-import { Node, SyntaxKind, type Project } from 'ts-morph';
+import { Node, SyntaxKind, type ClassDeclaration, type Project, type SourceFile } from 'ts-morph';
 import { decoratorOf, relativeOf, type FillProblem } from './fill.ts';
 import type { Manifest } from './manifest.ts';
 
 /** Where `leyyo gen` writes the records of the lazy classes of a package, relative to the package. */
 export const LAZY_FILE = 'src/leyyo.lazy.gen.ts';
 
+/** A lazy area: the kind of its records and, for a host class, the decorator of its methods. */
+interface LazyArea {
+  /** The kind of the records, which the area reads at start (`lazyRecords.of(kind)`). */
+  readonly kind: string;
+  /**
+   * The decorator of the methods the area needs at start (`OnEvent` of a listener). Without one
+   * the record's `data` is the first argument of the class decorator (a job's options); with one
+   * it is `{ options, methods }`: that argument and, per method decorator, the member and the
+   * decorator's arguments (`LazyGenMethod`).
+   */
+  readonly method?: string;
+}
+
 /**
- * The decorators whose classes may be lazy, by name, with the area (`kind`) that reads their
- * records at start. A new area adds its decorator here and reads `lazyRecords.of(kind)`.
+ * The decorators whose classes may be lazy, by name, with their area. A new area adds its
+ * decorator here and reads `lazyRecords.of(kind)`; one whose methods are declared too
+ * (`@Worker`/`@OnJob`, `@Subscriber`/`@OnChannel`, ...) names their decorator.
  */
-const LAZY_KINDS: Readonly<Record<string, string>> = { Scheduler: 'scheduler' };
+const LAZY_KINDS: Readonly<Record<string, LazyArea>> = {
+  Scheduler: { kind: 'scheduler' },
+  Listener: { kind: 'listener', method: 'OnEvent' },
+};
+
+/**
+ * A method of a lazy host class, as its record keeps it: the member and the arguments of its
+ * method decorator, as literals (`{ member: 'created', args: ['orders.order-created'] }`). A
+ * method with the decorator twice gives two. Sorted by member, then by the arguments, so the area
+ * builds the same list from the loaded class.
+ */
+export interface LazyGenMethod {
+  readonly member: string;
+  readonly args: readonly unknown[];
+}
 
 /** The record of one lazy class, as the generated module registers it. */
 export interface LazyGenRecord {
@@ -22,7 +50,10 @@ export interface LazyGenRecord {
   readonly file: string;
   /** The class name, imported as a type. */
   readonly className: string;
-  /** The first argument of the area's decorator, as JSON. */
+  /**
+   * The first argument of the area's decorator, as JSON; for an area with method decorators
+   * `{ options, methods: LazyGenMethod[] }`.
+   */
   readonly data: Readonly<Record<string, unknown>>;
   readonly hash: string;
 }
@@ -103,6 +134,39 @@ function jsonOf(node: Node): { readonly isLiteral: boolean; readonly value?: unk
     return { isLiteral: true, value };
   }
   return { isLiteral: false };
+}
+
+/**
+ * The methods of a lazy host class with the area's method decorator, sorted (`LazyGenMethod`);
+ * `undefined`, with a problem, when an argument is not literal.
+ */
+function methodsOf(
+  cls: ClassDeclaration,
+  source: SourceFile,
+  method: string,
+  problem: (message: string) => void,
+): LazyGenMethod[] | undefined {
+  const methods: LazyGenMethod[] = [];
+  for (const member of cls.getMethods()) {
+    if (member.isStatic()) {
+      continue;
+    }
+    for (const decorator of member.getDecorators()) {
+      if (decoratorOf(source, [decorator], method) === undefined) {
+        continue;
+      }
+      const args = decorator.getArguments().map((a) => jsonOf(a));
+      if (!args.every((a) => a.isLiteral)) {
+        problem(
+          `The arguments of @${method} on ${cls.getName() ?? '(anonymous)'}.${member.getName()} are not literal values (a constant or a policy imported from elsewhere); the start reads them from the record, without the class. Write the name ('orders.order-created') or the policy inline`,
+        );
+        return undefined;
+      }
+      methods.push({ member: member.getName(), args: args.map((a) => a.value) });
+    }
+  }
+  const keyOf = (m: LazyGenMethod): string => `${m.member}\u0000${JSON.stringify(m.args)}`;
+  return methods.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
 }
 
 /** The name of the exported entry of a class: `ReportScheduler` → `reportSchedulerEntry`. */
@@ -196,7 +260,7 @@ export function generateLazy(
         );
         continue;
       }
-      const [name, kind] = area;
+      const [name, { kind, method }] = area;
       const [options] = decoratorOf(source, decorators, name)?.getArguments() ?? [];
       const read = options === undefined ? { isLiteral: true, value: {} } : jsonOf(options);
       if (
@@ -210,7 +274,21 @@ export function generateLazy(
         );
         continue;
       }
-      const data = read.value as Record<string, unknown>;
+      const declared = read.value as Record<string, unknown>;
+      let data: Record<string, unknown> = declared;
+      if (method !== undefined) {
+        const methods = methodsOf(cls, source, method, problem);
+        if (methods === undefined) {
+          continue;
+        }
+        if (methods.length === 0) {
+          problem(
+            `@Lazy() ${className} has no @${method} method; a @${name} class without one would never run`,
+          );
+          continue;
+        }
+        data = { options: declared, methods };
+      }
       records.push({ fqn, kind, file, className, data, hash: lazyRecords.hashOf(kind, data) });
     }
   }

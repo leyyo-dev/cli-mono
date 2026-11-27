@@ -39,7 +39,10 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 - `leyyo gen` writes `src/leyyo.lazy.gen.ts` beside `types.json` (`generateLazy` of
   `workspaces/manifest/src/lazy.ts`): a `lazyRecords.register(...)` of `@leyyo/core` per `@Lazy()`
   class, with the literal options of its area's decorator. An area that becomes lazy adds its
-  decorator to `LAZY_KINDS` there and reads `lazyRecords.of(kind)` at its start.
+  decorator to `LAZY_KINDS` there and reads `lazyRecords.of(kind)` at its start. A host area
+  (`Listener`/`OnEvent`, later `@Worker`/`@OnJob`, ...) names its method decorator too; its record's
+  `data` is `{ options, methods: [{ member, args }] }`, sorted by member and then by the arguments,
+  and the area builds the same from a loaded class for `lazyRecords.verify`.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
 - Tests import `describe`/`test` from `vitest` (never `it`) and assert with `node:assert`
