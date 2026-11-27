@@ -1046,6 +1046,57 @@ export class Customer {
       'velo.shop.Customer',
     ]);
   });
+
+  test('[cli-t504] an application keeps the handlers of its packages and the records they reach', () => {
+    const dir = makeShop(['x-bare-app']);
+    const jobs = path.join(dir, 'node_modules/@acme/jobs-http');
+    fs.mkdirSync(path.join(jobs, 'dist/assets/leyyo'), { recursive: true });
+    fs.writeFileSync(
+      path.join(jobs, 'package.json'),
+      JSON.stringify({ name: '@acme/jobs-http', version: '1.0.0' }),
+    );
+    fs.writeFileSync(
+      path.join(jobs, 'dist/assets/leyyo/types.json'),
+      JSON.stringify({
+        version: 1,
+        package: { name: '@acme/jobs-http' },
+        packages: { 'velo.geo': '@acme/geo-types' },
+        types: {
+          'velo.jobs.JobState': {
+            fields: { name: { type: 'string' }, at: { type: 'velo.geo.Unused' } },
+          },
+          'velo.jobs.Other': { fields: { a: { type: 'string' } } },
+        },
+        handlers: {
+          'velo.jobs.JobController.job': { output: 'velo.jobs.JobState' },
+          'velo.jobs.JobController.trigger': { input: 'string' },
+        },
+      }),
+    );
+    const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+      keywords: string[];
+      dependencies: Record<string, string>;
+    };
+    json.dependencies['@acme/jobs-http'] = '^1.0.0';
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(json));
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.handlers, {
+      'velo.jobs.JobController.job': { output: 'velo.jobs.JobState' },
+      'velo.jobs.JobController.trigger': { input: 'string' },
+    });
+    testMatch.same(Object.keys(result.file.types).sort(), [
+      'velo.geo.Address',
+      'velo.geo.Country',
+      'velo.geo.Unused',
+      'velo.jobs.JobState',
+      'velo.shop.Customer',
+    ]);
+    // A component keeps its own handlers only: the runtime reads the files of its packages.
+    json.keywords = ['x-be-component'];
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(json));
+    testMatch.same(generateTypes(dir, []).file.handlers, {});
+  });
 });
 
 describe('the gaps of a first application (cli-421, cli-436)', () => {

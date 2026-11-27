@@ -205,12 +205,20 @@ export function generateTypes(
     ...[...shapes].map(([name, shape]) => [name, shape.fqn] as const),
   ]);
   const rules = variantRulesOf(dir, project, names, problems);
+  const available = packageFilesOf(dir);
   problems.push(
-    ...unionProblems(types, new Map([...packageRecords(dir), ...Object.entries(types)]), rules),
+    ...unionProblems(types, new Map([...available.records, ...Object.entries(types)]), rules),
   );
   const isApp = isApplication(dir);
   if (isApp) {
-    Object.assign(types, reachedRecords(dir, types, handlers));
+    // The runtime reads only the merged file, so the handlers of the packages (a controller of a
+    // dependency that the application mounts) are kept with the records they reach (cli-500).
+    for (const [key, handler] of available.handlers) {
+      if (!(key in handlers)) {
+        handlers[key] = handler;
+      }
+    }
+    Object.assign(types, reachedRecords(available.records, types, handlers));
   }
   const packages = Object.fromEntries(
     [...writer.packagesUsed()].sort(([a], [b]) => a.localeCompare(b, 'en')),
@@ -1066,9 +1074,21 @@ function namesOf(expression: string): string[] {
   return out;
 }
 
-/** The records of every package the application depends on, by FQN, read from their types.json. */
-function packageRecords(dir: string): Map<string, TypeRecord> {
+/** The records and the handler signatures of the packages a package depends on. */
+interface PackageFiles {
+  /** The records, by FQN. */
+  readonly records: Map<string, TypeRecord>;
+  /** The handler signatures, by `{class FQN}.{method}`. */
+  readonly handlers: Map<string, HandlerRecord>;
+}
+
+/**
+ * The records and handler signatures of every package the package in `dir` depends on, directly
+ * or through another package (`dependencies`, `peerDependencies`), read from their types.json.
+ */
+function packageFilesOf(dir: string): PackageFiles {
   const records = new Map<string, TypeRecord>();
+  const handlers = new Map<string, HandlerRecord>();
   const seen = new Set<string>();
   const visit = (from: string): void => {
     const json = JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8')) as Record<
@@ -1092,6 +1112,9 @@ function packageRecords(dir: string): Map<string, TypeRecord> {
           for (const [fqn, record] of Object.entries(content.types ?? {})) {
             records.set(fqn, record);
           }
+          for (const [key, handler] of Object.entries(content.handlers ?? {})) {
+            handlers.set(key, handler);
+          }
           break;
         }
       }
@@ -1099,19 +1122,19 @@ function packageRecords(dir: string): Map<string, TypeRecord> {
     }
   };
   visit(dir);
-  return records;
+  return { records, handlers };
 }
 
 /**
- * The records of the packages an application reaches from its own records and handlers: every
- * type named in a field, a parent, a union or a signature, and what those name in turn.
+ * The records of the packages (`available`) an application reaches from its own records and
+ * handlers (those of its packages included): every type named in a field, a parent, a union or a
+ * signature, and what those name in turn.
  */
 function reachedRecords(
-  dir: string,
+  available: ReadonlyMap<string, TypeRecord>,
   own: Readonly<Record<string, TypeRecord>>,
   handlers: Readonly<Record<string, HandlerRecord>>,
 ): Record<string, TypeRecord> {
-  const available = packageRecords(dir);
   const out: Record<string, TypeRecord> = {};
   const queue: string[] = [];
   const namesOfRecord = (record: TypeRecord): string[] => [

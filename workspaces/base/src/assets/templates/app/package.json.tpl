@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "description": "__DESCRIPTION__",
   "private": true,
+  "keywords": [
+    "typescript",
+    "x-bare-app"
+  ],
   "homepage": "https://github.com/__GITHUB__/__NAME__#readme",
   "bugs": {
     "url": "https://github.com/__GITHUB__/__NAME__/issues"
@@ -21,7 +25,6 @@
   "scripts": {
     "dev": "leyyo gen --watch --run \"node --env-file-if-exists=.env --import tsx src/main.ts\"",
     "build": "leyyo gen && rimraf dist && tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
-    "prestart": "npm run build",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "test": "leyyo gen && vitest run",
     "test:watch": "vitest",

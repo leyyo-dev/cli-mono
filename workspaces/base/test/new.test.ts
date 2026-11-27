@@ -7,7 +7,7 @@ import { testMatch } from '@leyyo/core/testing';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import { cli, defaultFqnPrefix, newProject, type Shell } from '@leyyo/cli';
+import { cli, defaultFqnPrefix, newProject, runTask, start, type Shell } from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
@@ -259,6 +259,33 @@ describe('new', () => {
     ]);
     await cli.one(['new', 'other-api', '--no-git'], parent, new RecordingShell());
     assert.equal(fs.existsSync(path.join(parent, 'other-api', 'src', 'main.ts')), true);
+  });
+
+  test('[cli-t505] an application is typed by its keywords, so leyyo start and leyyo run take it', () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'my-api', { shell: new RecordingShell(), isGitInit: false });
+    const json = JSON.parse(
+      fs.readFileSync(path.join(result.dir, 'package.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    testMatch.same(json['keywords'], ['typescript', 'x-bare-app']);
+    const shell = new RecordingShell();
+    assert.equal(start(shell, result.dir), 'my-api');
+    assert.equal(runTask(shell, result.dir, 'import', [], { isBuild: true }), 'my-api');
+    testMatch.same(shell.runs, ['npm run dev', 'npm run build', 'npm run start']);
+  });
+
+  test('[cli-t506] the start script of an application runs the build output and never builds again', () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'my-api', { shell: new RecordingShell(), isGitInit: false });
+    const scripts = (
+      JSON.parse(fs.readFileSync(path.join(result.dir, 'package.json'), 'utf8')) as {
+        scripts: Record<string, string>;
+      }
+    ).scripts;
+    // npm runs a prestart before start: leyyo run --build and leyyo start --prod would build twice.
+    assert.equal(scripts['prestart'], undefined);
+    assert.equal(scripts['start'], 'node --env-file-if-exists=.env dist/main.js');
+    assert.doesNotMatch(scripts['start'] ?? '', /build/);
   });
 
   test('[cli-t428] a scope, a GitHub organization and a written FQN prefix', () => {
