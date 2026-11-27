@@ -32,7 +32,8 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
   route that says neither is closed.
 - A handler takes at most one parameter, its input, and returns its output (or a promise of it).
   Both are typed: a handler with an untyped input or output is refused at start, so give them real
-  types (an interface or a class), never `any`.
+  types, never `any`: an exported interface (`export interface CreateOrder`; `leyyo gen` records it
+  under the namespace's prefix, an interface that is not exported has no FQN) or a class.
 - Never edit `src/assets/leyyo/types.json`; `leyyo gen` writes it (`dev`, `build` and `test` run it).
 - Import every controller from `src/main.ts`, so it is registered before the start.
 - Tests call handlers through the whole pipeline with `app().call(Controller, 'method', input)`.
