@@ -696,19 +696,19 @@ copied to `dist/leyyo.removed.json` so it ships with the package. Removing an ob
 - A removal before the promised version is caught at build time, not by a user's broken upgrade.
 - A build without a change leaves the committed file as it is: no noise in the diff.
 
-**cli-uNEW1** cli-t573, cli-t574, cli-t575, cli-t576, cli-t577, cli-t578
+**cli-u582** cli-t573, cli-t574, cli-t575, cli-t576, cli-t577, cli-t578
 
-**cli-eNEW2** cli-t574 — Entries a person added to `removed` by hand stay through later builds
+**cli-e583** cli-t574 — Entries a person added to `removed` by hand stay through later builds
 
-**cli-eNEW3** cli-t575 — An object that is still defined but no longer deprecated drops out of
+**cli-e584** cli-t575 — An object that is still defined but no longer deprecated drops out of
 `deprecated` without being recorded as removed
 
-**cli-eNEW4** cli-t576 — A package that never had a deprecation gets no ledger, in its root or in
+**cli-e585** cli-t576 — A package that never had a deprecation gets no ledger, in its root or in
 `dist/`
 
-**cli-eNEW5** cli-t577 — An object removed at its `removeIn` (or later) is not warned about
+**cli-e586** cli-t577 — An object removed at its `removeIn` (or later) is not warned about
 
-**cli-eNEW6** cli-t578 — `files` that already ship `dist/` are left alone; a list of single
+**cli-e587** cli-t578 — `files` that already ship `dist/` are left alone; a list of single
 `dist/` files gets `dist/leyyo.removed.json` once; a package without `files` is not changed
 
 ## At parity with NestJS
