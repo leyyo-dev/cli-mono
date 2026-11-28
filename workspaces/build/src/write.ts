@@ -1,8 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { namespaceTool } from '@leyyo/core';
-import { MANIFEST_FILE, packageNamespace, readManifest, unfilledFields } from '@leyyo/cli-manifest';
+import {
+  MANIFEST_FILE,
+  packageNamespace,
+  readManifest,
+  unfilledFields,
+  type Manifest,
+} from '@leyyo/cli-manifest';
 import { bundleAssets } from './bundle-assets.ts';
+import { deprecationWarnings } from './deprecation-warnings.ts';
 import { llmsDoc } from './llms.ts';
 import { packageCoverage } from './package-coverage.ts';
 import { packageSbom } from './sbom.ts';
@@ -60,7 +67,9 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * The command line of `leyyo-build`: `leyyo-build manifest [dir] [--rename-namespace]` writes the
  * manifest of the package in `dir` (the current folder by default); it fails, writing nothing,
  * while a `@Field()` of the package is still empty (`leyyo fill`), or while its derived namespace
- * left the lock of its package.json (`checkNamespace`; `--rename-namespace` confirms the new one).
+ * left the lock of its package.json (`checkNamespace`; `--rename-namespace` confirms the new one);
+ * it warns, without failing, where `@Deprecated` and the JSDoc `@deprecated` tag disagree
+ * (`deprecationWarnings`).
  * `leyyo-build assets <out> [dir]` puts the assets of the application in `dir` and of its packages
  * next to a bundle in `<out>` (`bundleAssets.copy`); with `--module`, `<out>` is the module (`.js`
  * or `.ts`) of `BundledAssetSource` for an edge bundle (`bundleAssets.generate`).
@@ -164,5 +173,9 @@ export function runBuild(
   }
   const file = writeManifest(root);
   out.write(`manifest written: ${path.relative(cwd, file)}\n`);
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as Manifest;
+  for (const line of deprecationWarnings.of(manifest)) {
+    out.write(`${line}\n`);
+  }
   return 0;
 }

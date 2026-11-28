@@ -57,6 +57,7 @@ export {
 export type {
   Manifest,
   ManifestCrud,
+  ManifestDeprecation,
   ManifestEntry,
   ManifestEnumField,
   ManifestField,

@@ -565,3 +565,97 @@ export class LinkDto { @Field('text') id!: string; }
     assert.equal(entries.find((e) => e.name === 'LinkDto')?.doc, 'See the order and OrderDto.');
   });
 });
+
+describe('deprecations', () => {
+  test('[cli-t570] the manifest records @Deprecated classes and members, deprecated literal values and config aliases, and lone JSDoc tags', () => {
+    const dir = makePackage({
+      'namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'order.service.ts': `
+import { Deprecated, Fqn, Injectable } from '@leyyo/core';
+import { Deprecated as Old } from '@leyyo/doc';
+import { FQN } from './namespace.ts';
+/** Places orders. */
+@Fqn(FQN)
+@Injectable()
+export class OrderService {
+  /**
+   * Places an order.
+   * @deprecated Since 2.4, removed in 3.0: use place.
+   */
+  @Deprecated({ since: '2.4', removeIn: '3.0', use: 'OrderService.place', deprecatedAt: '2026-12-01', sunset: '2027-06-01' })
+  create(): void {}
+  /** No tag. */
+  @Deprecated({ since: '2.4', removeIn: '3.0' })
+  get total(): number { return 0; }
+  /** @deprecated Only the tag. */
+  cancel(): void {}
+  /** A decorator of another package does not count. */
+  @Old()
+  archive(): void {}
+  /** @deprecated A private member is never recorded. */
+  private _hidden(): void {}
+  place(): void {}
+}
+/** @deprecated Since 2.0, removed in 3.0. */
+@Deprecated({ since: '2.0', removeIn: '3.0' })
+export class LegacyHelper {}
+`,
+      'order-status.ts': `
+// leyyo-define:literal
+const ITEMS = ['draft', 'legacy-hold'] as const;
+export type OrderStatus = (typeof ITEMS)[number];
+export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
+`,
+      'literals.ts': `
+import { defineLiteral } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+import { OrderStatusItems } from './order-status.ts';
+defineLiteral(OrderStatusItems, FQN.of('OrderStatus'), {
+  deprecated: { 'legacy-hold': { since: '2.4', removeIn: '3.0', use: 'draft' } },
+});
+`,
+      'pg.config.ts': `
+import { Alias, Config, Field } from '@leyyo/core';
+@Config('velo.sales.PgConfig', { prefix: 'PG' })
+export class PgConfig {
+  @Alias('PG_HOSTNAME', { deprecated: { since: '2.4', removeIn: '3.0' } })
+  @Field('text') host = 'localhost';
+  @Alias('PGPORT') @Field('integer') port = 5432;
+}
+`,
+    });
+    const manifest = readManifest(dir);
+    const list = manifest.deprecations ?? [];
+    testMatch.same(
+      list.map((d) => [d.fqn, d.kind, d.isDecorated, d.isTagged]),
+      [
+        ['LegacyHelper', 'class', true, true],
+        ['velo.sales.OrderService.cancel', 'method', false, true],
+        ['velo.sales.OrderService.create', 'method', true, true],
+        ['velo.sales.OrderService.total', 'getter', true, false],
+        ['velo.sales.OrderStatus#legacy-hold', 'literal-value', true, undefined],
+        ['velo.sales.PgConfig.host#PG_HOSTNAME', 'config-alias', true, undefined],
+      ],
+    );
+    testMatch.like(
+      list.find((d) => d.fqn === 'velo.sales.OrderService.create'),
+      {
+        since: '2.4',
+        removeIn: '3.0',
+        use: 'OrderService.place',
+        deprecatedAt: '2026-12-01',
+        sunset: '2027-06-01',
+        file: 'src/order.service.ts',
+      },
+    );
+    testMatch.like(
+      list.find((d) => d.kind === 'literal-value'),
+      { since: '2.4', removeIn: '3.0', use: 'draft', file: 'src/literals.ts' },
+    );
+    assert.equal(
+      readManifest(makePackage({ 'a.ts': 'export class A {}\n' })).deprecations,
+      undefined,
+    );
+  });
+});

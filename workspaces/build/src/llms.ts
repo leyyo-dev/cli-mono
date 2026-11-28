@@ -63,6 +63,7 @@ class LlmsDocImpl implements LlmsDoc {
       out.push('## Guide', '', readme, '');
     }
     out.push(...this._api(manifest));
+    out.push(...this._deprecated(manifest));
     out.push(...this._pitfalls(dir));
     const cases = this._useCases(dir, name);
     if (cases.length > 0) {
@@ -151,6 +152,32 @@ class LlmsDocImpl implements LlmsDoc {
       );
     }
     return out;
+  }
+
+  /**
+   * The deprecated objects of the manifest (common-230), so an agent never writes new code on
+   * them: each with its versions, its days and what replaces it.
+   */
+  private _deprecated(manifest: Manifest): string[] {
+    const list = manifest.deprecations ?? [];
+    if (list.length === 0) {
+      return [];
+    }
+    return [
+      '## Deprecated',
+      '',
+      'Do not use these in new code; each still works until the version that removes it.',
+      '',
+      ...list.map((d) => {
+        const parts = [
+          d.since === undefined ? undefined : `since ${d.since}`,
+          d.removeIn === undefined ? undefined : `removed in ${d.removeIn}`,
+          d.sunset === undefined ? undefined : `sunset ${d.sunset}`,
+        ].filter((p) => p !== undefined);
+        return `- \`${d.fqn}\` (${d.kind}): deprecated${parts.length === 0 ? '' : ` ${parts.join(', ')}`}${d.use === undefined ? '' : `; use \`${d.use}\``}`;
+      }),
+      '',
+    ];
   }
 
   private _entry(e: ManifestEntry): string {

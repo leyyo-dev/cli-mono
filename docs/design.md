@@ -424,7 +424,7 @@ line under the keyword lines, `Stability: stable — follows semantic versioning
   extension. A package without a dash in its name (the base of a monorepo) is never a driver.
 - **Drivers start experimental.** A driver is `experimental` unless it is one of the six stable
   drivers of the 1.0 plan (`server-node`, `server-express`, `server-fastify`, `sql-postgres`,
-  `broker-kafka`, `cache-redis`). A base, a `-types` package and a single package are `stable`.
+  `broker-kafka`, `cache-redis`). A base, a `-types` package, a `-testing` package and a single package are `stable`.
   Anything else (an extension of an area, a helper) is not guessed: `doctor` reports it as one
   to set by hand.
 - **Never overriding.** `--fix` writes a keyword only when none is there (or both are, by

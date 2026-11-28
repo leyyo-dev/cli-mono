@@ -563,7 +563,8 @@ packages say nothing, or a line in their README that nobody checks.
 `experimental`, and the README line that says the same. `leyyo doctor` checks both; `--fix` sets
 a missing keyword from the package's role in its sources: `experimental` for a driver (a
 `{Provider}{Driver}Setup` class or a `class X extends <Area>Provider`), unless it is one of the six
-stable drivers, `stable` for a base, a `-types` package or a single package. What it cannot tell
+stable drivers, `stable` for a base, a `-types` package, a `-testing` package (its shared suites
+are never a driver) or a single package. What it cannot tell
 it leaves to the developer, and a keyword already set is never overridden. A driver becomes stable
 only by the user's word and a change to the list in the CLI.
 

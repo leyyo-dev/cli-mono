@@ -3,6 +3,7 @@ import './guard.ts';
 
 export { checkNamespace, runBuild, writeManifest } from './write.ts';
 export { llmsDoc, LLMS_FILE, type LlmsDoc } from './llms.ts';
+export { deprecationWarnings, type DeprecationWarnings } from './deprecation-warnings.ts';
 export {
   graphqlSchema,
   SCHEMA_FILE,

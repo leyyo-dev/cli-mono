@@ -234,6 +234,44 @@ export interface ManifestUsage {
   readonly line: number;
 }
 
+/**
+ * A deprecated object of the package, as `deprecations.list()` of `@leyyo/core` names it at run
+ * time (common-230): a class or a public member marked `@Deprecated({ since, removeIn, ... })`, a
+ * value of a literal or an enum (`defineLiteral(..., { deprecated })`), an old config key of
+ * `@Alias(..., { deprecated })`. A class or a member with only the JSDoc `@deprecated` tag is
+ * recorded too (`isDecorated: false`), so the build warns that the two disagree. A part that is
+ * not written as a string literal is missing, never guessed.
+ */
+export interface ManifestDeprecation {
+  /**
+   * The FQN of the class or of its member (`<class FQN>.<member>`), the class name without one;
+   * `<literal FQN>#<value>` for a value, `<config FQN>.<field>#<KEY>` for an old config key.
+   */
+  readonly fqn: string;
+  /** `class`, `method`, `getter`, `setter`, `accessor`, `field`, `literal-value` or `config-alias`. */
+  readonly kind: string;
+  /** The first version that deprecates it. */
+  readonly since?: string;
+  /** The first version without it. */
+  readonly removeIn?: string;
+  /** What to use instead. */
+  readonly use?: string;
+  /** The day it was deprecated (`YYYY-MM-DD`), sent by a route as `Deprecation`. */
+  readonly deprecatedAt?: string;
+  /** The day it stops working (`YYYY-MM-DD`), sent by a route as `Sunset`. */
+  readonly sunset?: string;
+  /** The file, relative to the package. */
+  readonly file: string;
+  readonly line: number;
+  /** Marked by `@Deprecated`, `defineLiteral`'s `deprecated` or `@Alias`'s `deprecated`. */
+  readonly isDecorated: boolean;
+  /**
+   * A class or a member that carries the JSDoc `@deprecated` tag; missing for a literal value
+   * and a config key, which have no JSDoc of their own.
+   */
+  readonly isTagged?: boolean;
+}
+
 /** The static manifest of a package: what its sources define, read without running them. */
 export interface Manifest {
   /** The format of the manifest; raised when it changes. */
@@ -263,6 +301,8 @@ export interface Manifest {
    * specs, `ruleRelations.cover` / `equate` calls), for the warnings on what is said twice.
    */
   readonly ruleRelations?: readonly ManifestRuleRelation[];
+  /** The deprecated objects of the package, sorted by FQN; missing in older manifests. */
+  readonly deprecations?: readonly ManifestDeprecation[];
 }
 
 /** A relation between rules: what a rule covers, or two rules that are the same. */

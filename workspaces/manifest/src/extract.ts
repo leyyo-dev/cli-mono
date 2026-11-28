@@ -19,6 +19,7 @@ import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from '.
 export { HANDLER_KINDS, VERBS } from './roles.ts';
 import type {
   Manifest,
+  ManifestDeprecation,
   ManifestEntry,
   ManifestEnumField,
   ManifestField,
@@ -135,6 +136,38 @@ function sourceOf(p: PropertyDeclaration): { source?: string; sourceName?: strin
   };
 }
 
+/** The options of a deprecation written as string literals (`{ since: '2.4', removeIn: '3.0' }`). */
+function deprecationOf(
+  node: Node | undefined,
+): Pick<ManifestDeprecation, 'since' | 'removeIn' | 'use' | 'deprecatedAt' | 'sunset'> {
+  const out: Partial<Record<'since' | 'removeIn' | 'use' | 'deprecatedAt' | 'sunset', string>> = {};
+  for (const name of ['since', 'removeIn', 'use', 'deprecatedAt', 'sunset'] as const) {
+    const value = stringOf(propOf(node, name));
+    if (value !== undefined) {
+      out[name] = value;
+    }
+  }
+  return out;
+}
+
+/** Whether the nearest JSDoc of a node has the `@deprecated` tag. */
+function isTagged(node: Node): boolean {
+  return (
+    Node.isJSDocable(node) &&
+    node.getJsDocs().some((d) => d.getTags().some((t) => t.getTagName() === 'deprecated'))
+  );
+}
+
+/** A deprecation found on a class or its member, before the FQN of the class is known. */
+interface ClassDeprecation extends Omit<ManifestDeprecation, 'fqn'> {
+  /** The class, its file and the FQN its `@Fqn` gives. */
+  readonly cls: string;
+  readonly fqnOfClass: string | undefined;
+  readonly member: string | undefined;
+  /** For a config alias: the old key, after the member (`<field>#<KEY>`). */
+  readonly key?: string;
+}
+
 /** `orderId` → `ORDER_ID`. */
 function upperSnake(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
@@ -154,6 +187,12 @@ class Extractor {
   private readonly _conflicts = new Map<string, string[]>();
   /** Aliases by their name, with the variable of their original. */
   private readonly _aliases = new Map<string, string>();
+  /** The deprecations of classes and members, resolved to FQNs by `deprecations`. */
+  private readonly _classDeprecations: ClassDeprecation[] = [];
+  /** The deprecated values of literals and enums. */
+  private readonly _valueDeprecations: ManifestDeprecation[] = [];
+  /** The name of the package, read once (`_packageName`). */
+  private _name: string | undefined;
 
   constructor(dir: string, prefix: string | undefined) {
     this._dir = dir;
@@ -195,6 +234,7 @@ class Extractor {
       for (const cls of file.getClasses()) {
         this._class(file, cls);
         this._uses(file, cls);
+        this._deprecationsOf(file, cls);
       }
       this._calls(file);
       this._lives(file);
@@ -240,6 +280,145 @@ class Extractor {
   /** The decorators used on the classes and members of the package. */
   usages(): ManifestUsage[] {
     return this._usages;
+  }
+
+  /**
+   * The deprecated objects of the package, sorted by FQN; a class takes the FQN of its entry
+   * (`entries`, the result of `run`), else of its `@Fqn`, else its name.
+   */
+  deprecations(entries: readonly ManifestEntry[]): ManifestDeprecation[] {
+    const members = this._classDeprecations.map(
+      ({ cls, fqnOfClass, member, key, ...rest }): ManifestDeprecation => {
+        const owner =
+          entries.find((e) => e.name === cls && e.file === rest.file && e.fqn !== undefined)?.fqn ??
+          fqnOfClass ??
+          cls;
+        const fqn = member === undefined ? owner : `${owner}.${member}`;
+        return { fqn: key === undefined ? fqn : `${fqn}#${key}`, ...rest };
+      },
+    );
+    return [...members, ...this._valueDeprecations].sort(
+      (a, b) => a.fqn.localeCompare(b.fqn, 'en') || a.kind.localeCompare(b.kind, 'en'),
+    );
+  }
+
+  /**
+   * Whether a decorator of a file is `name` of `@leyyo/core` (imported as it is or renamed); in
+   * `@leyyo/core` itself, its own.
+   */
+  private _isCore(file: SourceFile, decorator: string, name: string): boolean {
+    const imported = this._importsOf(file).get(decorator);
+    if (imported?.name !== name) {
+      return false;
+    }
+    return (
+      imported.from === '@leyyo/core' ||
+      (imported.from.startsWith('.') && this._packageName() === '@leyyo/core')
+    );
+  }
+
+  /** The name of the package read. */
+  private _packageName(): string {
+    this._name ??= (
+      JSON.parse(fs.readFileSync(path.join(this._dir, 'package.json'), 'utf8')) as {
+        name?: string;
+      }
+    ).name;
+    return this._name ?? '';
+  }
+
+  /**
+   * Records the deprecations of a class and of its public members: `@Deprecated` of `@leyyo/core`
+   * and the JSDoc `@deprecated` tag (each without the other too, for the build's warning), and
+   * the deprecated old keys of `@Alias(..., { deprecated })`.
+   */
+  private _deprecationsOf(file: SourceFile, cls: ClassDeclaration): void {
+    const name = cls.getName();
+    if (name === undefined) {
+      return;
+    }
+    const relative = path.relative(this._dir, file.getFilePath()).split(path.sep).join('/');
+    const fqnOfClass = this._fqn(cls.getDecorator('Fqn')?.getArguments()[0], name);
+    const record = (node: Node, kind: string, member: string | undefined): void => {
+      const decorators = Node.isDecoratable(node) ? node.getDecorators() : [];
+      const decorator = decorators.find((d) => this._isCore(file, d.getName(), 'Deprecated'));
+      const tagged = isTagged(node);
+      if (decorator !== undefined || tagged) {
+        this._classDeprecations.push({
+          cls: name,
+          fqnOfClass,
+          member,
+          kind,
+          ...(decorator === undefined ? {} : deprecationOf(decorator.getArguments()[0])),
+          file: relative,
+          line: (decorator ?? node).getStartLineNumber(),
+          isDecorated: decorator !== undefined,
+          isTagged: tagged,
+        });
+      }
+      for (const alias of decorators.filter((d) => this._isCore(file, d.getName(), 'Alias'))) {
+        const args = alias.getArguments();
+        const deprecated = propOf(args.at(-1), 'deprecated');
+        if (member === undefined || deprecated === undefined) {
+          continue;
+        }
+        for (const key of args.map((a) => stringOf(a)).filter((k) => k !== undefined)) {
+          this._classDeprecations.push({
+            cls: name,
+            fqnOfClass,
+            member,
+            key,
+            kind: 'config-alias',
+            ...deprecationOf(deprecated),
+            file: relative,
+            line: alias.getStartLineNumber(),
+            isDecorated: true,
+          });
+        }
+      }
+    };
+    record(cls, 'class', undefined);
+    const isPublic = (m: { getScope(): Scope; getName(): string }): boolean =>
+      m.getScope() === Scope.Public && !m.getName().startsWith('#');
+    for (const m of cls.getMethods().filter(isPublic)) {
+      record(m, 'method', m.getName());
+    }
+    for (const g of cls.getGetAccessors().filter(isPublic)) {
+      record(g, 'getter', g.getName());
+    }
+    for (const t of cls.getSetAccessors().filter(isPublic)) {
+      record(t, 'setter', t.getName());
+    }
+    for (const p of cls.getProperties().filter(isPublic)) {
+      const isAccessor = p.getModifiers().some((m) => m.getText() === 'accessor');
+      record(p, isAccessor ? 'accessor' : 'field', p.getName());
+    }
+  }
+
+  /**
+   * The deprecated values of a literal or an enum: the `deprecated` of the options of
+   * `defineLiteral` / `defineEnum` (`{ deprecated: { 'legacy-hold': { since, removeIn } } }`).
+   */
+  private _valuesDeprecated(file: SourceFile, fqn: string, options: Node | undefined): void {
+    const deprecated = propOf(options, 'deprecated');
+    if (deprecated === undefined || !Node.isObjectLiteralExpression(deprecated)) {
+      return;
+    }
+    const relative = path.relative(this._dir, file.getFilePath()).split(path.sep).join('/');
+    for (const property of deprecated.getProperties()) {
+      if (!Node.isPropertyAssignment(property)) {
+        continue;
+      }
+      const value = property.getName().replace(/^['"]|['"]$/g, '');
+      this._valueDeprecations.push({
+        fqn: `${fqn}#${value}`,
+        kind: 'literal-value',
+        ...deprecationOf(property.getInitializer()),
+        file: relative,
+        line: property.getStartLineNumber(),
+        isDecorated: true,
+      });
+    }
   }
 
   /** The `covers`, `coveredBy` and `sameAs` of a rule spec. */
@@ -1392,8 +1571,10 @@ class Extractor {
           .replace(/^\[\.\.\.(\w+)\]$/, '$1')
           .replace(/Items$/, '');
         const values = this._valuesOf(first);
+        const fqn = this._fqn(second, typeName);
+        this._valuesDeprecated(file, fqn ?? typeName, call.getArguments()[2]);
         add('literal', typeName, {
-          fqn: this._fqn(second, typeName),
+          fqn,
           isExported: true,
           ...(values === undefined ? {} : { values }),
         });
@@ -1402,8 +1583,10 @@ class Extractor {
       case 'defineEnum': {
         const target = first?.getText() ?? '';
         const values = this._enumValues(target);
+        const fqn = this._fqn(second, target);
+        this._valuesDeprecated(file, fqn ?? target, call.getArguments()[2]);
         add('enum', target, {
-          fqn: this._fqn(second, target),
+          fqn,
           isExported: true,
           ...(values === undefined ? {} : { values }),
         });
@@ -1495,15 +1678,18 @@ export function readManifest(dir: string): Manifest {
   const fqnPrefix = namespace?.prefix;
   const extractor = new Extractor(dir, fqnPrefix);
   const project = readProject(dir);
+  const entries = extractor.run();
+  const deprecations = extractor.deprecations(entries);
   return {
     version: 1,
     package: { name: json.name ?? path.basename(dir), version: json.version },
     ...(project === undefined ? {} : { project }),
     fqnPrefix,
     ...(namespace === undefined ? {} : { namespace }),
-    entries: extractor.run(),
+    entries,
     classes: extractor.classes(),
     usages: extractor.usages(),
     ruleRelations: extractor.ruleRelations(),
+    ...(deprecations.length === 0 ? {} : { deprecations }),
   };
 }

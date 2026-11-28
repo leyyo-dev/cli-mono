@@ -323,3 +323,87 @@ export class MemoryStore {
     );
   });
 });
+
+describe('deprecations', () => {
+  /** A package whose `@Deprecated` and JSDoc `@deprecated` agree on one member and not on two. */
+  const makeDeprecated = (): string =>
+    testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/orders', version: '2.4.0' }),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
+      'src/order.service.ts': `import { Deprecated, Fqn, Injectable } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+@Fqn(FQN)
+@Injectable()
+export class OrderService {
+  /** @deprecated Since 2.4, removed in 3.0: use place. */
+  @Deprecated({ since: '2.4', removeIn: '3.0', use: 'OrderService.place' })
+  create(): void {}
+  @Deprecated({ since: '2.4', removeIn: '3.0', use: 'OrderService.place', sunset: '2027-06-01' })
+  update(): void {}
+  /** @deprecated Only the tag. */
+  cancel(): void {}
+  place(): void {}
+}
+`,
+    }).path;
+  const collect = (): { out: Writable; text: () => string } => {
+    let text = '';
+    const out = new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        text += chunk.toString();
+        done();
+      },
+    });
+    return { out, text: () => text };
+  };
+
+  test('[cli-t571] the build warns where @Deprecated and the JSDoc @deprecated tag disagree, and still passes', () => {
+    const dir = makeDeprecated();
+    const sink = collect();
+    assert.equal(runBuild(['manifest'], dir, sink.out), 0);
+    const lines = sink
+      .text()
+      .split('\n')
+      .filter((l) => l.includes('warning:'));
+    assert.equal(lines.length, 2);
+    assert.ok(
+      lines.some((l) =>
+        l.startsWith(
+          'src/order.service.ts:9 warning: acme.orders.OrderService.update has @Deprecated but no JSDoc @deprecated tag',
+        ),
+      ),
+    );
+    assert.ok(
+      lines.some((l) =>
+        l.includes('"@deprecated Since 2.4, removed in 3.0: use OrderService.place."'),
+      ),
+    );
+    assert.ok(
+      lines.some((l) =>
+        l.includes(
+          'acme.orders.OrderService.cancel has the JSDoc @deprecated tag but no @Deprecated of @leyyo/core',
+        ),
+      ),
+    );
+    assert.ok(!sink.text().includes('OrderService.create has'));
+  });
+
+  test('[cli-t572] llms.md lists the deprecated objects with their versions and what replaces them', () => {
+    const dir = makeDeprecated();
+    assert.equal(runBuild(['manifest'], dir, collect().out), 0);
+    const text = fs.readFileSync(path.join(dir, LLMS_FILE), 'utf8');
+    assert.ok(text.includes('## Deprecated'));
+    assert.ok(
+      text.includes(
+        '- `acme.orders.OrderService.create` (method): deprecated since 2.4, removed in 3.0; use `OrderService.place`',
+      ),
+    );
+    assert.ok(
+      text.includes(
+        '- `acme.orders.OrderService.update` (method): deprecated since 2.4, removed in 3.0, sunset 2027-06-01; use `OrderService.place`',
+      ),
+    );
+    assert.ok(text.includes('- `acme.orders.OrderService.cancel` (method): deprecated\n'));
+  });
+});
