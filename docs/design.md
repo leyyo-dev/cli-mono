@@ -456,6 +456,30 @@ raises, from the commit message.
 - **From the next commit on.** Repositories get their changelogs with their next `leyyo commit`
   on this CLI; earlier versions are not written back.
 
+## The ledger of removed objects (2026-11-28)
+
+`leyyo-build manifest` keeps `leyyo.removed.json` at the root of every package that has or had a
+deprecation: `deprecated` (what the build sees now) and `removed` (what an earlier build saw
+deprecated and this one no longer finds).
+
+- **At the root, committed.** A removed object is no longer in the sources, so only the last
+  build can tell that it existed. `dist/` is cleaned on every build, so the ledger lives next to
+  package.json and is committed; the build copies it to `dist/leyyo.removed.json`, so it ships
+  next to the manifest.
+- **Removed means not defined at all.** `scanPackage` of `@leyyo/cli-manifest` answers the
+  objects of the package with the manifest (classes, public members, `@Alias` keys, literal and
+  enum values). An FQN of the last `deprecated` that is not among them is removed, with the
+  package's version as `removedIn`; one still defined but no longer deprecated just drops out.
+- **Decorated deprecations only.** An object with only the JSDoc tag has no versions; the build
+  already warns that it lacks `@Deprecated`, and it stays out of the ledger.
+- **Never pruned.** The tools never delete an entry of `removed`; a person may edit or add one.
+- **Deterministic.** Sorted, no timestamps, written only when its text changes: a build without a
+  change leaves the committed file untouched. A package without deprecations gets no file.
+- **`files` only when needed.** `dist/leyyo.removed.json` is added to `files` only when they exist
+  and none of them ships `dist/`; npm packs everything without a list.
+- **A warning, not a failure.** Removing before `removeIn` (semver order, `3.0` as `3.0.0`) warns
+  and the build passes: an earlier removal may be meant, and then `removeIn` is moved.
+
 ## The SBOM a package ships
 
 `leyyo-build sbom` writes `dist/leyyo.sbom.json`, the production dependencies of a package as

@@ -670,6 +670,47 @@ private member, or `@Deprecated` of another package (`@leyyo/doc`), is not
 **cli-e581** cli-t571 — A deprecation that has both marks is not warned about; the build still
 exits with 0 when some are
 
+## Every package remembers which version removed a deprecated object (2026-11-28)
+
+**Situation.** The orders package deprecated `OrderService.create` in 2.4 with `removeIn: '3.0'`.
+In 3.0 the method is gone, and the manifest of 3.0 no longer names it at all. A user moving from
+2.3 to 3.0 wants to know which version removed it and what replaces it; and a developer who
+deletes it already in 2.5 breaks the promise of a warning period without noticing.
+
+**In NestJS.** Nothing records a removal: the changelog says it if someone wrote it, and nothing
+checks that an object stayed until the version its `@deprecated` tag promised.
+
+**What Leyyo offers.** `leyyo-build manifest` keeps `leyyo.removed.json` at the root of the
+package, committed (`dist/` is cleaned on every build). Each build replaces its `deprecated` with
+the objects marked `@Deprecated` (or the `deprecated` of `defineLiteral` / `defineEnum` /
+`@Alias`) now; an object of the last `deprecated` that the package no longer defines moves to
+`removed` with the package's version as `removedIn`; one still defined but no longer deprecated
+drops out. `removed` is never pruned by the tools. The file is sorted and has no timestamps; it is
+copied to `dist/leyyo.removed.json` so it ships with the package. Removing an object before its
+`removeIn` prints `leyyo.removed.json warning: ...`; the build still passes.
+
+**What it brings.**
+
+- Users, their agents and the site read from the published package which version removed what,
+  and what to use instead, long after the object left the code.
+- A removal before the promised version is caught at build time, not by a user's broken upgrade.
+- A build without a change leaves the committed file as it is: no noise in the diff.
+
+**cli-uNEW1** cli-t573, cli-t574, cli-t575, cli-t576, cli-t577, cli-t578
+
+**cli-eNEW2** cli-t574 — Entries a person added to `removed` by hand stay through later builds
+
+**cli-eNEW3** cli-t575 — An object that is still defined but no longer deprecated drops out of
+`deprecated` without being recorded as removed
+
+**cli-eNEW4** cli-t576 — A package that never had a deprecation gets no ledger, in its root or in
+`dist/`
+
+**cli-eNEW5** cli-t577 — An object removed at its `removeIn` (or later) is not warned about
+
+**cli-eNEW6** cli-t578 — `files` that already ship `dist/` are left alone; a list of single
+`dist/` files gets `dist/leyyo.removed.json` once; a package without `files` is not changed
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;
