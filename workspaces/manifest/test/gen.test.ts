@@ -1480,3 +1480,133 @@ export class Customer {
     testMatch.same(result.file.types['velo.sales.Customer']?.fields, { name: { type: 'string' } });
   });
 });
+
+describe('an explicit @Field and one FQN per type (cli-502, cli-503)', () => {
+  test('[cli-t530] an explicit @Field wins over the TypeScript type; a callback or a platform global is no data (cli-421)', () => {
+    const dir = makePackage({
+      'bike.ts': `import { Field, Fqn, Infer } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+@Infer()
+@Fqn(FQN.of('Brand'))
+export class Brand {
+  id!: string;
+}
+@Infer()
+@Fqn(FQN.of('Bike'))
+export class Bike {
+  id!: string;
+  /** Stored as a portion. */
+  @Field('object | undefined') brand?: { [K in 'id' | 'country']: string };
+  @Field(Brand) maker!: { [K in 'id']: string };
+  @Field('number') wheels!: string;
+}
+`,
+      'job.ts': `export interface JobOptions {
+  name: string;
+  pattern?: string | (() => string);
+  signal?: AbortSignal;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.Bike']?.fields, {
+      id: { type: 'string' },
+      brand: { type: 'object | undefined' },
+      maker: { type: 'velo.sales.Brand' },
+      wheels: { type: 'number' },
+    });
+    testMatch.same(result.file.types['velo.sales.JobOptions']?.fields, {
+      name: { type: 'string' },
+    });
+    testMatch.same(
+      result.warnings.filter((w) => w.class === 'JobOptions').map((w) => [w.member, w.message]),
+      [
+        ['pattern', 'a field of a function type is no data; left out'],
+        ['signal', 'AbortSignal is a global of JavaScript or the DOM, no data; left out'],
+      ],
+    );
+  });
+
+  test('[cli-t531] an interface or alias of one name in two files is refused, not merged; one file merges its declarations', () => {
+    const dir = makePackage({
+      'bike-ref.ts': `export interface BikeRef {
+  bikeId: string;
+}
+export interface BikeRef {
+  note?: string;
+}
+`,
+      'rentals.ts': `export interface BikeRef {
+  rentalId: string;
+}
+export type Price = { amount: number };
+`,
+      'price.ts': `export type Price = { cents: number };
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.file, p.class, p.message]).sort(),
+      [
+        [
+          'src/rentals.ts',
+          'Price',
+          'velo.sales.Price is declared in src/price.ts too; rename one of them, or export one from the other file',
+        ],
+        [
+          'src/rentals.ts',
+          'BikeRef',
+          'velo.sales.BikeRef is declared in src/bike-ref.ts too; rename one of them, or export one from the other file',
+        ],
+      ].sort(),
+    );
+    testMatch.same(result.file.types['velo.sales.BikeRef']?.fields, {
+      bikeId: { type: 'string' },
+      note: { type: 'string | undefined' },
+    });
+  });
+
+  test('[cli-t532] an @Infer class under the FQN of a shape or of another class is refused, not merged', () => {
+    const dir = makePackage({
+      'ref.ts': `export interface BikeRef {
+  bikeId: string;
+}
+`,
+      'bike.ts': `import { Fqn, Infer } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+@Infer()
+@Fqn(FQN.of('BikeRef'))
+export class BikeRefDto {
+  rentalId!: string;
+}
+@Infer()
+@Fqn(FQN.of('Bike'))
+export class Bike {
+  id!: string;
+}
+@Infer()
+@Fqn(FQN.of('Bike'))
+export class OldBike {
+  code!: string;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.class, p.message]),
+      [
+        [
+          'BikeRefDto',
+          'velo.sales.BikeRef is the FQN of BikeRef (src/ref.ts) too; give one of them another FQN',
+        ],
+        [
+          'OldBike',
+          'velo.sales.Bike is the FQN of Bike (src/bike.ts) too; give one of them another FQN',
+        ],
+      ],
+    );
+    testMatch.same(result.file.types['velo.sales.BikeRef']?.fields, { bikeId: { type: 'string' } });
+    testMatch.same(result.file.types['velo.sales.Bike']?.fields, { id: { type: 'string' } });
+  });
+});

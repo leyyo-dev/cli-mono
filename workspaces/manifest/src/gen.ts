@@ -3,7 +3,6 @@ import path from 'node:path';
 import { formatType, parseType, unionType, type TypeNode } from '@leyyo/core';
 import {
   Node,
-  Project,
   Scope as TsScope,
   type ClassDeclaration,
   type InterfaceDeclaration,
@@ -26,6 +25,7 @@ import {
   fillSettingsOf,
   isDiscriminatedRef,
   isShapeAlias,
+  libGlobals,
   packageFolderOf,
   tagFqnOf,
   unmatchedWarnings,
@@ -166,8 +166,9 @@ export function typesText(file: TypesFile): string {
 /**
  * Generates the records of the `@Infer` classes of the package in `dir` (`leyyo gen`): each
  * public instance field with the type expression of its TypeScript type, the names of the package
- * and of its dependencies (`deps`) as their FQNs, a format type as its validator's FQN. A class
- * without an FQN, or a field whose type has no type expression, is a problem and is left out.
+ * and of its dependencies (`deps`) as their FQNs, a format type as its validator's FQN; an explicit
+ * `@Field(...)` wins over the TypeScript type. A class without an FQN, or a field whose type has no
+ * type expression, is a problem and is left out; so is a second type under an FQN taken already.
  * With them it writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes (`lazy`).
  */
 export function generateTypes(
@@ -187,11 +188,18 @@ export function generateTypes(
   writer.useShapes(new Map([...shapes].map(([name, s]) => [name, s.fqn])));
   writer.useSettings(fillSettingsOf(dir));
   warnings.push(...formatNameWarnings(dir, project));
+  /** What took each FQN of `types`: a type's name and its file. */
+  const owners = new Map<string, string>();
   for (const [, shape] of shapes) {
     const record = shapeRecordOf(dir, shape, writer, problems, warnings, foreign);
     if (record !== undefined) {
       types[shape.fqn] = record;
     }
+    const declaration = shape.interfaces[0] ?? shape.alias;
+    owners.set(
+      shape.fqn,
+      `${shape.name} (${declaration === undefined ? '?' : relativeOf(dir, declaration.getSourceFile())})`,
+    );
   }
   for (const file of project.getSourceFiles()) {
     for (const cls of file.getClasses()) {
@@ -200,9 +208,23 @@ export function generateTypes(
         continue;
       }
       const record = recordOf(dir, file, cls, own, writer, problems, warnings, foreign);
-      if (record !== undefined) {
-        types[record.fqn] = record.record;
+      if (record === undefined) {
+        continue;
       }
+      // Two types under one FQN would be merged into one record (cli-503): the first one stays.
+      const taken = owners.get(record.fqn);
+      if (taken !== undefined) {
+        problems.push({
+          file: relativeOf(dir, file),
+          line: cls.getStartLineNumber(),
+          class: cls.getName() ?? '(anonymous)',
+          member: undefined,
+          message: `${record.fqn} is the FQN of ${taken} too; give one of them another FQN`,
+        });
+        continue;
+      }
+      owners.set(record.fqn, `${cls.getName() ?? '(anonymous)'} (${relativeOf(dir, file)})`);
+      types[record.fqn] = record.record;
     }
   }
   warnings.push(...unmatchedWarnings(writer));
@@ -359,6 +381,15 @@ function recordOf(
     if (scope.isIgnored === true) {
       continue;
     }
+    // An explicit `@Field(...)` wins over the TypeScript type, as it does at runtime: the record
+    // says what the field takes, also where the type has no type expression (a relation's
+    // `Portion`, cli-502).
+    const explicit = decoratorOf(file, p.getDecorators(), 'Field');
+    const given = explicit === undefined ? undefined : writer.fieldArgument(explicit, scope);
+    if (given !== undefined) {
+      fields[p.getName()] = { type: given, ...docTagsOf(p) };
+      continue;
+    }
     const field = fieldOf(reading, p.hasQuestionToken());
     if (field === undefined) {
       settle(scope, memberPlace, problems, foreign);
@@ -452,24 +483,34 @@ function shapesOf(
       });
       return shapes;
     }
-    for (const declaration of interfaces) {
+    for (const declaration of [...interfaces, ...aliases]) {
       const name = declaration.getName();
+      const fqn = `${String(prefix)}.${name}`;
       const known = shapes.get(name);
-      shapes.set(name, {
+      const knownFile = (known?.interfaces[0] ?? known?.alias)?.getSourceFile();
+      // The declarations of one interface in one file merge; a module never merges with another
+      // one, so the same name in two files is two types under one FQN (cli-503).
+      if (knownFile !== undefined && knownFile !== file) {
+        problems.push({
+          file: relativeOf(dir, file),
+          line: declaration.getStartLineNumber(),
+          class: name,
+          member: undefined,
+          message: `${fqn} is declared in ${relativeOf(dir, knownFile)} too; rename one of them, or export one from the other file`,
+        });
+        continue;
+      }
+      shapes.set(
         name,
-        fqn: `${String(prefix)}.${name}`,
-        interfaces: [...(known?.interfaces ?? []), declaration],
-        alias: known?.alias,
-      });
-    }
-    for (const alias of aliases) {
-      const name = alias.getName();
-      shapes.set(name, {
-        name,
-        fqn: `${String(prefix)}.${name}`,
-        interfaces: shapes.get(name)?.interfaces ?? [],
-        alias,
-      });
+        Node.isInterfaceDeclaration(declaration)
+          ? {
+              name,
+              fqn,
+              interfaces: [...(known?.interfaces ?? []), declaration],
+              alias: known?.alias,
+            }
+          : { name, fqn, interfaces: known?.interfaces ?? [], alias: declaration },
+      );
     }
   }
   return shapes;
@@ -677,7 +718,7 @@ function shapeRecordOf(
   };
 }
 
-/** The field of a property of a shape; a function type is no data and is left out. */
+/** The field of a property of a shape; a field that may hold a function is no data and is left out. */
 function shapeFieldOf(
   member: PropertySignature,
   writer: TypeWriter,
@@ -693,7 +734,7 @@ function shapeFieldOf(
     problems.push({ ...memberPlace, message: `${member.getName()} has no type` });
     return undefined;
   }
-  if (Node.isFunctionTypeNode(typeNode)) {
+  if (isFunctionLike(typeNode)) {
     warnings.push({ ...memberPlace, message: 'a field of a function type is no data; left out' });
     return undefined;
   }
@@ -708,6 +749,20 @@ function shapeFieldOf(
     return undefined;
   }
   return { ...field, ...docTagsOf(member) };
+}
+
+/**
+ * Whether a field may hold a function: a function or constructor type, also in parentheses or as
+ * a member of a union (`string | (() => string)`, an option given as a value or as a callback).
+ */
+function isFunctionLike(node: TsTypeNode): boolean {
+  if (Node.isFunctionTypeNode(node) || Node.isConstructorTypeNode(node)) {
+    return true;
+  }
+  if (Node.isParenthesizedTypeNode(node)) {
+    return isFunctionLike(node.getTypeNode());
+  }
+  return Node.isUnionTypeNode(node) && node.getTypeNodes().some((n) => isFunctionLike(n));
 }
 
 /** The FQN of a parent named by `text`; a generic parent is not recorded yet. */
@@ -1015,31 +1070,6 @@ function docTagsOf(node: Node): DocTags {
   return out;
 }
 
-let globalNames: ReadonlySet<string> | undefined;
-
-/** The global names of JavaScript, TypeScript and the DOM, in lower case, read once. */
-function globalsOf(): ReadonlySet<string> {
-  if (globalNames === undefined) {
-    const project = new Project({
-      useInMemoryFileSystem: true,
-      compilerOptions: { lib: ['lib.esnext.d.ts', 'lib.dom.d.ts'] },
-    });
-    project.createSourceFile('probe.ts', '');
-    const names = new Set<string>();
-    const declaration =
-      /^(?:declare\s+)?(?:interface|type|var|let|const|function|class|namespace|enum)\s+([A-Za-z_$][\w$]*)/gm;
-    for (const file of project.getProgram().compilerObject.getSourceFiles()) {
-      if (/\/lib\.[^/]*\.d\.ts$/.test(file.fileName)) {
-        for (const m of file.text.matchAll(declaration)) {
-          names.add((m[1] ?? '').toLowerCase());
-        }
-      }
-    }
-    globalNames = names;
-  }
-  return globalNames;
-}
-
 /** A note for each format type of the project named like a global (`Url`, `Text`), ignoring case. */
 function formatNameWarnings(dir: string, project: ReturnType<typeof projectOf>): FillProblem[] {
   const out: FillProblem[] = [];
@@ -1050,7 +1080,7 @@ function formatNameWarnings(dir: string, project: ReturnType<typeof projectOf>):
         node !== undefined &&
         Node.isTypeReference(node) &&
         ['Format', 'Constrained'].includes(node.getTypeName().getText());
-      if (isFormat && globalsOf().has(alias.getName().toLowerCase())) {
+      if (isFormat && libGlobals.lowerCased().has(alias.getName().toLowerCase())) {
         out.push({
           file: relativeOf(dir, file),
           line: alias.getStartLineNumber(),

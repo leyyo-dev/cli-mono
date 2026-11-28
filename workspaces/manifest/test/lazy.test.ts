@@ -760,4 +760,69 @@ export class SharedController {
       assert.equal(generateTypes(dir, []).lazy.isStale, true);
     },
   );
+  test(
+    '[cli-t527] @Isolated() on a class of an area that does not run it in a worker, or on a job without @Lazy(), is a problem; the record is not marked',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'billing.listener.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
+import { Listener, OnEvent } from '@leyyo/broker';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Isolated()
+@Listener({ purpose: 'billing' })
+export class BillingListener {
+  @OnEvent('orders.order-created')
+  created(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+`,
+        'mail.worker.ts': `import { Fqn, Isolated } from '@leyyo/core';
+import { OnJob, Worker } from '@leyyo/queue';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Isolated()
+@Worker()
+export class MailWorker {
+  @OnJob('emails.send-receipt')
+  send(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+`,
+        'jobs/report.scheduler.ts': job("{ pattern: '0 3 * * *' }")
+          .replace(
+            "import { Fqn, Lazy } from '@leyyo/core';",
+            "import { Fqn, Isolated } from '@leyyo/core';",
+          )
+          .replace('@Lazy()', '@Isolated()'),
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(
+        result.lazy.problems
+          .map((p) => [p.class, p.message.split(';')[0]])
+          .sort(([a], [b]) => String(a).localeCompare(String(b), 'en')),
+        [
+          [
+            'BillingListener',
+            '@Isolated() BillingListener is a @Listener, which does not run in a worker yet',
+          ],
+          ['MailWorker', '@Isolated() MailWorker is a @Worker, which does not run in a worker yet'],
+          [
+            'ReportScheduler',
+            '@Isolated() ReportScheduler runs in a worker only with @Lazy(): the worker imports its file by the URL of its lazy record',
+          ],
+        ],
+      );
+      testMatch.same(
+        result.lazy.records.map((r) => [r.className, r.isolated]),
+        [['BillingListener', undefined]],
+      );
+      assert.ok(!read(dir).includes('isolated'));
+    },
+  );
 });

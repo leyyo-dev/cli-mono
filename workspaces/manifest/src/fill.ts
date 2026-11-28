@@ -33,6 +33,7 @@ import {
   SyntaxKind,
   type TypeAliasDeclaration,
   type TypeNode as TsTypeNode,
+  ts,
   type TypeReferenceNode,
 } from 'ts-morph';
 import { readManifest } from './extract.ts';
@@ -1092,6 +1093,11 @@ export class TypeWriter {
     if (imported === undefined) {
       // Not imported: the name is declared in this file, never another one of the package.
       if (!isDeclaredIn(scope.file, name)) {
+        // A global of the platform (`AbortSignal`, `EventTarget`) is a runtime object, no data.
+        if (libGlobals.names().has(name)) {
+          scope.warnings?.push(`${name} is a global of JavaScript or the DOM, no data; left out`);
+          return undefined;
+        }
         scope.problems.push(
           `${name} is neither imported nor declared in ${path.basename(scope.file.getFilePath())}; import it from the module that declares it`,
         );
@@ -1208,7 +1214,7 @@ export class TypeWriter {
         scope.warnings?.push(`${written}: the type already says it; remove it`);
       }
       if (isInfer && fqn === 'leyyo.core.Field' && type !== undefined) {
-        const given = this._fieldArgument(decorator, scope);
+        const given = this.fieldArgument(decorator, scope);
         const wanted = formatType(
           property.hasQuestionToken() ? unionType(type, refType('undefined')) : type,
         );
@@ -1339,8 +1345,11 @@ export class TypeWriter {
     return manifest?.entries.find((e) => e.name === (imported?.name ?? local))?.fqn;
   }
 
-  /** The type expression of `@Field(...)`: a string literal as written, a class by its FQN. */
-  private _fieldArgument(decorator: Decorator, scope: Scope): string | undefined {
+  /**
+   * The type expression of `@Field(...)`: a string literal as written, a class by its FQN;
+   * `undefined` without an argument or when it cannot be read.
+   */
+  fieldArgument(decorator: Decorator, scope: Scope): string | undefined {
     const [argument] = decorator.getArguments();
     if (argument === undefined) {
       return undefined;
@@ -1762,6 +1771,45 @@ function decoratorName(file: SourceFile, decorator: Decorator): string {
   }
   return used;
 }
+
+/** The global names of the libraries of JavaScript, TypeScript and the DOM, read once. */
+class LibGlobals {
+  private _names: ReadonlySet<string> | undefined;
+  private _lowerCased: ReadonlySet<string> | undefined;
+
+  /** The global names as declared (`AbortSignal`, `URL`). */
+  names(): ReadonlySet<string> {
+    if (this._names === undefined) {
+      const project = new Project({
+        useInMemoryFileSystem: true,
+        compilerOptions: { lib: ['lib.esnext.d.ts', 'lib.dom.d.ts'] },
+      });
+      // The names in scope of an empty script are the globals (the libraries are minified, so
+      // their text is no list to read).
+      const probe = project.createSourceFile('probe.ts', '');
+      const names = new Set(
+        project
+          .getTypeChecker()
+          .compilerObject.getSymbolsInScope(
+            probe.compilerNode,
+            ts.SymbolFlags.Type | ts.SymbolFlags.Value | ts.SymbolFlags.Namespace,
+          )
+          .map((s) => s.getName()),
+      );
+      this._names = names;
+    }
+    return this._names;
+  }
+
+  /** The global names in lower case. */
+  lowerCased(): ReadonlySet<string> {
+    this._lowerCased ??= new Set([...this.names()].map((n) => n.toLowerCase()));
+    return this._lowerCased;
+  }
+}
+
+/** The globals of the platform: no data of a record, no good name for a format type. */
+export const libGlobals = new LibGlobals();
 
 /**
  *

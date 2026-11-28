@@ -31,6 +31,12 @@ interface LazyArea {
    * every route at start from it, without importing the class.
    */
   readonly hasRoutes?: true;
+  /**
+   * The area runs a lazy record marked `isolated` in a worker (`isolated.entry` of `@leyyo/core`,
+   * common-1463). On a class of any other area `@Isolated()` is a problem: the class loads and
+   * runs on the main thread (`leyyo.core.isolated.loaded.in.main` at run time).
+   */
+  readonly isIsolable?: true;
 }
 
 /**
@@ -40,7 +46,7 @@ interface LazyArea {
  * `@leyyo/core`.
  */
 const LAZY_KINDS: Readonly<Record<string, LazyArea>> = {
-  Scheduler: { kind: 'scheduler' },
+  Scheduler: { kind: 'scheduler', isIsolable: true },
   Listener: { kind: 'listener', method: 'OnEvent' },
   Worker: { kind: 'worker', method: 'OnJob' },
   Subscriber: { kind: 'subscriber', method: 'OnChannel' },
@@ -569,6 +575,44 @@ function importOf(file: string): string {
 }
 
 /**
+ * The problem of a class of `@Isolated()` that will not run in a worker: one of an area that does
+ * not run isolated classes yet (a listener, a worker, a subscriber, a controller), or a scheduled
+ * job without `@Lazy()` (its worker imports its file by the URL of its lazy record). `undefined`
+ * for any other class.
+ */
+function isolatedProblemOf(
+  cls: ClassDeclaration,
+  source: SourceFile,
+  file: string,
+): FillProblem | undefined {
+  const decorators = cls.getDecorators();
+  if (decoratorOf(source, decorators, 'Isolated') === undefined) {
+    return undefined;
+  }
+  const area = Object.entries(LAZY_KINDS).find(
+    ([name]) => decoratorOf(source, decorators, name) !== undefined,
+  );
+  if (area === undefined) {
+    return undefined;
+  }
+  const [name, { isIsolable }] = area;
+  const className = cls.getName() ?? '(anonymous)';
+  const isolable = Object.entries(LAZY_KINDS)
+    .filter(([, a]) => a.isIsolable === true)
+    .map(([n]) => `@${n}`)
+    .join(', ');
+  let message: string | undefined;
+  if (isIsolable !== true) {
+    message = `@Isolated() ${className} is a @${name}, which does not run in a worker yet; it loads and runs on the main thread. Remove @Isolated(), or move the heavy work into an @Isolated() class it calls with isolated.entry(...) (isolated now: ${isolable})`;
+  } else if (decoratorOf(source, decorators, 'Lazy') === undefined) {
+    message = `@Isolated() ${className} runs in a worker only with @Lazy(): the worker imports its file by the URL of its lazy record; add @Lazy()`;
+  }
+  return message === undefined
+    ? undefined
+    : { file, line: cls.getStartLineNumber(), class: className, member: undefined, message };
+}
+
+/**
  * Generates `src/leyyo.lazy.gen.ts` of the package in `dir` (`leyyo gen`): a record of every class
  * marked `@Lazy()`, with its FQN, its area, the first argument of the area's decorator (literal
  * values only: the start reads it without the class), its hash, the import of its file and the URL
@@ -588,6 +632,10 @@ export function generateLazy(
     const file = relativeOf(dir, source);
     for (const cls of source.getClasses()) {
       const decorators = cls.getDecorators();
+      const isolatedProblem = isolatedProblemOf(cls, source, file);
+      if (isolatedProblem !== undefined) {
+        problems.push(isolatedProblem);
+      }
       if (decoratorOf(source, decorators, 'Lazy') === undefined) {
         const eager = eagerControllerOf(cls, source, file);
         if (eager !== undefined) {
@@ -678,7 +726,8 @@ export function generateLazy(
         className,
         data,
         hash: lazyRecords.hashOf(kind, data),
-        ...(decoratorOf(source, decorators, 'Isolated') === undefined
+        // Only an area that runs isolated records gets the mark; any other is a problem above.
+        ...(area[1].isIsolable !== true || decoratorOf(source, decorators, 'Isolated') === undefined
           ? {}
           : { isolated: true as const }),
       });
