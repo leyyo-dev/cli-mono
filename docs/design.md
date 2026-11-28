@@ -9,13 +9,18 @@ does is in the READMEs of `workspaces/base` and `workspaces/runner`; the reasons
 Decided by the user on 2026-11-18 (leyyo/common-mono todo [50]).
 
 - **Its own catalog, not the README.** The CLI ships `workspaces/base/src/assets/dev/catalog.json`
-  instead of parsing the docker catalog (`~/projects/manage/docker/README.md`): a published CLI
-  cannot depend on a file of one developer's machine, and a JSON file is checked by the tests.
-  Its defaults equal the entries of the docker catalog (image tags, `my-{name}`, `yelmer` /
-  `Fener77!!`, host ports, `~/xDocker/my-{name}` folders, the network `my`), so a container made
-  by `leyyo dev` is the one the catalog describes and the two never fight over a name or a port.
-  The catalog's intro says so, and a change of an entry there changes the copy too.
-- **Overrides in two layers.** `~/.leyyo/dev.json` (the developer's: data root, passwords, ports)
+  instead of parsing leyyo's catalog of test containers (`test-containers/README.md` of
+  leyyo/docker-compose): a published CLI cannot depend on a file of one developer's machine, and
+  a JSON file is checked by the tests. Its defaults equal the services of
+  `test-containers/compose.yaml` (image tags, `ly-{name}`, `leyyo` / `Foobar123!!`, the `ly-*`
+  host ports, the named volumes `ly-{name}-data`, the network `ly`; switched from the `my-*`
+  containers of the global catalog on 2026-11-28), so a container the compose file started is
+  used by `leyyo dev` as it is. A change of a service there changes the copy too.
+  - `leyyo dev` still creates a missing container with `docker run`, not through the compose
+    file; such a container has no compose labels, so a later `docker compose up` of the same
+    profile stops at the taken name until it is removed. Running the servers through a compose
+    file is open work (leyyo/common-mono `docs/todo.md`, cli-546).
+- **Overrides in two layers.** `~/.leyyo/dev.json` (the developer's: a data folder, passwords, ports)
   and `leyyo.dev` of the application's package.json (the project's: servers to add or remove,
   its own ports, drivers of its own). package.json rather than a `.leyyo/dev.json` of the
   project: it is already where leyyo reads a project's settings (`leyyo.cli`), and the project

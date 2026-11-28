@@ -1,6 +1,6 @@
 /** A block of variables to write into `.env`: the server they come from and their values. */
 export interface EnvBlock {
-  /** The header of the block (`my-postgres (@leyyo/sql-postgres)`), a comment above its keys. */
+  /** The header of the block (`ly-postgres (@leyyo/sql-postgres)`), a comment above its keys. */
   readonly title: string;
   readonly values: Readonly<Record<string, string>>;
 }

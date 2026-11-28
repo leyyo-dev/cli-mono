@@ -269,8 +269,12 @@ function runArgsOf(need: Needed, catalog: DevCatalog): string[] {
   for (const [inner, outer] of Object.entries(server.ports)) {
     args.push('-p', `${String(outer)}:${inner}`);
   }
-  for (const [sub, inner] of Object.entries(server.volumes ?? {})) {
-    args.push('-v', `${path.join(catalog.dataRoot, container, sub)}:${inner}`);
+  for (const [part, inner] of Object.entries(server.volumes ?? {})) {
+    const source =
+      catalog.dataRoot === undefined
+        ? `${container}-${part === '' ? 'data' : part}`
+        : path.join(catalog.dataRoot, container, part);
+    args.push('-v', `${source}:${inner}`);
   }
   args.push(...(server.args ?? []).map(fill));
   for (const [key, value] of Object.entries(server.containerEnv ?? {})) {

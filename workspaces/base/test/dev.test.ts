@@ -46,7 +46,7 @@ class DockerShell implements Shell {
   constructor(
     readonly states: Record<string, string> = {},
     readonly images: Set<string> = new Set(),
-    readonly networks: Set<string> = new Set(['my']),
+    readonly networks: Set<string> = new Set(['ly']),
     readonly isUp = true,
     readonly failExec: (line: string) => boolean = () => false,
   ) {}
@@ -151,7 +151,7 @@ describe('the catalog and the servers of a service', () => {
     const result = await dev(new DockerShell(), root, options(home, { isDryRun: true }));
     testMatch.same(
       result.servers.map((s) => s.container),
-      ['my-redis', 'my-memcached', 'my-aspire-dashboard'],
+      ['ly-redis', 'ly-memcached', 'ly-aspire-dashboard'],
     );
     const catalog = loadDevCatalog(undefined, home);
     testMatch.same(
@@ -167,7 +167,8 @@ describe('the catalog and the servers of a service', () => {
         '@leyyo/sql-oracle': 'oracle',
       },
     );
-    assert.equal(catalog.dataRoot, path.join(home, 'xDocker'));
+    // Named volumes by default: no data folder unless one is set.
+    assert.equal(catalog.dataRoot, undefined);
     const unknown = makeApp({}, { add: ['nope'] });
     assert.equal(
       await keyOf(() => dev(new DockerShell(), unknown.root, options(unknown.home))),
@@ -188,7 +189,7 @@ describe('the catalog and the servers of a service', () => {
     await dev(shell, root, options(home, { isDashboard: false }));
     const run = shell.runs.find((r) => r.startsWith('docker run')) ?? '';
     assert.ok(run.includes('-p 5433:5432'), run);
-    assert.ok(run.includes(`-v ${path.join(home, 'data/my-postgres')}:/var/lib/postgresql/data`));
+    assert.ok(run.includes(`-v ${path.join(home, 'data/ly-postgres')}:/var/lib/postgresql/data`));
     assert.ok(run.includes('POSTGRES_PASSWORD=secret'));
     const env = fs.readFileSync(envFile, 'utf8');
     assert.ok(env.includes('SQL_POSTGRES_PORT=5433\n'));
@@ -231,15 +232,15 @@ describe('the containers', () => {
       'docker pull postgres:16-alpine',
       'docker run -d',
     ]);
-    const redis = shell.runs.find((r) => r.includes('--name my-redis')) ?? '';
+    const redis = shell.runs.find((r) => r.includes('--name ly-redis')) ?? '';
     assert.equal(
       redis,
-      `docker run -d --name my-redis --network my -p 6379:6379 -v ${path.join(home, 'xDocker/my-redis')}:/data redis:8 redis-server --appendonly yes --requirepass Fener77!! --user yelmer on >Fener77!! ~* &* +@all`,
+      'docker run -d --name ly-redis --network ly -p 36379:6379 -v ly-redis-data:/data redis:8 redis-server --appendonly yes --requirepass Foobar123!! --user leyyo on >Foobar123!! ~* &* +@all',
     );
-    const postgres = shell.runs.find((r) => r.includes('--name my-postgres')) ?? '';
+    const postgres = shell.runs.find((r) => r.includes('--name ly-postgres')) ?? '';
     assert.ok(
       postgres.includes(
-        '-e POSTGRES_USER=yelmer -e POSTGRES_PASSWORD=Fener77!! -e POSTGRES_DB=leyyo_test postgres:16-alpine',
+        '-v ly-postgres-data:/var/lib/postgresql/data -e POSTGRES_USER=leyyo -e POSTGRES_PASSWORD=Foobar123!! -e POSTGRES_DB=leyyo_test postgres:16-alpine',
       ),
     );
     assert.ok(!postgres.includes('--network'));
@@ -252,17 +253,17 @@ describe('the containers', () => {
       '@leyyo/broker-kafka': '^2.0.0',
     });
     const shell = new DockerShell({
-      'my-postgres': 'exited',
-      'my-redis': 'running',
-      'my-kafka': 'paused',
-      'my-aspire-dashboard': 'running',
+      'ly-postgres': 'exited',
+      'ly-redis': 'running',
+      'ly-kafka': 'paused',
+      'ly-aspire-dashboard': 'running',
     });
     const result = await dev(shell, root, options(home));
     testMatch.same(
       result.servers.map((s) => `${s.container} ${s.state}`),
-      ['my-kafka paused', 'my-redis running', 'my-postgres stopped', 'my-aspire-dashboard running'],
+      ['ly-kafka paused', 'ly-redis running', 'ly-postgres stopped', 'ly-aspire-dashboard running'],
     );
-    testMatch.same(shell.docker(), ['docker unpause my-kafka', 'docker start my-postgres']);
+    testMatch.same(shell.docker(), ['docker unpause ly-kafka', 'docker start ly-postgres']);
     assert.ok(!shell.runs.some((r) => /^docker (stop|rm|kill|restart)/.test(r)));
     // A running container is set up already: its setup steps never run again.
     assert.ok(!shell.execs.some((e) => e.includes('rs.initiate')));
@@ -273,7 +274,7 @@ describe('the containers', () => {
       '@leyyo/sql-mssql': '^2.0.0',
       '@leyyo/document-mongodb': '^2.0.0',
     });
-    const shell = new DockerShell({}, new Set(), new Set(['my']), true, (line) =>
+    const shell = new DockerShell({}, new Set(), new Set(['ly']), true, (line) =>
       line.includes('rs.initiate'),
     );
     await dev(shell, root, options(home, { isDashboard: false }));
@@ -284,7 +285,7 @@ describe('the containers', () => {
       'docker run -d --name',
     ]);
     assert.ok(
-      shell.runs.some((r) => r.startsWith('docker run -d --name my-mssql --platform linux/amd64')),
+      shell.runs.some((r) => r.startsWith('docker run -d --name ly-mssql --platform linux/amd64')),
     );
     assert.ok(shell.execs.some((e) => e.includes('CREATE DATABASE leyyo_test')));
     assert.ok(shell.execs.some((e) => e.includes('rs.initiate')));
@@ -298,7 +299,7 @@ describe('the containers', () => {
       { servers: { redis: { ready: { timeoutSec: 2 } } } },
     );
     const probe = new FakeProbe(false);
-    const shell = new DockerShell({ 'my-redis': 'running' });
+    const shell = new DockerShell({ 'ly-redis': 'running' });
     assert.equal(
       await keyOf(() => dev(shell, root, { home, probe, isDashboard: false })),
       'DevNotReadyError',
@@ -317,21 +318,21 @@ describe('the .env of the service', () => {
     const text = '# mine\nPORT=8041\n\nSQL_POSTGRES_HOST=db.local\nSQL_POSTGRES_USER=\n';
     const merged = mergeEnv(text, [
       {
-        title: 'my-postgres (@leyyo/sql-postgres)',
+        title: 'ly-postgres (@leyyo/sql-postgres)',
         values: {
           SQL_POSTGRES_HOST: '127.0.0.1',
-          SQL_POSTGRES_USER: 'yelmer',
-          SQL_POSTGRES_PASSWORD: 'Fener77!!',
+          SQL_POSTGRES_USER: 'leyyo',
+          SQL_POSTGRES_PASSWORD: 'Foobar123!!',
         },
       },
       {
-        title: 'my-postgres (@leyyo/queue-pgboss)',
+        title: 'ly-postgres (@leyyo/queue-pgboss)',
         values: { SQL_POSTGRES_HOST: '127.0.0.1', QUEUE_PGBOSS_PASSWORD: 'a b' },
       },
     ]);
     assert.equal(
       merged.text,
-      '# mine\nPORT=8041\n\nSQL_POSTGRES_HOST=db.local\nSQL_POSTGRES_USER=yelmer\n\n# leyyo dev: my-postgres (@leyyo/sql-postgres)\nSQL_POSTGRES_PASSWORD=Fener77!!\n\n# leyyo dev: my-postgres (@leyyo/queue-pgboss)\nQUEUE_PGBOSS_PASSWORD="a b"\n',
+      '# mine\nPORT=8041\n\nSQL_POSTGRES_HOST=db.local\nSQL_POSTGRES_USER=leyyo\n\n# leyyo dev: ly-postgres (@leyyo/sql-postgres)\nSQL_POSTGRES_PASSWORD=Foobar123!!\n\n# leyyo dev: ly-postgres (@leyyo/queue-pgboss)\nQUEUE_PGBOSS_PASSWORD="a b"\n',
     );
     testMatch.same(merged.added, [
       'SQL_POSTGRES_USER',
@@ -341,7 +342,7 @@ describe('the .env of the service', () => {
     testMatch.same(merged.kept, ['SQL_POSTGRES_HOST']);
     // A second merge changes nothing.
     assert.equal(
-      mergeEnv(merged.text, [{ title: 'x', values: { SQL_POSTGRES_USER: 'yelmer' } }]).text,
+      mergeEnv(merged.text, [{ title: 'x', values: { SQL_POSTGRES_USER: 'leyyo' } }]).text,
       merged.text,
     );
     assert.equal(mergeEnv('', [{ title: 'x', values: { A: '1' } }]).text, '# leyyo dev: x\nA=1\n');
@@ -349,11 +350,11 @@ describe('the .env of the service', () => {
 
   test('[cli-t476] a CRLF .env: its keys are found, an empty one is filled, CRLF stays', () => {
     const merged = mergeEnv('# mine\r\nPORT=8041\r\nSQL_POSTGRES_USER=\r\n', [
-      { title: 'x', values: { PORT: '8040', SQL_POSTGRES_USER: 'yelmer', A: '1' } },
+      { title: 'x', values: { PORT: '8040', SQL_POSTGRES_USER: 'leyyo', A: '1' } },
     ]);
     assert.equal(
       merged.text,
-      '# mine\r\nPORT=8041\r\nSQL_POSTGRES_USER=yelmer\r\n\r\n# leyyo dev: x\r\nA=1\r\n',
+      '# mine\r\nPORT=8041\r\nSQL_POSTGRES_USER=leyyo\r\n\r\n# leyyo dev: x\r\nA=1\r\n',
     );
     testMatch.same(merged.added, ['SQL_POSTGRES_USER', 'A']);
     testMatch.same(merged.kept, ['PORT']);
@@ -365,7 +366,7 @@ describe('the .env of the service', () => {
       undefined,
       'CACHE_REDIS_URL=redis://other:6380\n',
     );
-    const shell = new DockerShell({ 'my-redis': 'running', 'my-aspire-dashboard': 'running' });
+    const shell = new DockerShell({ 'ly-redis': 'running', 'ly-aspire-dashboard': 'running' });
     const result = await dev(shell, root, options(home));
     testMatch.same(result.env?.kept, ['CACHE_REDIS_URL']);
     assert.equal(fs.readFileSync(envFile, 'utf8'), 'CACHE_REDIS_URL=redis://other:6380\n');
@@ -376,7 +377,7 @@ describe('the .env of the service', () => {
     testMatch.same(written.env?.added, ['BROKER_KAFKA_BROKERS', 'CACHE_REDIS_URL']);
     assert.equal(
       fs.readFileSync(fresh.envFile, 'utf8'),
-      '# leyyo dev: my-kafka (@leyyo/broker-kafka)\nBROKER_KAFKA_BROKERS=localhost:9094\n\n# leyyo dev: my-redis (@leyyo/cache-redis)\nCACHE_REDIS_URL=redis://yelmer:Fener77!!@127.0.0.1:6379\n',
+      '# leyyo dev: ly-kafka (@leyyo/broker-kafka)\nBROKER_KAFKA_BROKERS=localhost:39094\n\n# leyyo dev: ly-redis (@leyyo/cache-redis)\nCACHE_REDIS_URL=redis://leyyo:Foobar123!!@127.0.0.1:36379\n',
     );
   });
 });
@@ -384,25 +385,25 @@ describe('the .env of the service', () => {
 describe('running the service', () => {
   test('[cli-t136] an application port on a host port of the catalog fails before anything runs', async () => {
     const shell = new DockerShell();
-    const fromEnv = makeApp({ '@leyyo/sql-postgres': '^2.0.0' }, undefined, 'PORT=6379\n');
+    const fromEnv = makeApp({ '@leyyo/sql-postgres': '^2.0.0' }, undefined, 'PORT=36379\n');
     assert.equal(
       await keyOf(() => dev(shell, fromEnv.root, options(fromEnv.home))),
       'leyyo.cli.dev.port-taken',
     );
     // PRJ_PORT of the PrjConfig of leyyo new counts too.
-    const fromPrj = makeApp({ '@leyyo/sql-postgres': '^2.0.0' }, undefined, 'PRJ_PORT=6379\n');
+    const fromPrj = makeApp({ '@leyyo/sql-postgres': '^2.0.0' }, undefined, 'PRJ_PORT=36379\n');
     assert.equal(
       await keyOf(() => dev(shell, fromPrj.root, options(fromPrj.home))),
       'leyyo.cli.dev.port-taken',
     );
-    const fromFile = makeApp({}, { appPorts: [18888] });
+    const fromFile = makeApp({}, { appPorts: [48888] });
     assert.equal(
       await keyOf(() => dev(shell, fromFile.root, options(fromFile.home))),
       'leyyo.cli.dev.port-taken',
     );
     const twice = makeApp(
       {},
-      { servers: { memcached: { ports: { '11211': 18888 } } }, add: ['memcached'] },
+      { servers: { memcached: { ports: { '11211': 48888 } } }, add: ['memcached'] },
     );
     assert.equal(
       await keyOf(() => dev(shell, twice.root, options(twice.home))),
@@ -413,7 +414,7 @@ describe('running the service', () => {
 
   test('[cli-t137] --dry-run reports the commands and the .env changes and runs nothing', async () => {
     const { root, home, envFile } = makeApp({ '@leyyo/sql-postgres': '^2.0.0' });
-    const shell = new DockerShell({ 'my-aspire-dashboard': 'exited' });
+    const shell = new DockerShell({ 'ly-aspire-dashboard': 'exited' });
     const result = await dev(shell, root, options(home, { isDryRun: true }));
     testMatch.same(shell.runs, []);
     assert.ok(!fs.existsSync(envFile));
@@ -423,7 +424,7 @@ describe('running the service', () => {
     );
     // The password is hidden in the commands shown.
     const run = result.servers[0]?.commands[1] ?? '';
-    assert.ok(run.includes("'POSTGRES_PASSWORD=***'") && !run.includes('Fener77'), run);
+    assert.ok(run.includes("'POSTGRES_PASSWORD=***'") && !run.includes('Foobar123'), run);
     assert.equal(result.env?.added.length, 5);
     // Without docker a dry run still lists every step.
     const down = new DockerShell({}, new Set(), new Set(), false);
@@ -443,10 +444,10 @@ describe('running the service', () => {
     const result = await dev(shell, root, options(home));
     assert.equal(
       shell.runs[0],
-      'docker run -d --name my-aspire-dashboard -p 18888:18888 -p 18889:18889 -p 18890:18890 -e DASHBOARD__FRONTEND__AUTHMODE=Unsecured -e DASHBOARD__OTLP__AUTHMODE=Unsecured mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5',
+      'docker run -d --name ly-aspire-dashboard -p 48888:18888 -p 48889:18889 -p 48890:18890 -e DASHBOARD__FRONTEND__AUTHMODE=Unsecured -e DASHBOARD__OTLP__AUTHMODE=Unsecured mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5',
     );
-    assert.equal(result.dashboard, 'http://localhost:18888');
-    assert.equal(shell.serviceEnv?.['OTEL_EXPORTER_OTLP_ENDPOINT'], 'http://localhost:18890');
+    assert.equal(result.dashboard, 'http://localhost:48888');
+    assert.equal(shell.serviceEnv?.['OTEL_EXPORTER_OTLP_ENDPOINT'], 'http://localhost:48890');
     assert.equal(shell.runs.at(-1), 'npm run dev');
     const off = new DockerShell();
     const none = await dev(off, root, options(home, { isDashboard: false, isMigrate: true }));
@@ -461,7 +462,7 @@ describe('running the service', () => {
 
   test('[cli-t139] leyyo dev reads its flags', async () => {
     const { root, home, envFile } = makeApp({ '@leyyo/cache-redis': '^2.0.0' });
-    const shell = new DockerShell({ 'my-redis': 'running' });
+    const shell = new DockerShell({ 'ly-redis': 'running' });
     // The command reads ~/.leyyo/dev.json of the home folder: the test's own.
     const before = process.env['HOME'];
     process.env['HOME'] = home;

@@ -19,27 +19,31 @@ export interface DevReady {
 }
 
 /**
- * A server of the catalog: one container, `my-{name}` by default. Texts may hold placeholders:
+ * A server of the catalog: one container, `ly-{name}` by default. Texts may hold placeholders:
  * `{{name}}` (the container), `{{host}}` (`127.0.0.1`), `{{user}}`, `{{password}}`,
  * `{{passwordUrl}}` (percent-encoded for a URL), `{{database}}` and `{{port:<container port>}}`
  * (its host port).
  */
 export interface DevServer {
   readonly description?: string;
-  /** The container name; `my-{name}` by default. */
+  /** The container name; `ly-{name}` by default. */
   readonly container?: string;
   /** The image with a pinned tag, as in the docker catalog. */
   readonly image: string;
   /** `linux/amd64` for an image that has no arm64 build (pull and run both get it). */
   readonly platform?: string;
-  /** Whether the container joins the Docker network of the catalog (`my`). */
+  /** Whether the container joins the Docker network of the catalog (`ly`). */
   readonly network?: boolean;
   /** The ports: container port -> host port. */
   readonly ports: Readonly<Record<string, number>>;
   readonly user?: string;
   readonly password?: string;
   readonly database?: string;
-  /** The data folders: subfolder of `{dataRoot}/{container}` (`''` the folder itself) -> path. */
+  /**
+   * The data paths: a part -> its path in the container. Each is the named volume
+   * `{container}-{part}` (`''` is `{container}-data`), or, with a `dataRoot`, the folder
+   * `{dataRoot}/{container}/{part}`.
+   */
   readonly volumes?: Readonly<Record<string, string>>;
   /** The environment of the container (`-e`). */
   readonly containerEnv?: Readonly<Record<string, string>>;
@@ -64,9 +68,9 @@ export interface DevDriver {
 
 /** What the user file and the project's `leyyo.dev` may set; each part is optional. */
 export interface DevOverrides {
-  /** The root of the data folders (`~/xDocker`). */
+  /** A folder for the data of the containers, bound instead of their named volumes (`~/docker-data`). */
   readonly dataRoot?: string;
-  /** The Docker network of the containers that join one (`my`). */
+  /** The Docker network of the containers that join one (`ly`). */
   readonly network?: string;
   /** Servers to change (only the fields given) or to add (with an image and ports). */
   readonly servers?: Readonly<Record<string, Partial<DevServer>>>;
@@ -82,8 +86,8 @@ export interface DevOverrides {
 
 /** The catalog after the user file and the project's `leyyo.dev` were laid over it. */
 export interface DevCatalog {
-  /** The root of the data folders, `~` expanded. */
-  readonly dataRoot: string;
+  /** The folder of the data folders, `~` expanded; `undefined` for named volumes. */
+  readonly dataRoot: string | undefined;
   readonly network: string;
   /** The server of the trace dashboard. */
   readonly dashboard: string;
@@ -95,7 +99,6 @@ export interface DevCatalog {
 }
 
 interface CatalogFile {
-  readonly dataRoot: string;
   readonly network: string;
   readonly dashboard: string;
   readonly servers: Readonly<Record<string, DevServer>>;
@@ -199,7 +202,7 @@ export function loadDevCatalog(project: unknown, home: string = os.homedir()): D
   ];
   const servers: Record<string, Partial<DevServer>> = { ...file.servers };
   const drivers: Record<string, DevDriver> = { ...file.drivers };
-  let dataRoot = file.dataRoot;
+  let dataRoot: string | undefined;
   let network = file.network;
   const add: string[] = [];
   const remove: string[] = [];
@@ -229,7 +232,7 @@ export function loadDevCatalog(project: unknown, home: string = os.homedir()): D
     }
   }
   return {
-    dataRoot: expandHome(dataRoot, home),
+    dataRoot: dataRoot === undefined ? undefined : expandHome(dataRoot, home),
     network,
     dashboard: file.dashboard,
     servers: servers as Record<string, DevServer>,
@@ -240,9 +243,9 @@ export function loadDevCatalog(project: unknown, home: string = os.homedir()): D
   };
 }
 
-/** The container name of a server: its own, or `my-{name}`. */
+/** The container name of a server: its own, or `ly-{name}`. */
 export function containerOf(name: string, server: DevServer): string {
-  return server.container ?? `my-${name}`;
+  return server.container ?? `ly-${name}`;
 }
 
 /** The value of a placeholder (`user`, `port` with its container port, ...) of a server. */

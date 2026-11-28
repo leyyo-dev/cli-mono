@@ -1,31 +1,40 @@
 {
-  "dataRoot": "~/xDocker",
-  "network": "my",
+  "network": "ly",
   "dashboard": "aspire-dashboard",
   "servers": {
     "postgres": {
       "description": "PostgreSQL 16",
       "image": "postgres:16-alpine",
-      "ports": { "5432": 5432 },
-      "user": "yelmer",
-      "password": "Fener77!!",
+      "ports": {
+        "5432": 35432
+      },
+      "user": "leyyo",
+      "password": "Foobar123!!",
       "database": "leyyo_test",
-      "volumes": { "": "/var/lib/postgresql/data" },
+      "volumes": {
+        "": "/var/lib/postgresql/data"
+      },
       "containerEnv": {
         "POSTGRES_USER": "{{user}}",
         "POSTGRES_PASSWORD": "{{password}}",
         "POSTGRES_DB": "{{database}}"
       },
-      "ready": { "command": ["pg_isready", "-U", "{{user}}", "-d", "{{database}}"] }
+      "ready": {
+        "command": ["pg_isready", "-U", "{{user}}", "-d", "{{database}}"]
+      }
     },
     "mysql": {
       "description": "MySQL 8.4",
       "image": "mysql:8.4",
-      "ports": { "3306": 3306 },
-      "user": "yelmer",
-      "password": "Fener77!!",
+      "ports": {
+        "3306": 33306
+      },
+      "user": "leyyo",
+      "password": "Foobar123!!",
       "database": "leyyo_test",
-      "volumes": { "": "/var/lib/mysql" },
+      "volumes": {
+        "": "/var/lib/mysql"
+      },
       "containerEnv": {
         "MYSQL_ROOT_PASSWORD": "{{password}}",
         "MYSQL_USER": "{{user}}",
@@ -40,11 +49,15 @@
       "description": "SQL Server 2025 Developer (amd64, emulated on Apple silicon)",
       "image": "mcr.microsoft.com/mssql/server:2025-latest",
       "platform": "linux/amd64",
-      "ports": { "1433": 1433 },
+      "ports": {
+        "1433": 31433
+      },
       "user": "sa",
-      "password": "Fener77!!",
+      "password": "Foobar123!!",
       "database": "leyyo_test",
-      "volumes": { "": "/var/opt/mssql" },
+      "volumes": {
+        "": "/var/opt/mssql"
+      },
       "args": ["--memory", "2g"],
       "containerEnv": {
         "ACCEPT_EULA": "Y",
@@ -84,26 +97,37 @@
     "oracle": {
       "description": "Oracle Database 23ai Free",
       "image": "gvenzl/oracle-free:23-slim",
-      "ports": { "1521": 1521 },
-      "user": "yelmer",
-      "password": "Fener77!!",
+      "ports": {
+        "1521": 31521
+      },
+      "user": "leyyo",
+      "password": "Foobar123!!",
       "database": "FREEPDB1",
-      "volumes": { "": "/opt/oracle/oradata" },
+      "volumes": {
+        "": "/opt/oracle/oradata"
+      },
       "containerEnv": {
         "ORACLE_PASSWORD": "{{password}}",
         "APP_USER": "{{user}}",
         "APP_USER_PASSWORD": "{{password}}"
       },
-      "ready": { "command": ["healthcheck.sh"], "timeoutSec": 300 }
+      "ready": {
+        "command": ["healthcheck.sh"],
+        "timeoutSec": 300
+      }
     },
     "redis": {
       "description": "Redis 8 (the Query Engine built in), append-only file on",
       "image": "redis:8",
       "network": true,
-      "ports": { "6379": 6379 },
-      "user": "yelmer",
-      "password": "Fener77!!",
-      "volumes": { "": "/data" },
+      "ports": {
+        "6379": 36379
+      },
+      "user": "leyyo",
+      "password": "Foobar123!!",
+      "volumes": {
+        "": "/data"
+      },
       "command": [
         "redis-server",
         "--appendonly",
@@ -125,18 +149,20 @@
     "memcached": {
       "description": "Memcached 1.6, 64 MB, in memory only",
       "image": "memcached:1.6",
-      "ports": { "11211": 11211 },
+      "ports": {
+        "11211": 41211
+      },
       "command": ["memcached", "-m", "64"]
     },
     "kafka": {
       "description": "Apache Kafka 4.1 (KRaft), one broker, topic auto-creation off",
       "image": "apache/kafka:4.1.0",
       "network": true,
-      "ports": { "9094": 9094 },
+      "ports": {
+        "9094": 39094
+      },
       "volumes": {
-        "data": "/var/lib/kafka/data",
-        "secrets": "/etc/kafka/secrets",
-        "config": "/mnt/shared/config"
+        "data": "/var/lib/kafka/data"
       },
       "containerEnv": {
         "KAFKA_NODE_ID": "1",
@@ -157,32 +183,51 @@
     "rabbitmq": {
       "description": "RabbitMQ 4 with the management UI",
       "image": "rabbitmq:4-management",
-      "ports": { "5672": 5672, "15672": 15672 },
-      "user": "yelmer",
-      "password": "Fener77!!",
-      "volumes": { "": "/var/lib/rabbitmq" },
+      "ports": {
+        "5672": 35672,
+        "15672": 45672
+      },
+      "user": "leyyo",
+      "password": "Foobar123!!",
+      "volumes": {
+        "": "/var/lib/rabbitmq"
+      },
       "args": ["--hostname", "{{name}}"],
       "containerEnv": {
         "RABBITMQ_DEFAULT_USER": "{{user}}",
         "RABBITMQ_DEFAULT_PASS": "{{password}}"
       },
-      "ready": { "command": ["rabbitmq-diagnostics", "-q", "ping"] }
+      "ready": {
+        "command": ["rabbitmq-diagnostics", "-q", "ping"]
+      }
     },
     "nats": {
       "description": "NATS 2 with JetStream",
       "image": "nats:2",
-      "ports": { "4222": 14222, "8222": 8222 },
-      "volumes": { "": "/data" },
+      "ports": {
+        "4222": 44222,
+        "8222": 38222
+      },
+      "volumes": {
+        "": "/data"
+      },
       "command": ["-js", "-sd", "/data", "-m", "8222"]
     },
     "mongo": {
       "description": "MongoDB 8, a one-node replica set",
       "image": "mongo:8",
-      "ports": { "27017": 27017 },
+      "ports": {
+        "27017": 57017
+      },
       "database": "leyyo_test",
-      "volumes": { "db": "/data/db", "configdb": "/data/configdb" },
+      "volumes": {
+        "db": "/data/db",
+        "configdb": "/data/configdb"
+      },
       "command": ["--replSet", "rs0", "--bind_ip_all"],
-      "ready": { "command": ["mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"] },
+      "ready": {
+        "command": ["mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      },
       "setup": [
         [
           "mongosh",
@@ -195,19 +240,21 @@
       "description": "Couchbase Server 8 (Enterprise, free for development)",
       "image": "couchbase/server:8.0.3",
       "ports": {
-        "8091": 8091,
-        "8092": 8092,
-        "8093": 8093,
-        "8094": 8094,
-        "8095": 8095,
-        "8096": 8096,
-        "8097": 8097,
-        "11210": 11210
+        "8091": 38091,
+        "8092": 38092,
+        "8093": 38093,
+        "8094": 38094,
+        "8095": 38095,
+        "8096": 38096,
+        "8097": 38097,
+        "11210": 41210
       },
-      "user": "yelmer",
-      "password": "Fener77!!",
+      "user": "leyyo",
+      "password": "Foobar123!!",
       "database": "leyyo_test",
-      "volumes": { "": "/opt/couchbase/var" },
+      "volumes": {
+        "": "/opt/couchbase/var"
+      },
       "ready": {
         "command": ["curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:8091/pools"],
         "timeoutSec": 300
@@ -223,7 +270,7 @@
           "--cluster-password",
           "{{password}}",
           "--cluster-name",
-          "my",
+          "ly",
           "--cluster-ramsize",
           "2048",
           "--cluster-index-ramsize",
@@ -235,20 +282,20 @@
         ],
         [
           "couchbase-cli",
-          "bucket-create",
+          "setting-alternate-address",
           "-c",
           "127.0.0.1",
           "-u",
           "{{user}}",
           "-p",
           "{{password}}",
-          "--bucket",
-          "infra",
-          "--bucket-type",
-          "couchbase",
-          "--bucket-ramsize",
-          "1024",
-          "--wait"
+          "--set",
+          "--node",
+          "127.0.0.1",
+          "--hostname",
+          "127.0.0.1",
+          "--ports",
+          "mgmt={{port:8091}},capi={{port:8092}},n1ql={{port:8093}},fts={{port:8094}},kv={{port:11210}}"
         ],
         [
           "couchbase-cli",
@@ -260,11 +307,11 @@
           "-p",
           "{{password}}",
           "--bucket",
-          "infra_test",
+          "leyyo",
           "--bucket-type",
           "couchbase",
           "--bucket-ramsize",
-          "512",
+          "1024",
           "--wait"
         ],
         [
@@ -289,10 +336,15 @@
     "minio": {
       "description": "MinIO, a community fork",
       "image": "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
-      "ports": { "9000": 9000, "9001": 9001 },
-      "user": "yelmer",
-      "password": "Fener77!!",
-      "volumes": { "": "/data" },
+      "ports": {
+        "9000": 39000,
+        "9001": 39001
+      },
+      "user": "leyyo",
+      "password": "Foobar123!!",
+      "volumes": {
+        "": "/data"
+      },
       "containerEnv": {
         "MINIO_ROOT_USER": "{{user}}",
         "MINIO_ROOT_PASSWORD": "{{password}}"
@@ -302,11 +354,17 @@
     "clickhouse": {
       "description": "ClickHouse 25.8",
       "image": "clickhouse/clickhouse-server:25.8",
-      "ports": { "8123": 8123, "9000": 9010 },
-      "user": "yelmer",
-      "password": "Fener77!!",
+      "ports": {
+        "8123": 38123,
+        "9000": 39010
+      },
+      "user": "leyyo",
+      "password": "Foobar123!!",
       "database": "leyyo",
-      "volumes": { "data": "/var/lib/clickhouse", "logs": "/var/log/clickhouse-server" },
+      "volumes": {
+        "data": "/var/lib/clickhouse",
+        "logs": "/var/log/clickhouse-server"
+      },
       "args": ["--ulimit", "nofile=262144:262144"],
       "containerEnv": {
         "CLICKHOUSE_USER": "{{user}}",
@@ -318,8 +376,12 @@
     "elasticsearch": {
       "description": "Elasticsearch 9, single node, security off",
       "image": "elasticsearch:9.1.5",
-      "ports": { "9200": 9201 },
-      "volumes": { "": "/usr/share/elasticsearch/data" },
+      "ports": {
+        "9200": 39201
+      },
+      "volumes": {
+        "": "/usr/share/elasticsearch/data"
+      },
       "containerEnv": {
         "discovery.type": "single-node",
         "xpack.security.enabled": "false",
@@ -333,12 +395,18 @@
     "aspire-dashboard": {
       "description": "Aspire Dashboard: traces, logs and metrics over OTLP, in memory only (local only: no login)",
       "image": "mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5",
-      "ports": { "18888": 18888, "18889": 18889, "18890": 18890 },
+      "ports": {
+        "18888": 48888,
+        "18889": 48889,
+        "18890": 48890
+      },
       "containerEnv": {
         "DASHBOARD__FRONTEND__AUTHMODE": "Unsecured",
         "DASHBOARD__OTLP__AUTHMODE": "Unsecured"
       },
-      "serviceEnv": { "OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:{{port:18890}}" },
+      "serviceEnv": {
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:{{port:18890}}"
+      },
       "ui": "http://localhost:{{port:18888}}"
     }
   },
@@ -405,19 +473,27 @@
     },
     "@leyyo/cache-redis": {
       "server": "redis",
-      "env": { "CACHE_REDIS_URL": "redis://{{user}}:{{passwordUrl}}@{{host}}:{{port:6379}}" }
+      "env": {
+        "CACHE_REDIS_URL": "redis://{{user}}:{{passwordUrl}}@{{host}}:{{port:6379}}"
+      }
     },
     "@leyyo/cache-ioredis": {
       "server": "redis",
-      "env": { "CACHE_IOREDIS_URL": "redis://{{user}}:{{passwordUrl}}@{{host}}:{{port:6379}}" }
+      "env": {
+        "CACHE_IOREDIS_URL": "redis://{{user}}:{{passwordUrl}}@{{host}}:{{port:6379}}"
+      }
     },
     "@leyyo/queue-bullmq": {
       "server": "redis",
-      "env": { "QUEUE_BULLMQ_URL": "redis://{{user}}:{{passwordUrl}}@{{host}}:{{port:6379}}/1" }
+      "env": {
+        "QUEUE_BULLMQ_URL": "redis://{{user}}:{{passwordUrl}}@{{host}}:{{port:6379}}/1"
+      }
     },
     "@leyyo/pubsub-redis": {
       "server": "redis",
-      "env": { "PUBSUB_REDIS_URL": "redis://{{user}}:{{passwordUrl}}@{{host}}:{{port:6379}}" }
+      "env": {
+        "PUBSUB_REDIS_URL": "redis://{{user}}:{{passwordUrl}}@{{host}}:{{port:6379}}"
+      }
     },
     "@leyyo/timeseries-redis": {
       "server": "redis",
@@ -427,11 +503,15 @@
     },
     "@leyyo/cache-memcached": {
       "server": "memcached",
-      "env": { "CACHE_MEMCACHED_SERVER": "{{host}}:{{port:11211}}" }
+      "env": {
+        "CACHE_MEMCACHED_SERVER": "{{host}}:{{port:11211}}"
+      }
     },
     "@leyyo/broker-kafka": {
       "server": "kafka",
-      "env": { "BROKER_KAFKA_BROKERS": "localhost:{{port:9094}}" }
+      "env": {
+        "BROKER_KAFKA_BROKERS": "localhost:{{port:9094}}"
+      }
     },
     "@leyyo/broker-rabbitmq": {
       "server": "rabbitmq",
@@ -441,11 +521,15 @@
     },
     "@leyyo/broker-nats": {
       "server": "nats",
-      "env": { "BROKER_NATS_SERVERS": "{{host}}:{{port:4222}}" }
+      "env": {
+        "BROKER_NATS_SERVERS": "{{host}}:{{port:4222}}"
+      }
     },
     "@leyyo/pubsub-nats": {
       "server": "nats",
-      "env": { "PUBSUB_NATS_SERVERS": "{{host}}:{{port:4222}}" }
+      "env": {
+        "PUBSUB_NATS_SERVERS": "{{host}}:{{port:4222}}"
+      }
     },
     "@leyyo/document-mongodb": {
       "server": "mongo",
@@ -457,7 +541,7 @@
     "@leyyo/document-couchbase": {
       "server": "couchbase",
       "env": {
-        "DOCUMENT_COUCHBASE_URL": "couchbase://{{host}}",
+        "DOCUMENT_COUCHBASE_URL": "couchbase://{{host}}:{{port:11210}}?network=external",
         "DOCUMENT_COUCHBASE_USERNAME": "{{user}}",
         "DOCUMENT_COUCHBASE_PASSWORD": "{{password}}",
         "DOCUMENT_COUCHBASE_BUCKET": "{{database}}"
@@ -474,7 +558,9 @@
     },
     "@leyyo/search-elastic": {
       "server": "elasticsearch",
-      "env": { "SEARCH_ELASTIC_NODES": "http://localhost:{{port:9200}}" }
+      "env": {
+        "SEARCH_ELASTIC_NODES": "http://localhost:{{port:9200}}"
+      }
     },
     "@leyyo/columnar-clickhouse": {
       "server": "clickhouse",
