@@ -114,9 +114,17 @@ package's own scope written by hand.
 `generateTypes` (its `lazy` result; its problems join `problems`): per class its FQN, its area
 (`scheduler` for `@Scheduler`, `listener` for `@Listener` with its `@OnEvent` methods), the literal
 arguments of the decorators and their hash (`lazyRecords.hashOf` of `@leyyo/core`), the import of
-its file with the URL of that file, and `isolated: true` for a class of `@Isolated()`
-(`LazyGenRecord.isolated`). The README of
+its file with the URL of that file, and `isolated: true` for a `@Scheduler` class of `@Isolated()`
+(`LazyGenRecord.isolated`; the only area that runs isolated records). `@Isolated()` on a class of
+another lazy area, or on a scheduled job without `@Lazy()`, is one of its problems. The README of
 `@leyyo/cli-runner` ("Lazy classes") shows the module and its problems.
+
+`generateTypes(dir, deps, options)` writes the records of `types.json` (`leyyo gen`): an explicit
+`@Field(...)` on an `@Infer` field wins over its TypeScript type; a second type under an FQN taken
+already (an interface or alias of the same name in another file, an `@Infer` class on the FQN of a
+shape or of another class) is a problem and is left out; a field of a shape that may hold a
+function, and a platform global that is not imported (`AbortSignal`), are left out with a warning.
+The README of `@leyyo/cli-runner` ("The records of `leyyo gen`") has the examples.
 
 `leyyo-build manifest [dir]` (the bin of `@leyyo/build`) writes `dist/leyyo.manifest.json` at the
 end of every package's `build` (`cli.3.5`), so the manifest ships with the package.

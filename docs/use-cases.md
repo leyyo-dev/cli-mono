@@ -264,16 +264,19 @@ of a compiled file.
 
 **What Leyyo offers.** `leyyo gen` writes, beside `load`, the URL of the same file resolved from
 the generated module (`url: new URL('./jobs/report.scheduler.ts', import.meta.url).href`), and
-`isolated: true` for a class that carries `@Isolated()`. A build reads the `.js` beside the missing
-`.ts`, so the line serves both. Adding or removing `@Isolated()` makes the module stale, and
-`leyyo gen --check` catches it.
+`isolated: true` for a scheduled job that carries `@Isolated()`. A build reads the `.js` beside the
+missing `.ts`, so the line serves both. Adding or removing `@Isolated()` makes the module stale, and
+`leyyo gen --check` catches it. `@Isolated()` where no worker would run the class (a listener, a
+worker, a subscriber or a controller, which run on the main thread, or a job without `@Lazy()`)
+fails `leyyo gen` with what to do instead, before the core would only warn at run time.
 
 **What it brings.**
 
 - An isolated lazy class needs nothing written by hand: no path, no worker script.
 - The mark lives on the class; the record follows it on the next `leyyo gen`.
+- A mark that would not isolate anything is caught at the build, not found in production.
 
-**cli-u528** cli-t524, cli-t525
+**cli-u528** cli-t524, cli-t525, cli-t527
 
 ## `leyyo convert nest` (built 2026-11-20, markers and records 2026-11-21; growing in todo [3])
 
@@ -365,6 +368,94 @@ in the code is the text of the page.
 **cli-u494** cli-t491, cli-t492
 
 **cli-e495** cli-t490, cli-t492
+
+## The dev server never outlives `npm run dev`
+
+**Situation.** A developer or a coding agent stops `npm run dev` and starts it again. The tool that
+stops it may kill npm with `SIGKILL`, or kill its whole process group; a server left behind holds
+the port, and the next start fails with "address in use".
+
+**In NestJS.** `nest start --watch` stops its child on a normal signal; nothing stops the child
+when the watcher itself is killed with `SIGKILL`, and the operating system leaves it running.
+
+**What Leyyo offers.** `leyyo gen --watch --run` runs the command in a process group led by a small
+guard that holds a pipe from the watch: when the watch dies in any way, the pipe closes and the
+guard kills the group. npm killed alone is seen by the watch within a second (its parent changed),
+and a normal stop sends `SIGTERM`, waits 5 s for the server to drain and then kills the group.
+
+**What it brings.**
+
+- Stopping and starting `npm run dev` always works, whatever stopped it.
+- No stray server processes to find and kill by hand.
+
+**cli-u539** cli-t533
+
+## The records of `leyyo gen` say what the application casts
+
+**Situation.** An entity stores a relation as a portion (`@Field('object | undefined') brand?:
+...`), two files of a package each declare an interface `BikeRef`, and an options interface holds
+`pattern?: string | (() => string)` and `signal?: AbortSignal` next to its data fields.
+
+**In NestJS.** Types are erased; nothing records them, so nothing notices a mismatch, a name used
+twice or a field that is no data.
+
+**What Leyyo offers.** `leyyo gen` records an explicit `@Field(...)` as written, as the core casts
+the field at run time, also where the TypeScript type has no type expression. A second type under
+a taken FQN (the same interface or alias name in another file, an `@Infer` class on the FQN of a
+shape or of another class) fails `leyyo gen` with both places named; the first type keeps its
+record. A field that may hold a function and a platform global are left out with a warning.
+
+**What it brings.**
+
+- The record matches what the application validates and casts, not what TypeScript sees.
+- Two types never merge silently into one record that describes neither.
+- Options interfaces can be recorded without being rewritten.
+
+**cli-u540** cli-t530, cli-t531, cli-t532
+
+## A Leyyo application on an edge runtime, with its files in the bundle
+
+**Situation.** A team deploys an API to Cloudflare Workers. The core and its packages read texts,
+settings, `types.json`, migrations and `config/*.json` from shipped files, and the runtime has no
+file system.
+
+**In NestJS.** NestJS is not built for edge runtimes; files are read with `fs`, so an edge deploy
+means removing every file read by hand.
+
+**What Leyyo offers.** `leyyo-build assets src/gen/assets.ts --module` writes every file the
+application and its packages ship as one module, keyed as the core looks them up (`<package>/...`,
+`app/...`, `config/...`, `node_modules/<package>/package.json`), plus the files a package names in
+`leyyo.bundleFiles`. The entry starts with `packageAssets.useSource(new BundledAssetSource(files))`,
+and every read goes to the module. Text stays a string, binary files are base64; the module is the
+same for the same files, and the command prints its size.
+
+**What it brings.**
+
+- One build step and one line in the entry; no code reads a file differently on the edge.
+- The printed size shows early how close the bundle is to the runtime's script limit.
+
+**cli-u541** cli-t534, cli-t535
+
+## Every published package carries its coverage
+
+**Situation.** A user picking a package wants to see how well it is tested, for the version they
+install; the numbers sit in a CI run, if anywhere, and a monorepo measures all its workspaces in
+one run.
+
+**In NestJS.** Coverage stays in CI artifacts or a third-party badge; the package carries nothing.
+
+**What Leyyo offers.** After the build, `leyyo-build coverage` writes `dist/leyyo.coverage.json`
+from Vitest's `json-summary`: the package's version and its lines, statements, functions and
+branches, summed over its own files, so each workspace of a monorepo gets its own numbers. It
+fails without a usable summary instead of writing empty numbers.
+
+**What it brings.**
+
+- The coverage of a version is in the version itself; the site's package status reads it from
+  there.
+- Monorepos need no per-workspace coverage runs.
+
+**cli-u542** cli-t536, cli-t537
 
 ## At parity with NestJS
 

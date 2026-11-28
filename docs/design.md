@@ -265,7 +265,87 @@ common-1463, common-1475):
   is committed and runs on other machines, and in a build the core reads the `.js` beside the
   missing `.ts`. It is written for every record, not only isolated ones, so a class that becomes
   isolated changes one line.
-- **`isolated: true` only when the class carries `@Isolated()`.** A class without it gets no
-  field, so the modules of projects without isolated classes change by the URL line only. The mark
+- **`isolated: true` only when the class carries `@Isolated()` and its area runs isolated
+  records.** Today only the scheduler does; on a listener, worker, subscriber or controller the
+  class loads and runs on the main thread, so `leyyo gen` reports `@Isolated()` there as a problem
+  instead of writing a mark that nothing reads, and does the same for a scheduled job without
+  `@Lazy()` (its worker imports the file by the URL of its lazy record). The check runs at the
+  build, before the core's run-time warning (`leyyo.core.isolated.loaded.in.main`). A class without
+  it gets no field, so the modules of projects without isolated classes change by the URL line only. The mark
   is part of the generated text, so adding or removing `@Isolated()` makes the module stale; it is
   not part of the hash of the declaration, which stays what the area reads at start.
+
+## The dev server ends with npm
+
+`leyyo gen --watch --run` (`npm run dev`) starts the command in a process group of its own and
+stops the group, not one process: a shell that started the server would otherwise leave the server
+running on its port.
+
+- **A guard leads the group.** `SIGKILL` reaches no handler, so a watch killed that way cannot stop
+  anything. The command therefore runs under a small Node.js guard (`node -e`) that leads its group
+  and holds one end of a pipe from the watch (fd 3). The kernel closes the pipe when the watch
+  dies in any way; the guard then kills its group. It ignores `SIGINT`, `SIGTERM` and `SIGHUP`,
+  which reach the whole group on a normal stop, and ends with the command's exit code, so the
+  watch sees the command's code as before.
+- **The parent is polled.** npm killed alone with `SIGKILL` leaves the watch running with a new
+  parent; the watch looks at `process.ppid` once a second and stops as on `SIGTERM` when it
+  changed. The timer is `unref`ed, so it never holds the process.
+- **A stop drains first.** A stop sends `SIGTERM` to the group, waits 5 s (`STOP_WAIT_MS`) for the
+  server to drain, then sends `SIGKILL`, and kills the group once more when the process exits by
+  any other way.
+
+## `leyyo gen`: what a record holds
+
+- **An explicit `@Field(...)` wins over the TypeScript type.** The core reads the decorator at run
+  time, so a record taken from the TypeScript type would describe a field other than the one the
+  application casts. It also gives a field whose TypeScript type has no type expression (a
+  relation's `Portion`, a mapped type) a record instead of a problem.
+- **One FQN per type, the first one kept.** Two interfaces of one name in two files are two types
+  for TypeScript (modules never merge), but one FQN for Leyyo; merging their fields would describe
+  neither. The second declaration is a problem and the first stays, so the record of the first
+  does not change while the developer renames one. Declarations of one interface in one file still
+  merge, as TypeScript merges them. An `@Infer` class on a taken FQN is refused the same way.
+- **Callbacks and platform globals are no data.** A field that may hold a function
+  (`string | (() => string)`) cannot be cast from JSON, and a platform global (`AbortSignal`) is a
+  runtime object; both are left out with a warning rather than failing the build, since an options
+  interface often carries them next to its data fields. The globals are the names in scope of an
+  empty script under `lib.esnext` and `lib.dom`, read once from the TypeScript checker; the same
+  set warns on a format type named like a global (`Url`, `Text`).
+
+## The assets module of an edge bundle
+
+`leyyo-build assets <file> --module` writes the files a bundle needs as one module, the input of
+`BundledAssetSource` of `@leyyo/core`.
+
+- **One module, not a folder.** An edge runtime reads no files; the bundler takes a module in like
+  any other import, so the files need no loader of the runtime.
+- **The keys are the core's own lookups.** `<package>/<path>` for `locate(package)`,
+  `app/<path>` for `appLocation()`, `config/<file>` for the work folder, and
+  `node_modules/<package>/package.json` for `installed(name)` with its version, so the core finds
+  every file at the location it would on the disk.
+- **Text as strings, the rest as base64.** Most shipped files are text (JSON, SQL, HTML), which a
+  string keeps readable and smaller in the bundle; a file that is not valid UTF-8, or holds a NUL,
+  is base64 decoded to a `Uint8Array` with `atob` when the module loads.
+- **Named extras only.** Files of a non-Leyyo package (a viewer's CSS) are added only when a
+  package.json names them in `leyyo.bundleFiles`; copying whole packages would fill the script
+  size limit of the runtime with files nothing reads.
+- **Stable output.** Sorted keys and no date: the same files give the same module, so it can be
+  committed and a diff shows what changed.
+
+## The coverage a package ships
+
+`leyyo-build coverage` writes `dist/leyyo.coverage.json` so the published package carries its own
+coverage and a reader (the package status of the leyyo site) needs no CI artifacts.
+
+- **From Vitest's `json-summary`.** It is the reporter that writes per-file counts in a small JSON
+  file; the step reads it instead of running the tests again.
+- **Summed over the package's own files.** A monorepo runs coverage once at its root; the root's
+  `total` mixes all workspaces, so the step sums the file entries below the package's folder.
+  `pct` follows Istanbul (floored to two decimals, `100` with nothing to cover), so the numbers
+  read as Istanbul's do.
+- **No date, the package's version.** The file names the version it measured and stays the same
+  for the same run.
+- **Fails without a summary.** A missing or foreign summary writes nothing and exits with 1, so a
+  release step never ships stale or empty numbers.
+- **After the last build.** The file lives in `dist`, which `npm run build` empties, so it is
+  written after the build that the publish ships.
