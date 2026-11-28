@@ -305,6 +305,19 @@ export interface Manifest {
   readonly deprecations?: readonly ManifestDeprecation[];
 }
 
+/**
+ * The objects of a package that a deprecation can name (`ManifestDeprecation.fqn`), read with its
+ * manifest (`scanPackage`) and not written into it: `leyyo-build manifest` tells by them whether a
+ * deprecated object was removed or is only no longer deprecated (common-230).
+ */
+export interface PackageObjects {
+  /**
+   * Whether the package still defines `fqn`: a class, a public member, an old key of an
+   * `@Alias`, a value of a literal or an enum (any value of one whose values cannot be read).
+   */
+  has(fqn: string): boolean;
+}
+
 /** A relation between rules: what a rule covers, or two rules that are the same. */
 export type ManifestRuleRelation =
   | {

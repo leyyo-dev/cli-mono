@@ -638,6 +638,38 @@ exits with 1.
 **cli-e568** cli-t557 — A dependency that is neither in the lockfile nor installed: nothing is
 written, exit 1 (`sbom not written: ...`, run `npm install`)
 
+## Every package lists what it deprecated, and the build keeps the two marks in line (2026-11-28)
+
+**Situation.** The orders package deprecates `OrderService.create` in 2.4 and removes it in 3.0,
+along with a value of its `OrderStatus` literal and an old config key. Its users, their coding
+agents and the site need the list before they move to 3.0; and a developer who writes only the
+decorator or only the JSDoc tag leaves the editor or the running code unaware.
+
+**In NestJS.** The JSDoc `@deprecated` tag is the only mark; the list comes from a search of the
+sources or the changelog, and nothing checks it against what the code does.
+
+**What Leyyo offers.** The manifest of every package has a `deprecations` list, read from the
+sources: the classes and public members with `@Deprecated` of `@leyyo/core` or the JSDoc tag, the
+deprecated values of `defineLiteral` / `defineEnum` and the old keys of `@Alias(..., { deprecated
+})`, by FQN, with `since`, `removeIn`, `use`, `deprecatedAt` and `sunset`, and whether each has
+the decorator and the tag. `leyyo-build manifest` warns, without failing, where only one of the
+two is written, with the exact tag text to add; `llms.md` gets a `## Deprecated` section.
+
+**What it brings.**
+
+- One list per version that ships with the package: tools, the site and agents read it without
+  running the code.
+- The editor's strike-through and the run-time warning never drift apart unnoticed.
+- An agent reading `llms.md` does not write new code on what is going away.
+
+**cli-u579** cli-t570, cli-t571, cli-t572
+
+**cli-e580** cli-t570 — A member with only the JSDoc tag is recorded (`isDecorated: false`); a
+private member, or `@Deprecated` of another package (`@leyyo/doc`), is not
+
+**cli-e581** cli-t571 — A deprecation that has both marks is not warned about; the build still
+exits with 0 when some are
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

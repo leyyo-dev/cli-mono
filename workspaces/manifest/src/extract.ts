@@ -32,6 +32,7 @@ import type {
   ManifestRuleRelation,
   ManifestOperation,
   ManifestUsage,
+  PackageObjects,
 } from './manifest.ts';
 
 /** A name a file imports: its name in the module, and the module. */
@@ -168,6 +169,15 @@ interface ClassDeprecation extends Omit<ManifestDeprecation, 'fqn'> {
   readonly key?: string;
 }
 
+/** A class, read before its FQN is known: its public members and the old keys of its `@Alias`. */
+interface ClassObjects {
+  readonly cls: string;
+  readonly file: string;
+  readonly fqnOfClass: string | undefined;
+  /** `<member>`, and `<member>#<KEY>` for an old key. */
+  readonly members: string[];
+}
+
 /** `orderId` → `ORDER_ID`. */
 function upperSnake(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
@@ -191,6 +201,8 @@ class Extractor {
   private readonly _classDeprecations: ClassDeprecation[] = [];
   /** The deprecated values of literals and enums. */
   private readonly _valueDeprecations: ManifestDeprecation[] = [];
+  /** Every class with its public members and the old keys of its `@Alias`, for `objects`. */
+  private readonly _classObjects: ClassObjects[] = [];
   /** The name of the package, read once (`_packageName`). */
   private _name: string | undefined;
 
@@ -289,16 +301,57 @@ class Extractor {
   deprecations(entries: readonly ManifestEntry[]): ManifestDeprecation[] {
     const members = this._classDeprecations.map(
       ({ cls, fqnOfClass, member, key, ...rest }): ManifestDeprecation => {
-        const owner =
-          entries.find((e) => e.name === cls && e.file === rest.file && e.fqn !== undefined)?.fqn ??
-          fqnOfClass ??
-          cls;
+        const owner = this._ownerOf(entries, cls, rest.file, fqnOfClass);
         const fqn = member === undefined ? owner : `${owner}.${member}`;
         return { fqn: key === undefined ? fqn : `${fqn}#${key}`, ...rest };
       },
     );
     return [...members, ...this._valueDeprecations].sort(
       (a, b) => a.fqn.localeCompare(b.fqn, 'en') || a.kind.localeCompare(b.kind, 'en'),
+    );
+  }
+
+  /**
+   * The objects of the package that a deprecation can name, by the FQNs of `deprecations`: every
+   * class, its public members and the old keys of its `@Alias`, and the values of its literals
+   * and enums; a literal or an enum whose values cannot be read has all of them.
+   */
+  objects(entries: readonly ManifestEntry[]): PackageObjects {
+    const names = new Set<string>();
+    for (const { cls, file, fqnOfClass, members } of this._classObjects) {
+      const owner = this._ownerOf(entries, cls, file, fqnOfClass);
+      names.add(owner);
+      for (const member of members) {
+        names.add(`${owner}.${member}`);
+      }
+    }
+    const unread = new Set<string>();
+    for (const e of entries.filter((i) => i.kind === 'literal' || i.kind === 'enum')) {
+      const fqn = e.fqn ?? e.name;
+      names.add(fqn);
+      if (e.values === undefined) {
+        unread.add(fqn);
+      }
+      for (const value of e.values ?? []) {
+        names.add(`${fqn}#${value}`);
+      }
+    }
+    return {
+      has: (fqn) => names.has(fqn) || unread.has(fqn.replace(/#[^#]*$/, '')),
+    };
+  }
+
+  /** The FQN of a class: of its entry, else of its `@Fqn`, else its name. */
+  private _ownerOf(
+    entries: readonly ManifestEntry[],
+    cls: string,
+    file: string,
+    fqnOfClass: string | undefined,
+  ): string {
+    return (
+      entries.find((e) => e.name === cls && e.file === file && e.fqn !== undefined)?.fqn ??
+      fqnOfClass ??
+      cls
     );
   }
 
@@ -339,8 +392,13 @@ class Extractor {
     }
     const relative = path.relative(this._dir, file.getFilePath()).split(path.sep).join('/');
     const fqnOfClass = this._fqn(cls.getDecorator('Fqn')?.getArguments()[0], name);
+    const members: string[] = [];
+    this._classObjects.push({ cls: name, file: relative, fqnOfClass, members });
     const record = (node: Node, kind: string, member: string | undefined): void => {
       const decorators = Node.isDecoratable(node) ? node.getDecorators() : [];
+      if (member !== undefined) {
+        members.push(member);
+      }
       const decorator = decorators.find((d) => this._isCore(file, d.getName(), 'Deprecated'));
       const tagged = isTagged(node);
       if (decorator !== undefined || tagged) {
@@ -359,10 +417,15 @@ class Extractor {
       for (const alias of decorators.filter((d) => this._isCore(file, d.getName(), 'Alias'))) {
         const args = alias.getArguments();
         const deprecated = propOf(args.at(-1), 'deprecated');
-        if (member === undefined || deprecated === undefined) {
+        if (member === undefined) {
           continue;
         }
-        for (const key of args.map((a) => stringOf(a)).filter((k) => k !== undefined)) {
+        const keys = args.map((a) => stringOf(a)).filter((k) => k !== undefined);
+        members.push(...keys.map((k) => `${member}#${k}`));
+        if (deprecated === undefined) {
+          continue;
+        }
+        for (const key of keys) {
           this._classDeprecations.push({
             cls: name,
             fqnOfClass,
@@ -1670,6 +1733,15 @@ class Extractor {
  * context fields, views, groups, provider areas).
  */
 export function readManifest(dir: string): Manifest {
+  return scanPackage(dir).manifest;
+}
+
+/**
+ * The manifest of the package in `dir` (`readManifest`) and the objects it defines
+ * (`PackageObjects`), read once: `leyyo-build manifest` tells a removed deprecation from one that
+ * is no longer deprecated by them (common-230).
+ */
+export function scanPackage(dir: string): { manifest: Manifest; objects: PackageObjects } {
   const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
     name?: string;
     version?: string;
@@ -1680,7 +1752,7 @@ export function readManifest(dir: string): Manifest {
   const project = readProject(dir);
   const entries = extractor.run();
   const deprecations = extractor.deprecations(entries);
-  return {
+  const manifest: Manifest = {
     version: 1,
     package: { name: json.name ?? path.basename(dir), version: json.version },
     ...(project === undefined ? {} : { project }),
@@ -1692,4 +1764,5 @@ export function readManifest(dir: string): Manifest {
     ruleRelations: extractor.ruleRelations(),
     ...(deprecations.length === 0 ? {} : { deprecations }),
   };
+  return { manifest, objects: extractor.objects(entries) };
 }

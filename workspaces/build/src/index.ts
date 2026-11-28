@@ -5,6 +5,16 @@ export { checkNamespace, runBuild, writeManifest } from './write.ts';
 export { llmsDoc, LLMS_FILE, type LlmsDoc } from './llms.ts';
 export { deprecationWarnings, type DeprecationWarnings } from './deprecation-warnings.ts';
 export {
+  removedLedger,
+  REMOVED_DIST_FILE,
+  REMOVED_FILE,
+  type RemovedLedger,
+  type RemovedLedgerDeprecated,
+  type RemovedLedgerFile,
+  type RemovedLedgerRemoved,
+  type RemovedLedgerResult,
+} from './removed-ledger.ts';
+export {
   graphqlSchema,
   SCHEMA_FILE,
   type GraphqlSchema,

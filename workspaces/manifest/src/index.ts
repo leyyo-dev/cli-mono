@@ -4,7 +4,7 @@ import './guard.ts';
 export { manifestProblems, type ManifestProblem } from './checks.ts';
 export { decoratorProblems } from './decorators.ts';
 export { crossProblems, dependencyManifests, installedDir, MANIFEST_FILE } from './deps.ts';
-export { readManifest } from './extract.ts';
+export { readManifest, scanPackage } from './extract.ts';
 export {
   packageReference,
   type CapabilityNote,
@@ -66,4 +66,5 @@ export type {
   ManifestModel,
   ManifestRelation,
   ManifestRoute,
+  PackageObjects,
 } from './manifest.ts';

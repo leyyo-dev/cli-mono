@@ -72,6 +72,64 @@ and answers what it defines:
   function call, a spread of a call, a computed name) is left out of `live`, never guessed
   (`hasUnknownTopics` when only some topics could not be read).
 
+### Deprecations
+
+`deprecations` of the manifest lists the deprecated objects of the package, sorted by FQN, as
+`deprecations.list()` of `@leyyo/core` names them at run time; a manifest of a package without any
+has no such key. Each entry is a `ManifestDeprecation`:
+
+| Kind                                              | What is recorded                                                                     | `fqn`                         |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------- |
+| `class`                                           | a class with `@Deprecated` of `@leyyo/core` or the JSDoc `@deprecated` tag           | its FQN, its name without one |
+| `method`, `getter`, `setter`, `accessor`, `field` | a public member with either (no `private`, `protected` or `#` member)                | `<class FQN>.<member>`        |
+| `literal-value`                                   | a value in `deprecated` of `defineLiteral(values, fqn, options)` or `defineEnum`     | `<literal FQN>#<value>`       |
+| `config-alias`                                    | each key of `@Alias(...keys, { deprecated })` of `@leyyo/core` on a field of a class | `<config FQN>.<field>#<KEY>`  |
+
+- `since`, `removeIn`, `use`, `deprecatedAt` and `sunset` are taken when they are string
+  literals; a part written another way is missing, never guessed.
+- `file` (relative to the package) and `line`: the decorator's line, else the declaration's; a
+  value's own line in `deprecated`.
+- `isDecorated`: marked by `@Deprecated`, the `deprecated` of `defineLiteral` / `defineEnum`, or
+  the `deprecated` of `@Alias`. `isTagged`: the class or member has the JSDoc `@deprecated` tag;
+  missing for a literal value and a config key, which have no JSDoc of their own. A class or a
+  member with only the tag is recorded too (`isDecorated: false`), so `@leyyo/build` warns that
+  the two disagree.
+- Only `@Deprecated` and `@Alias` of `@leyyo/core` count, also renamed (`import { Deprecated as
+CoreDeprecated }`); `@Deprecated` of `@leyyo/doc`, or of any other package, is not read.
+- `scanPackage(dir)` answers the manifest and its `objects` in one read: `objects.has(fqn)` says
+  whether the package still defines an FQN of this form (a class, a public member, an old key of
+  an `@Alias`, a value of a literal or an enum; any value of one whose values cannot be read).
+  They are not written into the manifest; `@leyyo/build` tells by them a removed deprecation from
+  one that is no longer deprecated (`leyyo.removed.json`).
+
+```json
+"deprecations": [
+  {
+    "fqn": "velo.sales.OrderService.create",
+    "kind": "method",
+    "since": "2.4",
+    "removeIn": "3.0",
+    "use": "OrderService.place",
+    "deprecatedAt": "2026-12-01",
+    "sunset": "2027-06-01",
+    "file": "src/order.service.ts",
+    "line": 13,
+    "isDecorated": true,
+    "isTagged": true
+  },
+  {
+    "fqn": "velo.sales.OrderStatus#legacy-hold",
+    "kind": "literal-value",
+    "since": "2.4",
+    "removeIn": "3.0",
+    "use": "draft",
+    "file": "src/literals.ts",
+    "line": 6,
+    "isDecorated": true
+  }
+]
+```
+
 `packageReference` reads what `llms.md` of `@leyyo/build` adds beyond the manifest (common-1367):
 `developerErrors(dir)` (the keys of `new DeveloperError(...)` with their message, `hint` and `fix`
 when they are string literals or simple templates), `capabilities(dir)` (the `true` / `false`

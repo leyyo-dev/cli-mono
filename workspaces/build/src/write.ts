@@ -4,7 +4,7 @@ import { namespaceTool } from '@leyyo/core';
 import {
   MANIFEST_FILE,
   packageNamespace,
-  readManifest,
+  scanPackage,
   unfilledFields,
   type Manifest,
 } from '@leyyo/cli-manifest';
@@ -12,20 +12,28 @@ import { bundleAssets } from './bundle-assets.ts';
 import { deprecationWarnings } from './deprecation-warnings.ts';
 import { llmsDoc } from './llms.ts';
 import { packageCoverage } from './package-coverage.ts';
+import { removedLedger, type RemovedLedgerResult } from './removed-ledger.ts';
 import { packageSbom } from './sbom.ts';
 import { graphqlSchema } from './schema.ts';
 
 /**
- * Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`, and its `llms.md`
- * next to it (`dist/llms.md`, cli-416); answers the manifest file.
+ * Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`, its `llms.md` next
+ * to it (`dist/llms.md`, cli-416), and updates its ledger of removed objects
+ * (`leyyo.removed.json` and its copy in `dist/`, `removedLedger`); answers the manifest file.
  */
 export function writeManifest(dir: string): string {
+  return writeAll(dir).file;
+}
+
+/** `writeManifest`, answering the result of the ledger too. */
+function writeAll(dir: string): { file: string; manifest: Manifest; ledger: RemovedLedgerResult } {
   const file = path.join(dir, MANIFEST_FILE);
-  const manifest = readManifest(dir);
+  const { manifest, objects } = scanPackage(dir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
   llmsDoc.write(dir, manifest);
-  return file;
+  const ledger = removedLedger.update(dir, manifest, objects);
+  return { file, manifest, ledger };
 }
 
 /**
@@ -69,7 +77,8 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * while a `@Field()` of the package is still empty (`leyyo fill`), or while its derived namespace
  * left the lock of its package.json (`checkNamespace`; `--rename-namespace` confirms the new one);
  * it warns, without failing, where `@Deprecated` and the JSDoc `@deprecated` tag disagree
- * (`deprecationWarnings`).
+ * (`deprecationWarnings`), and where a deprecated object is removed before its `removeIn`
+ * (`removedLedger`, which it keeps in `leyyo.removed.json`).
  * `leyyo-build assets <out> [dir]` puts the assets of the application in `dir` and of its packages
  * next to a bundle in `<out>` (`bundleAssets.copy`); with `--module`, `<out>` is the module (`.js`
  * or `.ts`) of `BundledAssetSource` for an edge bundle (`bundleAssets.generate`).
@@ -171,10 +180,15 @@ export function runBuild(
     }
     return 1;
   }
-  const file = writeManifest(root);
+  const { file, manifest, ledger } = writeAll(root);
   out.write(`manifest written: ${path.relative(cwd, file)}\n`);
-  const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as Manifest;
-  for (const line of deprecationWarnings.of(manifest)) {
+  if (ledger.file !== undefined) {
+    const moved = ledger.removed.map((r) => r.fqn);
+    out.write(
+      `removed ledger written: ${path.relative(cwd, ledger.file)}${moved.length === 0 ? '' : ` (removed now: ${moved.join(', ')})`}\n`,
+    );
+  }
+  for (const line of [...deprecationWarnings.of(manifest), ...ledger.warnings]) {
     out.write(`${line}\n`);
   }
   return 0;
