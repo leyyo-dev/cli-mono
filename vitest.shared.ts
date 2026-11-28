@@ -57,6 +57,8 @@ export function defineLeyyoConfig(files: LeyyoTestFiles): ReturnType<typeof defi
         setupFiles: [fileURLToPath(new URL('vitest.setup.ts', import.meta.url))],
         reporters: ['tree'],
         environment: 'node',
+        // Many tests run a real TypeScript program (ts-morph, `leyyo gen`); 5 s timed out under load.
+        testTimeout: 30_000,
         globals: false,
         restoreMocks: true,
         coverage: {
