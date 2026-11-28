@@ -293,6 +293,35 @@ common-1463, common-1475):
   is part of the generated text, so adding or removing `@Isolated()` makes the module stale; it is
   not part of the hash of the declaration, which stays what the area reads at start.
 
+## A stale lazy module is caught before the commit (2026-11-28)
+
+`src/leyyo.lazy.gen.ts` is committed, and the start reads a `@Lazy()` class by its record; a module
+left behind its sources starts the class by its old declaration until the class loads and the core
+warns (leyyo/common-mono common-1475).
+
+- **The application's `npm run check` starts with `leyyo gen --check`.** It is the step a CI runs.
+  `npm test` runs `leyyo gen` and would write a stale module instead of failing on it, so the check
+  comes before it. `npm run fix` starts with `leyyo gen`.
+- **A commit hook in every application.** `leyyo new` writes `.githooks/pre-commit` with
+  `npx --no leyyo gen --check` (`--no`: never a download, the local `@leyyo/cli-runner` only) and a
+  `prepare` script that sets `core.hooksPath`; `git init` of `leyyo new` sets it too. The monorepo
+  template keeps its version guard and has no check of `leyyo gen` yet.
+- **`leyyo doctor` warns, `--fix` writes both files in one run.** A missing or out-of-date module
+  (also one edited by hand) is a warning under `leyyo.cli.gen`, like a stale `types.json`, not an
+  error: `dev`, `build` and `test` write it. One `leyyo gen` writes both files, so the second fix
+  finds them written.
+
+## Lazy hosts read their inherited handlers (2026-11-28)
+
+The record of a `@Lazy()` listener, worker, subscriber or MQTT subscriber holds the methods of the
+class and of the classes of the package it extends, read from the farthest base down to the class,
+as `lazyRecords.hostDataOf` of the core reads the loaded class (common-1475). A method with the
+decorator replaces the base's handler on the same member (`inherit: 'override'`), and an override
+without the decorator keeps it; reading only the class's own methods would drop the inherited
+handlers from the subscriptions and report every such record stale when the class loads. A base
+outside the package is a problem, as for a lazy controller: its decorators cannot be read from the
+source.
+
 ## The dev server ends with npm
 
 `leyyo gen --watch --run` (`npm run dev`) starts the command in a process group of its own and

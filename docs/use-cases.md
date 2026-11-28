@@ -171,6 +171,8 @@ cd my-api && npm install && npm run dev
 **What it brings.**
 
 - The first minute ends with an answer on `GET /hello`, not with a list of setup steps.
+- The first commit already checks the generated files (`leyyo gen --check` in the commit hook and
+  in `npm run check`).
 - A new monorepo passes `leyyo doctor` on the first day.
 - The templates follow the root files of the leyyo monorepos, so a change there is a change of
   the templates, not of forty repositories by hand.
@@ -233,25 +235,55 @@ registers no controllers).
 
 **What Leyyo offers.** `leyyo gen` reads every class marked `@Lazy()` with ts-morph and writes
 `src/leyyo.lazy.gen.ts`: per class its FQN, its area, the literal options of `@Scheduler` or of
-`@Listener` with the arguments of each `@OnEvent` (and the same for workers and subscribers), the
+`@Listener` with the arguments of each `@OnEvent`, its own and those of the classes of the package
+it extends (and the same for workers, subscribers and MQTT subscribers), the
 routes of a `@Controller` with those of the contract it extends (method, path, version, event
 stream, upload storage), a hash of that declaration and a literal `import()` of its file. `main.ts` of `leyyo new` imports the module first, and `vitest.config.ts`
 sets `LEYYO_LAZY=off` so tests load the classes before the start. `dev`, `build` and `test` run
 `leyyo gen`; `leyyo gen --check` fails while the module is out of date. What cannot be read without
 running the class (a constant, an imported policy, a class without an FQN or not exported, a
-listener without an `@OnEvent` method, a controller whose contract is in another package or that
-has no route) is reported with its file and line, never guessed. A route of a lazy controller that
+listener without an `@OnEvent` method, a lazy class whose base class is in another package, a
+controller that has no route) is reported with its file and line, never guessed. A route of a lazy controller that
 another controller of the package serves already is reported too, since the server, which mounts
 the lazy one from its record after the eager ones, would leave it out.
 
 **What it brings.**
 
 - A lazy class needs no hand-written unit and no `lazy(...)` call; its declaration stays on it.
+- A listener that inherits its handlers from a base class of the package is recorded as the core
+  reads the loaded class: an override with the decorator replaces the base's handler, one without
+  it keeps it, so the record is never reported stale for an inherited handler.
 - Editing a method body never makes the module stale; a new option or topic does, and the check
   catches it before the commit.
 - A new application is ready for lazy classes from its first commit.
 
-**cli-u521** cli-t513, cli-t514, cli-t515, cli-t516, cli-t517, cli-t518, cli-t522, cli-t523
+**cli-u521** cli-t513, cli-t514, cli-t515, cli-t516, cli-t517, cli-t518, cli-t522, cli-t523,
+cli-t558
+
+## A stale lazy module never reaches a commit or a deploy (2026-11-28)
+
+**Situation.** A developer changes the pattern of a `@Lazy()` job or the topic of a lazy listener
+and commits without running `leyyo gen`. The committed `src/leyyo.lazy.gen.ts` still holds the old
+declaration, and the start times the job or subscribes the listener by it until the class loads
+and the core warns that the record is stale.
+
+**In NestJS.** There is no generated record of a declaration, so there is nothing to keep in step;
+a team that generates code (a client, a schema) wires its own check into a hook or the CI.
+
+**What Leyyo offers.** An application of `leyyo new` checks the files of `leyyo gen` in three
+places: its commit hook (`.githooks/pre-commit`, `npx --no leyyo gen --check`, set up by `git init`
+and by the `prepare` script on `npm install`), its `npm run check`, which starts with
+`leyyo gen --check` and is the step a CI runs (so a stale module fails there instead of being
+written by `npm test`), and `leyyo doctor`, which reports a missing or out-of-date
+`src/leyyo.lazy.gen.ts` (also one edited by hand) as a warning under `leyyo.cli.gen`. `npm run fix`
+and `leyyo doctor --fix` write the module and `types.json` with one run of `leyyo gen`.
+
+**What it brings.**
+
+- A changed declaration cannot be committed or pass the CI with its old record.
+- One command repairs both generated files.
+
+**cli-u569** cli-t559, cli-t560
 
 ## A lazy class that runs in a worker, recorded from its source
 

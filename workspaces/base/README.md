@@ -79,10 +79,15 @@ registry:
   `npm start`, `npm test` (its `vitest.config.ts` sets
   `LEYYO_LAZY=off`, so the `@Lazy()` classes load before the start in tests),
   `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes that `leyyo gen` writes (empty at
-  first, imported first by `src/main.ts`, left out of Prettier), `AGENTS.md` with
+  first, imported first by `src/main.ts`, left out of Prettier), `npm run check` starting with
+  `leyyo gen --check` (the step a CI runs: a stale `types.json` or lazy module fails it instead of
+  being written by `npm test`), `npm run fix` starting with `leyyo gen`, a commit hook
+  `.githooks/pre-commit` running `npx --no leyyo gen --check` and a `prepare` script that sets
+  `core.hooksPath` to `.githooks` on `npm install` (`git init` sets it too), `AGENTS.md` with
   `CLAUDE.md` and `.cursor/rules` pointing to it, and the namespace derived from the package name
   (`namespaceTool.derive` of `@leyyo/core`) locked in package.json. With `isMono` (`--mono`) it
-  creates the monorepo `<name>-mono` from `src/assets/templates/mono`. Templates are `*.tpl`,
+  creates the monorepo `<name>-mono` from `src/assets/templates/mono`, whose hook guards the
+  versions (it has no check of `leyyo gen` yet). Templates are `*.tpl`,
   `dot-x` for `.x`, with the placeholders `__PACKAGE__`, `__SCOPE__/`, `__NAME__`, `__GITHUB__`,
   `__DESCRIPTION__`, `__AUTHOR__`, `__FQN__`, `__NAMESPACE_ARG__` and the versions `__V_*__`
   (the monorepo's `__CORE__`, `__BUILD__`, `__ESLINT__`); without `--github` the repository
@@ -96,7 +101,10 @@ registry:
   `leyyo update`.
 - `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
   problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
-  it can. The scripts it expects are the ones of the `leyyo new` templates.
+  it can. The scripts it expects are the ones of the `leyyo new` templates. In an application a
+  `src/assets/leyyo/types.json` or a `src/leyyo.lazy.gen.ts` that is missing or out of date (also
+  a module edited by hand) is a warning under `leyyo.cli.gen`; a stale lazy module would start the
+  `@Lazy()` classes by their old declaration. `isFix` writes both with one run of `leyyo gen`.
 - `packageStability` is the stability check of `doctor` (`key.1.7`): a published library of the
   leyyo scope (`@leyyo/*` or `create-leyyo`, not `private`, a component type) carries exactly one
   keyword, `stable` or `experimental`, and one README line under the keyword lines that says the
