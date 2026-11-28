@@ -413,6 +413,31 @@ record. A field that may hold a function and a platform global are left out with
 
 **cli-u540** cli-t530, cli-t531, cli-t532
 
+## Inline object types and tagged unions recorded without extra interfaces (2026-11-28)
+
+**Situation.** A list answer has `pagination: { limit: number; cursor?: { next: string } }`, and
+an event is `{ type: 'started' } | { type: 'in-progress'; percent: number }`. The shapes are
+written in place, as TypeScript code usually writes them; exporting an interface for each only so
+that a tool can name it doubles the code.
+
+**In NestJS.** `@nestjs/swagger` cannot read an inline type: each nested object needs a DTO class
+with `@ApiProperty({ type: ... })`, and a union needs `oneOf` with `getSchemaPath` by hand.
+
+**What Leyyo offers.** `leyyo gen` records an inline object type under the FQN of its path
+(`velo.sales.RunList.pagination`, `...pagination.cursor`) and the object types of a union under
+the value of the literal field that tells them apart (`velo.sales.Notice.started`,
+`velo.sales.Notice.inProgress`). A shape it cannot name the same way on every run (no such field,
+a value that is no FQN segment, a taken FQN, the owner's type parameters) fails `leyyo gen` with
+what to add.
+
+**What it brings.**
+
+- The types stay as they are written; the records, the casts and the clients get them all.
+- The names follow the source, so adding a member never renames another.
+- A shape without a stable name is found at build, with the fix, not a numbered guess.
+
+**cli-u545** cli-t543, cli-t544
+
 ## A Leyyo application on an edge runtime, with its files in the bundle
 
 **Situation.** A team deploys an API to Cloudflare Workers. The core and its packages read texts,

@@ -311,6 +311,17 @@ running on its port.
   interface often carries them next to its data fields. The globals are the names in scope of an
   empty script under `lib.esnext` and `lib.dom`, read once from the TypeScript checker; the same
   set warns on a format type named like a global (`Url`, `Text`).
+- **Inline object types are named by their path** (cli-421). An object type written in place has
+  no name of its own, and exporting an interface only for `leyyo gen` doubles the code. It is
+  recorded under `{owner FQN}.{field}` (deeper ones further), and the object types of a union under
+  `{path}.{value}` of the literal field that tells them apart (`Notice.started`; kebab-case values
+  in camelCase, so the FQN stays one name in a type expression). The name comes from the source and
+  never from a counter (`Notice.1`), as the core names the types it derives (`contractNames`): a
+  counter would rename a member when another is added before it, and every stored record and client
+  would follow. Where the source gives no stable name (no telling field, a value that is no FQN
+  segment, a name taken) it is a problem, not a guess. An inline type that uses the owner's type
+  parameters has no record, since a record of `Page<T>.meta` would have to fix `T`. The signatures
+  of handlers and type arguments record no inline type.
 
 ## The assets module of an edge bundle
 

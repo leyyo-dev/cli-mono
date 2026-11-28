@@ -112,6 +112,43 @@ in src/bike-ref.ts too; rename one of them, or export one from the other file`) 
   first. The declarations of one interface in one file still merge. An `@Infer` class whose FQN a
   shape or another class has taken is refused the same way (`... is the FQN of BikeRef
 (src/ref.ts) too; give one of them another FQN`). Both are problems, so `leyyo gen` fails.
+- **Inline object types get a record named by their path.** A field typed with an object type
+  written in place (`pagination: { limit: number }`) gets a record of its own under the FQN of its
+  owner and the field, and the field names it; a deeper one adds the next field. Arrays,
+  `| null`, `?`, parentheses and `readonly` keep the name, and the one object type of an
+  intersection takes it too:
+
+  ```ts
+  export interface RunList {
+    readonly pagination: { readonly limit: number; readonly cursor?: { readonly next: string } };
+    readonly tags: readonly { readonly name: string }[];
+  }
+  // velo.sales.RunList                   pagination: velo.sales.RunList.pagination
+  //                                      tags: velo.sales.RunList.tags[]
+  // velo.sales.RunList.pagination        limit: number, cursor: velo.sales.RunList.pagination.cursor | undefined
+  // velo.sales.RunList.pagination.cursor next: string
+  // velo.sales.RunList.tags              name: string
+  ```
+
+  The object types of a union (an alias, or a field's union with more than one of them) add the
+  value of the field of literal values that tells them apart: the first field, in the order of
+  the first member, that every member has, not optional, with another string, number or boolean
+  literal in each. Kebab-case values become camelCase:
+
+  ```ts
+  export type Notice =
+    { readonly type: 'started' } | { readonly type: 'in-progress'; readonly percent: number };
+  // velo.sales.Notice              velo.sales.Notice.started | velo.sales.Notice.inProgress
+  ```
+
+  The names come from the source, so they are the same on every run and never numbered. A union
+  whose object types share no such field (`{ a: string } | { b: number }`), a value that is no
+  segment of an FQN (`{ level: 1 }`), a field name that is no identifier, an FQN another type has
+  taken, and an inline type that uses the type parameters of its owner (`meta: { first: T }` in
+  `Page<T>`) are problems, so `leyyo gen` fails: add a field such as `type: 'started'` to each
+  member, or export an interface. Inline object types in the signature of a handler and in type
+  arguments get no record.
+
 - **No data, left out with a warning.** A field of a shape that may hold a function (a function or
   constructor type, also in a union: `pattern?: string | (() => string)`, an option given as a
   value or as a callback) and a global of JavaScript or the DOM that is not imported
