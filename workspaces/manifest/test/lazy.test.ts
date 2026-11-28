@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { testKit } from '@leyyo/test';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { lazyRecords } from '@leyyo/core';
+import { defineEndpoint, defineHost, lazyRecords } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { generateTypes, LAZY_FILE } from '@leyyo/cli-manifest';
 
@@ -823,6 +823,136 @@ export class MailWorker {
         [['BillingListener', undefined]],
       );
       assert.ok(!read(dir).includes('isolated'));
+    },
+  );
+
+  test(
+    '[cli-t558] a lazy listener records the @OnEvent methods of the classes of the package it extends, as the core reads the loaded class; a base outside the package is a problem',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'listeners/audit.base.ts': `import { OnEvent } from '@leyyo/broker';
+
+export abstract class AuditBase {
+  @OnEvent('audit.entry-written')
+  async written(): Promise<void> {}
+
+  @OnEvent('audit.entry-removed')
+  async removed(): Promise<void> {}
+
+  @OnEvent('audit.entry-kept')
+  async kept(): Promise<void> {}
+}
+`,
+        'listeners/audit.listener.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { Listener, OnEvent } from '@leyyo/broker';
+import { FQN } from '../namespace.ts';
+import { AuditBase } from './audit.base.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Listener({ purpose: 'audit' })
+export class AuditListener extends AuditBase {
+  @OnEvent('audit.entry-replaced')
+  override async removed(): Promise<void> {}
+
+  override async kept(): Promise<void> {}
+
+  @OnEvent('audit.entry-read')
+  async read(): Promise<void> {}
+}
+`,
+        'listeners/remote.listener.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { Listener, OnEvent } from '@leyyo/broker';
+import { EventsBase } from '@acme/events';
+import { FQN } from '../namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Listener()
+export class RemoteListener extends EventsBase {
+  @OnEvent('remote.entry-written')
+  async written(): Promise<void> {}
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(
+        result.lazy.problems.map((p) => p.class),
+        ['RemoteListener'],
+      );
+      assert.match(
+        result.lazy.problems[0]?.message ?? '',
+        /extends EventsBase, which is no class of the package/,
+      );
+      const [record] = result.lazy.records;
+      assert.equal(record?.className, 'AuditListener');
+      assert.equal(result.lazy.records.length, 1);
+
+      // The same classes loaded: the registry of the core gives the same data, so the record
+      // is never reported stale (leyyo.core.lazy.stale.record) for an inherited handler.
+      const hostDef = defineHost<{ purpose?: string } | undefined>({
+        fqn: 'unit-test.cli-lazy.Listener',
+        context: 'event',
+      });
+      const onDef = defineEndpoint<readonly string[]>({
+        fqn: 'unit-test.cli-lazy.OnEvent',
+        context: 'event',
+      });
+      const Listener = hostDef.factory((options?: { purpose?: string }) =>
+        hostDef.decorate(options),
+      );
+      const OnEvent = onDef.factory((topic: string, ...more: string[]) =>
+        onDef.decorate([topic, ...more]),
+      );
+      abstract class AuditBase {
+        @OnEvent('audit.entry-written')
+        written(): string {
+          return 'written';
+        }
+        @OnEvent('audit.entry-removed')
+        removed(): string {
+          return 'removed';
+        }
+        @OnEvent('audit.entry-kept')
+        kept(): string {
+          return 'kept';
+        }
+      }
+      @Listener({ purpose: 'audit' })
+      class AuditListener extends AuditBase {
+        @OnEvent('audit.entry-replaced')
+        override removed(): string {
+          return 'replaced';
+        }
+        override kept(): string {
+          return 'kept again';
+        }
+        @OnEvent('audit.entry-read')
+        read(): string {
+          return 'read';
+        }
+      }
+      const loaded = lazyRecords.hostDataOf(AuditListener, { host: Listener, method: OnEvent });
+      testMatch.same(record.data, {
+        options: { purpose: 'audit' },
+        methods: [
+          { member: 'kept', args: ['audit.entry-kept'] },
+          { member: 'read', args: ['audit.entry-read'] },
+          { member: 'removed', args: ['audit.entry-replaced'] },
+          { member: 'written', args: ['audit.entry-written'] },
+        ],
+      });
+      testMatch.same(loaded, record.data);
+      assert.equal(lazyRecords.hashOf('listener', loaded), record.hash);
+
+      // A topic changed on the base class makes the module stale.
+      const base = path.join(dir, 'src/listeners/audit.base.ts');
+      fs.writeFileSync(
+        base,
+        fs.readFileSync(base, 'utf8').replace("'audit.entry-written'", "'audit.entry-saved'"),
+      );
+      assert.equal(generateTypes(dir, []).lazy.isStale, true);
     },
   );
 });

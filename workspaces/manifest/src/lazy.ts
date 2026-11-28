@@ -208,38 +208,47 @@ function jsonOf(node: Node): { readonly isLiteral: boolean; readonly value?: unk
 }
 
 /**
- * The methods of a lazy host class with the area's method decorator, sorted (`LazyGenMethod`);
- * `undefined`, with a problem, when an argument is not literal.
+ * The methods of a lazy host class with the area's method decorator, its own and those of the
+ * classes it extends (`chain`, the class first), sorted (`LazyGenMethod`), as the registry of
+ * `@leyyo/core` reads them from the loaded class (`lazyRecords.hostDataOf`): a method decorator
+ * of a class hides the one of a base class on the same member (`inherit: 'override'`), and a
+ * member the class overrides without the decorator keeps the base's. `undefined`, with a problem,
+ * when an argument is not literal.
  */
 function methodsOf(
-  cls: ClassDeclaration,
-  source: SourceFile,
+  chain: readonly ClassDeclaration[],
   method: string,
   problem: (message: string) => void,
 ): LazyGenMethod[] | undefined {
-  const methods: LazyGenMethod[] = [];
-  for (const member of cls.getMethods()) {
-    if (member.isStatic()) {
-      continue;
-    }
-    for (const decorator of member.getDecorators()) {
-      if (decoratorOf(source, [decorator], method) === undefined) {
+  let methods: LazyGenMethod[] = [];
+  // From the farthest base down to the class, as the registry walks the chain.
+  for (const owner of [...chain].reverse()) {
+    const own: LazyGenMethod[] = [];
+    for (const member of owner.getMethods()) {
+      if (member.isStatic()) {
         continue;
       }
-      const args = decorator.getArguments().map((a) => jsonOf(a));
-      if (!args.every((a) => a.isLiteral)) {
-        problem(
-          `The arguments of @${method} on ${cls.getName() ?? '(anonymous)'}.${member.getName()} are not literal values (a constant or a policy imported from elsewhere); the start reads them from the record, without the class. Write the name ('orders.order-created') or the policy inline`,
-        );
-        return undefined;
+      for (const decorator of member.getDecorators()) {
+        if (decoratorOf(owner.getSourceFile(), [decorator], method) === undefined) {
+          continue;
+        }
+        const args = decorator.getArguments().map((a) => jsonOf(a));
+        if (!args.every((a) => a.isLiteral)) {
+          problem(
+            `The arguments of @${method} on ${owner.getName() ?? '(anonymous)'}.${member.getName()} are not literal values (a constant or a policy imported from elsewhere); the start reads them from the record, without the class. Write the name ('orders.order-created') or the policy inline`,
+          );
+          return undefined;
+        }
+        const values = args.map((a) => a.value);
+        // Left out as the area leaves them out of a loaded class (`lazyRecords.hostDataOf`).
+        while (values.length > 0 && values.at(-1) === undefined) {
+          values.pop();
+        }
+        own.push({ member: member.getName(), args: values });
       }
-      const values = args.map((a) => a.value);
-      // Left out as the area leaves them out of a loaded class (`lazyRecords.hostDataOf`).
-      while (values.length > 0 && values.at(-1) === undefined) {
-        values.pop();
-      }
-      methods.push({ member: member.getName(), args: values });
     }
+    const members = new Set(own.map((m) => m.member));
+    methods = [...methods.filter((m) => !members.has(m.member)), ...own];
   }
   const keyOf = (m: LazyGenMethod): string => `${m.member}\u0000${JSON.stringify(m.args)}`;
   return methods.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
@@ -262,10 +271,12 @@ function routeKeyOf(r: LazyGenRoute): string {
 /**
  * The class and the classes it extends, the class first; `undefined`, with a problem, when one of
  * them is no class of the package (a contract of another package, a mixin call such as
- * `EntityController(...)`): its decorators cannot be read from the source.
+ * `EntityController(...)`): its decorators cannot be read from the source. `why` says what the
+ * start reads from the record (the routes of a controller, the methods of a listener).
  */
 function chainOf(
   cls: ClassDeclaration,
+  why: string,
   problem: (message: string) => void,
 ): ClassDeclaration[] | undefined {
   const chain = [cls];
@@ -279,7 +290,7 @@ function chainOf(
     const file = base?.getSourceFile();
     if (base === undefined || file === undefined || file.isDeclarationFile()) {
       problem(
-        `@Lazy() ${cls.getName() ?? '(anonymous)'} extends ${written.getText()}, which is no class of the package; the start mounts the routes of a lazy controller from its record, which leyyo gen reads from the source of the controller and of the classes it extends. Keep its contract in the package, or leave @Lazy() off`,
+        `@Lazy() ${cls.getName() ?? '(anonymous)'} extends ${written.getText()}, which is no class of the package; ${why}, which leyyo gen reads from the source of the class and of the classes it extends. Keep its base classes in the package, or leave @Lazy() off`,
       );
       return undefined;
     }
@@ -313,7 +324,11 @@ function controllerDataOf(
   declared: Readonly<Record<string, unknown>>,
   problem: (message: string) => void,
 ): LazyGenControllerData | undefined {
-  const chain = chainOf(cls, problem);
+  const chain = chainOf(
+    cls,
+    'the start mounts the routes of a lazy controller from its record',
+    problem,
+  );
   if (chain === undefined) {
     return undefined;
   }
@@ -693,7 +708,12 @@ export function generateLazy(
       const declared = read.value as Record<string, unknown>;
       let data: Record<string, unknown> = declared;
       if (method !== undefined) {
-        const methods = methodsOf(cls, source, method, problem);
+        const chain = chainOf(
+          cls,
+          `the start subscribes a lazy @${name} from the @${method} methods of its record`,
+          problem,
+        );
+        const methods = chain === undefined ? undefined : methodsOf(chain, method, problem);
         if (methods === undefined) {
           continue;
         }

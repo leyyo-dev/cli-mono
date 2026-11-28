@@ -32,8 +32,9 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --check .",
     "format:fix": "prettier --write .",
-    "check": "tsc --noEmit && npm run lint && npm run format && npm test",
-    "fix": "npm run format:fix && npm run lint:fix"
+    "check": "leyyo gen --check && tsc --noEmit && npm run lint && npm run format && npm test",
+    "fix": "leyyo gen && npm run format:fix && npm run lint:fix",
+    "prepare": "git config core.hooksPath .githooks || exit 0"
   },
   "dependencies": {
     "@leyyo/common-http": "__V_COMMON_HTTP__",

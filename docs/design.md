@@ -378,3 +378,75 @@ coverage and a reader (the package status of the leyyo site) needs no CI artifac
   release step never ships stale or empty numbers.
 - **After the last build.** The file lives in `dist`, which `npm run build` empties, so it is
   written after the build that the publish ships.
+
+## The stability of a published package (2026-11-28)
+
+`leyyo doctor` checks that every published library of the leyyo scope says its stability once
+(leyyo rule `key.1.7`): one keyword in package.json, `stable` or `experimental`, and one README
+line under the keyword lines, `Stability: stable — follows semantic versioning from 1.0.` or
+`Stability: experimental — 0.x, no stability promise yet.`
+
+- **Published libraries only.** A package of `@leyyo/*` (or `create-leyyo`) with a component type
+  and no `private`; an application, a monorepo root or a private package carries no keyword, and
+  `--fix` removes one found there.
+- **The role from the sources, not the name.** A driver is a package whose `src` declares the
+  setup class of the data source rule (`{Provider}{Driver}Setup`) or a provider
+  (`class X extends <Area>Provider`, not abstract); names alone do not tell a driver from an
+  extension. A package without a dash in its name (the base of a monorepo) is never a driver.
+- **Drivers start experimental.** A driver is `experimental` unless it is one of the six stable
+  drivers of the 1.0 plan (`server-node`, `server-express`, `server-fastify`, `sql-postgres`,
+  `broker-kafka`, `cache-redis`). A base, a `-types` package and a single package are `stable`.
+  Anything else (an extension of an area, a helper) is not guessed: `doctor` reports it as one
+  to set by hand.
+- **Never overriding.** `--fix` writes a keyword only when none is there (or both are, by
+  mistake); a keyword the developer set stays, and the README line is written from it. So a
+  driver marked `stable` by hand is not turned back.
+- **Stable by the user's word.** The list of stable drivers lives in `src/local/stability.ts` of
+  `@leyyo/cli`; a driver moves to it only when the user says so, and the next `doctor --fix` in
+  its repository then writes nothing new: the keyword is changed by hand or by removing it first.
+- **New monorepos start right.** `leyyo new --mono` marks the base workspace `stable`.
+
+## The changelog `leyyo commit` writes (2026-11-28)
+
+`leyyo commit` adds a section to `CHANGELOG.md` of every published package whose version it
+raises, from the commit message.
+
+- **Where the version is raised.** The section is written when the version in the package.json
+  differs from HEAD, whoever raised it: the build number of `commit`, `leyyo bump`, a version
+  edited by hand. A private package (an application) gets none; `leyyo reset` writes none.
+- **One section on top, the rest untouched.** `## <version> (YYYY-MM-DD)` (the local day), then the
+  message without trailing spaces. A new file starts with `# Changelog`; the text above the first
+  section stays above it, and the older sections are never rewritten, so a person may edit them.
+  A version that has its section already gets none, so a second run adds nothing.
+- **It ships.** `CHANGELOG.md` is added to `files` when the package lists them; npm packs it on its
+  own without a list.
+- **No surprise overwrites.** A changelog or package.json the commit would write that has an
+  unstaged change stops it (`leyyo.cli.commit.unstaged`) before anything is written.
+- **One step.** The changelogs are written inside the step of the version files: a failed commit
+  writes them back and removes a changelog it created, from the index too.
+- **From the next commit on.** Repositories get their changelogs with their next `leyyo commit`
+  on this CLI; earlier versions are not written back.
+
+## The SBOM a package ships
+
+`leyyo-build sbom` writes `dist/leyyo.sbom.json`, the production dependencies of a package as
+CycloneDX 1.6 JSON.
+
+- **CycloneDX, as JSON.** One of the two formats `npm sbom` writes, and one that scanners read;
+  the file follows spec version 1.6.
+- **What the application gets from this package.** The package's `dependencies` and
+  `optionalDependencies`, and their trees (a dependency's own dependencies, optional ones and
+  peers); never its `peerDependencies` or `devDependencies`, which the application installs or
+  never sees.
+- **From the lockfile.** The nearest `package-lock.json` that knows the package (a monorepo's at
+  its root, workspaces followed through their links) gives the versions, `integrity` and the
+  tarball URL; without one, the installed tree (`node_modules`) as Node.js resolves it.
+- **Each component.** A package URL (`pkg:npm/%40scope/name@version`, also its `bom-ref`), its
+  license as an SPDX id, expression or name, the hashes of its tarball from `integrity` (hex) and
+  the tarball URL; `dependencies` is the graph.
+- **Deterministic.** No timestamp and no serial number, sorted components and edges: the same
+  lockfile writes the same file, so it can be compared between versions.
+- **Fails instead of guessing.** No name or version, or a dependency that is not optional and not
+  found, writes nothing and exits with 1.
+- **After the last build.** Like the coverage, the file lives in `dist`; no publish tool runs it
+  yet.

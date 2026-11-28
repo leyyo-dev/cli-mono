@@ -225,7 +225,7 @@ describe('new', () => {
       ]),
     );
     // Leyyo's own repository tooling stays out of an application.
-    for (const file of ['src/guard.ts', 'knip.json', '.githooks/pre-commit', 'docs/todo.md']) {
+    for (const file of ['src/guard.ts', 'knip.json', 'docs/todo.md']) {
       assert.ok(!result.files.includes(file), file);
     }
     for (const file of result.files) {
@@ -253,7 +253,7 @@ describe('new', () => {
     assert.ok(read('CLAUDE.md').includes('@AGENTS.md'));
     assert.ok(read('.cursor/rules/leyyo.mdc').includes('AGENTS.md'));
     assert.ok(read('AGENTS.md').includes('dist/llms.md'));
-    testMatch.same(shell.runs, ['git init -b main']);
+    testMatch.same(shell.runs, ['git init -b main', 'git config core.hooksPath .githooks']);
     testMatch.same(result.next, [
       'cd my-api',
       'npm install',
@@ -262,6 +262,28 @@ describe('new', () => {
     ]);
     await cli.one(['new', 'other-api', '--no-git'], parent, new RecordingShell());
     assert.equal(fs.existsSync(path.join(parent, 'other-api', 'src', 'main.ts')), true);
+  });
+
+  test('[cli-t560] an application checks the files of leyyo gen in its commit hook and in npm run check; npm run fix writes them', () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'my-api', { shell: new RecordingShell(), isGitInit: false });
+    const hook = path.join(result.dir, '.githooks/pre-commit');
+    assert.ok(result.files.includes('.githooks/pre-commit'));
+    assert.notEqual(fs.statSync(hook).mode & 0o111, 0);
+    const text = fs.readFileSync(hook, 'utf8');
+    assert.ok(text.startsWith('#!/bin/sh\n'));
+    assert.ok(text.includes('exec npx --no leyyo gen --check\n'));
+    // Not the version guard of leyyo's own repositories.
+    assert.doesNotMatch(text, /guard/);
+    const scripts = (
+      JSON.parse(fs.readFileSync(path.join(result.dir, 'package.json'), 'utf8')) as {
+        scripts: Record<string, string>;
+      }
+    ).scripts;
+    // The CI runs npm run check: a stale lazy module fails it instead of being written by npm test.
+    assert.ok(scripts['check']?.startsWith('leyyo gen --check && '));
+    assert.ok(scripts['fix']?.startsWith('leyyo gen && '));
+    assert.equal(scripts['prepare'], 'git config core.hooksPath .githooks || exit 0');
   });
 
   test('[cli-t505] an application is typed by its keywords, so leyyo start and leyyo run take it', () => {

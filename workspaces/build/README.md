@@ -254,4 +254,13 @@ default): its production dependencies, deep, as CycloneDX 1.6 JSON.
 - `packageSbom.write(dir)` does the same from code; `SBOM_FILE` is the path.
 
 It goes where `leyyo-build coverage` goes: after the last build, before a publish that does not
-build again, in each package that is published.
+build again, in each package that is published:
+
+```bash
+npm run build             # rimraf dist, tsc, leyyo-build manifest, ...
+npx leyyo-build sbom      # in each package (or workspace) that is published
+npm publish               # a publish that does not build again
+```
+
+No publish tool runs it yet: `x:prepublish`, `commands/mono-publish.cjs` and `leyyo publish` build
+again and empty `dist`, so the file reaches only a package published as above.

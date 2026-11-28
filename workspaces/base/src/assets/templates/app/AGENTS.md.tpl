@@ -10,7 +10,9 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
   to date (`leyyo gen`).
 - `npm test`: the tests in `test/`, on the test kit of `@leyyo/test`, without a server.
 - `npm run build`, then `npm start`: the built application from `dist/`.
-- `npm run check`: types, lint, format and tests; it must pass before work is done.
+- `npm run check`: the generated files up to date (`leyyo gen --check`), types, lint, format and
+  tests; it must pass before work is done. `npm run fix` writes the generated files, formats and
+  fixes the lint. The commit hook (`.githooks/pre-commit`) runs `leyyo gen --check` too.
 
 ## Not NestJS
 

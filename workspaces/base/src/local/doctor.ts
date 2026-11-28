@@ -7,6 +7,7 @@ import {
   dependencyManifests,
   fillTypes,
   generateTypes,
+  LAZY_FILE,
   type Manifest,
   manifestProblems,
   readManifest,
@@ -657,7 +658,7 @@ function isApplication(json: Json | undefined, isMonorepo: boolean): boolean {
 /**
  * The checks of a user's application: `.gitignore` (dependencies, the build and `.env` stay out,
  * the lock is committed), `.nvmrc`, its sources as any package's (the manifest, the decorators,
- * `leyyo fill`, `src/assets`) and its `types.json` (`leyyo gen`).
+ * `leyyo fill`, `src/assets`), its `types.json` and its `src/leyyo.lazy.gen.ts` (`leyyo gen`).
  */
 function checkApplication(root: string, json: Json): Finding[] {
   const found: Finding[] = [];
@@ -687,31 +688,47 @@ function checkApplication(root: string, json: Json): Finding[] {
 }
 
 /**
- * What `leyyo gen` says of an application: a `types.json` that is missing or out of date is a
- * warning (`npm run dev`, `build` and `test` write it; `--fix` writes it now), a type it cannot
- * record a problem (the core refuses such a handler at the start), a type of another package it
- * waits for a warning.
+ * What `leyyo gen` says of an application: a `types.json` or a `src/leyyo.lazy.gen.ts` that is
+ * missing or out of date is a warning (`npm run dev`, `build` and `test` write them; `--fix`
+ * writes both now, with one run of `leyyo gen`), a type it cannot record a problem (the core
+ * refuses such a handler at the start), a type of another package it waits for a warning.
  */
 function typesFindings(dir: string): Finding[] {
   const deps = dependencyManifests(dir);
   const result = generateTypes(dir, deps);
   const where = (p: { readonly class: string; readonly member: string | undefined }): string =>
     p.member === undefined ? p.class : `${p.class}.${p.member}`;
-  return [
+  // One run writes both files: the second fix finds them written.
+  const state = { isWritten: false };
+  const fix = (): void => {
+    if (!state.isWritten) {
+      generateTypes(dir, deps, { isWrite: true });
+      state.isWritten = true;
+    }
+  };
+  const stale = [
     ...(result.isStale
+      ? [{ file: TYPES_FILE, message: 'types.json is missing or out of date; leyyo gen writes it' }]
+      : []),
+    ...(result.lazy.isStale
       ? [
           {
-            rule: 'leyyo.cli.gen',
-            file: TYPES_FILE,
-            message: 'types.json is missing or out of date; leyyo gen writes it',
-            isFixable: true,
-            isWarning: true as const,
-            fix: () => {
-              generateTypes(dir, deps, { isWrite: true });
-            },
+            file: LAZY_FILE,
+            message:
+              'leyyo.lazy.gen.ts is missing or out of date: the start would run the @Lazy() classes by their old declaration; leyyo gen writes it',
           },
         ]
       : []),
+  ];
+  return [
+    ...stale.map((s) => ({
+      rule: 'leyyo.cli.gen',
+      file: s.file,
+      message: s.message,
+      isFixable: true,
+      isWarning: true as const,
+      fix,
+    })),
     ...result.problems.map((p) => ({
       rule: 'leyyo.cli.gen',
       file: `${p.file}:${String(p.line)}`,

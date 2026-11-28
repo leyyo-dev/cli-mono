@@ -519,6 +519,92 @@ the container only after the container is removed, since `--no-recreate` never m
 **cli-e553** cli-t132 — A server with a `healthcheck` (`ly-mongo`, `ly-mssql`): waited for until
 healthy, since it sets itself up there
 
+## Every published package says how stable it is (2026-11-28)
+
+**Situation.** A user picks between a Postgres driver and a Couchbase driver of the same area.
+Both are on version 2.x; nothing tells them which one keeps its API and which may still change.
+
+**In NestJS.** The `@nestjs/*` packages share one major and promise semver as a whole; community
+packages say nothing, or a line in their README that nobody checks.
+
+**What Leyyo offers.** Every published leyyo library carries one keyword, `stable` or
+`experimental`, and the README line that says the same. `leyyo doctor` checks both; `--fix` sets
+a missing keyword from the package's role in its sources: `experimental` for a driver (a
+`{Provider}{Driver}Setup` class or a `class X extends <Area>Provider`), unless it is one of the six
+stable drivers, `stable` for a base, a `-types` package or a single package. What it cannot tell
+it leaves to the developer, and a keyword already set is never overridden. A driver becomes stable
+only by the user's word and a change to the list in the CLI.
+
+**What it brings.**
+
+- The npm page and the README say the promise of each package, in the same words everywhere.
+- No package is published without it; `doctor` fails until it is set.
+- A new driver starts experimental without anyone remembering to mark it.
+
+**cli-u561** cli-t554
+
+**cli-e562** cli-t554 — A package whose role the sources do not show (an extension, a helper):
+reported as "set it by hand", never guessed
+
+**cli-e563** cli-t554 — An application or a private package with a stability keyword: `--fix`
+removes it
+
+## Every release writes its changelog (2026-11-28)
+
+**Situation.** A user upgrades a package from 1.2.3 to 1.3.0 and wants to know what changed. The
+commit messages are in git; the package carries nothing.
+
+**In NestJS.** Nest keeps a changelog through its release tooling (GitHub releases); an
+application's own libraries need a tool of their own (`changesets`, `standard-version`) and its
+setup.
+
+**What Leyyo offers.** `leyyo commit` adds `## <version> (YYYY-MM-DD)` with the commit message on
+top of `CHANGELOG.md` of every published package whose version it raises, by the build number,
+by `bump` or by hand, and lists the file in `files` when the package has them. A new file starts
+with `# Changelog`; the older sections and the text above them are never touched, and a version
+already present is skipped. An unstaged edit in a file it would write stops the commit
+(`leyyo.cli.commit.unstaged`); a failed commit removes a changelog it created.
+
+**What it brings.**
+
+- The changelog is in the package, next to its README, without a second tool.
+- Edits by hand stay; the tool only adds on top.
+- A commit never overwrites work the developer has not staged.
+
+**cli-u564** cli-t555, cli-t556
+
+**cli-e565** cli-t556 — A private package (an application): no changelog; `leyyo reset` writes
+none either
+
+**cli-e566** cli-t556 — The commit fails (the hook refuses it): the changelog it created is
+removed, from the index too
+
+## Every published package can carry its SBOM (2026-11-28)
+
+**Situation.** A company's security team asks for the software bill of materials of every
+package it installs, to match its dependencies against vulnerability feeds and license rules.
+
+**In NestJS.** Nest ships no SBOM; the application runs `npm sbom` or a scanner over its own
+tree.
+
+**What Leyyo offers.** `leyyo-build sbom` writes `dist/leyyo.sbom.json` in CycloneDX 1.6: the
+package's `dependencies` and `optionalDependencies` and their trees, never its peers or dev
+dependencies, with a package URL, license, tarball hashes and URL for each component and the
+dependency graph. The versions come from the nearest `package-lock.json` (a monorepo's root lock,
+workspaces followed through links) or from `node_modules`. There is no timestamp or serial, so
+the same lockfile writes the same file; a missing name, version or dependency writes nothing and
+exits with 1.
+
+**What it brings.**
+
+- The SBOM of a version can travel inside the version, read by any CycloneDX tool.
+- Two versions' files compare line by line; a diff shows only real dependency changes.
+
+**cli-u567** cli-t557
+
+**cli-e568** cli-t557 — A dependency that is neither in the lockfile nor installed: nothing is
+written, exit 1 (`sbom not written: ...`, run `npm install`)
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

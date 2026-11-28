@@ -500,6 +500,47 @@ describe('doctor', { timeout: 30_000 }, () => {
     },
   );
 
+  test(
+    '[cli-t559] an application whose src/leyyo.lazy.gen.ts is out of date gets a warning; --fix writes it with types.json',
+    { timeout: 30_000 },
+    () => {
+      const root = app();
+      doctor(root, { isFix: true });
+      const job = (pattern: string): string => `import { Fqn, Lazy } from '@leyyo/core';
+import { Scheduler } from '@leyyo/scheduler';
+import { FQN } from '../namespace.ts';
+
+@Fqn(FQN.of('ReportScheduler'))
+@Lazy()
+@Scheduler({ pattern: '${pattern}' })
+export class ReportScheduler {}
+`;
+      const lazyFile = path.join(root, 'src/leyyo.lazy.gen.ts');
+      fs.mkdirSync(path.join(root, 'src/jobs'));
+      fs.writeFileSync(path.join(root, 'src/jobs/report.scheduler.ts'), job('0 3 * * *'));
+      const stale = (): string[] =>
+        doctor(root)
+          .problems.filter((p) => p.file === 'src/leyyo.lazy.gen.ts')
+          .map((p) => `${p.rule} ${String(p.isWarning)} ${String(p.isFixable)}`);
+      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+      const fixed = doctor(root, { isFix: true }).fixed.filter(
+        (p) => p.file === 'src/leyyo.lazy.gen.ts',
+      );
+      assert.equal(fixed.length, 1);
+      assert.match(fixed[0]?.message ?? '', /@Lazy\(\) classes by their old declaration/);
+      assert.ok(fs.readFileSync(lazyFile, 'utf8').includes('reportSchedulerEntry'));
+      testMatch.same(doctor(root), { problems: [], fixed: [] });
+
+      // The declaration changes: the record would time the job by the old pattern.
+      fs.writeFileSync(path.join(root, 'src/jobs/report.scheduler.ts'), job('0 4 * * *'));
+      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+      // A module edited by hand is stale as well.
+      doctor(root, { isFix: true });
+      fs.appendFileSync(lazyFile, '// edited\n');
+      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+    },
+  );
+
   test('[cli-t456] an application with a broken .gitignore, an ignored lock and a type gen cannot write', () => {
     const root = app();
     fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\npackage-lock.json\n');

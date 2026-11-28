@@ -29,7 +29,7 @@ export interface NewProjectOptions {
   readonly author?: string;
   /** The range of `@leyyo/core`; the registry's latest version by default. */
   readonly core?: string;
-  /** Runs `git init` (and sets the hooks folder of a monorepo); `true` by default. */
+  /** Runs `git init` and sets the hooks folder (`.githooks`); `true` by default. */
   readonly isGitInit?: boolean;
   /** Writes the README banners of a monorepo; `true` by default. */
   readonly isBanner?: boolean;
@@ -292,14 +292,11 @@ export function newProject(
     // package fails the build instead of changing every FQN silently.
     packageNamespace.writeLock(dir, { prefix: fqn, derivedFrom: packageName });
   }
-  if (isMono) {
-    fs.chmodSync(path.join(dir, '.githooks', 'pre-commit'), 0o755);
-  }
+  // A monorepo's hook guards the versions; an application's checks the files of `leyyo gen`.
+  fs.chmodSync(path.join(dir, '.githooks', 'pre-commit'), 0o755);
   if (options.isGitInit !== false) {
     shell.run('git', ['init', '-b', 'main'], dir);
-    if (isMono) {
-      shell.run('git', ['config', 'core.hooksPath', '.githooks'], dir);
-    }
+    shell.run('git', ['config', 'core.hooksPath', '.githooks'], dir);
   }
   if (isMono && options.isBanner !== false) {
     writeBanners(dir);

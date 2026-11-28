@@ -42,7 +42,11 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   decorator to `LAZY_KINDS` there and reads `lazyRecords.of(kind)` at its start. A host area
   (`Listener`/`OnEvent`, later `@Worker`/`@OnJob`, ...) names its method decorator too; its record's
   `data` is `{ options, methods: [{ member, args }] }`, sorted by member and then by the arguments,
-  and the area builds the same from a loaded class for `lazyRecords.verify`.
+  and the area builds the same from a loaded class for `lazyRecords.verify`. The methods are read
+  from the class and from the classes of the package it extends, as the registry of the core reads
+  the loaded class (`lazyRecords.hostDataOf`): a decorated method hides the base's decorator on the
+  same member (`inherit: 'override'`), an override without the decorator keeps it; a base outside
+  the package is a problem (its decorators cannot be read from the source).
   `Controller` (`hasRoutes`) records `options` and `routes`, each route with `member`, `method`,
   `path`, `version` and, when set, `isEventStream` and `uploadStorage`, read from the controller
   and the classes of the package it extends (its contract), sorted by member, method, path and

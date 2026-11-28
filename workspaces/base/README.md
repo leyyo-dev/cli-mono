@@ -97,6 +97,32 @@ registry:
 - `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
   problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
   it can. The scripts it expects are the ones of the `leyyo new` templates.
+- `packageStability` is the stability check of `doctor` (`key.1.7`): a published library of the
+  leyyo scope (`@leyyo/*` or `create-leyyo`, not `private`, a component type) carries exactly one
+  keyword, `stable` or `experimental`, and one README line under the keyword lines that says the
+  same, `Stability: stable — follows semantic versioning from 1.0.` or
+  `Stability: experimental — 0.x, no stability promise yet.`; a private package or an application
+  carries none, and `--fix` removes it there. `expectedOf(dir, folder, json)` tells the keyword
+  from the package's role: `stable` for the six stable drivers (`@leyyo/broker-kafka`,
+  `@leyyo/cache-redis`, `@leyyo/sql-postgres`, `@leyyo/server-node`, `@leyyo/server-express`,
+  `@leyyo/server-fastify`), `experimental` for any other driver (its `src` declares a
+  `{Provider}{Driver}Setup` class of the data source rule or a `class X extends <Area>Provider`),
+  `stable` for a base, a `-types` package and a single package, and `undefined` for the rest,
+  which `doctor` reports as "set it by hand". `--fix` writes only a missing keyword (or replaces
+  both); a single keyword already there is never changed, and the README line is written from
+  it, with a `🟩 <keyword>` line when the README has green keyword lines. A driver becomes stable
+  only by the user's word, then by adding it to the list in `src/local/stability.ts`.
+  `newProject` with `isMono` marks the base workspace `stable`.
+- `changelog.add(dir, version, message, now)` adds `## <version> (YYYY-MM-DD)` (the local day) with
+  the message on top of the sections of `CHANGELOG.md` in `dir`; a new file starts with
+  `# Changelog`, the text above the first section stays above it, the older sections are never
+  rewritten, and a version that has its section already adds nothing. `changelog.addToFiles(dir)`
+  adds `CHANGELOG.md` to the package's `files` when it lists them (npm packs the file on its own
+  without a list). `leyyo commit` calls both for every published package whose version it raises
+  (by the build number, by `bump` or by hand) and stages the files; an unstaged change in one of
+  them stops it with `leyyo.cli.commit.unstaged`, and a failed commit puts them back (a changelog
+  it created is removed, from the index too). A private package gets no changelog, and
+  `leyyo reset` writes none.
 - `doctorLint.find(root, { isFix })` runs the `leyyo/*` rules of `@leyyo/cli-eslint` (the size of
   classes and the naming rules of single files) with the project's own ESLint and config and
   answers `{ problems, fixed }`: a finding at `error` fails `leyyo doctor`, one at `warn` is a
