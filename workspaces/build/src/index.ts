@@ -9,4 +9,17 @@ export {
   type GraphqlSchema,
   type GraphqlSchemaResult,
 } from './schema.ts';
-export { bundleAssets, type BundleAssets, type BundleAssetsResult } from './bundle-assets.ts';
+export {
+  bundleAssets,
+  type BundleAssets,
+  type BundleAssetsResult,
+  type BundleModuleResult,
+} from './bundle-assets.ts';
+export {
+  COVERAGE_FILE,
+  packageCoverage,
+  type CoverageCount,
+  type PackageCoverage,
+  type PackageCoverageFile,
+  type PackageCoverageResult,
+} from './package-coverage.ts';

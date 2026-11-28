@@ -4,6 +4,7 @@ import { namespaceTool } from '@leyyo/core';
 import { MANIFEST_FILE, packageNamespace, readManifest, unfilledFields } from '@leyyo/cli-manifest';
 import { bundleAssets } from './bundle-assets.ts';
 import { llmsDoc } from './llms.ts';
+import { packageCoverage } from './package-coverage.ts';
 import { graphqlSchema } from './schema.ts';
 
 /**
@@ -47,14 +48,25 @@ export function checkNamespace(dir: string, isRename: boolean): readonly string[
   return [];
 }
 
+/** The flags `runBuild` knows, with whether each takes a value. */
+const FLAGS: Readonly<Record<string, boolean>> = {
+  '--rename-namespace': false,
+  '--module': false,
+  '--summary': true,
+};
+
 /**
  * The command line of `leyyo-build`: `leyyo-build manifest [dir] [--rename-namespace]` writes the
  * manifest of the package in `dir` (the current folder by default); it fails, writing nothing,
  * while a `@Field()` of the package is still empty (`leyyo fill`), or while its derived namespace
- * left the lock of its package.json (`checkNamespace`; `--rename-namespace` confirms the new one). `leyyo-build assets <out> [dir]` puts the assets of
- * the application in `dir` and of its packages next to a bundle in `<out>` (`bundleAssets`).
+ * left the lock of its package.json (`checkNamespace`; `--rename-namespace` confirms the new one).
+ * `leyyo-build assets <out> [dir]` puts the assets of the application in `dir` and of its packages
+ * next to a bundle in `<out>` (`bundleAssets.copy`); with `--module`, `<out>` is the module (`.js`
+ * or `.ts`) of `BundledAssetSource` for an edge bundle (`bundleAssets.generate`).
  * `leyyo-build schema [dir]` writes the GraphQL SDL of the package in `dir` to
  * `dist/schema.graphql` from its built entry (`graphqlSchema`); it fails when it cannot.
+ * `leyyo-build coverage [dir] [--summary <file>]` writes `dist/leyyo.coverage.json` of the package
+ * in `dir` from Vitest's `coverage-summary.json` (`packageCoverage`); it fails when it cannot.
  * Answers the exit code.
  */
 export function runBuild(
@@ -62,8 +74,26 @@ export function runBuild(
   cwd: string,
   out: NodeJS.WritableStream = process.stdout,
 ): number {
-  const isRename = args.includes('--rename-namespace');
-  const [command, first, second] = args.filter((a) => a !== '--rename-namespace');
+  const flags = new Map<string, string | undefined>();
+  const positional: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index] ?? '';
+    if (arg in FLAGS) {
+      flags.set(arg, FLAGS[arg] === true ? args[++index] : undefined);
+    } else {
+      positional.push(arg);
+    }
+  }
+  const isRename = flags.has('--rename-namespace');
+  const [command, first, second] = positional;
+  if (command === 'assets' && first !== undefined && flags.has('--module')) {
+    const file = path.resolve(cwd, first);
+    const result = bundleAssets.generate(path.resolve(cwd, second ?? '.'), file);
+    out.write(
+      `assets module written: ${path.relative(cwd, file)} (${String(result.files)} files, ${String(result.sizeBytes)} bytes; ${[...result.packages, ...(result.isAppIncluded ? ['(application)'] : [])].join(', ') || 'no assets'})\n`,
+    );
+    return 0;
+  }
   if (command === 'assets' && first !== undefined) {
     const result = bundleAssets.copy(path.resolve(cwd, second ?? '.'), path.resolve(cwd, first));
     out.write(
@@ -80,9 +110,24 @@ export function runBuild(
     out.write(`schema written: ${path.relative(cwd, result.file)}\n`);
     return 0;
   }
+  if (command === 'coverage') {
+    const summary = flags.get('--summary');
+    const result = packageCoverage.write(
+      path.resolve(cwd, first ?? '.'),
+      summary === undefined ? undefined : path.resolve(cwd, summary),
+    );
+    if (!result.isWritten) {
+      out.write(`coverage not written: ${result.reason}\n`);
+      return 1;
+    }
+    out.write(
+      `coverage written: ${path.relative(cwd, result.file)} (from ${path.relative(cwd, result.summary)})\n`,
+    );
+    return 0;
+  }
   if (command !== 'manifest') {
     out.write(
-      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] | leyyo-build schema [dir]\n',
+      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] [--module] | leyyo-build schema [dir] | leyyo-build coverage [dir] [--summary <file>]\n',
     );
     return command === undefined || command === 'help' ? 0 : 1;
   }

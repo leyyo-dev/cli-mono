@@ -10,6 +10,18 @@ export interface BundleAssetsResult {
   readonly isAppCopied: boolean;
 }
 
+/** What `bundleAssets.generate` wrote. */
+export interface BundleModuleResult {
+  /** The packages whose `dist/assets` went into the module, by name. */
+  readonly packages: readonly string[];
+  /** Whether the application's own `dist/assets` went into the module. */
+  readonly isAppIncluded: boolean;
+  /** The number of files in the module. */
+  readonly files: number;
+  /** The size of the files in the module, before encoding. */
+  readonly sizeBytes: number;
+}
+
 /**
  * Puts the assets of an application and of every package it runs on next to a bundle (esbuild,
  * serverless), where `import.meta.url` of every package is the bundle: each package's
@@ -23,12 +35,107 @@ export interface BundleAssets {
    * Node.js finds them) into `<outDir>/assets`.
    */
   copy(appDir: string, outDir: string): BundleAssetsResult;
+
+  /**
+   * Writes the files of the application in `appDir` and of the packages it runs on as one module
+   * (`file`, `.js` or `.ts`), for a runtime without a file system (Cloudflare Workers, Vercel
+   * Edge): its default export is the map of `BundledAssetSource` of `@leyyo/core`, which the
+   * bundle gives to `packageAssets.useSource(new BundledAssetSource(files))` before anything
+   * reads an asset. The keys:
+   *
+   * | Key | Files |
+   * | --- | --- |
+   * | `<package>/<path>` | the `dist/assets` of every package found from the application's `dependencies` and `peerDependencies` (and theirs) |
+   * | `app/<path>` | the application's own `dist/assets` |
+   * | `config/<file>` | the `*.json` files of the application's `config` folder |
+   * | `node_modules/<package>/package.json` | the package.json of every package found, so `installed` finds it with its version |
+   * | `node_modules/<package>/dist/assets/leyyo/types.json` | the records of a package that has them, for the packages a `types.json` refers to |
+   * | `node_modules/<package>/<path>` | the files a package or the application names in `leyyo.bundleFiles` of its package.json (`{ "swagger-ui-dist": ["swagger-ui.css"] }`), read from the package installed for it |
+   *
+   * Text (UTF-8) stays a string; any other file is a `Uint8Array` decoded from base64 when the
+   * module loads. The keys are sorted, so the same files give the same module.
+   */
+  generate(appDir: string, file: string): BundleModuleResult;
+}
+
+/** A package found from the application, and where it is installed. */
+interface FoundPackage {
+  readonly name: string;
+  readonly dir: string;
 }
 
 class BundleAssetsImpl implements BundleAssets {
   copy(appDir: string, outDir: string): BundleAssetsResult {
     const target = path.join(outDir, 'assets');
     const packages: string[] = [];
+    for (const found of this._packagesOf(appDir)) {
+      const assets = path.join(found.dir, 'dist', 'assets');
+      if (fs.existsSync(assets)) {
+        fs.cpSync(assets, path.join(target, ...found.name.split('/')), { recursive: true });
+        packages.push(found.name);
+      }
+    }
+    const own = path.join(appDir, 'dist', 'assets');
+    const isAppCopied = fs.existsSync(own);
+    if (isAppCopied) {
+      fs.cpSync(own, target, { recursive: true });
+    }
+    return { packages: packages.sort(), isAppCopied };
+  }
+
+  generate(appDir: string, file: string): BundleModuleResult {
+    const files = new Map<string, Buffer>();
+    const packages: string[] = [];
+    const found = this._packagesOf(appDir);
+    for (const { name, dir } of found) {
+      if (this._addFolder(files, path.join(dir, 'dist', 'assets'), name)) {
+        packages.push(name);
+      }
+      const installed = `node_modules/${name}`;
+      this._addFile(files, path.join(dir, 'package.json'), `${installed}/package.json`);
+      this._addFile(
+        files,
+        path.join(dir, 'dist', 'assets', 'leyyo', 'types.json'),
+        `${installed}/dist/assets/leyyo/types.json`,
+      );
+    }
+    for (const dir of [appDir, ...found.map((f) => f.dir)]) {
+      for (const [name, paths] of Object.entries(this._bundleFilesOf(dir))) {
+        const installed = installedDir(dir, name);
+        if (installed === undefined) {
+          continue;
+        }
+        const real = fs.realpathSync(installed);
+        this._addFile(files, path.join(real, 'package.json'), `node_modules/${name}/package.json`);
+        for (const one of paths) {
+          this._addFile(files, path.join(real, ...one.split('/')), `node_modules/${name}/${one}`);
+        }
+      }
+    }
+    const isAppIncluded = this._addFolder(files, path.join(appDir, 'dist', 'assets'), 'app');
+    const config = path.join(appDir, 'config');
+    if (fs.existsSync(config)) {
+      for (const entry of fs.readdirSync(config, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.endsWith('.json')) {
+          this._addFile(files, path.join(config, entry.name), `config/${entry.name}`);
+        }
+      }
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, this._module(files, file.endsWith('.ts')));
+    let sizeBytes = 0;
+    for (const content of files.values()) {
+      sizeBytes += content.length;
+    }
+    return { packages: packages.sort(), isAppIncluded, files: files.size, sizeBytes };
+  }
+
+  /**
+   * The packages found from the application in `appDir`: its `dependencies` and
+   * `peerDependencies`, and theirs, as Node.js finds them; each installed folder once.
+   */
+  private _packagesOf(appDir: string): FoundPackage[] {
+    const out: FoundPackage[] = [];
     const seen = new Set<string>();
     const queue: { readonly from: string; readonly name: string }[] = this._dependenciesOf(
       appDir,
@@ -43,19 +150,91 @@ class BundleAssetsImpl implements BundleAssets {
         continue;
       }
       seen.add(real);
-      const assets = path.join(real, 'dist', 'assets');
-      if (fs.existsSync(assets)) {
-        fs.cpSync(assets, path.join(target, ...next.name.split('/')), { recursive: true });
-        packages.push(next.name);
-      }
+      out.push({ name: next.name, dir: real });
       queue.push(...this._dependenciesOf(real).map((name) => ({ from: real, name })));
     }
-    const own = path.join(appDir, 'dist', 'assets');
-    const isAppCopied = fs.existsSync(own);
-    if (isAppCopied) {
-      fs.cpSync(own, target, { recursive: true });
+    return out;
+  }
+
+  /** Adds every file below `dir` under `prefix`; answers whether the folder exists. */
+  private _addFolder(files: Map<string, Buffer>, dir: string, prefix: string): boolean {
+    if (!fs.existsSync(dir)) {
+      return false;
     }
-    return { packages: packages.sort(), isAppCopied };
+    for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (entry.isFile()) {
+        const full = path.join(entry.parentPath, entry.name);
+        const relative = path.relative(dir, full).split(path.sep).join('/');
+        files.set(`${prefix}/${relative}`, fs.readFileSync(full));
+      }
+    }
+    return true;
+  }
+
+  /** Adds the file at `full` under `key` when it exists. */
+  private _addFile(files: Map<string, Buffer>, full: string, key: string): void {
+    if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+      files.set(key, fs.readFileSync(full));
+    }
+  }
+
+  /** The source of the module: text as strings, other files as base64. */
+  private _module(files: ReadonlyMap<string, Buffer>, isTs: boolean): string {
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    const lines: string[] = [];
+    let hasBytes = false;
+    for (const key of [...files.keys()].sort()) {
+      const content = files.get(key) ?? Buffer.alloc(0);
+      let text: string | undefined;
+      try {
+        text = decoder.decode(content);
+      } catch {
+        text = undefined;
+      }
+      if (text !== undefined && !text.includes('\u0000')) {
+        lines.push(`  ${JSON.stringify(key)}: ${JSON.stringify(text)},`);
+      } else {
+        hasBytes = true;
+        lines.push(
+          `  ${JSON.stringify(key)}: bytes(${JSON.stringify(content.toString('base64'))}),`,
+        );
+      }
+    }
+    const head = [
+      '// Generated by leyyo-build assets --module; do not edit.',
+      '// packageAssets.useSource(new BundledAssetSource(files)) of @leyyo/core reads it.',
+    ];
+    if (hasBytes) {
+      head.push(
+        isTs
+          ? 'const bytes = (base64: string): Uint8Array =>\n  Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));'
+          : 'const bytes = (base64) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));',
+      );
+    }
+    head.push(
+      isTs
+        ? 'const files: Readonly<Record<string, string | Uint8Array>> = {'
+        : '/** @type {Readonly<Record<string, string | Uint8Array>>} */\nconst files = {',
+    );
+    return `${[...head, ...lines, '};', 'export default files;'].join('\n')}\n`;
+  }
+
+  /** The `leyyo.bundleFiles` of the package.json in `dir`: files of installed packages, by package. */
+  private _bundleFilesOf(dir: string): Record<string, readonly string[]> {
+    const file = path.join(dir, 'package.json');
+    if (!fs.existsSync(file)) {
+      return {};
+    }
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      leyyo?: { bundleFiles?: Record<string, unknown> };
+    };
+    const out: Record<string, readonly string[]> = {};
+    for (const [name, paths] of Object.entries(json.leyyo?.bundleFiles ?? {})) {
+      if (Array.isArray(paths)) {
+        out[name] = paths.filter((one): one is string => typeof one === 'string');
+      }
+    }
+    return out;
   }
 
   /** The runtime dependencies of the package in `dir`: `dependencies` and `peerDependencies`. */
@@ -72,5 +251,8 @@ class BundleAssetsImpl implements BundleAssets {
   }
 }
 
-/** Copies the assets of an application and its packages next to a bundle. */
+/**
+ * Copies the assets of an application and its packages next to a bundle, or writes them as the
+ * module of `BundledAssetSource`.
+ */
 export const bundleAssets: BundleAssets = new BundleAssetsImpl();
