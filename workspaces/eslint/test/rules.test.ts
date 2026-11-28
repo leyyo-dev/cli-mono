@@ -220,5 +220,6 @@ describe('leyyo/no-native-error, leyyo/no-node-assert, leyyo/test-only-call', ()
       'leyyo/no-native-error',
     ]);
     testMatch.same(ids(code, 'src/testing/suite.ts'), ids(code, 'test/a.test.ts'));
+    testMatch.same(ids(code, 'workspaces/testing/src/suite.ts'), ids(code, 'test/a.test.ts'));
   });
 });

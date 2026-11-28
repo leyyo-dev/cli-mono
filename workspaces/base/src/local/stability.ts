@@ -59,7 +59,7 @@ export interface PackageStability {
   /**
    * The stability the package should get, when it is known from its role: `experimental` for a
    * driver that is not one of the stable drivers of the release plan, `stable` for a stable driver
-   * and for a package that is surely no driver (the base of a monorepo, a `-types` package, a
+   * and for a package that is surely no driver (the base of a monorepo, a `-types` or `-testing` package, a
    * single package). `undefined` when the role cannot be told from the sources: the developer
    * decides. A driver is a package that declares the setup class of the data source rule
    * (`{ProviderName}{DriverName}Setup`, `dsr.2.2`) or a provider class (`<Tech>Provider extends
@@ -102,7 +102,7 @@ class PackageStabilityImpl implements PackageStability {
     }
     const local = name.replace(/^@[^/]+\//, '');
     const isBase = folder === '' || path.basename(folder) === 'base' || !local.includes('-');
-    return isBase || local.endsWith('-types') ? 'stable' : undefined;
+    return isBase || local.endsWith('-types') || local.endsWith('-testing') ? 'stable' : undefined;
   }
 
   readmeOf(dir: string): string[] {

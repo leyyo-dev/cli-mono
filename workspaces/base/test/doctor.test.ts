@@ -620,12 +620,13 @@ export class OrdersController {
       'export class PinoWriterProvider extends LogWriterProvider {}\n',
     );
     workspace('workspaces/extra', '@leyyo/sales-extra', 'export const x = 1;\n');
+    workspace('workspaces/testing', '@leyyo/sales-testing', 'export const suite = 1;\n');
     workspace('workspaces/app', '@leyyo/sales-app', 'export const y = 1;\n', {
       private: true,
       keywords: ['leyyo', 'experimental', 'typescript', 'x-bare-app', 'x-mr-child'],
     });
     const plain = ['leyyo', 'typescript', 'x-be-component', 'x-mr-child'];
-    for (const folder of ['pg', 'postgres', 'pino', 'extra']) {
+    for (const folder of ['pg', 'postgres', 'pino', 'extra', 'testing']) {
       const json = jsonOf(`workspaces/${folder}`);
       write(path.join(root, `workspaces/${folder}/package.json`), { ...json, keywords: plain });
     }
@@ -647,6 +648,7 @@ export class OrdersController {
         'workspaces/postgres',
         'workspaces/pino',
         'workspaces/extra',
+        'workspaces/testing',
         'workspaces/app',
       ],
     });
@@ -668,11 +670,21 @@ export class OrdersController {
         'workspaces/pino/README.md fixable',
         'workspaces/postgres/package.json fixable',
         'workspaces/postgres/README.md fixable',
+        'workspaces/testing/package.json fixable',
+        'workspaces/testing/README.md fixable',
       ].sort(),
     );
     const result = doctor(root, { isFix: true });
     testMatch.same(stability(result.problems), ['workspaces/extra/package.json by hand']);
     const keywordsOf = (folder: string): unknown => jsonOf(`workspaces/${folder}`)['keywords'];
+    // A -testing package holds shared suites, never a driver: stable.
+    testMatch.same(keywordsOf('testing'), [
+      'leyyo',
+      'stable',
+      'typescript',
+      'x-be-component',
+      'x-mr-child',
+    ]);
     testMatch.same(keywordsOf('pg'), [
       'leyyo',
       'experimental',

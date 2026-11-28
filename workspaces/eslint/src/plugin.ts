@@ -19,9 +19,15 @@ import { topicName } from './rules/topic-name.ts';
 const TEST_FILES = ['**/*.test.ts', '**/*.spec.ts'];
 /**
  * The sources of tests, helpers included, which may use node:assert and $test methods: the test
- * files, their folders and the `/testing` entry points that ship shared suites.
+ * files, their folders, the `/testing` entry points and the `testing` workspace of a monorepo
+ * (`@leyyo/<name>-testing`, its shared suites on Vitest).
  */
-const TEST_SOURCES = [...TEST_FILES, '**/test/**/*.ts', '**/src/testing/**/*.ts'];
+const TEST_SOURCES = [
+  ...TEST_FILES,
+  '**/test/**/*.ts',
+  '**/src/testing/**/*.ts',
+  '**/workspaces/testing/src/**/*.ts',
+];
 
 /** The ESLint plugin of the Leyyo rules, with its `recommended` config. */
 export interface LeyyoPlugin extends ESLint.Plugin {
