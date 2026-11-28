@@ -86,6 +86,13 @@ export {
   type DevReady,
   type DevServer,
 } from './local/dev-catalog.ts';
+export {
+  DEV_COMPOSE_FILE,
+  DEV_COMPOSE_PROJECT,
+  devComposeOf,
+  devComposeText,
+  type DevCompose,
+} from './local/dev-compose.ts';
 export { mergeEnv, type EnvBlock, type EnvMerge } from './local/dev-env.ts';
 export { DevNotReadyError } from './dev-not-ready.error.ts';
 export {

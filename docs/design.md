@@ -16,16 +16,24 @@ Decided by the user on 2026-11-18 (leyyo/common-mono todo [50]).
   host ports, the named volumes `ly-{name}-data`, the network `ly`; switched from the `my-*`
   containers of the global catalog on 2026-11-28), so a container the compose file started is
   used by `leyyo dev` as it is. A change of a service there changes the copy too.
-  - `leyyo dev` still creates a missing container with `docker run`, not through the compose
-    file; such a container has no compose labels, so a later `docker compose up` of the same
-    profile stops at the taken name until it is removed. Running the servers through a compose
-    file is open work (leyyo/common-mono `docs/todo.md`, cli-546).
+  - **Through compose (2026-11-28, cli-546).** `leyyo dev` renders a compose file from the
+    catalog and its overrides (`~/.leyyo/dev/compose.yaml`; rendered, not shipped, so the
+    overrides reach it) and runs `docker compose -p leyyo-resources ... up -d --no-recreate`: its
+    containers carry the labels of leyyo's project, so either compose file takes the other's
+    containers as its own. The services equal those of leyyo's file after `docker compose
+config` (a test compares them when that file is checked out), so their config hashes match
+    too; `--no-recreate` keeps a container that differs anyway (another version, an override).
+    The one-time setups moved into the services as leyyo's file has them (the healthchecks of
+    mongo and mssql, the entrypoint of couchbase). No `docker run` fallback: the compose plugin
+    ships with Docker Desktop and the docker packages; a container made by `docker run` is
+    started as it is. A developer cannot point `leyyo dev` at another compose file: the
+    rendered file is the one place the catalog and the overrides meet.
 - **Overrides in two layers.** `~/.leyyo/dev.json` (the developer's: a data folder, passwords, ports)
   and `leyyo.dev` of the application's package.json (the project's: servers to add or remove,
   its own ports, drivers of its own). package.json rather than a `.leyyo/dev.json` of the
   project: it is already where leyyo reads a project's settings (`leyyo.cli`), and the project
   part is small. Placeholders (`{{port:5432}}`, `{{password}}`) let one override reach both the
-  `docker run` and the `.env`.
+  compose file and the `.env`.
 - **Servers from the drivers.** The dependencies of the application name its servers through the
   `drivers` table; no scan of the code. A driver whose config falls back to another's keys
   (`@leyyo/queue-pgboss` on `SQL_POSTGRES_*`) gets those keys too, so it works without the other

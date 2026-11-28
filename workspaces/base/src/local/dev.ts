@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
 import { DevNotReadyError } from '../dev-not-ready.error.ts';
@@ -11,6 +12,12 @@ import {
   fillTemplate,
   loadDevCatalog,
 } from './dev-catalog.ts';
+import {
+  DEV_COMPOSE_FILE,
+  DEV_COMPOSE_PROJECT,
+  devComposeOf,
+  devComposeText,
+} from './dev-compose.ts';
 import { type EnvBlock, mergeEnv } from './dev-env.ts';
 import { pickApp, requireScripts, start } from './start.ts';
 
@@ -71,6 +78,11 @@ export interface DevOptions {
   readonly isEnv?: boolean;
   /** Prints the docker commands and the `.env` changes only; nothing runs or is written. */
   readonly isDryRun?: boolean;
+  /**
+   * Stops the running containers of the service that the compose project owns
+   * (`docker compose stop`, the containers stay) instead of starting anything.
+   */
+  readonly isStop?: boolean;
   /** As `leyyo start --migrate` / `--seed`. */
   readonly isMigrate?: boolean;
   readonly isSeed?: boolean;
@@ -87,7 +99,12 @@ export interface DevServerResult {
   readonly name: string;
   readonly container: string;
   readonly state: DevContainerState;
-  /** The commands, as text (the password as `***`). */
+  /**
+   * Whether the compose project `leyyo-resources` owns the container (or will: a missing one);
+   * `false` for a container made without compose, which `leyyo dev` starts with plain docker.
+   */
+  readonly isCompose: boolean;
+  /** The docker commands of this container alone (`docker start`, `docker unpause`), as text. */
   readonly commands: readonly string[];
 }
 
@@ -95,8 +112,8 @@ export interface DevServerResult {
 export interface DevResult {
   readonly app: string;
   readonly servers: readonly DevServerResult[];
-  /** `docker network create`, when it was needed. */
-  readonly network: readonly string[];
+  /** The compose file written from the catalog and the `docker compose` commands run. */
+  readonly compose: { readonly file: string; readonly commands: readonly string[] };
   /** The `.env` of the application and the keys added to it or kept; absent with `isEnv: false`. */
   readonly env?: {
     readonly file: string;
@@ -255,35 +272,6 @@ function docker(args: readonly string[], password?: string): DockerCommand {
   };
 }
 
-/** The arguments of `docker run` for a server, as in its catalog entry. */
-function runArgsOf(need: Needed, catalog: DevCatalog): string[] {
-  const { name, server, container } = need;
-  const fill = (text: string): string => fillTemplate(text, name, server);
-  const args = ['run', '-d', '--name', container];
-  if (server.platform !== undefined) {
-    args.push('--platform', server.platform);
-  }
-  if (server.network === true) {
-    args.push('--network', catalog.network);
-  }
-  for (const [inner, outer] of Object.entries(server.ports)) {
-    args.push('-p', `${String(outer)}:${inner}`);
-  }
-  for (const [part, inner] of Object.entries(server.volumes ?? {})) {
-    const source =
-      catalog.dataRoot === undefined
-        ? `${container}-${part === '' ? 'data' : part}`
-        : path.join(catalog.dataRoot, container, part);
-    args.push('-v', `${source}:${inner}`);
-  }
-  args.push(...(server.args ?? []).map(fill));
-  for (const [key, value] of Object.entries(server.containerEnv ?? {})) {
-    args.push('-e', `${key}=${fill(value)}`);
-  }
-  args.push(server.image, ...(server.command ?? []).map(fill));
-  return args;
-}
-
 /** Answers the trimmed output of a docker command, or `undefined` when it failed. */
 function tryCapture(shell: Shell, args: readonly string[], cwd: string): string | undefined {
   try {
@@ -293,56 +281,74 @@ function tryCapture(shell: Shell, args: readonly string[], cwd: string): string 
   }
 }
 
-/** The state of a container: `docker ps -a` with its exact name. */
-function stateOf(shell: Shell, container: string, cwd: string): DevContainerState {
-  const state = tryCapture(
+/** A container: its state and the compose project that made it (`undefined` without one). */
+interface ContainerInfo {
+  readonly state: DevContainerState;
+  readonly project: string | undefined;
+}
+
+/** The state and project of a container: `docker ps -a` with its exact name. */
+function infoOf(shell: Shell, container: string, cwd: string): ContainerInfo {
+  const line = tryCapture(
     shell,
-    ['ps', '-a', '--filter', `name=^${container}$`, '--format', '{{.State}}'],
+    [
+      'ps',
+      '-a',
+      '--filter',
+      `name=^${container}$`,
+      '--format',
+      '{{.State}}|{{.Label "com.docker.compose.project"}}',
+    ],
     cwd,
   );
-  if (state === undefined || state === '') {
-    return 'missing';
+  if (line === undefined || line === '') {
+    return { state: 'missing', project: undefined };
   }
-  return state === 'running' ? 'running' : state === 'paused' ? 'paused' : 'stopped';
+  const [state = '', project = ''] = line.split('|');
+  return {
+    state: state === 'running' ? 'running' : state === 'paused' ? 'paused' : 'stopped',
+    project: project === '' ? undefined : project,
+  };
 }
 
 /**
- * The commands that get a container ready (docker catalog `dck.3.2`): a missing image is
- * pulled, a missing container run, a stopped one started, a paused one unpaused; a running one
- * is used as it is. Containers are never stopped, removed or created again (`dck.3.3`).
+ * The commands of a container outside the compose project (made by `docker run`): a stopped
+ * one is started, a paused one unpaused, a running one used. A paused container of the project is
+ * unpaused the same way; compose starts the stopped and missing ones of the project.
  */
-function commandsOf(
-  shell: Shell,
-  need: Needed,
+function directCommandsOf(
+  container: string,
   state: DevContainerState,
-  catalog: DevCatalog,
-  cwd: string,
+  isCompose: boolean,
 ): DockerCommand[] {
-  const { server, container } = need;
-  const password = server.password;
-  switch (state) {
-    case 'running':
-      return [];
-    case 'stopped':
-      return [docker(['start', container])];
-    case 'paused':
-      return [docker(['unpause', container])];
-    case 'missing': {
-      const platform = server.platform === undefined ? [] : ['--platform', server.platform];
-      const hasImage =
-        tryCapture(shell, ['image', 'inspect', '--format', '{{.Id}}', server.image], cwd) !==
-        undefined;
-      return [
-        ...(hasImage ? [] : [docker(['pull', ...platform, server.image])]),
-        docker(runArgsOf(need, catalog), password),
-      ];
-    }
+  if (state === 'paused') {
+    return [docker(['unpause', container])];
   }
+  return state === 'stopped' && !isCompose ? [docker(['start', container])] : [];
+}
+
+/** `docker compose -p leyyo-resources -f <file> --profile <name>... <verb> <container>...`. */
+function composeOf(
+  file: string,
+  needed: readonly Needed[],
+  verb: readonly string[],
+): DockerCommand {
+  return docker([
+    'compose',
+    '-p',
+    DEV_COMPOSE_PROJECT,
+    '-f',
+    file,
+    ...needed.flatMap((n) => ['--profile', n.name]),
+    ...verb,
+    ...needed.map((n) => n.container),
+  ]);
 }
 
 /**
- * Waits until a server answers: its first host port accepts connections, then its readiness
- * command (`docker exec`) succeeds.
+ * Waits until a server answers: its first host port accepts connections, then the container is
+ * healthy when its compose service has a `healthcheck`, then its readiness command (`docker exec`)
+ * succeeds.
  * @throws {DevNotReadyError} when it does not within its time.
  */
 async function waitReady(shell: Shell, probe: DevProbe, need: Needed, cwd: string): Promise<void> {
@@ -350,10 +356,18 @@ async function waitReady(shell: Shell, probe: DevProbe, need: Needed, cwd: strin
   const seconds = server.ready?.timeoutSec ?? READY_TIMEOUT_SEC;
   const [port] = Object.values(server.ports);
   const command = server.ready?.command?.map((a) => fillTemplate(a, name, server));
-  for (let waitedMs = 0; ; waitedMs += READY_STEP_MS) {
+  const hasHealth = server.compose?.['healthcheck'] !== undefined;
+  const startedAt = Date.now();
+  for (let steps = 0; ; steps++) {
+    // The clock counts too: a slow docker exec (up to EXEC_TIMEOUT_MS each) must not stretch
+    // the wait to many times its time.
+    const waitedMs = Math.max(steps * READY_STEP_MS, Date.now() - startedAt);
     const isOpen = port === undefined || (await probe.isOpen(port));
     if (
       isOpen &&
+      (!hasHealth ||
+        tryCapture(shell, ['inspect', '--format', '{{.State.Health.Status}}', container], cwd) ===
+          'healthy') &&
       (command === undefined ||
         tryCapture(shell, ['exec', container, ...command], cwd) !== undefined)
     ) {
@@ -367,17 +381,22 @@ async function waitReady(shell: Shell, probe: DevProbe, need: Needed, cwd: strin
 }
 
 /**
- * The local development environment of one service (`leyyo dev`): gets the containers of its
- * drivers ready with the values of the docker catalog (pull, run, start; never stop or remove),
- * writes the missing variables into its `.env`, starts the trace dashboard, and runs the service
- * as `leyyo start` does, with `OTEL_EXPORTER_OTLP_ENDPOINT` pointing at the dashboard. Ctrl-C
- * stops the service; the containers keep running. `isDryRun` only reports the commands and the
- * `.env` changes.
+ * The local development environment of one service (`leyyo dev`): writes the compose file of its
+ * catalog (`~/.leyyo/dev/compose.yaml`) and gets the containers of its drivers ready through it,
+ * in the compose project `leyyo-resources` of leyyo's test containers
+ * (`docker compose up -d --no-recreate`: pull, create, start; a container of the project is never
+ * made again, stopped or removed), writes the missing variables into its `.env`, starts the trace
+ * dashboard, and runs the service as `leyyo start` does, with `OTEL_EXPORTER_OTLP_ENDPOINT`
+ * pointing at the dashboard. A container of the same name made without compose is started with
+ * plain docker and used as it is. Ctrl-C stops the service; the containers keep running.
+ * `isDryRun` only reports the commands and the `.env` changes; `isStop` stops the running
+ * containers of the service that the project owns (`docker compose stop`) and nothing else.
  * @see OTLP
  * @see OpenTelemetry Specification
  * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`,
  * `leyyo.cli.start.no-script`, `leyyo.cli.dev.bad-overrides`, `leyyo.cli.dev.unknown-server`,
- * `leyyo.cli.dev.bad-placeholder`, `leyyo.cli.dev.port-taken`, `leyyo.cli.dev.no-docker`.
+ * `leyyo.cli.dev.bad-placeholder`, `leyyo.cli.dev.port-taken`, `leyyo.cli.dev.no-docker`,
+ * `leyyo.cli.dev.no-compose`.
  * @throws {DevNotReadyError} a container does not answer in time.
  * @throws {CliCommandError} a docker command fails.
  */
@@ -396,7 +415,9 @@ export async function dev(
   const needed = neededOf(json, catalog, options.isDashboard !== false);
   const envFile = path.join(app.dir, '.env');
   const envText = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8') : '';
-  checkPorts(appPortsOf(catalog, envText), catalog, needed);
+  if (options.isStop !== true) {
+    checkPorts(appPortsOf(catalog, envText), catalog, needed);
+  }
 
   const blocks: EnvBlock[] = [];
   const serviceEnv: Record<string, string> = {};
@@ -428,27 +449,86 @@ export async function dev(
       fix: 'Start Docker Desktop (or the docker daemon), then run leyyo dev again; leyyo dev --dry-run shows what it would do.',
     });
   }
-  const network: DockerCommand[] = [];
   if (
-    needed.some((n) => n.server.network === true) &&
-    (isDocker === undefined ||
-      tryCapture(shell, ['network', 'inspect', catalog.network], app.dir) === undefined)
+    isDocker !== undefined &&
+    !isDryRun &&
+    tryCapture(shell, ['compose', 'version', '--short'], app.dir) === undefined
   ) {
-    network.push(docker(['network', 'create', catalog.network]));
+    throw new DeveloperError('leyyo.cli.dev.no-compose', 'docker compose does not answer', {
+      hint: 'leyyo dev starts its containers with docker compose (v2, the docker plugin), in the compose project leyyo-resources.',
+      fix: 'Install the compose plugin of docker (Docker Desktop has it; on Linux the docker-compose-plugin package), then run leyyo dev again.',
+    });
+  }
+  const composeFile = path.join(options.home ?? os.homedir(), DEV_COMPOSE_FILE);
+  const composeText = devComposeText(devComposeOf(catalog));
+  if (!isDryRun) {
+    fs.mkdirSync(path.dirname(composeFile), { recursive: true });
+    fs.writeFileSync(composeFile, composeText, { mode: 0o600 });
   }
   const servers = needed.map((need) => {
-    const state: DevContainerState =
-      isDocker === undefined ? 'missing' : stateOf(shell, need.container, app.dir);
-    return { need, state, commands: commandsOf(shell, need, state, catalog, app.dir) };
+    const info: ContainerInfo =
+      isDocker === undefined
+        ? { state: 'missing', project: undefined }
+        : infoOf(shell, need.container, app.dir);
+    const isCompose = info.state === 'missing' || info.project === DEV_COMPOSE_PROJECT;
+    return {
+      need,
+      state: info.state,
+      isCompose,
+      commands:
+        options.isStop === true ? [] : directCommandsOf(need.container, info.state, isCompose),
+    };
   });
-
-  for (const command of [...network, ...servers.flatMap((s) => s.commands)]) {
+  for (const { need, state } of servers.filter((s) => !s.isCompose)) {
+    log.warn('not a container of the compose project', {
+      container: need.container,
+      state,
+      note: `made without compose (an older leyyo dev, docker run); used as it is. Remove it (docker rm ${need.container}) to let docker compose make it again in ${DEV_COMPOSE_PROJECT}.`,
+    });
+  }
+  const toCompose = servers.filter((s) =>
+    options.isStop === true
+      ? s.isCompose && s.state !== 'missing' && s.state !== 'stopped'
+      : s.isCompose && (s.state === 'missing' || s.state === 'stopped'),
+  );
+  const compose: DockerCommand[] =
+    toCompose.length === 0
+      ? []
+      : [
+          composeOf(
+            composeFile,
+            toCompose.map((s) => s.need),
+            options.isStop === true ? ['stop'] : ['up', '-d', '--no-recreate'],
+          ),
+        ];
+  // Leyyo's own compose file has more services in the project: compose must not warn of them.
+  const composeEnv = { ...process.env, COMPOSE_IGNORE_ORPHANS: 'true' };
+  for (const command of [...compose, ...servers.flatMap((s) => s.commands)]) {
     if (isDryRun) {
       log.info('would run', { command: command.text });
     } else {
       log.info('run', { command: command.text });
-      shell.run('docker', command.args, app.dir);
+      shell.run(
+        'docker',
+        command.args,
+        app.dir,
+        command.args[0] === 'compose' ? composeEnv : undefined,
+      );
     }
+  }
+  const resultOf = (): Pick<DevResult, 'app' | 'servers' | 'compose'> => ({
+    app: appName,
+    servers: servers.map(({ need, state, isCompose, commands }) => ({
+      name: need.name,
+      container: need.container,
+      state,
+      isCompose,
+      commands: commands.map((c) => c.text),
+    })),
+    compose: { file: composeFile, commands: compose.map((c) => c.text) },
+  });
+  if (options.isStop === true) {
+    return { ...resultOf(), serviceEnv: {} };
   }
   for (const { need } of servers.filter((s) => s.state === 'running' && isDryRun)) {
     log.info('would use', { container: need.container, state: 'running' });
@@ -464,7 +544,7 @@ export async function dev(
             ...step.map((a) => fillTemplate(a, need.name, need.server)),
           ];
           if (tryCapture(shell, args, app.dir) === undefined) {
-            // Set up already (its data folder outlived an earlier container), or a real failure.
+            // Set up already (its data volume outlived an earlier container), or a real failure.
             log.warn('setup step failed', { command: docker(args, need.server.password).text });
           }
         }
@@ -502,14 +582,7 @@ export async function dev(
     log.info('service env', { key, value: serviceEnv[key] });
   }
   const result: DevResult = {
-    app: appName,
-    servers: servers.map(({ need, state, commands }) => ({
-      name: need.name,
-      container: need.container,
-      state,
-      commands: commands.map((c) => c.text),
-    })),
-    network: network.map((c) => c.text),
+    ...resultOf(),
     ...(env === undefined ? {} : { env }),
     serviceEnv,
     ...(dashboard === undefined ? {} : { dashboard }),

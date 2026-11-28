@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import yaml from 'js-yaml';
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
@@ -7,7 +9,10 @@ import { DeveloperError, logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
 import {
   cli,
+  DEV_COMPOSE_PROJECT,
   dev,
+  devComposeOf,
+  devComposeText,
   DevNotReadyError,
   loadDevCatalog,
   mergeEnv,
@@ -34,7 +39,10 @@ const keyOf = async (fn: () => unknown): Promise<unknown> => {
   return undefined;
 };
 
-/** A fake docker: containers by name with their state, images and networks it has. */
+/**
+ * A fake docker: containers by name with their state (`exited`, or `exited|leyyo-resources` for
+ * one of the compose project), and whether compose answers.
+ */
 class DockerShell implements Shell {
   /** The `docker` and `npm` commands run, as text. */
   readonly runs: string[] = [];
@@ -43,32 +51,35 @@ class DockerShell implements Shell {
   /** The environment the service was started with. */
   serviceEnv: NodeJS.ProcessEnv | undefined;
 
+  /** The environment of the `docker compose` commands. */
+  composeEnv: NodeJS.ProcessEnv | undefined;
+
   constructor(
     readonly states: Record<string, string> = {},
-    readonly images: Set<string> = new Set(),
-    readonly networks: Set<string> = new Set(['ly']),
     readonly isUp = true,
     readonly failExec: (line: string) => boolean = () => false,
+    readonly hasCompose = true,
   ) {}
 
   capture(command: string, args: readonly string[]): string {
     assert.equal(command, 'docker');
-    const [verb, sub] = args;
+    const [verb] = args;
     if (!this.isUp) {
       throw new Error('Cannot connect to the Docker daemon');
     }
     if (verb === 'version') {
       return '29.0.0';
     }
+    if (verb === 'compose' && this.hasCompose) {
+      return '5.6.1';
+    }
     if (verb === 'ps') {
       const filter = args.find((a) => a.startsWith('name=')) ?? '';
       return this.states[filter.slice('name=^'.length, -1)] ?? '';
     }
-    if (verb === 'image' && this.images.has(args.at(-1) ?? '')) {
-      return 'sha256:1';
-    }
-    if (verb === 'network' && sub === 'inspect' && this.networks.has(args[2] ?? '')) {
-      return '[]';
+    if (verb === 'inspect') {
+      this.execs.push(args.join(' '));
+      return 'healthy';
     }
     if (verb === 'exec') {
       const line = args.join(' ');
@@ -85,13 +96,9 @@ class DockerShell implements Shell {
     if (command === 'npm') {
       this.serviceEnv = env;
     }
-  }
-
-  /** The docker commands run, without their long tail (the first `count` words). */
-  docker(count = 3): string[] {
-    return this.runs
-      .filter((r) => r.startsWith('docker '))
-      .map((r) => r.split(' ').slice(0, count).join(' '));
+    if (args[0] === 'compose') {
+      this.composeEnv = env;
+    }
   }
 }
 
@@ -130,6 +137,20 @@ function makeApp(
   fs.mkdirSync(home, { recursive: true });
   return { root, home, envFile: path.join(root, '.env') };
 }
+
+/** The compose file `leyyo dev` wrote under a home folder, read back. */
+interface ComposeFile {
+  readonly name: string;
+  readonly networks: { readonly default: { readonly name: string } };
+  readonly services: Record<string, Record<string, unknown>>;
+  readonly volumes: Record<string, { readonly name: string }>;
+}
+const composeFileOf = (home: string): string => path.join(home, '.leyyo/dev/compose.yaml');
+const readCompose = (home: string): ComposeFile =>
+  yaml.load(fs.readFileSync(composeFileOf(home), 'utf8')) as ComposeFile;
+/** `docker compose -p leyyo-resources -f <file>` of a home folder. */
+const composeCmd = (home: string): string =>
+  `docker compose -p leyyo-resources -f ${composeFileOf(home)}`;
 
 const options = (home: string, more: DevOptions = {}): DevOptions => ({
   home,
@@ -185,12 +206,19 @@ describe('the catalog and the servers of a service', () => {
       dataRoot: '~/data',
       servers: { postgres: { password: 'secret', ports: { '5432': 5499 } } },
     });
-    const shell = new DockerShell({}, new Set(['postgres:16-alpine']));
+    const shell = new DockerShell();
     await dev(shell, root, options(home, { isDashboard: false }));
-    const run = shell.runs.find((r) => r.startsWith('docker run')) ?? '';
-    assert.ok(run.includes('-p 5433:5432'), run);
-    assert.ok(run.includes(`-v ${path.join(home, 'data/ly-postgres')}:/var/lib/postgresql/data`));
-    assert.ok(run.includes('POSTGRES_PASSWORD=secret'));
+    const postgres = readCompose(home).services['ly-postgres'];
+    testMatch.same(postgres?.['ports'], ['5433:5432']);
+    testMatch.same(postgres?.['volumes'], [
+      `${path.join(home, 'data/ly-postgres')}:/var/lib/postgresql/data`,
+    ]);
+    assert.equal(
+      (postgres?.['environment'] as Record<string, string>)['POSTGRES_PASSWORD'],
+      'secret',
+    );
+    // A data folder instead of the volume: no named volume of postgres.
+    assert.equal(readCompose(home).volumes['ly-postgres-data'], undefined);
     const env = fs.readFileSync(envFile, 'utf8');
     assert.ok(env.includes('SQL_POSTGRES_PORT=5433\n'));
     assert.ok(env.includes('SQL_POSTGRES_PASSWORD=secret\n'));
@@ -219,76 +247,96 @@ describe('the catalog and the servers of a service', () => {
 });
 
 describe('the containers', () => {
-  test('[cli-t130] a missing image is pulled and run; a missing container is run; the network is made', async () => {
+  test('[cli-t130] missing containers are made by docker compose in the project leyyo-resources, from the file of the catalog', async () => {
     const { root, home } = makeApp({
       '@leyyo/sql-postgres': '^2.0.0',
       '@leyyo/cache-redis': '^2.0.0',
     });
-    const shell = new DockerShell({}, new Set(['redis:8']), new Set());
-    await dev(shell, root, options(home, { isDashboard: false }));
-    testMatch.same(shell.docker(), [
-      'docker network create',
-      'docker run -d',
-      'docker pull postgres:16-alpine',
-      'docker run -d',
-    ]);
-    const redis = shell.runs.find((r) => r.includes('--name ly-redis')) ?? '';
-    assert.equal(
-      redis,
-      'docker run -d --name ly-redis --network ly -p 36379:6379 -v ly-redis-data:/data redis:8 redis-server --appendonly yes --requirepass Foobar123!! --user leyyo on >Foobar123!! ~* &* +@all',
+    const shell = new DockerShell();
+    const result = await dev(shell, root, options(home, { isDashboard: false }));
+    const up = `${composeCmd(home)} --profile redis --profile postgres up -d --no-recreate ly-redis ly-postgres`;
+    testMatch.same(
+      shell.runs.filter((r) => r.startsWith('docker ')),
+      [up],
     );
-    const postgres = shell.runs.find((r) => r.includes('--name ly-postgres')) ?? '';
-    assert.ok(
-      postgres.includes(
-        '-v ly-postgres-data:/var/lib/postgresql/data -e POSTGRES_USER=leyyo -e POSTGRES_PASSWORD=Foobar123!! -e POSTGRES_DB=leyyo_test postgres:16-alpine',
-      ),
-    );
-    assert.ok(!postgres.includes('--network'));
+    testMatch.same(result.compose.commands, [up]);
+    // Orphans of the project (the other services of leyyo's compose file) are no warning.
+    assert.equal(shell.composeEnv?.['COMPOSE_IGNORE_ORPHANS'], 'true');
+    const file = readCompose(home);
+    assert.equal(file.name, DEV_COMPOSE_PROJECT);
+    testMatch.same(file.networks, { default: { name: 'ly' } });
+    testMatch.same(file.services['ly-redis'], {
+      image: 'redis:8',
+      container_name: 'ly-redis',
+      profiles: ['redis'],
+      command: [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--requirepass',
+        'Foobar123!!',
+        '--user',
+        'leyyo',
+        'on',
+        '>Foobar123!!',
+        '~*',
+        '&*',
+        '+@all',
+      ],
+      ports: ['36379:6379'],
+      volumes: ['ly-redis-data:/data'],
+    });
+    testMatch.same(file.volumes['ly-postgres-data'], { name: 'ly-postgres-data' });
+    // Every server of the catalog is in the file, so compose stop and ps reach any of them.
+    assert.ok('ly-couchbase' in file.services && 'ly-aspire-dashboard' in file.services);
   });
 
-  test('[cli-t131] a stopped container is started, a paused one unpaused, a running one used; none is stopped or removed', async () => {
+  test('[cli-t131] a stopped container of the project is started by compose, a paused one unpaused, a running one used; none is stopped or removed', async () => {
     const { root, home } = makeApp({
       '@leyyo/sql-postgres': '^2.0.0',
       '@leyyo/cache-redis': '^2.0.0',
       '@leyyo/broker-kafka': '^2.0.0',
     });
     const shell = new DockerShell({
-      'ly-postgres': 'exited',
-      'ly-redis': 'running',
-      'ly-kafka': 'paused',
-      'ly-aspire-dashboard': 'running',
+      'ly-postgres': 'exited|leyyo-resources',
+      'ly-redis': 'running|leyyo-resources',
+      'ly-kafka': 'paused|leyyo-resources',
+      'ly-aspire-dashboard': 'running|leyyo-resources',
     });
     const result = await dev(shell, root, options(home));
     testMatch.same(
       result.servers.map((s) => `${s.container} ${s.state}`),
       ['ly-kafka paused', 'ly-redis running', 'ly-postgres stopped', 'ly-aspire-dashboard running'],
     );
-    testMatch.same(shell.docker(), ['docker unpause ly-kafka', 'docker start ly-postgres']);
-    assert.ok(!shell.runs.some((r) => /^docker (stop|rm|kill|restart)/.test(r)));
-    // A running container is set up already: its setup steps never run again.
-    assert.ok(!shell.execs.some((e) => e.includes('rs.initiate')));
+    testMatch.same(
+      shell.runs.filter((r) => r.startsWith('docker ')),
+      [
+        `${composeCmd(home)} --profile postgres up -d --no-recreate ly-postgres`,
+        'docker unpause ly-kafka',
+      ],
+    );
+    assert.ok(!shell.runs.some((r) => /^docker (compose .* )?(stop|rm|kill|restart|down)/.test(r)));
   });
 
-  test('[cli-t132] an amd64 image gets --platform; a new container runs its setup once, a failed step only warns', async () => {
-    const { root, home } = makeApp({
-      '@leyyo/sql-mssql': '^2.0.0',
-      '@leyyo/document-mongodb': '^2.0.0',
-    });
-    const shell = new DockerShell({}, new Set(), new Set(['ly']), true, (line) =>
-      line.includes('rs.initiate'),
+  test('[cli-t132] an amd64 image gets its platform; a server with a healthcheck is waited for until healthy; a failed setup step only warns', async () => {
+    const { root, home } = makeApp(
+      {
+        '@leyyo/sql-mssql': '^2.0.0',
+        '@leyyo/document-mongodb': '^2.0.0',
+      },
+      { add: ['memcached'], servers: { memcached: { setup: [['memcached-tool', 'stats']] } } },
     );
+    const shell = new DockerShell({}, true, (line) => line.includes('memcached-tool'));
     await dev(shell, root, options(home, { isDashboard: false }));
-    testMatch.same(shell.docker(4), [
-      'docker pull mongo:8',
-      'docker run -d --name',
-      'docker pull --platform linux/amd64',
-      'docker run -d --name',
-    ]);
-    assert.ok(
-      shell.runs.some((r) => r.startsWith('docker run -d --name ly-mssql --platform linux/amd64')),
+    const file = readCompose(home);
+    const { platform, mem_limit: memLimit } = file.services['ly-mssql'] ?? {};
+    testMatch.same({ platform, memLimit }, { platform: 'linux/amd64', memLimit: '2g' });
+    // The healthchecks set up mssql (its database) and mongo (its replica set): no setup steps.
+    testMatch.same(
+      shell.execs.filter((e) => e.startsWith('inspect')).map((e) => e.split(' ').at(-1)),
+      ['ly-mongo', 'ly-mssql'],
     );
-    assert.ok(shell.execs.some((e) => e.includes('CREATE DATABASE leyyo_test')));
-    assert.ok(shell.execs.some((e) => e.includes('rs.initiate')));
+    assert.ok(shell.execs.some((e) => e.includes('memcached-tool')));
     // Started all the same: the failed setup step was a warning.
     assert.ok(shell.runs.includes('npm run dev'));
   });
@@ -307,10 +355,110 @@ describe('the containers', () => {
     assert.equal(probe.sleeps, 2);
     assert.ok(DevNotReadyError.name === 'DevNotReadyError');
     assert.ok(!shell.runs.includes('npm run dev'));
-    const down = new DockerShell({}, new Set(), new Set(), false);
+    const down = new DockerShell({}, false);
     assert.equal(await keyOf(() => dev(down, root, options(home))), 'leyyo.cli.dev.no-docker');
     testMatch.same(down.runs, []);
   });
+});
+
+describe('docker compose', () => {
+  test('[cli-t547] a container of the project is reused, one made without compose is started with docker; --stop stops only the running ones of the project; no compose fails', async () => {
+    const { root, home } = makeApp({
+      '@leyyo/sql-postgres': '^2.0.0',
+      '@leyyo/cache-redis': '^2.0.0',
+      '@leyyo/cache-memcached': '^2.0.0',
+    });
+    // ly-postgres runs in the project (started by leyyo's compose file): nothing to do, a second
+    // run neither. ly-redis was made by docker run (an older leyyo dev): compose would stop at its
+    // name, so it is started as it is.
+    const shell = new DockerShell({
+      'ly-postgres': 'running|leyyo-resources',
+      'ly-redis': 'exited',
+      'ly-aspire-dashboard': 'running|leyyo-resources',
+    });
+    for (let round = 0; round < 2; round++) {
+      shell.runs.length = 0;
+      const result = await dev(shell, root, options(home, { isEnv: false }));
+      testMatch.same(
+        result.servers.map((s) => `${s.container} ${s.state} ${String(s.isCompose)}`),
+        [
+          'ly-memcached missing true',
+          'ly-redis stopped false',
+          'ly-postgres running true',
+          'ly-aspire-dashboard running true',
+        ],
+      );
+      testMatch.same(
+        shell.runs.filter((r) => r.startsWith('docker ')),
+        [
+          `${composeCmd(home)} --profile memcached up -d --no-recreate ly-memcached`,
+          'docker start ly-redis',
+        ],
+      );
+    }
+    // The compose file holds the service of every server, the reused ones too.
+    testMatch.same(readCompose(home).services['ly-postgres']?.['ports'], ['35432:5432']);
+
+    const stopShell = new DockerShell({
+      'ly-postgres': 'running|leyyo-resources',
+      'ly-redis': 'running',
+      'ly-memcached': 'exited|leyyo-resources',
+      'ly-aspire-dashboard': 'paused|leyyo-resources',
+    });
+    const stopped = await dev(stopShell, root, options(home, { isStop: true }));
+    testMatch.same(stopShell.runs, [
+      `${composeCmd(home)} --profile postgres --profile aspire-dashboard stop ly-postgres ly-aspire-dashboard`,
+    ]);
+    assert.equal(stopped.env, undefined);
+
+    const noCompose = new DockerShell({}, true, () => false, false);
+    assert.equal(
+      await keyOf(() => dev(noCompose, root, options(home))),
+      'leyyo.cli.dev.no-compose',
+    );
+    testMatch.same(noCompose.runs, []);
+  });
+
+  /** leyyo's test containers, next to this repository on a leyyo machine; absent elsewhere. */
+  const leyyoCompose = path.resolve(
+    import.meta.dirname,
+    '../../../../docker-compose/test-containers/compose.yaml',
+  );
+  const hasCompose = ((): boolean => {
+    try {
+      execFileSync('docker', ['compose', 'version'], { stdio: 'pipe' });
+      return fs.existsSync(leyyoCompose);
+    } catch {
+      return false;
+    }
+  })();
+
+  test.skipIf(!hasCompose)(
+    '[cli-t548] the services of the catalog equal those of leyyo/docker-compose (docker compose config)',
+    () => {
+      const configOf = (file: string): ComposeFile =>
+        JSON.parse(
+          execFileSync(
+            'docker',
+            ['compose', '-f', file, '--profile', '*', 'config', '--format', 'json'],
+            { stdio: 'pipe' },
+          ).toString(),
+        ) as ComposeFile;
+      const home = testKit.tempFolder({}).path;
+      const ours = path.join(home, 'compose.yaml');
+      fs.writeFileSync(ours, devComposeText(devComposeOf(loadDevCatalog(undefined, home))));
+      const mine = configOf(ours);
+      const theirs = configOf(leyyoCompose);
+      assert.equal(mine.name, theirs.name);
+      testMatch.same(mine.networks, theirs.networks);
+      for (const [name, service] of Object.entries(mine.services)) {
+        testMatch.same({ [name]: service }, { [name]: theirs.services[name] });
+      }
+      for (const [name, volume] of Object.entries(mine.volumes)) {
+        testMatch.same({ [name]: volume }, { [name]: theirs.volumes[name] });
+      }
+    },
+  );
 });
 
 describe('the .env of the service', () => {
@@ -366,7 +514,10 @@ describe('the .env of the service', () => {
       undefined,
       'CACHE_REDIS_URL=redis://other:6380\n',
     );
-    const shell = new DockerShell({ 'ly-redis': 'running', 'ly-aspire-dashboard': 'running' });
+    const shell = new DockerShell({
+      'ly-redis': 'running|leyyo-resources',
+      'ly-aspire-dashboard': 'running|leyyo-resources',
+    });
     const result = await dev(shell, root, options(home));
     testMatch.same(result.env?.kept, ['CACHE_REDIS_URL']);
     assert.equal(fs.readFileSync(envFile, 'utf8'), 'CACHE_REDIS_URL=redis://other:6380\n');
@@ -412,46 +563,56 @@ describe('running the service', () => {
     testMatch.same(shell.runs, []);
   });
 
-  test('[cli-t137] --dry-run reports the commands and the .env changes and runs nothing', async () => {
+  test('[cli-t137] --dry-run reports the commands and the .env changes and runs or writes nothing', async () => {
     const { root, home, envFile } = makeApp({ '@leyyo/sql-postgres': '^2.0.0' });
-    const shell = new DockerShell({ 'ly-aspire-dashboard': 'exited' });
+    const shell = new DockerShell({ 'ly-aspire-dashboard': 'exited|leyyo-resources' });
     const result = await dev(shell, root, options(home, { isDryRun: true }));
     testMatch.same(shell.runs, []);
     assert.ok(!fs.existsSync(envFile));
-    testMatch.same(
-      result.servers.map((s) => s.commands.map((c) => c.split(' ').slice(0, 2).join(' '))),
-      [['docker pull', 'docker run'], ['docker start']],
-    );
-    // The password is hidden in the commands shown.
-    const run = result.servers[0]?.commands[1] ?? '';
-    assert.ok(run.includes("'POSTGRES_PASSWORD=***'") && !run.includes('Foobar123'), run);
+    assert.ok(!fs.existsSync(composeFileOf(home)));
+    testMatch.same(result.compose.commands, [
+      `${composeCmd(home)} --profile postgres --profile aspire-dashboard up -d --no-recreate ly-postgres ly-aspire-dashboard`,
+    ]);
+    // The passwords stay in the compose file; the commands shown carry none.
+    assert.ok(!result.compose.commands.some((c) => c.includes('Foobar123')));
     assert.equal(result.env?.added.length, 5);
     // Without docker a dry run still lists every step.
-    const down = new DockerShell({}, new Set(), new Set(), false);
+    const down = new DockerShell({}, false);
     const all = await dev(down, root, options(home, { isDryRun: true }));
     testMatch.same(
       all.servers.map((s) => s.state),
       ['missing', 'missing'],
     );
+    assert.equal(all.compose.commands.length, 1);
   });
 
   test('[cli-t138] the dashboard runs and the service gets its OTLP endpoint; --no-dashboard leaves both out', async () => {
     const { root, home } = makeApp({});
-    const shell = new DockerShell(
-      {},
-      new Set(['mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5']),
-    );
+    const shell = new DockerShell();
     const result = await dev(shell, root, options(home));
     assert.equal(
       shell.runs[0],
-      'docker run -d --name ly-aspire-dashboard -p 48888:18888 -p 48889:18889 -p 48890:18890 -e DASHBOARD__FRONTEND__AUTHMODE=Unsecured -e DASHBOARD__OTLP__AUTHMODE=Unsecured mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5',
+      `${composeCmd(home)} --profile aspire-dashboard up -d --no-recreate ly-aspire-dashboard`,
     );
+    testMatch.same(readCompose(home).services['ly-aspire-dashboard'], {
+      image: 'mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5',
+      container_name: 'ly-aspire-dashboard',
+      profiles: ['aspire-dashboard'],
+      environment: {
+        DASHBOARD__FRONTEND__AUTHMODE: 'Unsecured',
+        DASHBOARD__OTLP__AUTHMODE: 'Unsecured',
+      },
+      ports: ['48888:18888', '48889:18889', '48890:18890'],
+    });
     assert.equal(result.dashboard, 'http://localhost:48888');
     assert.equal(shell.serviceEnv?.['OTEL_EXPORTER_OTLP_ENDPOINT'], 'http://localhost:48890');
     assert.equal(shell.runs.at(-1), 'npm run dev');
     const off = new DockerShell();
     const none = await dev(off, root, options(home, { isDashboard: false, isMigrate: true }));
-    testMatch.same(off.docker(), []);
+    testMatch.same(
+      off.runs.filter((r) => r.startsWith('docker ')),
+      [],
+    );
     assert.equal(none.dashboard, undefined);
     assert.equal(
       off.serviceEnv?.['OTEL_EXPORTER_OTLP_ENDPOINT'],
@@ -462,13 +623,14 @@ describe('running the service', () => {
 
   test('[cli-t139] leyyo dev reads its flags', async () => {
     const { root, home, envFile } = makeApp({ '@leyyo/cache-redis': '^2.0.0' });
-    const shell = new DockerShell({ 'ly-redis': 'running' });
+    const shell = new DockerShell({ 'ly-redis': 'running|leyyo-resources' });
     // The command reads ~/.leyyo/dev.json of the home folder: the test's own.
     const before = process.env['HOME'];
     process.env['HOME'] = home;
     try {
       await cli.one(['dev', '--dry-run'], root, shell);
       await cli.one(['dev', '--no-dashboard', '--no-env', '--dry-run', '-w', 'api'], root, shell);
+      await cli.one(['dev', '--stop', '--dry-run'], root, shell);
     } finally {
       process.env['HOME'] = before;
     }

@@ -471,13 +471,14 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   dev: {
     description:
-      'Starts the service with its servers: gets the containers of its drivers ready from the docker catalog (pull, run, start; never stop or remove), writes their missing variables into its .env, starts the Aspire trace dashboard and runs the dev script with OTEL_EXPORTER_OTLP_ENDPOINT at it; Ctrl-C stops the service, the containers keep running [--no-dashboard] [--no-env] [--dry-run] [--migrate] [--seed] [-w <workspace>]',
+      'Starts the service with its servers: gets the containers of its drivers ready with docker compose (the project leyyo-resources of the leyyo test containers, a compose file written from its catalog to ~/.leyyo/dev/compose.yaml; up -d --no-recreate, never removed), writes their missing variables into its .env, starts the Aspire trace dashboard and runs the dev script with OTEL_EXPORTER_OTLP_ENDPOINT at it; Ctrl-C stops the service, the containers keep running; --stop stops its containers (docker compose stop) and starts nothing [--no-dashboard] [--no-env] [--dry-run] [--stop] [--migrate] [--seed] [-w <workspace>]',
     run: async (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
       const result = await dev(ctx.shell, ctx.root, {
         isDashboard: parsed.flags['no-dashboard'] !== 'true',
         isEnv: parsed.flags['no-env'] !== 'true',
         isDryRun: parsed.isDryRun,
+        isStop: parsed.flags['stop'] === 'true',
         isMigrate: parsed.flags['migrate'] === 'true',
         isSeed: parsed.flags['seed'] === 'true',
         ...(workspace === undefined ? {} : { workspace }),

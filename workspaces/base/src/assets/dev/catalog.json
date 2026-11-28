@@ -20,7 +20,13 @@
         "POSTGRES_DB": "{{database}}"
       },
       "ready": {
-        "command": ["pg_isready", "-U", "{{user}}", "-d", "{{database}}"]
+        "command": [
+          "pg_isready",
+          "-U",
+          "{{user}}",
+          "-d",
+          "{{database}}"
+        ]
       }
     },
     "mysql": {
@@ -42,7 +48,15 @@
         "MYSQL_DATABASE": "{{database}}"
       },
       "ready": {
-        "command": ["mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p{{password}}", "--silent"]
+        "command": [
+          "mysqladmin",
+          "ping",
+          "-h",
+          "127.0.0.1",
+          "-uroot",
+          "-p{{password}}",
+          "--silent"
+        ]
       }
     },
     "mssql": {
@@ -58,41 +72,36 @@
       "volumes": {
         "": "/var/opt/mssql"
       },
-      "args": ["--memory", "2g"],
       "containerEnv": {
         "ACCEPT_EULA": "Y",
         "MSSQL_PID": "Developer",
         "MSSQL_SA_PASSWORD": "{{password}}"
       },
       "ready": {
-        "command": [
-          "/opt/mssql-tools18/bin/sqlcmd",
-          "-C",
-          "-S",
-          "localhost",
-          "-U",
-          "sa",
-          "-P",
-          "{{password}}",
-          "-Q",
-          "SELECT 1"
-        ],
         "timeoutSec": 300
       },
-      "setup": [
-        [
-          "/opt/mssql-tools18/bin/sqlcmd",
-          "-C",
-          "-S",
-          "localhost",
-          "-U",
-          "sa",
-          "-P",
-          "{{password}}",
-          "-Q",
-          "CREATE DATABASE {{database}}"
-        ]
-      ]
+      "compose": {
+        "mem_limit": "2g",
+        "healthcheck": {
+          "test": [
+            "CMD",
+            "/opt/mssql-tools18/bin/sqlcmd",
+            "-C",
+            "-S",
+            "localhost",
+            "-U",
+            "sa",
+            "-P",
+            "{{password}}",
+            "-Q",
+            "IF DB_ID('{{database}}') IS NULL CREATE DATABASE {{database}}"
+          ],
+          "interval": "10s",
+          "timeout": "10s",
+          "start_period": "30s",
+          "retries": 30
+        }
+      }
     },
     "oracle": {
       "description": "Oracle Database 23ai Free",
@@ -112,14 +121,15 @@
         "APP_USER_PASSWORD": "{{password}}"
       },
       "ready": {
-        "command": ["healthcheck.sh"],
+        "command": [
+          "healthcheck.sh"
+        ],
         "timeoutSec": 300
       }
     },
     "redis": {
       "description": "Redis 8 (the Query Engine built in), append-only file on",
       "image": "redis:8",
-      "network": true,
       "ports": {
         "6379": 36379
       },
@@ -143,7 +153,13 @@
         "+@all"
       ],
       "ready": {
-        "command": ["redis-cli", "-a", "{{password}}", "--no-auth-warning", "ping"]
+        "command": [
+          "redis-cli",
+          "-a",
+          "{{password}}",
+          "--no-auth-warning",
+          "ping"
+        ]
       }
     },
     "memcached": {
@@ -152,12 +168,15 @@
       "ports": {
         "11211": 41211
       },
-      "command": ["memcached", "-m", "64"]
+      "command": [
+        "memcached",
+        "-m",
+        "64"
+      ]
     },
     "kafka": {
       "description": "Apache Kafka 4.1 (KRaft), one broker, topic auto-creation off",
       "image": "apache/kafka:4.1.0",
-      "network": true,
       "ports": {
         "9094": 39094
       },
@@ -192,13 +211,19 @@
       "volumes": {
         "": "/var/lib/rabbitmq"
       },
-      "args": ["--hostname", "{{name}}"],
       "containerEnv": {
         "RABBITMQ_DEFAULT_USER": "{{user}}",
         "RABBITMQ_DEFAULT_PASS": "{{password}}"
       },
       "ready": {
-        "command": ["rabbitmq-diagnostics", "-q", "ping"]
+        "command": [
+          "rabbitmq-diagnostics",
+          "-q",
+          "ping"
+        ]
+      },
+      "compose": {
+        "hostname": "{{name}}"
       }
     },
     "nats": {
@@ -211,7 +236,13 @@
       "volumes": {
         "": "/data"
       },
-      "command": ["-js", "-sd", "/data", "-m", "8222"]
+      "command": [
+        "-js",
+        "-sd",
+        "/data",
+        "-m",
+        "8222"
+      ]
     },
     "mongo": {
       "description": "MongoDB 8, a one-node replica set",
@@ -224,17 +255,26 @@
         "db": "/data/db",
         "configdb": "/data/configdb"
       },
-      "command": ["--replSet", "rs0", "--bind_ip_all"],
-      "ready": {
-        "command": ["mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
-      },
-      "setup": [
-        [
-          "mongosh",
-          "--eval",
-          "rs.initiate({_id:\"rs0\",members:[{_id:0,host:\"localhost:27017\"}]})"
-        ]
-      ]
+      "command": [
+        "--replSet",
+        "rs0",
+        "--bind_ip_all"
+      ],
+      "compose": {
+        "healthcheck": {
+          "test": [
+            "CMD",
+            "mongosh",
+            "--quiet",
+            "--eval",
+            "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }).ok }"
+          ],
+          "interval": "5s",
+          "timeout": "10s",
+          "start_period": "10s",
+          "retries": 30
+        }
+      }
     },
     "couchbase": {
       "description": "Couchbase Server 8 (Enterprise, free for development)",
@@ -256,82 +296,24 @@
         "": "/opt/couchbase/var"
       },
       "ready": {
-        "command": ["curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:8091/pools"],
+        "command": [
+          "curl",
+          "-sf",
+          "-o",
+          "/dev/null",
+          "-u",
+          "{{user}}:{{password}}",
+          "http://127.0.0.1:8091/pools/default/buckets/{{database}}"
+        ],
         "timeoutSec": 300
       },
-      "setup": [
-        [
-          "couchbase-cli",
-          "cluster-init",
+      "compose": {
+        "entrypoint": [
+          "/bin/bash",
           "-c",
-          "127.0.0.1",
-          "--cluster-username",
-          "{{user}}",
-          "--cluster-password",
-          "{{password}}",
-          "--cluster-name",
-          "ly",
-          "--cluster-ramsize",
-          "2048",
-          "--cluster-index-ramsize",
-          "512",
-          "--cluster-fts-ramsize",
-          "512",
-          "--services",
-          "data,index,query,fts"
-        ],
-        [
-          "couchbase-cli",
-          "setting-alternate-address",
-          "-c",
-          "127.0.0.1",
-          "-u",
-          "{{user}}",
-          "-p",
-          "{{password}}",
-          "--set",
-          "--node",
-          "127.0.0.1",
-          "--hostname",
-          "127.0.0.1",
-          "--ports",
-          "mgmt={{port:8091}},capi={{port:8092}},n1ql={{port:8093}},fts={{port:8094}},kv={{port:11210}}"
-        ],
-        [
-          "couchbase-cli",
-          "bucket-create",
-          "-c",
-          "127.0.0.1",
-          "-u",
-          "{{user}}",
-          "-p",
-          "{{password}}",
-          "--bucket",
-          "leyyo",
-          "--bucket-type",
-          "couchbase",
-          "--bucket-ramsize",
-          "1024",
-          "--wait"
-        ],
-        [
-          "couchbase-cli",
-          "bucket-create",
-          "-c",
-          "127.0.0.1",
-          "-u",
-          "{{user}}",
-          "-p",
-          "{{password}}",
-          "--bucket",
-          "{{database}}",
-          "--bucket-type",
-          "couchbase",
-          "--bucket-ramsize",
-          "512",
-          "--wait"
+          "/entrypoint.sh couchbase-server &\nuntil curl -sf http://127.0.0.1:8091/ui/index.html > /dev/null; do sleep 3; done\nif ! curl -sf -u '{{user}}:{{password}}' http://127.0.0.1:8091/pools/default > /dev/null; then\n  couchbase-cli cluster-init -c 127.0.0.1 \\\n    --cluster-username {{user}} --cluster-password '{{password}}' --cluster-name ly \\\n    --cluster-ramsize 2048 --cluster-index-ramsize 512 --cluster-fts-ramsize 512 \\\n    --services data,index,query,fts\nfi\ncouchbase-cli setting-alternate-address -c 127.0.0.1 -u {{user}} -p '{{password}}' \\\n  --set --node 127.0.0.1 --hostname 127.0.0.1 \\\n  --ports mgmt={{port:8091}},capi={{port:8092}},n1ql={{port:8093}},fts={{port:8094}},kv={{port:11210}}\nfor bucket in leyyo:1024 {{database}}:512; do\n  name=${bucket%%:*}\n  if ! curl -sf -u '{{user}}:{{password}}' \"http://127.0.0.1:8091/pools/default/buckets/$name\" > /dev/null; then\n    couchbase-cli bucket-create -c 127.0.0.1 -u {{user}} -p '{{password}}' \\\n      --bucket \"$name\" --bucket-type couchbase --bucket-ramsize \"${bucket##*:}\" --wait\n  fi\ndone\nwait\n"
         ]
-      ]
+      }
     },
     "minio": {
       "description": "MinIO, a community fork",
@@ -349,7 +331,12 @@
         "MINIO_ROOT_USER": "{{user}}",
         "MINIO_ROOT_PASSWORD": "{{password}}"
       },
-      "command": ["server", "/data", "--console-address", ":9001"]
+      "command": [
+        "server",
+        "/data",
+        "--console-address",
+        ":9001"
+      ]
     },
     "clickhouse": {
       "description": "ClickHouse 25.8",
@@ -365,12 +352,19 @@
         "data": "/var/lib/clickhouse",
         "logs": "/var/log/clickhouse-server"
       },
-      "args": ["--ulimit", "nofile=262144:262144"],
       "containerEnv": {
         "CLICKHOUSE_USER": "{{user}}",
         "CLICKHOUSE_PASSWORD": "{{password}}",
         "CLICKHOUSE_DB": "{{database}}",
         "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": "1"
+      },
+      "compose": {
+        "ulimits": {
+          "nofile": {
+            "soft": 262144,
+            "hard": 262144
+          }
+        }
       }
     },
     "elasticsearch": {
@@ -388,7 +382,13 @@
         "ES_JAVA_OPTS": "-Xms512m -Xmx512m"
       },
       "ready": {
-        "command": ["curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:9200"],
+        "command": [
+          "curl",
+          "-sf",
+          "-o",
+          "/dev/null",
+          "http://127.0.0.1:9200"
+        ],
         "timeoutSec": 300
       }
     },

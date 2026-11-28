@@ -168,13 +168,13 @@ clear`) removes the notes and, once nothing is open, the record.
   `leyyo migrate --mysql reports` the one named `reports`, `leyyo migrate document --mongodb` the
   MongoDB store `main`, `leyyo migrate` every connection (`leyyo.cli.migrate.invalid-area` for an
   area that is no kebab-case word).
-- `dev(shell, root, { workspace, isDashboard, isEnv, isDryRun, isMigrate, isSeed, home, probe })`
+- `dev(shell, root, { workspace, isDashboard, isEnv, isDryRun, isStop, isMigrate, isSeed, home, probe })`
   is `leyyo dev`, the local development environment of one service (see below); `mergeEnv(text,
 blocks)` is its `.env` merge and `loadDevCatalog(project, home)` its catalog with the overrides.
 
 ## `leyyo dev`
 
-`leyyo dev [-w <app>] [--no-dashboard] [--no-env] [--dry-run] [--migrate] [--seed]` in a service
+`leyyo dev [-w <app>] [--no-dashboard] [--no-env] [--dry-run] [--stop] [--migrate] [--seed]` in a service
 project starts the service with what it needs, in one command:
 
 1. **The servers.** The driver packages among the application's dependencies name their servers
@@ -182,15 +182,25 @@ project starts the service with what it needs, in one command:
    a port of the application (`PRJ_PORT`, `PORT` or `SERVER_PORT` of its `.env`, `appPorts` of
    the overrides, else 8040, the default of `@leyyo/server`) that is a host port of the catalog
    fails with `leyyo.cli.dev.port-taken`, as does a host port two of its servers share.
-2. **The containers** follow the rules of leyyo's test containers: a missing image is pulled
-   (with `--platform linux/amd64` for an amd64-only image), a missing container is run (the
-   network `ly` made first when its entry joins it), a stopped one started, a paused one unpaused, a
-   running one used. A container is never stopped, removed or created again. Then each is waited
-   for: its first host port, then its readiness command (`docker exec`, e.g. `pg_isready`), 120
-   seconds by default (`DevNotReadyError` past it). A container created now runs its one-time
-   setup (`rs.initiate` of `ly-mongo`, the database of `ly-mssql`, the cluster, alternate
-   address and buckets of `ly-couchbase`); a failed step only warns, since a data volume that
-   outlived an earlier container is set up already.
+2. **The containers** run through docker compose, in the compose project `leyyo-resources` of
+   leyyo's test containers (`test-containers/compose.yaml` of leyyo/docker-compose) and its
+   network `ly`. `leyyo dev` writes the compose file of its catalog and overrides to
+   `~/.leyyo/dev/compose.yaml` (one service per server, `ly-postgres` in the profile `postgres`;
+   rewritten on every run) and runs
+   `docker compose -p leyyo-resources -f ~/.leyyo/dev/compose.yaml --profile <name>... up -d --no-recreate <container>...`
+   for the missing and stopped containers of the service: compose pulls a missing image (with
+   the platform of an amd64-only image), creates a missing container and starts a stopped one; a
+   paused one is unpaused, a running one used. `--no-recreate` keeps every container of the
+   project as it is, also one that leyyo's compose file started: a container is never made
+   again, stopped or removed. A container of the same name made without compose (`docker run`, an
+   older `leyyo dev`) is started with plain `docker start`, used as it is and reported (remove it
+   to let compose make it). Then each is waited for: its first host port, then its health where
+   its service has a healthcheck (`ly-mongo` sets up its replica set, `ly-mssql` its database
+   there), then its readiness command (`docker exec`, e.g. `pg_isready`), 120 seconds by default
+   (`DevNotReadyError` past it). Without `docker compose` (the compose plugin of docker v2)
+   `leyyo dev` stops with `leyyo.cli.dev.no-compose`; there is no `docker run` fallback.
+   `leyyo dev --stop` stops the running containers of the service that the project owns
+   (`docker compose ... stop`; they stay, with their data) and starts nothing.
 3. **The `.env`** of the application gets the variables of its drivers (the "Env" blocks of the
    catalog). Only missing keys are written, appended under a comment `# leyyo dev: ly-postgres
 (@leyyo/sql-postgres)`, and empty ones (`KEY=`) filled where they stand; comments, blank lines
@@ -206,9 +216,9 @@ project starts the service with what it needs, in one command:
    so `@leyyo/app-otel` sends its traces to the dashboard. Ctrl-C stops the service; the
    containers keep running for the next start.
 
-`--dry-run` prints the docker commands (passwords as `***`) and the `.env` changes and runs or
-writes nothing; it still asks docker (`docker ps`, `docker image inspect`) what exists, and
-without docker lists every step.
+`--dry-run` prints the docker commands and the `.env` changes and runs or writes nothing (the
+compose file neither); it still asks docker (`docker ps`) what exists, and without docker lists
+every step.
 
 ### The catalog and its overrides
 
@@ -217,10 +227,12 @@ in leyyo's test containers, `test-containers/README.md` of leyyo/docker-compose)
 (`ly-{name}`), ports (container -> host, the host ports of the `ly-*` containers: `ly-postgres`
 35432, `ly-redis` 36379, ...), user and password (`leyyo` / `Foobar123!!` where they can be set),
 data (the named volumes `ly-{name}-data`, `ly-{name}-{part}` for several paths; folders under
-`dataRoot` when the overrides set one), network (`ly`), readiness check and one-time setup; per
-driver package its server and the variables it reads. The defaults equal the services of that
-compose file, so a container the compose file started is used as it is, and a container
-`leyyo dev` makes is the one the leyyo catalog describes.
+`dataRoot` when the overrides set one), network (`ly`), the further keys of its compose service
+(`compose`: `hostname`, `entrypoint`, `healthcheck`, `mem_limit`, `ulimits`), readiness check
+and one-time setup; per driver package its server and the variables it reads. The compose file
+made from it equals the services of leyyo's compose file (a test compares the two with
+`docker compose config` where that file is checked out), so compose takes a container either of
+them made as its own.
 
 Two files override it, each the same shape, the second over the first:
 
@@ -251,11 +263,13 @@ Two files override it, each the same shape, the second over the first:
 }
 ```
 
-A server override changes only the fields it gives (`ports`, `containerEnv` and `serviceEnv`
-merge); a server that is not in the catalog needs at least an image and its ports. Texts may
+A server override changes only the fields it gives (`ports`, `containerEnv`, `serviceEnv` and
+`compose` merge); a server that is not in the catalog needs at least an image and its ports. Texts may
 hold `{{name}}`, `{{host}}` (`127.0.0.1`), `{{user}}`, `{{password}}`, `{{passwordUrl}}`,
 `{{database}}` and `{{port:<container port>}}`, so a moved port or a changed password reaches the
-`docker run` and the `.env` alike.
+compose file and the `.env` alike. An override that changes a container which exists already
+(a port, a password) reaches it only after the container is removed: `--no-recreate` never
+makes it again.
 
 ### Drivers and their servers
 

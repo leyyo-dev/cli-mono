@@ -30,10 +30,8 @@ export interface DevServer {
   readonly container?: string;
   /** The image with a pinned tag, as in the docker catalog. */
   readonly image: string;
-  /** `linux/amd64` for an image that has no arm64 build (pull and run both get it). */
+  /** `linux/amd64` for an image that has no arm64 build. */
   readonly platform?: string;
-  /** Whether the container joins the Docker network of the catalog (`ly`). */
-  readonly network?: boolean;
   /** The ports: container port -> host port. */
   readonly ports: Readonly<Record<string, number>>;
   readonly user?: string;
@@ -45,12 +43,16 @@ export interface DevServer {
    * `{dataRoot}/{container}/{part}`.
    */
   readonly volumes?: Readonly<Record<string, string>>;
-  /** The environment of the container (`-e`). */
+  /** The environment of the container (`environment` of its compose service). */
   readonly containerEnv?: Readonly<Record<string, string>>;
-  /** More options of `docker run`, before the image (`--memory 2g`). */
-  readonly args?: readonly string[];
   /** The command after the image. */
   readonly command?: readonly string[];
+  /**
+   * More keys of its compose service, as compose writes them (`hostname`, `entrypoint`,
+   * `healthcheck`, `mem_limit`, `ulimits`); they win over the keys made from the fields above.
+   * With a `healthcheck`, `leyyo dev` waits for the container to be healthy.
+   */
+  readonly compose?: Readonly<Record<string, unknown>>;
   readonly ready?: DevReady;
   /** Commands run once in a container that was just created (`docker exec`). */
   readonly setup?: readonly (readonly string[])[];
@@ -70,7 +72,7 @@ export interface DevDriver {
 export interface DevOverrides {
   /** A folder for the data of the containers, bound instead of their named volumes (`~/docker-data`). */
   readonly dataRoot?: string;
-  /** The Docker network of the containers that join one (`ly`). */
+  /** The Docker network of the containers (`ly`), the default network of the compose project. */
   readonly network?: string;
   /** Servers to change (only the fields given) or to add (with an image and ports). */
   readonly servers?: Readonly<Record<string, Partial<DevServer>>>;
@@ -144,7 +146,7 @@ function overridesOf(value: unknown, source: string): DevOverrides {
   return value;
 }
 
-/** Lays one server override over a server: the fields given replace, ports and maps merge. */
+/** Lays one server override over a server: the fields given replace, ports and maps merge (`compose` by its keys). */
 function mergeServer(base: DevServer | undefined, over: Partial<DevServer>): Partial<DevServer> {
   if (base === undefined) {
     return over;
@@ -158,6 +160,9 @@ function mergeServer(base: DevServer | undefined, over: Partial<DevServer>): Par
       : {}),
     ...(base.serviceEnv !== undefined || over.serviceEnv !== undefined
       ? { serviceEnv: { ...base.serviceEnv, ...over.serviceEnv } }
+      : {}),
+    ...(base.compose !== undefined || over.compose !== undefined
+      ? { compose: { ...base.compose, ...over.compose } }
       : {}),
   };
 }
