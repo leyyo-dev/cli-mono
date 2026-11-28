@@ -13,11 +13,14 @@
 <!-- prettier-ignore-end -->
 
 🟩 leyyo
+🟩 stable
 
 🟦 typescript
 
 🟥 x-be-component
 🟥 x-mr-child
+
+Stability: stable — follows semantic versioning from 1.0.
 
 # @leyyo/build
 
@@ -33,13 +36,14 @@ empty (`leyyo fill`).
 | `leyyo-build assets <file> [dir] --module`        | the same files as one module for a runtime without a file system ("An edge bundle")  |
 | `leyyo-build schema [dir]`                        | `dist/schema.graphql` ("The GraphQL schema as a file")                               |
 | `leyyo-build coverage [dir] [--summary <file>]`   | `dist/leyyo.coverage.json` ("The coverage a package ships")                          |
+| `leyyo-build sbom [dir]`                          | `dist/leyyo.sbom.json` ("The SBOM a package ships")                                  |
 
 The static manifest itself (ts-morph: `readManifest`, `unfilledFields`, `MANIFEST_FILE`) is read
 by [`@leyyo/cli-manifest`](../manifest/README.md), a peer dependency of this package and its only
 workspace: the light reader, so a project that builds with this package installs neither the
 engine of the CLI (`@leyyo/cli`) nor its dependencies (the leyyo `mon.3.11`). `runBuild(args, cwd)`,
-`writeManifest(dir)`, `checkNamespace(dir, isRename)`, `llmsDoc`, `bundleAssets`, `graphqlSchema`
-and `packageCoverage` are its own API.
+`writeManifest(dir)`, `checkNamespace(dir, isRename)`, `llmsDoc`, `bundleAssets`, `graphqlSchema`,
+`packageCoverage` and `packageSbom` are its own API.
 
 ## `llms.md`
 
@@ -229,3 +233,25 @@ npm publish               # a publish that does not build again
 A publish that builds again before it publishes (`x:prepublish` of `publish:npm` and
 `publish:verdaccio`, `commands/mono-publish.cjs`, `leyyo publish`) empties `dist` after the step,
 so the file does not reach a package published that way.
+
+## The SBOM a package ships
+
+`leyyo-build sbom [dir]` writes `dist/leyyo.sbom.json` of the package in `dir` (the current folder by
+default): its production dependencies, deep, as CycloneDX 1.6 JSON.
+
+- The versions come from `package-lock.json` of `dir` or of the nearest folder above it (a monorepo's
+  lock at its root, workspaces followed through their links), else, when no lockfile knows the
+  package, from the installed tree (`node_modules`, resolved as Node.js resolves it).
+- It follows the package's `dependencies` and `optionalDependencies`, never its `devDependencies`
+  or `peerDependencies` (the application installs those); a dependency follows its own
+  dependencies, optional ones and peers.
+- Each component has its package URL (`pkg:npm/%40scope/name@version`, also its `bom-ref`), its
+  license, the hash of its tarball (`integrity`) and the tarball's URL; `dependencies` says which
+  component needs which. The file holds no date and no serial number, so the same lock writes the
+  same file.
+- It fails (exit 1, nothing written) when the package.json has no name or version, or a dependency
+  that is not optional is neither in the lockfile nor installed (`sbom not written: <reason>`).
+- `packageSbom.write(dir)` does the same from code; `SBOM_FILE` is the path.
+
+It goes where `leyyo-build coverage` goes: after the last build, before a publish that does not
+build again, in each package that is published.

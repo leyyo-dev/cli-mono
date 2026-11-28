@@ -345,7 +345,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   commit: {
     description:
-      'Commits what is staged with a message, raising the build number when needed: leyyo commit "<message>"',
+      'Commits what is staged with a message, raising the build number when needed and adding the section of each raised published package to its CHANGELOG.md: leyyo commit "<message>"',
     run: (ctx, parsed) => {
       const root = ctx.root;
       const message = (parsed.message ?? parsed.words.join(' ')).trim() || stagedMessage(root);
@@ -752,7 +752,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   doctor: {
     description:
-      'Checks the project against the mechanical rules (keywords, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; an application of leyyo new gets the rules that fit it (.gitignore, .nvmrc, its sources, types.json of leyyo gen) and keeps its own scripts; --fix fixes what it can',
+      'Checks the project against the mechanical rules (keywords, the stability of a published package, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; an application of leyyo new gets the rules that fit it (.gitignore, .nvmrc, its sources, types.json of leyyo gen) and keeps its own scripts; --fix fixes what it can',
     run: async (ctx, parsed) => {
       const isFix = parsed.flags['fix'] === 'true';
       const checked = doctor(ctx.root, { isFix });

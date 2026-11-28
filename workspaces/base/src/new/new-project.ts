@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { defineNamespace, DeveloperError, namespaceTool } from '@leyyo/core';
 import { packageNamespace } from '@leyyo/cli-manifest';
 import { writeBanners } from '../local/files.ts';
+import { packageStability } from '../local/stability.ts';
 import { nodeShell, type Shell } from '../shell.ts';
 
 /** Options of `newProject`. */
@@ -303,6 +304,9 @@ export function newProject(
   if (isMono && options.isBanner !== false) {
     writeBanners(dir);
   }
+  if (isMono) {
+    markStable(path.join(dir, 'workspaces', 'base'));
+  }
   return {
     dir,
     files,
@@ -316,6 +320,24 @@ export function newProject(
         ]
       : [`cd ${folder}`, 'npm install', 'npm run dev', 'curl http://localhost:3000/hello'],
   };
+}
+
+/**
+ * Marks the base package of a new leyyo monorepo stable (leyyo rule `key.1.7`): the keyword and
+ * the README line. A base is no driver; a package of another scope is left as it is.
+ */
+function markStable(dir: string): void {
+  const file = path.join(dir, 'package.json');
+  const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+  if (!packageStability.isRequired(json) || packageStability.keywordsOf(json).length > 0) {
+    return;
+  }
+  const keywords = (json['keywords'] ?? []) as string[];
+  const at = keywords.findIndex((k) => k === 'typescript' || k.startsWith('x-'));
+  keywords.splice(at === -1 ? keywords.length : at, 0, 'stable');
+  json['keywords'] = keywords;
+  fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+  packageStability.writeReadme(dir, 'stable');
 }
 
 /**

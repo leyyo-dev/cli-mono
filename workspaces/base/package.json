@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/cli",
-  "version": "2.0.83",
+  "version": "2.0.84",
   "description": "The engine of the leyyo command line: the cluster of monorepos, their graph, status and cascade publish",
   "keywords": [
     "leyyo",
     "cli",
     "monorepo",
     "publish",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

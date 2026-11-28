@@ -13,6 +13,7 @@ import {
   resetFileOf,
   tryGit,
 } from './git.ts';
+import { changelog, CHANGELOG_FILE } from './changelog.ts';
 import { minify } from './minify.ts';
 import {
   bump,
@@ -135,23 +136,81 @@ export function commit(shell: Shell, root: string, message: string): CommitResul
   }
   // The version files were staged as they are on disk (`assertStaged`), so writing them back and
   // staging them again restores the index too.
-  inStep(shell, root, toRaise.length > 0 ? versioned : [], 'commit', () => {
+  const headOf = headVersions(shell, root);
+  inStep(shell, root, toRaise.length > 0 ? versioned : [], 'commit', (remember) => {
     if (toRaise.length > 0) {
-      const result = bump(root, 'build', toRaise, headVersions(shell, root));
+      const result = bump(root, 'build', toRaise, headOf);
       raised = result.raised.map((r) => `${r.name ?? r.file}@${r.to}`);
       shell.run('git', ['add', '--', ...result.files], root);
       log.info('version raised', { raised });
     }
+    writeChangelogs(shell, root, message, headOf, remember);
     shell.run('git', ['commit', '-m', message], root);
   });
   return { raised, left: changedOf(shell, root) };
 }
 
 /**
- * Runs the writing part of `commit` or `reset` as one step: `work` writes `files`, stages and
- * commits them. When it fails, every one of `files` is written back as it was before and staged
- * again, which puts the index back too (the callers make sure the index held them as they were
- * on disk). A `DeveloperError` of `work` is thrown as it is; any other failure as
+ * Adds the section of the new version to `CHANGELOG.md` of every published package whose version
+ * this commit raises (by `bump`, by hand or as a dependent), from the commit message (`changelog`;
+ * `docs/release.md` of leyyo/common-mono), lists the file in the package's `files` when it has
+ * them, and stages both. A private package (an application) gets none. Each file is handed to
+ * `remember` before it is written, so a failed commit puts it back.
+ * @throws {DeveloperError} `leyyo.cli.commit.unstaged` when one of those files has a change that
+ * is not staged.
+ */
+function writeChangelogs(
+  shell: Shell,
+  root: string,
+  message: string,
+  headOf: (file: string) => string | undefined,
+  remember: (file: string) => void,
+): void {
+  const raised = versionFiles(root).flatMap((file) => {
+    const json = readPackage(path.join(root, file));
+    const version = json?.version;
+    if (
+      json === undefined ||
+      json.private === true ||
+      typeof version !== 'string' ||
+      version === headOf(file)
+    ) {
+      return [];
+    }
+    const dir = path.posix.dirname(file);
+    const notes = path.posix.join(dir, CHANGELOG_FILE);
+    const files = (json as { readonly files?: unknown }).files;
+    const isListed = !Array.isArray(files) || files.includes(CHANGELOG_FILE);
+    return [{ file, version, dir, notes, touched: isListed ? [notes] : [notes, file] }];
+  });
+  // Only the files written here must be staged as they are on disk.
+  assertStaged(
+    shell,
+    root,
+    raised.flatMap((r) => r.touched).filter((f) => fs.existsSync(path.join(root, f))),
+  );
+  const written: string[] = [];
+  for (const { file, version, dir, notes, touched } of raised) {
+    touched.forEach(remember);
+    if (changelog.add(path.join(root, dir), version, message)) {
+      written.push(notes);
+    }
+    if (changelog.addToFiles(path.join(root, dir))) {
+      written.push(file);
+    }
+  }
+  if (written.length > 0) {
+    shell.run('git', ['add', '--', ...written], root);
+    log.info('changelog written', { files: written });
+  }
+}
+
+/**
+ * Runs the writing part of `commit` or `reset` as one step: `work` writes `files` (and the files
+ * it hands to `remember` before writing them), stages and commits them. When it fails, every one
+ * of them is written back as it was before (removed when it did not exist) and staged again,
+ * which puts the index back too (the callers make sure the index held them as they were on
+ * disk). A `DeveloperError` of `work` is thrown as it is; any other failure as
  * `leyyo.cli.{command}.failed` with its cause, so the developer reads a hint, not a stack.
  * @throws {DeveloperError} what `work` throws, `leyyo.cli.commit.failed`, `leyyo.cli.reset.failed`.
  */
@@ -160,14 +219,20 @@ function inStep(
   root: string,
   files: readonly string[],
   command: 'commit' | 'reset',
-  work: () => void,
+  work: (remember: (file: string) => void) => void,
 ): void {
-  const before = new Map<string, string>();
+  const before = new Map<string, string | undefined>();
+  const remember = (file: string): void => {
+    if (!before.has(file)) {
+      const full = path.join(root, file);
+      before.set(file, fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined);
+    }
+  };
   for (const file of files) {
-    before.set(file, fs.readFileSync(path.join(root, file), 'utf8'));
+    remember(file);
   }
   try {
-    work();
+    work(remember);
   } catch (e) {
     const isRestored = restore(shell, root, before);
     if (e instanceof DeveloperError) {
@@ -216,18 +281,33 @@ function inStep(
 }
 
 /**
- * Writes the files back as they were and stages them again; answers whether the index was put
- * back too. A failure to stage is logged, never thrown, so the first failure stays the one told.
+ * Writes the files back as they were and stages them again (a file that did not exist is removed,
+ * from the index too); answers whether the index was put back too. A failure to stage is logged,
+ * never thrown, so the first failure stays the one told.
  */
-function restore(shell: Shell, root: string, before: ReadonlyMap<string, string>): boolean {
+function restore(
+  shell: Shell,
+  root: string,
+  before: ReadonlyMap<string, string | undefined>,
+): boolean {
+  const kept: string[] = [];
+  const gone: string[] = [];
   for (const [file, text] of before) {
-    fs.writeFileSync(path.join(root, file), text);
-  }
-  if (before.size === 0) {
-    return true;
+    if (text === undefined) {
+      fs.rmSync(path.join(root, file), { force: true });
+      gone.push(file);
+    } else {
+      fs.writeFileSync(path.join(root, file), text);
+      kept.push(file);
+    }
   }
   try {
-    shell.run('git', ['add', '--', ...before.keys()], root);
+    if (kept.length > 0) {
+      shell.run('git', ['add', '--', ...kept], root);
+    }
+    if (gone.length > 0) {
+      shell.run('git', ['rm', '--cached', '-q', '--ignore-unmatch', '--', ...gone], root);
+    }
     return true;
   } catch (e) {
     log.error('the files were written back, but the index could not be put back', e, {

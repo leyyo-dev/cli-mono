@@ -23,3 +23,12 @@ export {
   type PackageCoverageFile,
   type PackageCoverageResult,
 } from './package-coverage.ts';
+export {
+  packageSbom,
+  SBOM_FILE,
+  type PackageSbom,
+  type PackageSbomResult,
+  type SbomComponent,
+  type SbomDocument,
+  type SbomLicense,
+} from './sbom.ts';

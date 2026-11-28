@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import { cli, doctor, doctorLint, newProject, type Shell } from '@leyyo/cli';
+import { cli, doctor, doctorLint, newProject, type DoctorProblem, type Shell } from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
@@ -55,7 +55,7 @@ describe('doctor', { timeout: 30_000 }, () => {
     write(path.join(base, 'package.json'), {
       ...json,
       license: 'MIT',
-      keywords: ['typescript', 'x-be-component'],
+      keywords: ['stable', 'typescript', 'x-be-component'],
       repository: { type: 'git', url: 'x' },
       scripts: { ...scripts, 'publish:npm': 'npm publish' },
     });
@@ -134,7 +134,7 @@ describe('doctor', { timeout: 30_000 }, () => {
       >;
       write(path.join(base, 'package.json'), {
         ...json,
-        keywords: ['typescript', 'x-js-component', 'x-foo', 'x-mr-child'],
+        keywords: ['stable', 'typescript', 'x-js-component', 'x-foo', 'x-mr-child'],
       });
       testMatch.same(
         doctor(root)
@@ -146,7 +146,7 @@ describe('doctor', { timeout: 30_000 }, () => {
       write(path.join(base, 'package.json'), {
         ...json,
         type: 'commonjs',
-        keywords: ['typescript', 'x-js-component', 'x-mr-child'],
+        keywords: ['stable', 'typescript', 'x-js-component', 'x-mr-child'],
       });
       testMatch.same(
         doctor(root)
@@ -157,7 +157,7 @@ describe('doctor', { timeout: 30_000 }, () => {
       write(path.join(base, 'package.json'), {
         ...json,
         name: '@leyyo/sales-types',
-        keywords: ['x-be-component', 'x-mr-child'],
+        keywords: ['stable', 'x-be-component', 'x-mr-child'],
       });
       testMatch.same(
         doctor(root).problems.map((p) => p.rule),
@@ -191,7 +191,11 @@ describe('doctor', { timeout: 30_000 }, () => {
     });
     const ng = path.join(root, 'workspaces/base/package.json');
     const base = JSON.parse(fs.readFileSync(ng, 'utf8')) as Record<string, unknown>;
-    write(ng, { ...base, keywords: ['angular', 'x-ng-component', 'x-mr-child'], scripts: {} });
+    write(ng, {
+      ...base,
+      keywords: ['stable', 'angular', 'x-ng-component', 'x-mr-child'],
+      scripts: {},
+    });
     const { problems } = doctor(root);
     testMatch.same(
       problems.map((p) => `${p.rule} ${p.file}`).sort(),
@@ -535,6 +539,137 @@ export class OrdersController {
     assert.equal(
       fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
       'node_modules/\ndist/\n.env\n',
+    );
+  });
+  test('[cli-t554] a published leyyo package says its stability once, in its keywords and its README', () => {
+    const root = healthy();
+    const readmeOf = (folder: string): string =>
+      fs.readFileSync(path.join(root, folder, 'README.md'), 'utf8');
+    const jsonOf = (folder: string): Record<string, unknown> =>
+      JSON.parse(fs.readFileSync(path.join(root, folder, 'package.json'), 'utf8')) as Record<
+        string,
+        unknown
+      >;
+    // leyyo new marks the base of a leyyo monorepo stable.
+    testMatch.same(jsonOf('workspaces/base')['keywords'], [
+      'leyyo',
+      'stable',
+      'typescript',
+      'x-be-component',
+      'x-mr-child',
+    ]);
+    assert.ok(
+      readmeOf('workspaces/base').includes(
+        '<!-- prettier-ignore-end -->\n\nStability: stable — follows semantic versioning from 1.0.\n\n# @leyyo/sales\n',
+      ),
+    );
+    const base = jsonOf('workspaces/base');
+    const workspace = (folder: string, name: string, source: string, extra: object = {}): void => {
+      write(path.join(root, folder, 'package.json'), { ...base, name, ...extra });
+      write(path.join(root, folder, 'src/index.ts'), source);
+      write(path.join(root, folder, 'README.md'), `# ${name}\n`);
+    };
+    // A driver of the data source rule, a stable driver, a provider, one doctor cannot tell, an
+    // application that carries a keyword.
+    workspace('workspaces/pg', '@leyyo/sales-pg', 'export class SalesPgSetup {}\n');
+    workspace('workspaces/postgres', '@leyyo/sql-postgres', 'export class SqlPostgresSetup {}\n');
+    workspace(
+      'workspaces/pino',
+      '@leyyo/sales-pino',
+      'export class PinoWriterProvider extends LogWriterProvider {}\n',
+    );
+    workspace('workspaces/extra', '@leyyo/sales-extra', 'export const x = 1;\n');
+    workspace('workspaces/app', '@leyyo/sales-app', 'export const y = 1;\n', {
+      private: true,
+      keywords: ['leyyo', 'experimental', 'typescript', 'x-bare-app', 'x-mr-child'],
+    });
+    const plain = ['leyyo', 'typescript', 'x-be-component', 'x-mr-child'];
+    for (const folder of ['pg', 'postgres', 'pino', 'extra']) {
+      const json = jsonOf(`workspaces/${folder}`);
+      write(path.join(root, `workspaces/${folder}/package.json`), { ...json, keywords: plain });
+    }
+    // The base: both keywords, and a README with keyword lines and a wrong stability line.
+    write(path.join(root, 'workspaces/base/package.json'), {
+      ...base,
+      keywords: ['leyyo', 'stable', 'experimental', 'typescript', 'x-be-component', 'x-mr-child'],
+    });
+    write(
+      path.join(root, 'workspaces/base/README.md'),
+      '<!-- prettier-ignore-start -->\n<!-- banner:start -->\nart\n<!-- banner:end -->\n<!-- prettier-ignore-end -->\n\n🟩 leyyo\n🟩 experimental\n\n🟦 typescript\n\n🟥 x-be-component\n🟥 x-mr-child\n\nStability: experimental — 0.x, no stability promise yet.\n\n# @leyyo/sales\n\nText.\n',
+    );
+    const rootJson = jsonOf('');
+    write(path.join(root, 'package.json'), {
+      ...rootJson,
+      workspaces: [
+        ...(rootJson['workspaces'] as string[]),
+        'workspaces/pg',
+        'workspaces/postgres',
+        'workspaces/pino',
+        'workspaces/extra',
+        'workspaces/app',
+      ],
+    });
+    const stability = (problems: readonly DoctorProblem[]): string[] =>
+      problems
+        .filter((p) => p.rule === 'key.1.7')
+        .map((p) => `${p.file} ${p.isFixable ? 'fixable' : 'by hand'}`)
+        .sort();
+    testMatch.same(
+      stability(doctor(root).problems),
+      [
+        'workspaces/app/package.json fixable',
+        'workspaces/base/package.json fixable',
+        'workspaces/base/README.md fixable',
+        'workspaces/extra/package.json by hand',
+        'workspaces/pg/package.json fixable',
+        'workspaces/pg/README.md fixable',
+        'workspaces/pino/package.json fixable',
+        'workspaces/pino/README.md fixable',
+        'workspaces/postgres/package.json fixable',
+        'workspaces/postgres/README.md fixable',
+      ].sort(),
+    );
+    const result = doctor(root, { isFix: true });
+    testMatch.same(stability(result.problems), ['workspaces/extra/package.json by hand']);
+    const keywordsOf = (folder: string): unknown => jsonOf(`workspaces/${folder}`)['keywords'];
+    testMatch.same(keywordsOf('pg'), [
+      'leyyo',
+      'experimental',
+      'typescript',
+      'x-be-component',
+      'x-mr-child',
+    ]);
+    testMatch.same(keywordsOf('pino'), [
+      'leyyo',
+      'experimental',
+      'typescript',
+      'x-be-component',
+      'x-mr-child',
+    ]);
+    testMatch.same(keywordsOf('postgres'), [
+      'leyyo',
+      'stable',
+      'typescript',
+      'x-be-component',
+      'x-mr-child',
+    ]);
+    testMatch.same(keywordsOf('base'), [
+      'leyyo',
+      'stable',
+      'typescript',
+      'x-be-component',
+      'x-mr-child',
+    ]);
+    testMatch.same(keywordsOf('app'), ['leyyo', 'typescript', 'x-bare-app', 'x-mr-child']);
+    // The line goes under the keyword lines, the green keyword line follows the keyword.
+    assert.equal(
+      readmeOf('workspaces/base'),
+      '<!-- prettier-ignore-start -->\n<!-- banner:start -->\nart\n<!-- banner:end -->\n<!-- prettier-ignore-end -->\n\n🟩 leyyo\n🟩 stable\n\n🟦 typescript\n\n🟥 x-be-component\n🟥 x-mr-child\n\nStability: stable — follows semantic versioning from 1.0.\n\n# @leyyo/sales\n\nText.\n',
+    );
+    assert.ok(
+      readmeOf('workspaces/pg').includes(
+        'Stability: experimental — 0.x, no stability promise yet.\n\n# @leyyo/sales-pg\n',
+      ),
     );
   });
 });

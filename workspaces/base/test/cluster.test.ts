@@ -153,6 +153,8 @@ describe('publish', () => {
         'core-mono: npm run check',
         // The files the publish wrote, never git add -A; the version was raised by hand.
         'core-mono: git add -- workspaces/core/package.json',
+        // The section of the new version, from the commit message.
+        'core-mono: git add -- workspaces/core/CHANGELOG.md',
         'core-mono: git commit -m call language',
         'core-mono: git push',
         'core-mono: npm test',
@@ -167,6 +169,11 @@ describe('publish', () => {
     assert.equal(http.peerDependencies['@leyyo/core'], '^5.0.0');
     assert.equal(http.version, '4.1.4');
     assert.equal(cluster.projectOf(pwd('core-mono')).staged, undefined);
+    assert.ok(
+      fs
+        .readFileSync(path.join(pwd('core-mono'), 'workspaces/core/CHANGELOG.md'), 'utf8')
+        .includes('## 5.0.0 ('),
+    );
   });
 
   test('[cli-t77] an unstaged change stops the publish', async () => {

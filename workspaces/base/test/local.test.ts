@@ -10,6 +10,8 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import {
   bannerOf,
+  changelog,
+  CHANGELOG_FILE,
   bump,
   CAPTURE_MAX_BYTES,
   changedVersionFiles,
@@ -1078,5 +1080,121 @@ describe('publish', () => {
     await cli.one(['commit'], tree);
     assert.equal(git(tree, 'log', '-1', '--format=%s'), 'from the worktree');
     assert.equal(project.staged, undefined);
+  });
+});
+
+describe('changelog', () => {
+  test('[cli-t555] a new section goes on top, the old ones and the text above stay as written', () => {
+    const dir = testKit.tempFolder({}).path;
+    const file = path.join(dir, CHANGELOG_FILE);
+    const day = new Date(2026, 10, 28, 15, 0);
+    assert.equal(changelog.add(dir, '1.0.0', 'the first release\n', day), true);
+    assert.equal(
+      fs.readFileSync(file, 'utf8'),
+      '# Changelog\n\n## 1.0.0 (2026-11-28)\n\nthe first release\n',
+    );
+    // A person edits the old section and the title; the tools never rewrite them.
+    write(
+      file,
+      '# Changelog of a\n\nNotes kept by hand.\n\n## 1.0.0 (2026-11-28)\n\nthe first release, edited\n',
+    );
+    assert.equal(
+      changelog.add(
+        dir,
+        '1.0.1',
+        'fix the retry delay\n\nthe delay doubles   \n',
+        new Date(2026, 11, 2),
+      ),
+      true,
+    );
+    assert.equal(
+      fs.readFileSync(file, 'utf8'),
+      '# Changelog of a\n\nNotes kept by hand.\n\n## 1.0.1 (2026-12-02)\n\nfix the retry delay\n\nthe delay doubles\n\n## 1.0.0 (2026-11-28)\n\nthe first release, edited\n',
+    );
+    // The same version again adds nothing.
+    assert.equal(changelog.add(dir, '1.0.1', 'again', day), false);
+    // `files` gets the changelog only when the package lists its files.
+    write(path.join(dir, 'package.json'), { name: 'a', version: '1.0.1', files: ['dist'] });
+    assert.equal(changelog.addToFiles(dir), true);
+    testMatch.same(jsonFile.read(path.join(dir, 'package.json'))?.['files'], [
+      'dist',
+      CHANGELOG_FILE,
+    ]);
+    assert.equal(changelog.addToFiles(dir), false);
+    write(path.join(dir, 'package.json'), { name: 'a', version: '1.0.1' });
+    assert.equal(changelog.addToFiles(dir), false);
+  });
+
+  test('[cli-t556] leyyo commit writes the changelog of every published package it raises', () => {
+    const root = makeRepo();
+    write(path.join(root, 'workspaces/a/package.json'), {
+      name: '@leyyo/demo-a',
+      version: '1.2.3',
+      keywords: ['x-be-component', 'x-mr-child'],
+      files: ['dist'],
+    });
+    write(path.join(root, 'workspaces/a/new.txt'), 'hello');
+    git(root, 'add', 'workspaces/a');
+    testMatch.same(commit(nodeShell, root, 'add a file'), {
+      raised: ['@leyyo/demo-a@1.2.4'],
+      left: [],
+    });
+    const now = new Date();
+    const day = `${String(now.getFullYear())}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    assert.equal(
+      git(root, 'show', 'HEAD:workspaces/a/CHANGELOG.md'),
+      `# Changelog\n\n## 1.2.4 (${day})\n\nadd a file`,
+    );
+    assert.ok(git(root, 'show', 'HEAD:workspaces/a/package.json').includes('"CHANGELOG.md"'));
+    assert.equal(fs.existsSync(path.join(root, 'workspaces/b', CHANGELOG_FILE)), false);
+    assert.equal(git(root, 'status', '--porcelain'), '');
+    // A version raised by hand gets its section too, on top of the old one.
+    write(path.join(root, 'workspaces/a/more.txt'), 'more');
+    git(root, 'add', 'workspaces/a/more.txt');
+    bump(root, 'minor', ['workspaces/a/package.json']);
+    testMatch.same(commit(nodeShell, root, 'a minor step'), { raised: [], left: [] });
+    assert.ok(
+      git(root, 'show', 'HEAD:workspaces/a/CHANGELOG.md').startsWith(
+        `# Changelog\n\n## 1.3.0 (${day})\n\na minor step\n\n## 1.2.4 (${day})`,
+      ),
+    );
+    // An unstaged edit of the changelog stops the commit; nothing is written or committed.
+    const notes = path.join(root, 'workspaces/a', CHANGELOG_FILE);
+    const edited = `${fs.readFileSync(notes, 'utf8')}\nmine, not staged\n`;
+    fs.writeFileSync(notes, edited);
+    write(path.join(root, 'workspaces/a/last.txt'), 'last');
+    git(root, 'add', 'workspaces/a/last.txt');
+    assert.equal(
+      (testTool.errorOf(() => commit(nodeShell, root, 'blocked')) as DeveloperError).code,
+      'leyyo.cli.commit.unstaged',
+    );
+    assert.equal(fs.readFileSync(notes, 'utf8'), edited);
+    assert.equal(read(path.join(root, 'workspaces/a/package.json')).version, '1.3.0');
+    // A refused commit removes a changelog it made, from the index too.
+    git(root, 'checkout', '--', 'workspaces/a/CHANGELOG.md');
+    write(path.join(root, 'workspaces/b/x.txt'), 'x');
+    git(root, 'add', 'workspaces/b/x.txt');
+    write(path.join(root, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n');
+    fs.chmodSync(path.join(root, '.git/hooks/pre-commit'), 0o755);
+    assert.throws(() => commit(nodeShell, root, 'refused'));
+    testMatch.same(git(root, 'diff', '--cached', '--name-only').split('\n').sort(), [
+      'workspaces/a/last.txt',
+      'workspaces/b/x.txt',
+    ]);
+    assert.equal(fs.existsSync(path.join(root, 'workspaces/b', CHANGELOG_FILE)), false);
+    fs.rmSync(path.join(root, '.git/hooks/pre-commit'));
+    // A private package (an application) gets none.
+    write(path.join(root, 'workspaces/b/package.json'), {
+      name: '@leyyo/demo-b',
+      version: '1.2.3',
+      private: true,
+      keywords: ['x-bare-app', 'x-mr-child'],
+    });
+    git(root, 'add', 'workspaces/b/package.json');
+    commit(nodeShell, root, 'b becomes an application');
+    assert.equal(fs.existsSync(path.join(root, 'workspaces/b', CHANGELOG_FILE)), false);
+    assert.ok(
+      git(root, 'show', 'HEAD:workspaces/a/CHANGELOG.md').includes('b becomes an application'),
+    );
   });
 });

@@ -5,6 +5,7 @@ import { MANIFEST_FILE, packageNamespace, readManifest, unfilledFields } from '@
 import { bundleAssets } from './bundle-assets.ts';
 import { llmsDoc } from './llms.ts';
 import { packageCoverage } from './package-coverage.ts';
+import { packageSbom } from './sbom.ts';
 import { graphqlSchema } from './schema.ts';
 
 /**
@@ -67,6 +68,9 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * `dist/schema.graphql` from its built entry (`graphqlSchema`); it fails when it cannot.
  * `leyyo-build coverage [dir] [--summary <file>]` writes `dist/leyyo.coverage.json` of the package
  * in `dir` from Vitest's `coverage-summary.json` (`packageCoverage`); it fails when it cannot.
+ * `leyyo-build sbom [dir]` writes the CycloneDX SBOM of the package in `dir` to
+ * `dist/leyyo.sbom.json` from its lockfile or installed tree (`packageSbom`); it fails when it
+ * cannot.
  * Answers the exit code.
  */
 export function runBuild(
@@ -125,9 +129,20 @@ export function runBuild(
     );
     return 0;
   }
+  if (command === 'sbom') {
+    const result = packageSbom.write(path.resolve(cwd, first ?? '.'));
+    if (!result.isWritten) {
+      out.write(`sbom not written: ${result.reason}\n`);
+      return 1;
+    }
+    out.write(
+      `sbom written: ${path.relative(cwd, result.file)} (${String(result.components)} components, from ${result.source})\n`,
+    );
+    return 0;
+  }
   if (command !== 'manifest') {
     out.write(
-      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] [--module] | leyyo-build schema [dir] | leyyo-build coverage [dir] [--summary <file>]\n',
+      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] [--module] | leyyo-build schema [dir] | leyyo-build coverage [dir] [--summary <file>] | leyyo-build sbom [dir]\n',
     );
     return command === undefined || command === 'help' ? 0 : 1;
   }

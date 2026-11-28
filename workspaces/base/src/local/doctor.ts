@@ -15,6 +15,7 @@ import {
 import { checkConvert } from '../convert/convert-check.ts';
 import { writeBanner } from './files.ts';
 import { jsonFile } from './json-file.ts';
+import { packageStability } from './stability.ts';
 
 /** A rule a project breaks, found by `doctor`. */
 export interface DoctorProblem {
@@ -285,6 +286,76 @@ function checkPackage(
       isFixable: true,
       fix: () => {
         writeBanner(dir);
+      },
+    });
+  }
+  found.push(...stabilityFindings(root, folder, json, change));
+  return found;
+}
+
+/**
+ * The stability of a published leyyo package (`key.1.7`): exactly one keyword, `stable` or
+ * `experimental`, and one README line that says the same; none on a package that is not
+ * published. `--fix` writes the keyword when `packageStability.expectedOf` knows it, and the
+ * README line from the keyword.
+ */
+function stabilityFindings(
+  root: string,
+  folder: string,
+  json: Json,
+  change: (rule: string, message: string, apply: (j: Json) => void) => void,
+): Finding[] {
+  const dir = path.join(root, folder);
+  const file = path.join(folder, 'package.json');
+  const keywords = packageStability.keywordsOf(json);
+  if (!packageStability.isRequired(json)) {
+    if (keywords.length > 0) {
+      change('key.1.7', 'a private package or an application carries no stability keyword', (j) => {
+        j['keywords'] = ((j['keywords'] ?? []) as string[]).filter(
+          (k) => k !== 'stable' && k !== 'experimental',
+        );
+      });
+    }
+    return [];
+  }
+  const found: Finding[] = [];
+  const expected =
+    keywords.length === 1 ? undefined : packageStability.expectedOf(dir, folder, json);
+  if (keywords.length !== 1) {
+    const message = `a published package carries exactly one stability keyword, stable or experimental; found: ${keywords.join(', ') || 'none'}`;
+    if (expected === undefined) {
+      found.push({
+        rule: 'key.1.7',
+        file,
+        message: `${message} (set it by hand: experimental for a driver, stable otherwise)`,
+        isFixable: false,
+      });
+    } else {
+      change('key.1.7', `${message}; --fix sets ${expected}`, (j) => {
+        const own = ((j['keywords'] ?? []) as string[]).filter(
+          (k) => k !== 'stable' && k !== 'experimental',
+        );
+        // After the plain keywords, before the language and the types (rdm.2.2 groups them so).
+        const at = own.findIndex((k) => LANGUAGES.includes(k) || k.startsWith('x-'));
+        own.splice(at === -1 ? own.length : at, 0, expected);
+        j['keywords'] = own;
+      });
+    }
+  }
+  const target = keywords.length === 1 ? keywords[0] : expected;
+  const stated = packageStability.readmeOf(dir);
+  if (target !== undefined && (stated.length !== 1 || stated[0] !== target)) {
+    found.push({
+      rule: 'key.1.7',
+      file: path.join(folder, 'README.md'),
+      message: `the README says the stability in one line under the keyword lines: "${packageStability.lineOf(target)}"; found: ${stated.join(', ') || 'none'}`,
+      isFixable: true,
+      fix: () => {
+        const now = packageStability.keywordsOf(jsonFile.read(path.join(root, file)) ?? {});
+        packageStability.writeReadme(
+          dir,
+          now.length === 1 && now[0] !== undefined ? now[0] : target,
+        );
       },
     });
   }
