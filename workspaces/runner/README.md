@@ -94,7 +94,8 @@ nothing in it changed for a day, so one a running process writes into stays.
 A class marked `@Lazy()` of `@leyyo/core` is started by its area from a record, without importing
 its file (the README of `@leyyo/core`, "Lazy classes from records"). `leyyo gen` writes those
 records into `src/leyyo.lazy.gen.ts` of each package, next to `types.json`: per class a
-`lazyRecords.register({ fqn, kind, file, data, hash, load })` and a typed export
+`lazyRecords.register({ fqn, kind, file, data, hash, load, url })` (with `isolated: true` for a
+class of `@Isolated()`) and a typed export
 (`reportSchedulerEntry: LazyEntry<ReportScheduler>`), sorted by FQN. `src/main.ts` of `leyyo new`
 imports it first. Never edit it by hand; commit it.
 
@@ -121,6 +122,7 @@ export const orderListenerEntry: LazyEntry<OrderListener> = lazyRecords.register
   },
   hash: '…',
   load: () => import('./listeners/order.listener.ts'),
+  url: new URL('./listeners/order.listener.ts', import.meta.url).href,
 });
 ```
 
@@ -156,11 +158,36 @@ export const orderListenerEntry: LazyEntry<OrderListener> = lazyRecords.register
     },
     hash: '…',
     load: () => import('./orders/order.controller.ts'),
+    url: new URL('./orders/order.controller.ts', import.meta.url).href,
   });
   ```
 
 - `hash` is `lazyRecords.hashOf(kind, data)`, a hash of the declaration, not of the file: a change
   to a method body or a comment leaves the module as it is; a new option or topic makes it stale.
+- `url` is the absolute URL of the same file as `load`, resolved from the module's own
+  `import.meta.url`: a worker imports the file by it, since the `load` function cannot cross into
+  a worker, and in a build the `.js` beside the missing `.ts` is read. Every record has it.
+- `isolated: true` is written for a class that also carries `@Isolated()` of `@leyyo/core`: its
+  area runs each use in a worker of its own through the URL, and the main thread never imports it
+  (the README of `@leyyo/core`, "Isolated workers"; the scheduler does it for `@Lazy() @Isolated()`
+  jobs). Adding or removing `@Isolated()` makes the module stale. The core refuses an isolated
+  record without `url` (`leyyo.core.lazy.isolated-without-url`); a module written before these
+  fields has neither, so its classes run on the main thread until `leyyo gen` writes it again
+  (`--check` reports it out of date):
+
+  ```ts
+  export const reportSchedulerEntry: LazyEntry<ReportScheduler> = lazyRecords.register({
+    fqn: 'velo.shop.ReportScheduler',
+    kind: 'scheduler',
+    file: 'src/jobs/report.scheduler.ts',
+    data: { pattern: '0 3 * * *' },
+    hash: '…',
+    load: () => import('./jobs/report.scheduler.ts'),
+    url: new URL('./jobs/report.scheduler.ts', import.meta.url).href,
+    isolated: true,
+  });
+  ```
+
 - Problems, each left out of the module and reported with its file and line: a `@Lazy()` class
   without an FQN, not exported, without the decorator of a lazy area, with options or `@OnEvent`
   arguments that are not literal, a listener without an `@OnEvent` method, and two lazy classes of

@@ -113,7 +113,9 @@ package's own scope written by hand.
 `LazyGenResult`) writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes, as part of
 `generateTypes` (its `lazy` result; its problems join `problems`): per class its FQN, its area
 (`scheduler` for `@Scheduler`, `listener` for `@Listener` with its `@OnEvent` methods), the literal
-arguments of the decorators and their hash (`lazyRecords.hashOf` of `@leyyo/core`). The README of
+arguments of the decorators and their hash (`lazyRecords.hashOf` of `@leyyo/core`), the import of
+its file with the URL of that file, and `isolated: true` for a class of `@Isolated()`
+(`LazyGenRecord.isolated`). The README of
 `@leyyo/cli-runner` ("Lazy classes") shows the module and its problems.
 
 `leyyo-build manifest [dir]` (the bin of `@leyyo/build`) writes `dist/leyyo.manifest.json` at the

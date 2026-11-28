@@ -253,3 +253,19 @@ ctx.get(GRAPHQL_SIGNAL) }); for await (const { data } of events) { if (filter) y
   `@Output` the type. A nested field set, a type without a resolvable key or a resolver without a
   type stay `manual`; a read of `__typename` is a `review` (the input pipeline drops what the DTO
   does not declare).
+
+## The URL and the isolated mark of a lazy record (2026-11-28)
+
+`leyyo gen` writes two more fields on each record of `src/leyyo.lazy.gen.ts` (leyyo/common-mono
+common-1463, common-1475):
+
+- **`url`, beside `load`, on every record.** A worker imports the file of an isolated class by
+  itself; a function cannot cross into it. The URL is resolved at run time from the generated
+  module (`new URL('./x.ts', import.meta.url).href`), not written as an absolute path: the module
+  is committed and runs on other machines, and in a build the core reads the `.js` beside the
+  missing `.ts`. It is written for every record, not only isolated ones, so a class that becomes
+  isolated changes one line.
+- **`isolated: true` only when the class carries `@Isolated()`.** A class without it gets no
+  field, so the modules of projects without isolated classes change by the URL line only. The mark
+  is part of the generated text, so adding or removing `@Isolated()` makes the module stale; it is
+  not part of the hash of the declaration, which stays what the area reads at start.

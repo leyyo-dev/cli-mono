@@ -253,6 +253,28 @@ the lazy one from its record after the eager ones, would leave it out.
 
 **cli-u521** cli-t513, cli-t514, cli-t515, cli-t516, cli-t517, cli-t518, cli-t522, cli-t523
 
+## A lazy class that runs in a worker, recorded from its source
+
+**Situation.** A nightly job with a heavy import is marked `@Lazy() @Isolated()`: its area should
+run each run in a worker that imports the file and is terminated after it. The worker cannot take
+the record's `load` function, and the path of the file differs between the sources and the build.
+
+**In NestJS.** There is no record and no isolated class; a worker is started by hand with the path
+of a compiled file.
+
+**What Leyyo offers.** `leyyo gen` writes, beside `load`, the URL of the same file resolved from
+the generated module (`url: new URL('./jobs/report.scheduler.ts', import.meta.url).href`), and
+`isolated: true` for a class that carries `@Isolated()`. A build reads the `.js` beside the missing
+`.ts`, so the line serves both. Adding or removing `@Isolated()` makes the module stale, and
+`leyyo gen --check` catches it.
+
+**What it brings.**
+
+- An isolated lazy class needs nothing written by hand: no path, no worker script.
+- The mark lives on the class; the record follows it on the next `leyyo gen`.
+
+**cli-u528** cli-t524, cli-t525
+
 ## `leyyo convert nest` (built 2026-11-20, markers and records 2026-11-21; growing in todo [3])
 
 **Situation.** A team with NestJS services wants to move to Leyyo without rewriting them by hand.
