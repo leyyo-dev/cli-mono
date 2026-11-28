@@ -112,6 +112,11 @@ export interface LazyGenRecord {
    */
   readonly data: Readonly<Record<string, unknown>>;
   readonly hash: string;
+  /**
+   * The class carries `@Isolated()` of `@leyyo/core`: its area runs it in a worker, which imports
+   * its file by the record's `url`.
+   */
+  readonly isolated?: true;
 }
 
 /** What `leyyo gen` found of the lazy classes, and whether their module is out of date. */
@@ -549,6 +554,9 @@ function lazyText(records: readonly LazyGenRecord[]): string {
       `  data: ${JSON.stringify(r.data)},`,
       `  hash: ${JSON.stringify(r.hash)},`,
       `  load: () => import('${importOf(r.file)}'),`,
+      // The URL of the same file, which a worker imports by itself; a build reads the .js beside it.
+      `  url: new URL('${importOf(r.file)}', import.meta.url).href,`,
+      ...(r.isolated === true ? ['  isolated: true,'] : []),
       '});',
     );
   }
@@ -563,7 +571,8 @@ function importOf(file: string): string {
 /**
  * Generates `src/leyyo.lazy.gen.ts` of the package in `dir` (`leyyo gen`): a record of every class
  * marked `@Lazy()`, with its FQN, its area, the first argument of the area's decorator (literal
- * values only: the start reads it without the class) and its hash. A lazy class without an FQN, of
+ * values only: the start reads it without the class), its hash, the import of its file and the URL
+ * of that file, and `isolated: true` for a class of `@Isolated()`. A lazy class without an FQN, of
  * no lazy area, not exported, or with options that are not literal is a problem and is left out.
  */
 export function generateLazy(
@@ -662,7 +671,17 @@ export function generateLazy(
         });
         data = { ...routed };
       }
-      records.push({ fqn, kind, file, className, data, hash: lazyRecords.hashOf(kind, data) });
+      records.push({
+        fqn,
+        kind,
+        file,
+        className,
+        data,
+        hash: lazyRecords.hashOf(kind, data),
+        ...(decoratorOf(source, decorators, 'Isolated') === undefined
+          ? {}
+          : { isolated: true as const }),
+      });
     }
   }
   records.sort((a, b) => a.fqn.localeCompare(b.fqn, 'en'));

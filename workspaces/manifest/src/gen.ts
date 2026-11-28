@@ -862,6 +862,27 @@ function outputNodeOf(method: MethodDeclaration): TsTypeNode | undefined {
   return node;
 }
 
+/**
+ * The type a handler takes, as the core reads it: the first parameter, and the item `T` of a
+ * stream (`AsyncIterable<T>`, `AsyncIterableIterator<T>`, `AsyncGenerator<T>`), the requests of a
+ * client or bidi stream, which go through the pipeline one by one (`streamInput` of the core).
+ */
+function inputNodeOf(method: MethodDeclaration): TsTypeNode | undefined {
+  const node = method.getParameters()[0]?.getTypeNode();
+  if (node === undefined || !Node.isTypeReference(node)) {
+    return node;
+  }
+  const [first] = node.getTypeArguments();
+  return first !== undefined && INPUT_STREAMS.has(node.getTypeName().getText()) ? first : node;
+}
+
+/** The wrappers of a parameter whose first type argument is one item a handler takes. */
+const INPUT_STREAMS: ReadonlySet<string> = new Set([
+  'AsyncIterable',
+  'AsyncIterableIterator',
+  'AsyncGenerator',
+]);
+
 /** The wrappers of a return whose first type argument is what a handler gives. */
 const STREAMS: ReadonlySet<string> = new Set([
   'Promise',
@@ -873,8 +894,8 @@ const STREAMS: ReadonlySet<string> = new Set([
 /**
  * The signatures of the handlers of a class (routes, transport handlers, endpoints of
  * `defineEndpoint` and the overrides of any of them), by `{class FQN}.{method}`: the type of the
- * first parameter as the input, the return type (`Promise<T>` and a stream of `T` as `T`) as the
- * output.
+ * first parameter (a stream of `T` as `T`) as the input, the return type (`Promise<T>` and a
+ * stream of `T` as `T`) as the output.
  */
 function handlersOf(
   dir: string,
@@ -931,9 +952,8 @@ function handlersOf(
       }
       return type;
     };
-    const [first] = method.getParameters();
     const input = convert(
-      first?.getTypeNode(),
+      inputNodeOf(method),
       recordingOf(decorators, isOverride, 'RawInput', ['Input', 'NoInput']),
     );
     const output = convert(

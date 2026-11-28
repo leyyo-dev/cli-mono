@@ -1166,6 +1166,51 @@ export class FeedController {
     });
   });
 
+  test('[cli-t526] a stream parameter records the type of its items, the requests of a client or bidi stream', () => {
+    const dir = makePackage({
+      'upload.ts': `import { Controller, Fqn, Post } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+export interface Line {
+  sku: string;
+}
+@Controller({ path: '/upload' })
+@Fqn(FQN.of('UploadController'))
+export class UploadController {
+  @Post('/lines')
+  async lines(lines: AsyncIterable<Line>): Promise<number> {
+    let count = 0;
+    for await (const line of lines) {
+      count += line.sku.length;
+    }
+    return count;
+  }
+  @Post('/echo')
+  async *echo(lines: AsyncIterableIterator<Line>): AsyncGenerator<Line> {
+    yield* lines;
+  }
+  @Post('/numbers')
+  async numbers(values: AsyncGenerator<number>): Promise<void> {
+    for await (const value of values) {
+      void value;
+    }
+  }
+  @Post('/many')
+  many(lines: Line[]): number {
+    return lines.length;
+  }
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.handlers, {
+      'velo.sales.UploadController.echo': { input: 'velo.sales.Line', output: 'velo.sales.Line' },
+      'velo.sales.UploadController.lines': { input: 'velo.sales.Line', output: 'number' },
+      'velo.sales.UploadController.many': { input: 'velo.sales.Line[]', output: 'number' },
+      'velo.sales.UploadController.numbers': { input: 'number', output: 'undefined' },
+    });
+  });
+
   test('[cli-t450] an alias of Pick, Omit, Partial or Record is a record of its expression', () => {
     const dir = makePackage({
       'runs.ts': `import { Fqn, Infer } from '@leyyo/core';

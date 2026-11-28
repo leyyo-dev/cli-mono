@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { testKit } from '@leyyo/test';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
@@ -698,6 +699,65 @@ export class SharedController {
         result.lazy.records.map((r) => r.className),
         ['TwiceController'],
       );
+    },
+  );
+
+  test(
+    '[cli-t524] writes beside the import of each file its URL, which resolves to the file of the class',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({ 'jobs/report.scheduler.ts': job("{ pattern: '0 3 * * *' }") });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.problems, []);
+      const text = read(dir);
+      const line = "  url: new URL('./jobs/report.scheduler.ts', import.meta.url).href,";
+      assert.ok(text.includes(`  load: () => import('./jobs/report.scheduler.ts'),\n${line}\n});`));
+      // The module's own URL, as import.meta.url gives it, joined as the generated line joins it.
+      const url = new URL('./jobs/report.scheduler.ts', pathToFileURL(path.join(dir, LAZY_FILE)));
+      assert.equal(fileURLToPath(url), path.join(dir, 'src/jobs/report.scheduler.ts'));
+      assert.ok(fs.existsSync(url));
+      assert.ok(!text.includes('isolated'));
+    },
+  );
+
+  test(
+    '[cli-t525] marks the record of a class of @Isolated() isolated, and a change of the mark makes the module stale',
+    { timeout: 30_000 },
+    () => {
+      const isolatedJob = job("{ pattern: '0 3 * * *' }")
+        .replace(
+          "import { Fqn, Lazy } from '@leyyo/core';",
+          "import { Fqn, Isolated, Lazy } from '@leyyo/core';",
+        )
+        .replace('@Lazy()', '@Lazy()\n@Isolated()');
+      const dir = makePackage({
+        'jobs/report.scheduler.ts': isolatedJob,
+        'jobs/sync.scheduler.ts': job("{ pattern: '0 4 * * *' }").replace(
+          'ReportScheduler',
+          'SyncScheduler',
+        ),
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.problems, []);
+      testMatch.same(
+        result.lazy.records.map((r) => [r.className, r.isolated]),
+        [
+          ['ReportScheduler', true],
+          ['SyncScheduler', undefined],
+        ],
+      );
+      const text = read(dir);
+      assert.ok(
+        text.includes(
+          "  url: new URL('./jobs/report.scheduler.ts', import.meta.url).href,\n  isolated: true,\n});",
+        ),
+      );
+      assert.equal(text.match(/isolated: true/g)?.length, 1);
+      fs.writeFileSync(
+        path.join(dir, 'src/jobs/report.scheduler.ts'),
+        job("{ pattern: '0 3 * * *' }"),
+      );
+      assert.equal(generateTypes(dir, []).lazy.isStale, true);
     },
   );
 });
