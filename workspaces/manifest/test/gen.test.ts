@@ -1479,6 +1479,114 @@ export class Customer {
     );
     testMatch.same(result.file.types['velo.sales.Customer']?.fields, { name: { type: 'string' } });
   });
+
+  test('[cli-t543] an inline object type is a record under the FQN of its path', () => {
+    const dir = makePackage({
+      'runs.ts': `import { Fqn, Infer } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+export interface RunList {
+  readonly items: readonly string[];
+  readonly pagination: { readonly limit: number; readonly cursor?: { readonly next: string } };
+  readonly tags: readonly { readonly name: string }[];
+  readonly owner?: { readonly id: string } | null;
+}
+@Infer()
+@Fqn(FQN.of('Report'))
+export class Report {
+  summary!: { total: number };
+}
+export interface Page<T> {
+  meta: { first: T };
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.class, p.message]),
+      [
+        [
+          'velo.sales.Page.meta',
+          'velo.sales.Page.meta: the inline object type uses the type parameters of its owner (T), so it has no record of its own; export an interface with the parameters',
+        ],
+      ],
+    );
+    const { types } = result.file;
+    testMatch.same(types['velo.sales.RunList']?.fields, {
+      items: { type: 'string[]' },
+      pagination: { type: 'velo.sales.RunList.pagination' },
+      tags: { type: 'velo.sales.RunList.tags[]' },
+      owner: { type: 'velo.sales.RunList.owner | null | undefined' },
+    });
+    testMatch.same(types['velo.sales.RunList.pagination'], {
+      fields: {
+        limit: { type: 'number' },
+        cursor: { type: 'velo.sales.RunList.pagination.cursor | undefined' },
+      },
+    });
+    testMatch.same(types['velo.sales.RunList.pagination.cursor'], {
+      fields: { next: { type: 'string' } },
+    });
+    testMatch.same(types['velo.sales.RunList.tags'], { fields: { name: { type: 'string' } } });
+    testMatch.same(types['velo.sales.RunList.owner'], { fields: { id: { type: 'string' } } });
+    testMatch.same(types['velo.sales.Report']?.fields, {
+      summary: { type: 'velo.sales.Report.summary' },
+    });
+    testMatch.same(types['velo.sales.Report.summary'], { fields: { total: { type: 'number' } } });
+    assert.equal(types['velo.sales.Page.meta'], undefined);
+  });
+
+  test('[cli-t544] the object types of a union are named by the value that tells them apart', () => {
+    const dir = makePackage({
+      'notices.ts': `export type Notice =
+  | { readonly type: 'started' }
+  | { readonly type: 'in-progress'; readonly percent: number };
+export type Answer =
+  | { readonly ok: true; readonly body: string }
+  | { readonly ok: false; readonly added: number };
+export interface Job {
+  state: { kind: 'idle' } | { kind: 'busy'; since: string };
+}
+export type Loose = { a: string } | { b: number };
+export type Counted = { level: 1 } | { level: 2 };
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.class, p.message]),
+      [
+        [
+          'Loose',
+          "{ a: string } | { b: number }: the object types of the union share no field of literal values that tells them apart, so they have no stable name (velo.sales.Loose.<value>); give it one (a field such as type: 'started' in each) or export an interface for each member",
+        ],
+        [
+          'Counted',
+          '{ level: 1 } | { level: 2 }: the value 1 of level is no segment of an FQN, so the member has no stable name (velo.sales.Counted.<value>); export an interface for each member',
+        ],
+      ],
+    );
+    const { types } = result.file;
+    testMatch.same(types['velo.sales.Notice'], {
+      alias: 'velo.sales.Notice.started | velo.sales.Notice.inProgress',
+    });
+    testMatch.same(types['velo.sales.Notice.started'], { fields: { type: { type: "'started'" } } });
+    testMatch.same(types['velo.sales.Notice.inProgress'], {
+      fields: { type: { type: "'in-progress'" }, percent: { type: 'number' } },
+    });
+    testMatch.same(types['velo.sales.Answer'], {
+      alias: 'velo.sales.Answer.true | velo.sales.Answer.false',
+    });
+    testMatch.same(types['velo.sales.Answer.false'], {
+      fields: { ok: { type: 'false' }, added: { type: 'number' } },
+    });
+    testMatch.same(types['velo.sales.Job']?.fields, {
+      state: { type: 'velo.sales.Job.state.idle | velo.sales.Job.state.busy' },
+    });
+    testMatch.same(types['velo.sales.Job.state.busy'], {
+      fields: { kind: { type: "'busy'" }, since: { type: 'string' } },
+    });
+    assert.equal(types['velo.sales.Loose'], undefined);
+    assert.equal(types['velo.sales.Counted.1'], undefined);
+  });
 });
 
 describe('an explicit @Field and one FQN per type (cli-502, cli-503)', () => {

@@ -8,9 +8,11 @@ import {
   type InterfaceDeclaration,
   type MethodDeclaration,
   type PropertySignature,
+  SyntaxKind,
   type SourceFile,
   type TypeAliasDeclaration,
   type TypeElementTypes,
+  type TypeLiteralNode,
   type TypeNode as TsTypeNode,
 } from 'ts-morph';
 import { HANDLER_KINDS, readManifest, VERBS } from './extract.ts';
@@ -185,13 +187,14 @@ export function generateTypes(
   const types: Record<string, TypeRecord> = {};
   const handlers: Record<string, HandlerRecord> = {};
   const shapes = shapesOf(dir, project, own, problems);
+  /** What took each FQN of `types`: a type's name and its file. */
+  const owners = new Map<string, string>();
+  const inline = new InlineTypes(dir, writer, { problems, warnings, foreign }, types, owners);
   writer.useShapes(new Map([...shapes].map(([name, s]) => [name, s.fqn])));
   writer.useSettings(fillSettingsOf(dir));
   warnings.push(...formatNameWarnings(dir, project));
-  /** What took each FQN of `types`: a type's name and its file. */
-  const owners = new Map<string, string>();
   for (const [, shape] of shapes) {
-    const record = shapeRecordOf(dir, shape, writer, problems, warnings, foreign);
+    const record = shapeRecordOf(dir, shape, writer, inline, problems, warnings, foreign);
     if (record !== undefined) {
       types[shape.fqn] = record;
     }
@@ -207,7 +210,7 @@ export function generateTypes(
       if (decoratorOf(file, cls.getDecorators(), 'Infer') === undefined) {
         continue;
       }
-      const record = recordOf(dir, file, cls, own, writer, problems, warnings, foreign);
+      const record = recordOf(dir, file, cls, own, writer, inline, problems, warnings, foreign);
       if (record === undefined) {
         continue;
       }
@@ -335,6 +338,7 @@ function recordOf(
   cls: ClassDeclaration,
   own: Manifest,
   writer: TypeWriter,
+  inline: InlineTypes,
   problems: FillProblem[],
   warnings: FillProblem[],
   foreign: FillProblem[],
@@ -367,13 +371,20 @@ function recordOf(
     ) {
       continue;
     }
-    const scope: Scope = { file, params: new Set(params), problems: [], warnings: [], foreign: [] };
+    const scope: Scope = {
+      file,
+      params: new Set(params),
+      problems: [],
+      warnings: [],
+      foreign: [],
+      inline: inline.hook,
+    };
     const memberPlace = { ...place, line: p.getStartLineNumber(), member: p.getName() };
     const typeNode = p.getTypeNode();
     const reading =
       typeNode === undefined
         ? { type: writer.infer(p, scope), rules: [], serverSet: false, secret: false }
-        : writer.convertField(typeNode, scope);
+        : writer.convertField(typeNode, scope, `${fqn}.${p.getName()}`);
     if (typeNode !== undefined) {
       writer.redundancies(p, reading, scope, true);
     }
@@ -568,6 +579,7 @@ function shapeRecordOf(
   dir: string,
   shape: Shape,
   writer: TypeWriter,
+  inline: InlineTypes,
   problems: FillProblem[],
   warnings: FillProblem[],
   foreign: FillProblem[],
@@ -595,6 +607,7 @@ function shapeRecordOf(
     problems: [],
     warnings: [],
     foreign: [],
+    inline: inline.hook,
   });
   // An interface: its parents (tags as rules and markers, other types as parents) and members.
   for (const iface of shape.interfaces) {
@@ -664,7 +677,15 @@ function shapeRecordOf(
     };
   }
   if (aliasNode !== undefined && Node.isUnionTypeNode(aliasNode)) {
-    return unionRecordOf(aliasNode.getTypeNodes(), writer, scopeOf(), place, problems, foreign);
+    return unionRecordOf(
+      aliasNode.getTypeNodes(),
+      shape.fqn,
+      writer,
+      scopeOf(),
+      place,
+      problems,
+      foreign,
+    );
   }
   const parts =
     aliasNode === undefined
@@ -702,7 +723,16 @@ function shapeRecordOf(
     if (!Node.isPropertySignature(member)) {
       continue;
     }
-    const field = shapeFieldOf(member, writer, scopeOf(), place, problems, warnings, foreign);
+    const field = shapeFieldOf(
+      member,
+      `${shape.fqn}.${member.getName()}`,
+      writer,
+      scopeOf(),
+      place,
+      problems,
+      warnings,
+      foreign,
+    );
     if (field !== undefined) {
       // A field declared again wins over an earlier one (a merged declaration, a narrower type).
       fields[member.getName()] = field;
@@ -718,9 +748,13 @@ function shapeRecordOf(
   };
 }
 
-/** The field of a property of a shape; a field that may hold a function is no data and is left out. */
+/**
+ * The field of a property of a shape; a field that may hold a function is no data and is left out.
+ * `at` is the FQN of the field's path, for its inline object types.
+ */
 function shapeFieldOf(
   member: PropertySignature,
+  at: string,
   writer: TypeWriter,
   scope: Scope,
   place: Omit<FillProblem, 'message'>,
@@ -738,7 +772,7 @@ function shapeFieldOf(
     warnings.push({ ...memberPlace, message: 'a field of a function type is no data; left out' });
     return undefined;
   }
-  const reading = writer.convertField(typeNode, scope);
+  const reading = writer.convertField(typeNode, scope, at);
   if (scope.isIgnored === true) {
     return undefined;
   }
@@ -784,21 +818,134 @@ function parentOf(
 /**
  * The record of a type alias of a union: its type expression. How the members are told apart is
  * the core's (`variantResolver`, from the members' records); `unionProblems` checks it at build.
+ * Its inline object types are recorded under `{alias FQN}.{value}` (`TypeWriter.convertMembers`).
  */
 function unionRecordOf(
   parts: readonly ReturnType<TypeAliasDeclaration['getTypeNodeOrThrow']>[],
+  fqn: string,
   writer: TypeWriter,
   scope: Scope,
   place: Omit<FillProblem, 'message'>,
   problems: FillProblem[],
   foreign: FillProblem[],
 ): TypeRecord | undefined {
-  const items = parts.map((part) => writer.convert(part, scope));
-  if (!items.every((i): i is TypeNode => i !== undefined)) {
+  const items = writer.convertMembers(parts, scope, fqn, false);
+  if (items === undefined) {
     settle(scope, place, problems, foreign);
     return undefined;
   }
   return { alias: formatType(unionType(...items)) };
+}
+
+/** An FQN whose segments a type expression reads as one name. */
+const PARSED_FQN = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
+
+/**
+ * The records of the inline object types of one run (`pagination: { limit: number; ... }`), each
+ * under the FQN of its path (cli-421): the FQN of its owner and the field
+ * (`velo.scheduler.RunList.pagination`), deeper ones further (`...pagination.cursor`), the object
+ * types of a union with the value that tells them apart (`TypeWriter.convertMembers`). The name
+ * comes from the source, the same on every run and never numbered, as the core names the types it
+ * makes (`contractNames.derive`); a name another type has is a problem.
+ */
+class InlineTypes {
+  /** The hook of a scope (`Scope.inline`) that records an inline object type here. */
+  readonly hook: NonNullable<Scope['inline']> = (node, fqn, params) => {
+    this._record(node, fqn, params);
+  };
+  /** The object type recorded under each FQN. */
+  private readonly _nodes = new Map<string, TypeLiteralNode>();
+
+  constructor(
+    private readonly _dir: string,
+    private readonly _writer: TypeWriter,
+    private readonly _out: {
+      readonly problems: FillProblem[];
+      readonly warnings: FillProblem[];
+      readonly foreign: FillProblem[];
+    },
+    private readonly _types: Record<string, TypeRecord>,
+    private readonly _owners: Map<string, string>,
+  ) {}
+
+  private _record(node: TypeLiteralNode, fqn: string, params: ReadonlySet<string>): void {
+    const known = this._nodes.get(fqn);
+    if (known === node) {
+      return;
+    }
+    const { problems, warnings, foreign } = this._out;
+    const file = node.getSourceFile();
+    const place = {
+      file: relativeOf(this._dir, file),
+      line: node.getStartLineNumber(),
+      class: fqn,
+      member: undefined,
+    };
+    if (!PARSED_FQN.test(fqn)) {
+      problems.push({
+        ...place,
+        message: `${fqn}: the path of the inline object type is no FQN (a field name that is no identifier); export an interface for it`,
+      });
+      return;
+    }
+    const taken = this._owners.get(fqn);
+    if (taken !== undefined) {
+      problems.push({
+        ...place,
+        message: `${fqn} is the FQN of ${taken} too; export an interface for the inline object type`,
+      });
+      return;
+    }
+    const used = node
+      .getDescendantsOfKind(SyntaxKind.TypeReference)
+      .map((r) => r.getTypeName().getText())
+      .filter((name) => params.has(name));
+    if (used.length > 0) {
+      problems.push({
+        ...place,
+        message: `${fqn}: the inline object type uses the type parameters of its owner (${[...new Set(used)].join(', ')}), so it has no record of its own; export an interface with the parameters`,
+      });
+      return;
+    }
+    this._nodes.set(fqn, node);
+    this._owners.set(fqn, `the inline object type at ${place.file}:${String(place.line)}`);
+    const fields: Record<string, TypeField> = {};
+    for (const member of node.getMembers()) {
+      if (Node.isMethodSignature(member)) {
+        warnings.push({
+          ...place,
+          member: member.getName(),
+          message: 'a method is no data; left out',
+        });
+        continue;
+      }
+      if (!Node.isPropertySignature(member)) {
+        continue;
+      }
+      const scope: Scope = {
+        file,
+        params: new Set(),
+        problems: [],
+        warnings: [],
+        foreign: [],
+        inline: this.hook,
+      };
+      const field = shapeFieldOf(
+        member,
+        `${fqn}.${member.getName()}`,
+        this._writer,
+        scope,
+        place,
+        problems,
+        warnings,
+        foreign,
+      );
+      if (field !== undefined) {
+        fields[member.getName()] = field;
+      }
+    }
+    this._types[fqn] = { fields };
+  }
 }
 
 /**

@@ -32,6 +32,7 @@ import {
   type SourceFile,
   SyntaxKind,
   type TypeAliasDeclaration,
+  type TypeLiteralNode,
   type TypeNode as TsTypeNode,
   ts,
   type TypeReferenceNode,
@@ -146,6 +147,12 @@ export interface Scope {
   /** Set when a type is ignored by the project's `leyyo.fill` settings: the field is left. */
   isIgnored?: boolean;
   /**
+   * Records an inline object type (`{ limit: number }`) under the FQN of its path
+   * (`velo.scheduler.RunList.pagination`, cli-421). `leyyo gen` sets it; without it an inline
+   * object type has no type expression (`leyyo fill`: a `@Field` names a type of its own).
+   */
+  readonly inline?: (node: TypeLiteralNode, fqn: string, params: ReadonlySet<string>) => void;
+  /**
    * Where the problems with types of other packages go (a type that has no FQN or no record
    * there), when the caller keeps them apart: the package cannot fix them itself (`leyyo gen`
    * notes them and still passes). Without it they are problems like any other.
@@ -195,6 +202,9 @@ export interface FieldReading {
   /** `DiscriminatedKeys<map>`: the FQN of each key's member. */
   readonly discriminatorKeys?: Readonly<Record<string, string>>;
 }
+
+/** A segment of an FQN that a type expression reads as part of a name (`started`, `inProgress`). */
+const FQN_SEGMENT = /^[A-Za-z_$][\w$]*$/;
 
 /** The pipes that are not idempotent: run twice, they change a value twice. */
 const NOT_IDEMPOTENT: ReadonlySet<string> = new Set([
@@ -281,29 +291,39 @@ export class TypeWriter {
     this._shapes = shapes;
   }
 
-  /** The type node of a TypeScript type; `undefined` with a problem in the scope. */
-  convert(node: TsTypeNode, scope: Scope): TypeNode | undefined {
+  /**
+   * The type node of a TypeScript type; `undefined` with a problem in the scope.
+   * @param node The TypeScript type.
+   * @param scope Where it is converted.
+   * @param at The FQN of the path the type sits at (`velo.scheduler.RunList.pagination`): an
+   * inline object type there is recorded under it when the scope records them (`Scope.inline`).
+   */
+  convert(node: TsTypeNode, scope: Scope, at?: string): TypeNode | undefined {
     const keyword = KEYWORDS[node.getKind()];
     if (keyword !== undefined) {
       return refType(keyword);
     }
     if (Node.isParenthesizedTypeNode(node)) {
-      return this.convert(node.getTypeNode(), scope);
+      return this.convert(node.getTypeNode(), scope, at);
     }
     if (Node.isTypeOperatorTypeNode(node) && node.getOperator() === SyntaxKind.ReadonlyKeyword) {
-      return this.convert(node.getTypeNode(), scope);
+      return this.convert(node.getTypeNode(), scope, at);
     }
     if (Node.isArrayTypeNode(node)) {
-      const item = this.convert(node.getElementTypeNode(), scope);
+      const item = this.convert(node.getElementTypeNode(), scope, at);
       return item === undefined ? undefined : arrayType(item);
     }
-    if (Node.isUnionTypeNode(node) || Node.isIntersectionTypeNode(node)) {
-      const items = this._all(node.getTypeNodes(), scope);
-      return items === undefined
-        ? undefined
-        : Node.isUnionTypeNode(node)
-          ? unionType(...items)
-          : intersectionType(...items);
+    if (Node.isUnionTypeNode(node)) {
+      const items = this.convertMembers(node.getTypeNodes(), scope, at, true);
+      return items === undefined ? undefined : unionType(...items);
+    }
+    if (Node.isIntersectionTypeNode(node)) {
+      const items = this._intersection(node.getTypeNodes(), scope, at);
+      return items === undefined ? undefined : intersectionType(...items);
+    }
+    if (Node.isTypeLiteral(node) && at !== undefined && scope.inline !== undefined) {
+      scope.inline(node, at, scope.params);
+      return refType(at);
     }
     if (Node.isTupleTypeNode(node)) {
       return this._tuple(node, scope);
@@ -416,8 +436,11 @@ export class TypeWriter {
    * Reads the type of a field: `ServerSet<T>` and `Secret<T>` as marks, the tags of an
    * intersection (`string & leyyo.Trim & leyyo.MaxLength<200>`) as rules in their written order,
    * the options of a format type (`Iban<{ countries: ['TR'] }>`), and the rest as the type.
+   * @param node The TypeScript type of the field.
+   * @param scope Where it is converted.
+   * @param at The FQN of the field's path, for its inline object types (`convert`).
    */
-  convertField(node: TsTypeNode, scope: Scope): FieldReading {
+  convertField(node: TsTypeNode, scope: Scope, at?: string): FieldReading {
     let current = node;
     let serverSet = false;
     let secret = false;
@@ -468,10 +491,10 @@ export class TypeWriter {
         type = refType(format.fqn);
         options = format.options;
       } else {
-        type = this.convert(single, scope);
+        type = this.convert(single, scope, at);
       }
     } else if (typeNodes.length > 1) {
-      const items = this._all(typeNodes, scope);
+      const items = this._intersection(typeNodes, scope, at);
       type = items === undefined ? undefined : intersectionType(...items);
     } else {
       scope.problems.push(
@@ -733,6 +756,136 @@ export class TypeWriter {
 
   private _all(nodes: readonly TsTypeNode[], scope: Scope): TypeNode[] | undefined {
     const items = nodes.map((n) => this.convert(n, scope));
+    return items.every((i) => i !== undefined) ? items : undefined;
+  }
+
+  /**
+   * The members of a union. Its inline object types are named from the path (cli-421), never by
+   * a counter, as the core names derived types (`contractNames`): one object type of a field's
+   * union takes the field's FQN (`{ ... } | undefined`); several, or those of a union alias, add
+   * the value of the field of literal values that tells them apart (`velo.scheduler.Notice.started`
+   * for `{ type: 'started' }`, kebab-case values in camelCase). Without such a field they have no
+   * stable name: a problem, and they are left without a type expression.
+   * @param nodes The members.
+   * @param scope Where they are converted.
+   * @param at The FQN of the path of the union: the field's, or the alias's.
+   * @param isField Whether the union is a field's type; the members of an alias's union always
+   * add their value, since the alias's FQN is its own record.
+   */
+  convertMembers(
+    nodes: readonly TsTypeNode[],
+    scope: Scope,
+    at: string | undefined,
+    isField: boolean,
+  ): TypeNode[] | undefined {
+    const objects = nodes.filter((n) => Node.isTypeLiteral(this._unwrapped(n)));
+    let paths = new Map<TsTypeNode, string>();
+    if (at !== undefined && scope.inline !== undefined && objects.length > 0) {
+      const [single] = objects;
+      if (isField && objects.length === 1 && single !== undefined) {
+        paths.set(single, at);
+      } else {
+        const named = this._memberPaths(objects, at, scope);
+        if (named === undefined) {
+          return undefined;
+        }
+        paths = named;
+      }
+    }
+    const items = nodes.map((n) => this.convert(n, scope, paths.get(n)));
+    return items.every((i) => i !== undefined) ? items : undefined;
+  }
+
+  /**
+   * The FQN of each inline object type of a union, `{at}.{value}` by the first field (in the order
+   * of the first member) that every one of them has, not optional, with a literal of another value
+   * in each; `undefined` with a problem when none tells them apart or a value is no FQN segment.
+   */
+  private _memberPaths(
+    objects: readonly TsTypeNode[],
+    at: string,
+    scope: Scope,
+  ): Map<TsTypeNode, string> | undefined {
+    const literals = objects.map((o) =>
+      this._literalFieldsOf(this._unwrapped(o) as TypeLiteralNode),
+    );
+    const [first] = literals;
+    const field = [...(first?.keys() ?? [])].find((name) => {
+      const values = literals.map((l) => l.get(name));
+      return (
+        values.every((v) => v !== undefined) &&
+        new Set(values.map((v) => JSON.stringify(v))).size === values.length
+      );
+    });
+    const text = objects.map((o) => o.getText()).join(' | ');
+    if (field === undefined) {
+      scope.problems.push(
+        `${text}: the object types of the union share no field of literal values that tells them apart, so they have no stable name (${at}.<value>); give it one (a field such as type: 'started' in each) or export an interface for each member`,
+      );
+      return undefined;
+    }
+    const paths = new Map<TsTypeNode, string>();
+    for (const [index, node] of objects.entries()) {
+      const value = literals[index]?.get(field);
+      const segment = String(value).replace(/-+([A-Za-z0-9])/g, (_, c: string) => c.toUpperCase());
+      if (!FQN_SEGMENT.test(segment)) {
+        scope.problems.push(
+          `${text}: the value ${JSON.stringify(value)} of ${field} is no segment of an FQN, so the member has no stable name (${at}.<value>); export an interface for each member`,
+        );
+        return undefined;
+      }
+      paths.set(node, `${at}.${segment}`);
+    }
+    return paths;
+  }
+
+  /** The type inside parentheses and `readonly`. */
+  private _unwrapped(node: TsTypeNode): TsTypeNode {
+    if (Node.isParenthesizedTypeNode(node)) {
+      return this._unwrapped(node.getTypeNode());
+    }
+    if (Node.isTypeOperatorTypeNode(node) && node.getOperator() === SyntaxKind.ReadonlyKeyword) {
+      return this._unwrapped(node.getTypeNode());
+    }
+    return node;
+  }
+
+  /**
+   * The fields of an object type whose type is one literal (`type: 'started'`, `ok: true`), not
+   * optional, by name in their written order, with their values.
+   */
+  private _literalFieldsOf(node: TypeLiteralNode): Map<string, string | number | boolean> {
+    const fields = new Map<string, string | number | boolean>();
+    for (const member of node.getProperties()) {
+      const typeNode = member.getTypeNode();
+      const literal =
+        typeNode !== undefined && Node.isLiteralTypeNode(typeNode) && !member.hasQuestionToken()
+          ? typeNode.getLiteral()
+          : undefined;
+      if (literal === undefined) {
+        continue;
+      }
+      if (Node.isStringLiteral(literal) || Node.isNoSubstitutionTemplateLiteral(literal)) {
+        fields.set(member.getName(), literal.getLiteralValue());
+      } else if (Node.isNumericLiteral(literal)) {
+        fields.set(member.getName(), literal.getLiteralValue());
+      } else if (Node.isTrueLiteral(literal) || Node.isFalseLiteral(literal)) {
+        fields.set(member.getName(), Node.isTrueLiteral(literal));
+      }
+    }
+    return fields;
+  }
+
+  /** The members of an intersection; its one inline object type, if one, takes the path. */
+  private _intersection(
+    nodes: readonly TsTypeNode[],
+    scope: Scope,
+    at: string | undefined,
+  ): TypeNode[] | undefined {
+    const objects = nodes.filter((n) => Node.isTypeLiteral(this._unwrapped(n)));
+    const items = nodes.map((n) =>
+      this.convert(n, scope, objects.length === 1 && objects[0] === n ? at : undefined),
+    );
     return items.every((i) => i !== undefined) ? items : undefined;
   }
 
