@@ -201,6 +201,8 @@ project starts the service with what it needs, in one command:
    `leyyo dev` stops with `leyyo.cli.dev.no-compose`; there is no `docker run` fallback.
    `leyyo dev --stop` stops the running containers of the service that the project owns
    (`docker compose ... stop`; they stay, with their data) and starts nothing.
+   `docker compose -p leyyo-resources -f ~/.leyyo/dev/compose.yaml ps` lists the containers of
+   the project, the first lines of the file say so too.
 3. **The `.env`** of the application gets the variables of its drivers (the "Env" blocks of the
    catalog). Only missing keys are written, appended under a comment `# leyyo dev: ly-postgres
 (@leyyo/sql-postgres)`, and empty ones (`KEY=`) filled where they stand; comments, blank lines
@@ -228,8 +230,12 @@ in leyyo's test containers, `test-containers/README.md` of leyyo/docker-compose)
 35432, `ly-redis` 36379, ...), user and password (`leyyo` / `Foobar123!!` where they can be set),
 data (the named volumes `ly-{name}-data`, `ly-{name}-{part}` for several paths; folders under
 `dataRoot` when the overrides set one), network (`ly`), the further keys of its compose service
-(`compose`: `hostname`, `entrypoint`, `healthcheck`, `mem_limit`, `ulimits`), readiness check
-and one-time setup; per driver package its server and the variables it reads. The compose file
+(`compose`: `hostname`, `entrypoint`, `healthcheck`, `mem_limit`, `ulimits`) and readiness
+check; per driver package its server and the variables it reads. The services set themselves up
+as leyyo's compose file has them (the replica set of `ly-mongo` and the database of `ly-mssql` in
+their healthchecks, the cluster and buckets of `ly-couchbase` in its entrypoint); an override may
+still give `setup`, commands run once in a container just created (`docker exec`; a failed step
+only warns). The compose file
 made from it equals the services of leyyo's compose file (a test compares the two with
 `docker compose config` where that file is checked out), so compose takes a container either of
 them made as its own.

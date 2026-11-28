@@ -482,6 +482,43 @@ fails without a usable summary instead of writing empty numbers.
 
 **cli-u542** cli-t536, cli-t537
 
+## One set of containers for `leyyo dev` and the test containers (2026-11-28)
+
+**Situation.** A developer runs leyyo's test containers (`test-containers/compose.yaml` of
+leyyo/docker-compose) for the tests of the drivers, and `leyyo dev` for a service that needs
+Postgres and Redis. Both want `ly-postgres` and `ly-redis`, on the same host ports, with the same
+data.
+
+**In NestJS.** Nest has no local environment command; each project brings a `docker-compose.yml`
+of its own. Two compose projects that name the same container stop at the taken name, and one
+of them recreates the other's container when its config differs.
+
+**What Leyyo offers.** `leyyo dev` writes the compose file of its catalog and overrides to
+`~/.leyyo/dev/compose.yaml` and runs it in the compose project `leyyo-resources`, the project of
+leyyo's test containers, with services equal to theirs. Compose takes a container either file made
+as its own; `--no-recreate` keeps every existing container as it is; `leyyo dev --stop` stops the
+service's running containers of the project and keeps their data.
+
+**What it brings.**
+
+- One `ly-postgres`, one set of data, whichever command started it first.
+- No name clash and no recreated container between the two.
+- `docker compose -p leyyo-resources ... ps` shows the containers of both in one list.
+
+**cli-u549** cli-t130, cli-t131, cli-t547, cli-t548
+
+**cli-e550** cli-t547 — A container left by `docker run` (an older `leyyo dev`): started with plain
+docker, used as it is and reported; remove it to let compose take it over
+
+**cli-e551** cli-t547 — `docker compose` missing: `leyyo dev` stops with `leyyo.cli.dev.no-compose`
+and runs nothing; install the compose plugin (Docker Desktop and the docker packages ship it)
+
+**cli-d552** cli-t130 — An override that changes an existing container (a port, a password): it reaches
+the container only after the container is removed, since `--no-recreate` never makes it again
+
+**cli-e553** cli-t132 — A server with a `healthcheck` (`ly-mongo`, `ly-mssql`): waited for until
+healthy, since it sets itself up there
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

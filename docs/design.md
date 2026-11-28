@@ -38,11 +38,14 @@ config` (a test compares them when that file is checked out), so their config ha
   `drivers` table; no scan of the code. A driver whose config falls back to another's keys
   (`@leyyo/queue-pgboss` on `SQL_POSTGRES_*`) gets those keys too, so it works without the other
   driver installed.
-- **The docker rules of the catalog, never more.** Pull a missing image, run a missing container,
-  start a stopped one, unpause a paused one, use a running one; never stop, remove or create
-  again a container (other projects share it). A container that exists with another image or
-  ports is used as it is. Ctrl-C stops only the service: the containers run detached (`-d`), out
-  of the process group of the terminal.
+- **The docker rules of the catalog, never more.** Compose pulls a missing image, creates a
+  missing container and starts a stopped one; a paused one is unpaused, a running one used;
+  nothing is created again (`--no-recreate`) or removed (other projects share the containers). A
+  container that exists with another image or ports is used as it is. Ctrl-C stops only the
+  service: the containers run detached (`-d`), out of the process group of the terminal. The
+  only stop is the developer's own `--stop`, and only of the running containers of the service
+  that the compose project owns (`docker compose stop`, never `down`): they keep their data, and
+  a container made outside the project is never touched.
 - **The `.env`: only missing keys.** A key that is missing is appended, an empty one filled; a
   key with another value is kept and reported, never overwritten, since the developer may point
   it at another server on purpose. No marker to tell "a value `leyyo dev` wrote" from "a value the
@@ -53,8 +56,10 @@ config` (a test compares them when that file is checked out), so their config ha
 - **Readiness.** The first host port, then a command in the container where the server has one
   (`pg_isready`, `redis-cli ping`, ...): Docker Desktop accepts connections on a published port
   before the server inside listens, so a port alone is not enough. A timeout is a runtime failure
-  (`DevNotReadyError`), not a developer error. A one-time setup step that fails only warns: a data
-  folder that outlived an earlier container is set up already.
+  (`DevNotReadyError`), not a developer error. A server whose compose service has a `healthcheck`
+  is waited for until healthy too: the services of mongo and mssql set themselves up there, as
+  leyyo's compose file has them. A one-time `setup` step of an override that fails only warns: a
+  data folder that outlived an earlier container is set up already.
 - **The dashboard: Aspire Dashboard.** One container, OTLP over gRPC and HTTP in, a UI for
   traces, structured logs and metrics, data in memory only; no login and no OTLP key, for local
   use only. The service gets `OTEL_EXPORTER_OTLP_ENDPOINT` in its process environment, not in
