@@ -98,10 +98,14 @@ records into `src/leyyo.lazy.gen.ts` of each package, next to `types.json`: per 
 (`reportSchedulerEntry: LazyEntry<ReportScheduler>`), sorted by FQN. `src/main.ts` of `leyyo new`
 imports it first. Never edit it by hand; commit it.
 
-| Decorator of the class | `kind`      | `data`                                                                                        |
-| ---------------------- | ----------- | --------------------------------------------------------------------------------------------- |
-| `@Scheduler(options)`  | `scheduler` | the options                                                                                   |
-| `@Listener(options)`   | `listener`  | `{ options, methods: [{ member, args }] }`: one per `@OnEvent` of the class, sorted by member |
+| Decorator of the class     | `kind`            | `data`                                                                                                                                                |
+| -------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@Scheduler(options)`      | `scheduler`       | the options                                                                                                                                           |
+| `@Listener(options)`       | `listener`        | `{ options, methods: [{ member, args }] }`: one per `@OnEvent` of the class, sorted by member                                                         |
+| `@Worker(options)`         | `worker`          | the same, one per `@OnJob`                                                                                                                            |
+| `@Subscriber(options)`     | `subscriber`      | the same, one per `@OnChannel`                                                                                                                        |
+| `@MqttSubscriber(options)` | `mqtt-subscriber` | the same, one per `@OnTopic`                                                                                                                          |
+| `@Controller(options)`     | `controller`      | `{ options, routes: [{ member, method, path, version, isEventStream?, uploadStorage? }] }`: one per route, sorted by member, method, path and version |
 
 ```ts
 export const orderListenerEntry: LazyEntry<OrderListener> = lazyRecords.register({
@@ -124,12 +128,49 @@ export const orderListenerEntry: LazyEntry<OrderListener> = lazyRecords.register
   (strings, numbers, booleans, `null`, arrays and objects of them): the start reads them without
   the class. A constant, an imported policy or a call is a problem; write the topic or the policy
   inline.
+- The routes of a controller are its own and those of the classes it extends (its contract, the
+  `@HttpApi` class): `path` is the path below the context path, the base path of `@HttpApi` (else
+  of `@Controller({ path })`) joined with the route's (`@Get('/:orderId')`), `version` comes from
+  `@Version` (1 without it), `isEventStream` from `@EventStream`, and `uploadStorage` from
+  `@UploadStorage` of the method, else of the class. The server mounts the routes from the record
+  at start and loads the class on the first call (the README of `@leyyo/server`, "Lazy
+  controllers"):
+
+  ```ts
+  export const orderControllerEntry: LazyEntry<OrderController> = lazyRecords.register({
+    fqn: 'velo.sales.OrderController',
+    kind: 'controller',
+    file: 'src/orders/order.controller.ts',
+    data: {
+      options: {},
+      routes: [
+        { member: 'one', method: 'GET', path: '/orders/:orderId', version: 1 },
+        {
+          member: 'scan',
+          method: 'POST',
+          path: '/orders/:orderId/scan',
+          version: 1,
+          uploadStorage: 'temp',
+        },
+      ],
+    },
+    hash: '…',
+    load: () => import('./orders/order.controller.ts'),
+  });
+  ```
+
 - `hash` is `lazyRecords.hashOf(kind, data)`, a hash of the declaration, not of the file: a change
   to a method body or a comment leaves the module as it is; a new option or topic makes it stale.
 - Problems, each left out of the module and reported with its file and line: a `@Lazy()` class
   without an FQN, not exported, without the decorator of a lazy area, with options or `@OnEvent`
   arguments that are not literal, a listener without an `@OnEvent` method, and two lazy classes of
-  one name (their exports are named after them). `leyyo gen` fails on them, as on the other
+  one name (their exports are named after them). For a controller also: a base class that is no
+  class of the package (a contract of a published types package, a call such as
+  `EntityApi(Bike)`), a path of `@HttpApi`, `@Controller` or a route, a `@Version` or an
+  `@UploadStorage` that is not a literal (a base path from the config), no route at all, and a
+  route that another controller of the package serves already (the same method, version and path,
+  or a path that differs only in the names of its parameters), reported on the lazy controller,
+  since the server mounts it after the eager ones and would leave it out. `leyyo gen` fails on them, as on the other
   problems of `types.json`.
 - A package without lazy classes gets no module; one that has the module keeps it, with
   `export {};` only (its entry imports it).

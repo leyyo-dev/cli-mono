@@ -222,21 +222,27 @@ so the restart never meets an untyped handler. A `void` input or return is recor
 
 ## Lazy classes recorded from their source
 
-**Situation.** A nightly job and a listener of a rare topic are marked to load on first use. Their
-area must know at start what to time and what to subscribe to, without importing their files, and
+**Situation.** A nightly job, a listener of a rare topic and a reports controller are marked to
+load on first use. Their area must know at start what to time, what to subscribe to and which
+routes to mount, without importing their files, and
 the declaration should stay on the class, where the team reads it.
 
 **In NestJS.** Decorators are read from loaded classes only; no tool reads a `@Cron` or a message
-pattern from the source ahead of time.
+pattern from the source ahead of time, and a controller cannot be lazy at all (`LazyModuleLoader`
+registers no controllers).
 
 **What Leyyo offers.** `leyyo gen` reads every class marked `@Lazy()` with ts-morph and writes
 `src/leyyo.lazy.gen.ts`: per class its FQN, its area, the literal options of `@Scheduler` or of
-`@Listener` with the arguments of each `@OnEvent`, a hash of that declaration and a literal
-`import()` of its file. `main.ts` of `leyyo new` imports the module first, and `vitest.config.ts`
+`@Listener` with the arguments of each `@OnEvent` (and the same for workers and subscribers), the
+routes of a `@Controller` with those of the contract it extends (method, path, version, event
+stream, upload storage), a hash of that declaration and a literal `import()` of its file. `main.ts` of `leyyo new` imports the module first, and `vitest.config.ts`
 sets `LEYYO_LAZY=off` so tests load the classes before the start. `dev`, `build` and `test` run
 `leyyo gen`; `leyyo gen --check` fails while the module is out of date. What cannot be read without
 running the class (a constant, an imported policy, a class without an FQN or not exported, a
-listener without an `@OnEvent` method) is reported with its file and line, never guessed.
+listener without an `@OnEvent` method, a controller whose contract is in another package or that
+has no route) is reported with its file and line, never guessed. A route of a lazy controller that
+another controller of the package serves already is reported too, since the server, which mounts
+the lazy one from its record after the eager ones, would leave it out.
 
 **What it brings.**
 
@@ -245,7 +251,7 @@ listener without an `@OnEvent` method) is reported with its file and line, never
   catches it before the commit.
 - A new application is ready for lazy classes from its first commit.
 
-**cli-u521** cli-t513, cli-t514, cli-t515, cli-t516, cli-t517, cli-t518
+**cli-u521** cli-t513, cli-t514, cli-t515, cli-t516, cli-t517, cli-t518, cli-t522, cli-t523
 
 ## `leyyo convert nest` (built 2026-11-20, markers and records 2026-11-21; growing in todo [3])
 
