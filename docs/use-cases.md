@@ -711,6 +711,38 @@ copied to `dist/leyyo.removed.json` so it ships with the package. Removing an ob
 **cli-e587** cli-t578 — `files` that already ship `dist/` are left alone; a list of single
 `dist/` files gets `dist/leyyo.removed.json` once; a package without `files` is not changed
 
+## An application tells coding agents only what it is (2026-11-29)
+
+**Situation.** The orders service and its admin UI are applications: nothing installs them and no
+one writes code against their exports. A detailed `llms.md` of their README, API and signatures
+only fills the context of an agent that wanted to know what they are.
+
+**In NestJS.** Nothing writes documentation for agents; each project writes its `llms.txt` by hand,
+or has none.
+
+**What Leyyo offers.** `leyyo-build manifest` writes `dist/llms.md` by the type keyword of the
+package.json (the leyyo `llm.1.1`–`llm.1.3`). A library (`x-be-component`, `x-js-component`,
+`x-nj-component`, `x-ng-component`) keeps the detailed form. An application (`x-bare-app`,
+`x-nest-app`, `x-ng-app`) or a monorepo root (`x-monorepo`) gets a short one: the name, the version
+and a one-paragraph definition, its package `description`, else the first paragraph of its README.
+A package with no type keyword gets the detailed form and a `package.json warning: ...` line; so
+does a short one that has neither a description nor a README paragraph. The build still passes.
+
+**What it brings.**
+
+- An agent reads a few lines about an application and the full reference only for the libraries
+  it codes against.
+- A package that forgot its type keyword is pointed out at every build, not missed.
+
+**cli-u597** cli-t589, cli-t590, cli-t591
+
+**cli-e598** cli-t589 — Without a description the first paragraph of the README stands in; a
+heading, a list, a fence or a comment is never taken as the definition
+
+**cli-e599** cli-t591 — With no type keyword (only `x-mr-child`, or an unknown `x-` keyword) the
+form is the detailed one, with a warning; a short form without any definition holds only the name
+and the version, with a warning
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

@@ -36,6 +36,7 @@ function makePackage(version: string, members: string, files?: readonly string[]
     'package.json': JSON.stringify({
       name: '@acme/orders',
       version,
+      keywords: ['x-be-component'],
       ...(files === undefined ? {} : { files }),
     }),
     'src/namespace.ts':

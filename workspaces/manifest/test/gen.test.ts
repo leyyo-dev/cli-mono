@@ -1718,3 +1718,150 @@ export class OldBike {
     testMatch.same(result.file.types['velo.sales.Bike']?.fields, { id: { type: 'string' } });
   });
 });
+
+describe('the last gaps of scheduler-mono (cli-421)', () => {
+  test('[cli-t592] a union of object types is told apart by a boolean literal alone', () => {
+    const dir = makePackage({
+      'answers.ts': `export type Answer =
+  | { readonly ok: true; readonly body: string }
+  | { readonly ok: false };
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.Answer.false'], {
+      fields: { ok: { type: 'false' } },
+    });
+  });
+
+  test('[cli-t593] a use of a mapped type alias is written as ReplaceFields, Partial or Required', () => {
+    const dir = makePackage({
+      'stored.ts': `export interface Pause {
+  readonly reason: string;
+  readonly at: Date;
+}
+export type Stored<T> = { readonly [K in keyof T]: T[K] extends Date | undefined ? string : T[K] };
+export type Loose<T> = { [K in keyof T]?: T[K] };
+export type Tight<T> = { [K in keyof T]-?: T[K] extends Date ? string : T[K] };
+export type Same<T> = { readonly [K in keyof T]: T[K] };
+export interface Parts {
+  readonly pause?: Stored<Pause>;
+  readonly list: readonly Stored<Pause>[];
+  readonly loose: Loose<Pause>;
+  readonly tight: Tight<Pause>;
+  readonly same: Same<Pause>;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.Parts']?.fields, {
+      pause: { type: 'ReplaceFields<velo.sales.Pause, date | undefined, string> | undefined' },
+      list: { type: 'ReplaceFields<velo.sales.Pause, date | undefined, string>[]' },
+      loose: { type: 'Partial<velo.sales.Pause>' },
+      tight: { type: 'Required<ReplaceFields<velo.sales.Pause, date, string>>' },
+      same: { type: 'velo.sales.Pause' },
+    });
+    // The alias itself is no shape: it has fields only with its argument.
+    assert.equal(result.file.types['velo.sales.Stored'], undefined);
+  });
+
+  test('[cli-t594] a mapped type of another form has no type expression', () => {
+    const dir = makePackage({
+      'stored.ts': `export interface Pause {
+  readonly at: Date;
+}
+export type Texts<T> = { [K in keyof T]: string };
+export type Named<T> = { [K in keyof T as \`get\${string & K}\`]: T[K] };
+export type Leaky<T> = { [K in keyof T]: T[K] extends Date ? T : T[K] };
+export interface Parts {
+  readonly texts: Texts<Pause>;
+  readonly named: Named<Pause>;
+  readonly leaky: Leaky<Pause>;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    const message =
+      'a mapped type other than { [K in keyof T]: T[K] } or { [K in keyof T]: T[K] extends From ? To : T[K] } has no type expression; write it yourself';
+    testMatch.same(
+      result.problems.map((p) => [p.member, p.message]),
+      [
+        ['texts', `Texts<Pause>: ${message}`],
+        ['named', `Named<Pause>: ${message}`],
+        ['leaky', `Leaky<Pause>: ${message}`],
+      ],
+    );
+  });
+
+  test('[cli-t595] "leyyo": { "gen": { "shapes" } } records the listed shapes and what they reach', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/sales',
+        version: '1.2.3',
+        leyyo: { gen: { shapes: ['PublicNote', 'Missing'] } },
+      }),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'src/notes.ts': `export type Params = Record<PropertyKey, unknown>;
+export interface NoteItem {
+  readonly text: string;
+  readonly params: Params;
+}
+export interface PublicNote extends NoteItem {
+  readonly items?: NoteItem[];
+}
+export interface ServerOptions {
+  readonly host: Unknown;
+  readonly onClose: () => void;
+}
+`,
+    }).path;
+    const result = generateTypes(dir, []);
+    testMatch.same(Object.keys(result.file.types).sort(), [
+      'velo.sales.NoteItem',
+      'velo.sales.Params',
+      'velo.sales.PublicNote',
+    ]);
+    testMatch.same(result.file.types['velo.sales.Params'], { alias: 'Record<string, unknown>' });
+    // The problems of ServerOptions go with it; a name that is no shape is one.
+    testMatch.same(
+      result.problems.map((p) => p.message),
+      ['Missing of leyyo.gen.shapes is no exported interface or type alias of the package'],
+    );
+    testMatch.same(result.warnings, []);
+  });
+
+  test('[cli-t596] a type alias of a utility type left out for a warning is a problem, never silent', () => {
+    const dir = makePackage({
+      'signals.ts': `export type Signals = Record<string, AbortSignal>;
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.class, p.message]),
+      [['Signals', 'AbortSignal is a global of JavaScript or the DOM, no data; left out']],
+    );
+    assert.equal(result.file.types['velo.sales.Signals'], undefined);
+  });
+
+  test('[cli-t600] a field typed by an alias of a function type is no data, never a missing FQN', () => {
+    const dir = makePackage({
+      'api.ts': `export type Authorize = (call: string) => boolean | Promise<boolean>;
+export interface ApiOptions {
+  readonly authorize: Authorize;
+  readonly path: string;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(
+      result.warnings.map((p) => [p.member, p.message]),
+      [['authorize', 'a field of a function type is no data; left out']],
+    );
+    testMatch.same(result.file.types['velo.sales.ApiOptions']?.fields, {
+      path: { type: 'string' },
+    });
+  });
+});

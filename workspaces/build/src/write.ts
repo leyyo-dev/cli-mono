@@ -76,7 +76,8 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * manifest of the package in `dir` (the current folder by default); it fails, writing nothing,
  * while a `@Field()` of the package is still empty (`leyyo fill`), or while its derived namespace
  * left the lock of its package.json (`checkNamespace`; `--rename-namespace` confirms the new one);
- * it warns, without failing, where `@Deprecated` and the JSDoc `@deprecated` tag disagree
+ * it warns, without failing, where `llms.md` finds no type keyword or no definition
+ * (`llmsDoc.warningsOf`), where `@Deprecated` and the JSDoc `@deprecated` tag disagree
  * (`deprecationWarnings`), and where a deprecated object is removed before its `removeIn`
  * (`removedLedger`, which it keeps in `leyyo.removed.json`).
  * `leyyo-build assets <out> [dir]` puts the assets of the application in `dir` and of its packages
@@ -188,7 +189,11 @@ export function runBuild(
       `removed ledger written: ${path.relative(cwd, ledger.file)}${moved.length === 0 ? '' : ` (removed now: ${moved.join(', ')})`}\n`,
     );
   }
-  for (const line of [...deprecationWarnings.of(manifest), ...ledger.warnings]) {
+  for (const line of [
+    ...llmsDoc.warningsOf(root),
+    ...deprecationWarnings.of(manifest),
+    ...ledger.warnings,
+  ]) {
     out.write(`${line}\n`);
   }
   return 0;

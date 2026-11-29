@@ -193,11 +193,28 @@ export function generateTypes(
   writer.useShapes(new Map([...shapes].map(([name, s]) => [name, s.fqn])));
   writer.useSettings(fillSettingsOf(dir));
   warnings.push(...formatNameWarnings(dir, project));
+  const listed = listedShapesOf(dir);
+  /** What each shape wrote: its records (inline ones too) and its findings, to drop them. */
+  const byShape = new Map<string, ShapeOutput>();
   for (const [, shape] of shapes) {
+    const before = {
+      keys: new Set(Object.keys(types)),
+      problems: problems.length,
+      warnings: warnings.length,
+      foreign: foreign.length,
+    };
     const record = shapeRecordOf(dir, shape, writer, inline, problems, warnings, foreign);
     if (record !== undefined) {
       types[shape.fqn] = record;
     }
+    byShape.set(shape.fqn, {
+      keys: Object.keys(types).filter((k) => !before.keys.has(k)),
+      findings: [
+        ...problems.slice(before.problems),
+        ...warnings.slice(before.warnings),
+        ...foreign.slice(before.foreign),
+      ],
+    });
     const declaration = shape.interfaces[0] ?? shape.alias;
     owners.set(
       shape.fqn,
@@ -230,6 +247,9 @@ export function generateTypes(
       types[record.fqn] = record.record;
     }
   }
+  if (listed !== undefined) {
+    keepListedShapes(listed, shapes, byShape, types, handlers, { problems, warnings, foreign });
+  }
   warnings.push(...unmatchedWarnings(writer));
   // The unions are resolved as the core resolves them at the start, with the rules of the source.
   const names = new Map<string, string>([
@@ -252,8 +272,21 @@ export function generateTypes(
     }
     Object.assign(types, reachedRecords(available.records, types, handlers));
   }
+  // With a list of shapes, only the scopes the kept records name; the dropped ones named others.
+  const named =
+    listed === undefined
+      ? undefined
+      : new Set([
+          ...Object.values(types).flatMap((r) => namesOfRecord(r)),
+          ...Object.values(handlers).flatMap((h) => [
+            ...namesOf(h.input ?? ''),
+            ...namesOf(h.output ?? ''),
+          ]),
+        ]);
   const packages = Object.fromEntries(
-    [...writer.packagesUsed()].sort(([a], [b]) => a.localeCompare(b, 'en')),
+    [...writer.packagesUsed()]
+      .filter(([scope]) => named === undefined || [...named].some((n) => n.startsWith(`${scope}.`)))
+      .sort(([a], [b]) => a.localeCompare(b, 'en')),
   );
   const generated: TypesFile = {
     version: TYPES_VERSION,
@@ -668,6 +701,8 @@ function shapeRecordOf(
     const type = writer.convert(aliasNode, scope);
     if (type === undefined) {
       settle(scope, place, problems, foreign);
+      // What left a field out leaves the whole type out here: never silently.
+      problems.push(...(scope.warnings ?? []).map((message) => ({ ...place, message })));
       return undefined;
     }
     return {
@@ -795,6 +830,11 @@ function isFunctionLike(node: TsTypeNode): boolean {
   }
   if (Node.isParenthesizedTypeNode(node)) {
     return isFunctionLike(node.getTypeNode());
+  }
+  if (Node.isTypeReference(node)) {
+    // An alias of a function type (`authorize: SchedulerHttpAuthorize`, cli-421).
+    const type = node.getType();
+    return type.getCallSignatures().length > 0 && type.getProperties().length === 0;
   }
   return Node.isUnionTypeNode(node) && node.getTypeNodes().some((n) => isFunctionLike(n));
 }
@@ -1332,6 +1372,119 @@ function packageFilesOf(dir: string): PackageFiles {
   return { records, handlers };
 }
 
+/** The types a record names: in its fields, its parents and its alias. */
+function namesOfRecord(record: TypeRecord): string[] {
+  return [
+    ...Object.values(record.fields ?? {}).flatMap((f) => namesOf(f.type)),
+    ...(record.extends ?? []),
+    ...(record.alias === undefined ? [] : namesOf(record.alias)),
+  ];
+}
+
+/** What one shape wrote into the run: its records, inline ones too, and its findings. */
+interface ShapeOutput {
+  readonly keys: readonly string[];
+  readonly findings: readonly FillProblem[];
+}
+
+/**
+ * The shapes `"leyyo": { "gen": { "shapes": [...] } }` of package.json names: a package whose
+ * exported interfaces are mostly no data (a framework's options, providers and hosts) records only
+ * these and what they reach (cli-421: `PublicError` of `@leyyo/core`); `undefined` without it, when
+ * every exported interface and type alias is a shape.
+ */
+function listedShapesOf(dir: string): readonly string[] | undefined {
+  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+    leyyo?: { gen?: { shapes?: unknown } };
+  };
+  const shapes = json.leyyo?.gen?.shapes;
+  return Array.isArray(shapes)
+    ? shapes.filter((s): s is string => typeof s === 'string')
+    : undefined;
+}
+
+/**
+ * Keeps the listed shapes and what they, the `@Infer` classes and the handlers reach; drops the
+ * records of the other shapes with their problems and warnings. A listed name that is no shape of
+ * the package is a problem.
+ */
+function keepListedShapes(
+  listed: readonly string[],
+  shapes: ReadonlyMap<string, Shape>,
+  byShape: ReadonlyMap<string, ShapeOutput>,
+  types: Record<string, TypeRecord>,
+  handlers: Readonly<Record<string, HandlerRecord>>,
+  findings: { problems: FillProblem[]; warnings: FillProblem[]; foreign: FillProblem[] },
+): void {
+  const owned = new Map<string, string>();
+  for (const [fqn, output] of byShape) {
+    // A shape without a record (a problem) is reached all the same, so its problem stays.
+    owned.set(fqn, fqn);
+    for (const key of output.keys) {
+      owned.set(key, fqn);
+    }
+  }
+  const queue: string[] = [];
+  for (const name of listed) {
+    const shape = shapes.get(name);
+    if (shape === undefined) {
+      findings.problems.push({
+        file: 'package.json',
+        line: 1,
+        class: name,
+        member: undefined,
+        message: `${name} of leyyo.gen.shapes is no exported interface or type alias of the package`,
+      });
+      continue;
+    }
+    queue.push(shape.fqn);
+  }
+  // The records of @Infer classes (and their inline types) and the signatures stay; so does what
+  // they name.
+  for (const [key, record] of Object.entries(types)) {
+    if (!owned.has(key)) {
+      queue.push(...namesOfRecord(record));
+    }
+  }
+  for (const handler of Object.values(handlers)) {
+    queue.push(...namesOf(handler.input ?? ''), ...namesOf(handler.output ?? ''));
+  }
+  const kept = new Set<string>();
+  while (queue.length > 0) {
+    const fqn = queue.pop();
+    if (fqn === undefined || kept.has(fqn)) {
+      continue;
+    }
+    const owner = owned.get(fqn);
+    if (owner === undefined) {
+      continue;
+    }
+    // A shape is kept whole: its record and its inline records.
+    for (const key of [owner, ...(byShape.get(owner)?.keys ?? [])]) {
+      if (!kept.has(key)) {
+        kept.add(key);
+        const record = types[key];
+        if (record !== undefined) {
+          queue.push(...namesOfRecord(record));
+        }
+      }
+    }
+  }
+  const dropped = new Set<FillProblem>();
+  for (const [fqn, output] of byShape) {
+    if (!kept.has(fqn)) {
+      for (const key of output.keys) {
+        Reflect.deleteProperty(types, key);
+      }
+      output.findings.forEach((f) => dropped.add(f));
+    }
+  }
+  for (const list of [findings.problems, findings.warnings, findings.foreign]) {
+    const left = list.filter((f) => !dropped.has(f));
+    list.splice(0, list.length, ...left);
+  }
+}
+
 /**
  * The records of the packages (`available`) an application reaches from its own records and
  * handlers (those of its packages included): every type named in a field, a parent, a union or a
@@ -1344,11 +1497,6 @@ function reachedRecords(
 ): Record<string, TypeRecord> {
   const out: Record<string, TypeRecord> = {};
   const queue: string[] = [];
-  const namesOfRecord = (record: TypeRecord): string[] => [
-    ...Object.values(record.fields ?? {}).flatMap((f) => namesOf(f.type)),
-    ...(record.extends ?? []),
-    ...(record.alias === undefined ? [] : namesOf(record.alias)),
-  ];
   for (const record of Object.values(own)) {
     queue.push(...namesOfRecord(record));
   }

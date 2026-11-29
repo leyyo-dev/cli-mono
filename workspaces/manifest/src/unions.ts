@@ -300,10 +300,8 @@ function fieldOf(node: TypeNode): VariantField {
   const present = items.filter((i) => !(i.kind === 'ref' && i.name === 'undefined'));
   const literals: VariantValue[] = [];
   for (const item of present) {
-    if (
-      item.kind !== 'literal' ||
-      (typeof item.value !== 'string' && typeof item.value !== 'number')
-    ) {
+    // A boolean names a member too: `{ ok: true; body: T } | { ok: false }` is told apart by `ok`.
+    if (item.kind !== 'literal' || item.value === null) {
       return { isOptional, literals: undefined };
     }
     literals.push(item.value);

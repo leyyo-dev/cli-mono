@@ -23,6 +23,7 @@ import {
   type ExpressionWithTypeArguments,
   type IndexedAccessTypeNode,
   type InterfaceDeclaration,
+  type MappedTypeNode,
   ModuleKind,
   ModuleResolutionKind,
   Node,
@@ -1001,6 +1002,15 @@ export class TypeWriter {
     if (name === 'Date' && args.length === 0) {
       return refType('date');
     }
+    // The keys of data are texts: JSON has no other (`Record<PropertyKey, unknown>`).
+    if (name === 'PropertyKey' && args.length === 0 && !this._importsOf(scope.file).has(name)) {
+      return refType('string');
+    }
+    // A mapped type alias (`StoredValue<JobPause>`) is written out as its form in the expression.
+    const mapped = scope.params.has(name) ? undefined : this._mappedOf(name, args, scope, node);
+    if (mapped !== undefined) {
+      return mapped.node;
+    }
     // A literal of a package that registers nothing (a types-only package, `lit.1.4`) has no FQN:
     // its values are written out, and a template literal is a text (cli-465).
     const literal = scope.params.has(name) ? undefined : this._literalAliasOf(name, scope);
@@ -1048,21 +1058,7 @@ export class TypeWriter {
    */
   private _literalAliasOf(name: string, scope: Scope): TypeNode | undefined {
     const imported = this._importsOf(scope.file).get(name);
-    let alias: TypeAliasDeclaration | undefined;
-    if (imported === undefined) {
-      alias = scope.file.getTypeAlias(name);
-    } else if (imported.from.startsWith('.')) {
-      alias = imported.target?.getTypeAlias(imported.name);
-    } else {
-      const declaration = this._packageFile(imported.from)
-        ?.getExportedDeclarations()
-        .get(imported.name)
-        ?.find((d) => Node.isTypeAliasDeclaration(d));
-      alias =
-        declaration !== undefined && Node.isTypeAliasDeclaration(declaration)
-          ? declaration
-          : undefined;
-    }
+    const alias = this._aliasOf(name, scope);
     // A literal of this package counts only when the package registers nothing; one of a package
     // with @leyyo/core is registered with defineLiteral and named by its FQN.
     if (alias === undefined || (imported?.from.startsWith('.') !== false && !this._typesOnly())) {
@@ -1092,6 +1088,85 @@ export class TypeWriter {
     return values.length === 1
       ? literalType(only)
       : unionType(...values.map((v) => literalType(v)));
+  }
+
+  /**
+   * The type alias a name stands for in a file: declared there, in a module of the package, or in
+   * another package's declaration files; `undefined` for any other name.
+   */
+  private _aliasOf(name: string, scope: Scope): TypeAliasDeclaration | undefined {
+    const imported = this._importsOf(scope.file).get(name);
+    if (imported === undefined) {
+      return scope.file.getTypeAlias(name);
+    }
+    if (imported.from.startsWith('.')) {
+      return imported.target?.getTypeAlias(imported.name);
+    }
+    const declaration = this._packageFile(imported.from)
+      ?.getExportedDeclarations()
+      .get(imported.name)
+      ?.find((d) => Node.isTypeAliasDeclaration(d));
+    return declaration !== undefined && Node.isTypeAliasDeclaration(declaration)
+      ? declaration
+      : undefined;
+  }
+
+  /**
+   * The form of a use of a mapped type alias in the type expression (cli-421): over the keys of a
+   * type parameter `T`, `{ [K in keyof T]: T[K] }` is `T`, `{ [K in keyof T]: T[K] extends From ?
+   * To : T[K] }` is `ReplaceFields<T, From, To>` of `@leyyo/core`; `?` wraps it in `Partial`, `-?`
+   * in `Required`, `readonly` changes nothing. `undefined` when the name is no mapped type alias;
+   * `{ node: undefined }` with a problem for a mapped type of any other form.
+   * @param name The name the use refers to.
+   * @param args The use's type arguments, converted.
+   * @param scope Where the use is converted.
+   * @param use The use, for the text of a problem.
+   */
+  private _mappedOf(
+    name: string,
+    args: readonly TypeNode[],
+    scope: Scope,
+    use: TsTypeNode,
+  ): { readonly node: TypeNode | undefined } | undefined {
+    const alias = this._aliasOf(name, scope);
+    const body = alias?.getTypeNode();
+    if (alias === undefined || body === undefined || !Node.isMappedTypeNode(body)) {
+      return undefined;
+    }
+    const params = alias.getTypeParameters().map((p) => p.getName());
+    const form = mappedFormOf(body, params);
+    if (form === undefined) {
+      this._fail(
+        use,
+        scope,
+        'a mapped type other than { [K in keyof T]: T[K] } or { [K in keyof T]: T[K] extends From ? To : T[K] }',
+      );
+      return { node: undefined };
+    }
+    const source = args[params.indexOf(form.source)];
+    if (source === undefined) {
+      this._fail(use, scope, 'a mapped type alias without its type argument');
+      return { node: undefined };
+    }
+    let node: TypeNode = source;
+    if (form.from !== undefined && form.to !== undefined) {
+      // From and To are converted where the alias is declared; they may not name its parameters.
+      const inner: Scope = { ...scope, file: alias.getSourceFile(), params: new Set() };
+      const from = this.convert(form.from, inner);
+      const to = this.convert(form.to, inner);
+      if (from === undefined || to === undefined) {
+        return { node: undefined };
+      }
+      node = refType('ReplaceFields', source, from, to);
+    }
+    return {
+      node:
+        form.optional === 'add'
+          ? refType('Partial', node)
+          : form.optional === 'remove'
+            ? refType('Required', node)
+            : node,
+    };
   }
 
   /**
@@ -1543,6 +1618,85 @@ export class TypeWriter {
   private _fail(node: TsTypeNode, scope: Scope, what: string): void {
     scope.problems.push(`${node.getText()}: ${what} has no type expression; write it yourself`);
   }
+}
+
+/** What a mapped type alias does with the fields of its type parameter `source`. */
+interface MappedForm {
+  readonly source: string;
+  /** `T[K] extends From ? To : T[K]`: the fields inside `From` get `To`. */
+  readonly from?: TsTypeNode;
+  readonly to?: TsTypeNode;
+  /** `?` makes every field optional, `-?` required. */
+  readonly optional?: 'add' | 'remove';
+}
+
+/**
+ * The form of a mapped type over `keyof T` of a type parameter: `T[K]` as it is, or replaced by a
+ * conditional whose false branch is `T[K]`; `undefined` for any other mapped type (an `as` clause,
+ * another value, keys of something else).
+ */
+function mappedFormOf(node: MappedTypeNode, params: readonly string[]): MappedForm | undefined {
+  const parameter = node.getTypeParameter();
+  const key = parameter.getName();
+  const constraint = parameter.getConstraint();
+  const value = node.getTypeNode();
+  if (
+    node.getNameTypeNode() !== undefined ||
+    constraint === undefined ||
+    !Node.isTypeOperatorTypeNode(constraint) ||
+    constraint.getOperator() !== SyntaxKind.KeyOfKeyword ||
+    value === undefined
+  ) {
+    return undefined;
+  }
+  const keyed = constraint.getTypeNode();
+  const source = Node.isTypeReference(keyed) ? keyed.getTypeName().getText() : undefined;
+  if (source === undefined || !params.includes(source)) {
+    return undefined;
+  }
+  /** Whether a type is `T[K]`. */
+  const isOwn = (n: TsTypeNode): boolean => {
+    const inner = Node.isParenthesizedTypeNode(n) ? n.getTypeNode() : n;
+    if (!Node.isIndexedAccessTypeNode(inner)) {
+      return false;
+    }
+    const object = inner.getObjectTypeNode();
+    const index = inner.getIndexTypeNode();
+    return (
+      Node.isTypeReference(object) &&
+      object.getTypeName().getText() === source &&
+      Node.isTypeReference(index) &&
+      index.getTypeName().getText() === key
+    );
+  };
+  const token = node.getQuestionToken()?.getKind();
+  const optional =
+    token === undefined
+      ? undefined
+      : token === SyntaxKind.MinusToken
+        ? ('remove' as const)
+        : ('add' as const);
+  const base = { source, ...(optional === undefined ? {} : { optional }) };
+  if (isOwn(value)) {
+    return base;
+  }
+  if (
+    Node.isConditionalTypeNode(value) &&
+    isOwn(value.getCheckType()) &&
+    isOwn(value.getFalseType())
+  ) {
+    const from = value.getExtendsType();
+    const to = value.getTrueType();
+    // The replaced types are fixed: a parameter of the alias in them has no expression.
+    const names = new Set([...params, key]);
+    const mentions = [from, to].some((t) =>
+      [t, ...t.getDescendants()].some(
+        (d) => Node.isTypeReference(d) && names.has(d.getTypeName().getText()),
+      ),
+    );
+    return mentions ? undefined : { ...base, from, to };
+  }
+  return undefined;
 }
 
 /**

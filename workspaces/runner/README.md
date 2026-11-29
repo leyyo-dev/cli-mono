@@ -136,7 +136,8 @@ in src/bike-ref.ts too; rename one of them, or export one from the other file`) 
   The object types of a union (an alias, or a field's union with more than one of them) add the
   value of the field of literal values that tells them apart: the first field, in the order of
   the first member, that every member has, not optional, with another string, number or boolean
-  literal in each. Kebab-case values become camelCase:
+  literal in each (a boolean is enough to tell two members apart, also in the union check:
+  `{ ok: true; body: T } | { ok: false }`). Kebab-case values become camelCase:
 
   ```ts
   export type Notice =
@@ -157,6 +158,22 @@ in src/bike-ref.ts too; rename one of them, or export one from the other file`) 
   value or as a callback) and a global of JavaScript or the DOM that is not imported
   (`signal?: AbortSignal`) are no data: the field is left out of the record with a warning, and
   `leyyo gen` does not fail.
+
+- **Mapped type aliases are written out.** A use of `{ [K in keyof T]: T[K] extends From ? To :
+T[K] }` (`StoredValue<JobPause>`) is recorded as `ReplaceFields<velo.sales.JobPause, From, To>` of
+  `@leyyo/core`, `{ [K in keyof T]: T[K] }` as `T`, and `?` / `-?` wrap it in `Partial` /
+  `Required`; the alias itself gets no record. Any other mapped type is a problem. A field typed by
+  an alias of a function type (`authorize: Authorize`) is no data, as above.
+- **Only some shapes, by name.** A package whose exported interfaces are mostly no data (a
+  framework's options, providers and hosts) lists the shapes it records in package.json:
+  `"leyyo": { "gen": { "shapes": ["PublicError", "ErrorResponse"] } }`. `leyyo gen` then keeps
+  those, the records of its `@Infer` classes and its handler signatures, and every shape they
+  reach; the others are left out with their problems and warnings. A listed name that is no shape
+  of the package is a problem. `@leyyo/core` lists `PublicError` and `ErrorResponse`,
+  `@leyyo/http` `HookPollResponse` and `HookAckRequest`.
+- **`PropertyKey` is `string`.** The keys of data are texts (`Record<PropertyKey, unknown>` is
+  `Record<string, unknown>`). A type alias of a utility type that a warning leaves without a type
+  is a problem, never left out silently.
 
 ## The dev server (`--watch --run`)
 
