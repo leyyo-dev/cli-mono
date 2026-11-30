@@ -78,6 +78,34 @@ describe('leyyo-build', () => {
     assert.equal(runBuild([], app, out), 0);
     assert.equal(runBuild(['other'], app, out), 1);
   });
+
+  test(
+    '[cli-t601] the shipped types.json loses its indentation; the source keeps it',
+    { timeout: 30_000 },
+    () => {
+      const { app } = makeRepo();
+      const types = {
+        version: 1,
+        types: { 'velo.app.Bike': { fields: { name: { type: 'string' } } } },
+      };
+      const pretty = `${JSON.stringify(types, null, 2)}\n`;
+      write(path.join(app, 'src/assets/leyyo/types.json'), pretty);
+      write(path.join(app, 'dist/assets/leyyo/types.json'), pretty);
+      writeManifest(app);
+      assert.equal(
+        fs.readFileSync(path.join(app, 'dist/assets/leyyo/types.json'), 'utf8'),
+        JSON.stringify(types),
+      );
+      assert.equal(fs.readFileSync(path.join(app, 'src/assets/leyyo/types.json'), 'utf8'), pretty);
+      // A file that is not JSON is left as it is.
+      write(path.join(app, 'dist/assets/leyyo/types.json'), '{ broken');
+      writeManifest(app);
+      assert.equal(
+        fs.readFileSync(path.join(app, 'dist/assets/leyyo/types.json'), 'utf8'),
+        '{ broken',
+      );
+    },
+  );
 });
 
 describe('assets next to a bundle', () => {

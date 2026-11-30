@@ -18,8 +18,9 @@ import { graphqlSchema } from './schema.ts';
 
 /**
  * Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`, its `llms.md` next
- * to it (`dist/llms.md`, cli-416), and updates its ledger of removed objects
- * (`leyyo.removed.json` and its copy in `dist/`, `removedLedger`); answers the manifest file.
+ * to it (`dist/llms.md`, cli-416), updates its ledger of removed objects (`leyyo.removed.json` and
+ * its copy in `dist/`, `removedLedger`) and writes the shipped `dist/assets/leyyo/types.json`
+ * without indentation; answers the manifest file.
  */
 export function writeManifest(dir: string): string {
   return writeAll(dir).file;
@@ -33,7 +34,34 @@ function writeAll(dir: string): { file: string; manifest: Manifest; ledger: Remo
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
   llmsDoc.write(dir, manifest);
   const ledger = removedLedger.update(dir, manifest, objects);
+  compactTypes(dir);
   return { file, manifest, ledger };
+}
+
+/** The copy of `types.json` the package ships, read by `@leyyo/core` when the application starts. */
+const DIST_TYPES_FILE = 'dist/assets/leyyo/types.json';
+
+/**
+ * Rewrites the shipped `types.json` without indentation: the application reads it at every start,
+ * and the indentation is about 40 % of it. The committed `src/assets/leyyo/types.json` stays
+ * indented, so its diffs stay readable. A file that is not JSON is left as it is.
+ */
+function compactTypes(dir: string): void {
+  const file = path.join(dir, DIST_TYPES_FILE);
+  if (!fs.existsSync(file)) {
+    return;
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  let value: unknown;
+  try {
+    value = JSON.parse(text) as unknown;
+  } catch {
+    return;
+  }
+  const compact = JSON.stringify(value);
+  if (compact !== text) {
+    fs.writeFileSync(file, compact);
+  }
 }
 
 /**
