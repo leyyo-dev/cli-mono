@@ -57,8 +57,9 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   `workspaces/manifest/src/models.ts`): the `{Model}Lookup` and `{Model}Ref` aliases of the
   entities, literals and enums that the package does not write itself (leyyo `nam.6.3`), read
   statically from the decorators (`@InLookup`, the `lookup` option of `@Entity`, `inRef`, the `id`
-  field) and the `display` option of `defineLiteral` / `defineEnum`. It never fails `leyyo gen`;
-  what it leaves out is a warning.
+  field) and the `display` option of `defineLiteral` / `defineEnum`, in a `-types` package also
+  from the literal markers and the exported enums. It never fails `leyyo gen`; what it leaves out
+  is a warning. Packages of the `@leyyo` scope get nothing.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
 - Tests import `describe`/`test` from `vitest` (never `it`) and assert with `node:assert`

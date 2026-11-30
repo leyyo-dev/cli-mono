@@ -10,6 +10,8 @@ import { generateTypes, MODELS_FILE } from '@leyyo/cli-manifest';
 function makePackage(
   files: Readonly<Record<string, string>>,
   dependencies: Readonly<Record<string, string>> = { '@leyyo/entity-types': '^2.0.23' },
+  name = '@acme/shop',
+  extra: Readonly<Record<string, string>> = {},
 ): string {
   const all: Record<string, string> = {
     'namespace.ts':
@@ -17,8 +19,9 @@ function makePackage(
     ...files,
   };
   return testKit.tempFolder({
-    'package.json': JSON.stringify({ name: '@acme/shop', version: '1.0.0', dependencies }),
+    'package.json': JSON.stringify({ name, version: '1.0.0', dependencies }),
     ...Object.fromEntries(Object.entries(all).map(([f, c]) => [`src/${f}`, c])),
+    ...extra,
   }).path;
 }
 
@@ -165,17 +168,14 @@ export type TicketRef = BaseRef<bigint>;
       const result = generateTypes(dir, [], { isWrite: true });
       assert.equal(result.models.isWritten, true);
       // `display` with values (nam.6.5, common-1578) gives DisplayLookup, `display: {}` does not;
-      // a literal of a -types package is imported from it (lit.1.4).
+      // a literal whose type comes from a -types package (lit.1.4) is left to it (cli-t611).
       assert.equal(
         read(dir),
         `${HEAD}import type { BaseLookup, BaseRef, DisplayLookup } from '@leyyo/entity-types';
-import type { Channel } from '@acme/shop-types';
 import type { Country } from './country.ts';
 import type { Size } from './size.ts';
 import type { Status } from './status.ts';
 
-export type ChannelLookup = BaseLookup<Channel>;
-export type ChannelRef = BaseRef<Channel>;
 export type CountryLookup = DisplayLookup<Country>;
 export type CountryRef = BaseRef<Country>;
 export type SizeLookup = BaseLookup<Size>;
@@ -306,6 +306,143 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
       const pkg = JSON.parse(fs.readFileSync(json, 'utf8')) as Record<string, unknown>;
       fs.writeFileSync(json, JSON.stringify({ ...pkg, keywords: ['x-bare-app'] }));
       testMatch.same(index(), []);
+    },
+  );
+
+  test(
+    '[cli-t609] a package of the @leyyo scope gets no module and no warning',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage(
+        { ...ENTITIES, ...LITERALS, 'index.ts': "export * from './entities/brand.ts';\n" },
+        { '@leyyo/entity-types': '^2.0.23' },
+        '@leyyo/shop',
+      );
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.models.aliases, []);
+      testMatch.same(result.models.warnings, []);
+      assert.equal(result.models.isStale, false);
+      assert.equal(fs.existsSync(path.join(dir, MODELS_FILE)), false);
+      // Without the dependency either: no warning of its entities.
+      const plain = makePackage(ENTITIES, {}, '@leyyo/shop');
+      testMatch.same(generateTypes(plain, []).models.warnings, []);
+    },
+  );
+
+  test(
+    '[cli-t610] a -types package writes the aliases of its marked literals and exported enums; a hand-written DisplayLookup wins',
+    { timeout: 30_000 },
+    () => {
+      const files: Readonly<Record<string, string>> = {
+        'country.ts': LITERALS['country.ts'] ?? '',
+        'channel.ts': `
+// leyyo-define:literal
+const ITEMS = ['web', 'store'] as const;
+/** Where an order comes from. */
+export type Channel = (typeof ITEMS)[number];
+export const ChannelItems: readonly [Channel, ...Channel[]] = ITEMS;
+export type ChannelLookup = DisplayLookup<Channel>;
+import type { DisplayLookup } from '@leyyo/entity-types';
+`,
+        'constants.ts': `
+// leyyo-define:literal
+export const SortItems = ['asc', 'desc'] as const;
+export type Unmarked = 'a' | 'b';
+`,
+        'status.ts': `
+export enum Status {
+  Open = 'open',
+  Closed = 'closed',
+}
+enum Hidden {
+  A = 'a',
+}
+export const HIDDEN = Hidden.A;
+`,
+      };
+      const dir = makePackage(files, undefined, '@acme/shop-types');
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.models.warnings, []);
+      // Channel's lookup is written by hand with its display fields: only its ref is generated.
+      assert.equal(
+        read(dir),
+        `${HEAD}import type { BaseLookup, BaseRef } from '@leyyo/entity-types';
+import type { Channel } from './channel.ts';
+import type { Country } from './country.ts';
+import type { Status } from './status.ts';
+
+export type ChannelRef = BaseRef<Channel>;
+export type CountryLookup = BaseLookup<Country>;
+export type CountryRef = BaseRef<Country>;
+export type StatusLookup = BaseLookup<Status>;
+export type StatusRef = BaseRef<Status>;
+`,
+      );
+      testMatch.same(
+        result.models.aliases.map((a) => `${a.name}:${a.kind}`),
+        [
+          'ChannelRef:literal',
+          'CountryLookup:literal',
+          'CountryRef:literal',
+          'StatusLookup:enum',
+          'StatusRef:enum',
+        ],
+      );
+      // The same package without @leyyo/entity-types gets nothing and a warning.
+      const plain = makePackage(files, {}, '@acme/shop-types');
+      const without = generateTypes(plain, [], { isWrite: true });
+      assert.equal(fs.existsSync(path.join(plain, MODELS_FILE)), false);
+      testMatch.same(
+        without.models.warnings.map((w) => w.message),
+        [
+          'the package has literals or enums for its users but does not depend on @leyyo/entity-types; add it to its dependencies, and leyyo gen writes their lookup and ref types into src/leyyo.models.gen.ts',
+        ],
+      );
+    },
+  );
+
+  test(
+    '[cli-t611] a literal whose type comes from another package gets no alias; display values warn until that package writes its DisplayLookup',
+    { timeout: 30_000 },
+    () => {
+      const types = (lookup: string): Record<string, string> => ({
+        'node_modules/@acme/shop-types/package.json': JSON.stringify({
+          name: '@acme/shop-types',
+          version: '1.0.0',
+        }),
+        'node_modules/@acme/shop-types/src/channel.ts': `${lookup}\n`,
+      });
+      const files: Readonly<Record<string, string>> = {
+        'literals.ts': `
+import { defineLiteral } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+import { ChannelItems } from '@acme/shop-types';
+import { TierItems } from '@acme/shop-types';
+defineLiteral(ChannelItems, FQN.of('Channel'), { display: { web: { icon: 'globe' } } });
+defineLiteral(TierItems, FQN.of('Tier'));
+`,
+      };
+      const dir = makePackage(
+        files,
+        undefined,
+        '@acme/shop',
+        types('export type ChannelLookup = BaseLookup<Channel>;'),
+      );
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.models.aliases, []);
+      testMatch.same(
+        result.models.warnings.map((w) => w.message),
+        [
+          'the display values of Channel give its lookup display fields, but its type comes from @acme/shop-types, which writes ChannelLookup as BaseLookup; write export type ChannelLookup = DisplayLookup<Channel>; there beside Channel (leyyo nam.6.3)',
+        ],
+      );
+      const fixed = makePackage(
+        files,
+        undefined,
+        '@acme/shop',
+        types('export type ChannelLookup = DisplayLookup<Channel>;'),
+      );
+      testMatch.same(generateTypes(fixed, []).models.warnings, []);
     },
   );
 });

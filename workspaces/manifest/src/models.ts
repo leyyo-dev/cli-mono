@@ -22,6 +22,12 @@ const TYPES_PACKAGE = '@leyyo/entity-types';
 /** The keys of a lookup that only `DisplayLookup` has (`LookupKey` of `@leyyo/entity-types`). */
 const DISPLAY_KEYS: readonly string[] = ['icon', 'color', 'bgColor', 'url'];
 
+/** The scope of leyyo's own libraries, which never get the module. */
+const LEYYO_SCOPE = '@leyyo/';
+
+/** The literal marker of leyyo `lit.1.1`, the line above the declarations of a literal. */
+const LITERAL_MARKER = 'leyyo-define:literal';
+
 /** The id types an entity may declare (`EntityId` of `@leyyo/entity-types`). */
 const ID_TYPES: readonly string[] = ['string', 'number', 'bigint'];
 
@@ -75,6 +81,13 @@ export interface ModelsGenOptions {
  * ref embeds fields (`inRef`) gets no ref alias: its ref is an interface the developer writes. A
  * package that does not depend on `@leyyo/entity-types` gets nothing, with a warning when it has
  * entities.
+ *
+ * The aliases of a type belong to the package that declares the type: a `-types` package writes
+ * those of its own literals (read from the literal marker, leyyo `lit.1.1`) and exported enums,
+ * and a package registering a literal or an enum whose type comes from another package writes
+ * none for it (one name, one package, so a consumer importing both never sees two). The display
+ * fields of such a type are the declaring package's to state by hand; the registering package
+ * warns while it does not. leyyo's own libraries (the `@leyyo` scope) get no module and no warning.
  */
 export function generateModels(
   dir: string,
@@ -83,8 +96,20 @@ export function generateModels(
   options: ModelsGenOptions,
 ): ModelsGenResult {
   const target = path.join(dir, MODELS_FILE);
+  const pkg = packageOf(dir);
+  if (pkg.name.startsWith(LEYYO_SCOPE)) {
+    // leyyo's own libraries: their models are typed in their -types packages by hand.
+    return {
+      path: target,
+      aliases: [],
+      text: modelsText([]),
+      isStale: false,
+      isWritten: false,
+      warnings: [],
+    };
+  }
   const warnings: FillProblem[] = [];
-  const warn = (entry: ManifestEntry, message: string): void => {
+  const warn = (entry: Anchor, message: string): void => {
     warnings.push({
       file: entry.file,
       line: entry.line,
@@ -99,27 +124,34 @@ export function generateModels(
   const values = own.entries.filter(
     (e) => (e.kind === 'literal' || e.kind === 'enum') && e.fqn !== undefined,
   );
+  // A -types package declares the types a front end imports: its own literals and enums.
+  const declared = pkg.name.endsWith('-types')
+    ? declaredValuesOf(dir, sources).filter((d) => !values.some((v) => v.name === d.name))
+    : [];
   const aliases: ModelAlias[] = [];
-  if (dependsOnTypes(dir)) {
+  if (pkg.dependsOnTypes) {
     for (const entry of entities) {
       aliases.push(...entityAliasesOf(dir, project, entry, taken, warn));
     }
     for (const entry of values) {
       aliases.push(...valueAliasesOf(dir, project, entry, taken, warn));
     }
-  } else if (entities.length > 0) {
-    const [first] = entities;
+    for (const value of declared) {
+      aliases.push(...declaredAliasesOf(value, taken));
+    }
+  } else {
+    const [first] = [...entities, ...declared];
     if (first !== undefined) {
       warn(
         first,
-        `the package has entities but does not depend on ${TYPES_PACKAGE}; add it to its dependencies, and leyyo gen writes their lookup and ref types into ${MODELS_FILE}`,
+        `the package has ${entities.length > 0 ? 'entities' : 'literals or enums for its users'} but does not depend on ${TYPES_PACKAGE}; add it to its dependencies, and leyyo gen writes their lookup and ref types into ${MODELS_FILE}`,
       );
     }
   }
   const unique: ModelAlias[] = [];
   for (const alias of aliases) {
     if (unique.some((u) => u.name === alias.name)) {
-      const entry = [...entities, ...values].find((e) => e.name === alias.model);
+      const entry = [...entities, ...values, ...declared].find((e) => e.name === alias.model);
       if (entry !== undefined) {
         warn(entry, `two models give the type ${alias.name}; rename one of them`);
       }
@@ -159,18 +191,98 @@ export function generateModels(
   };
 }
 
-/** Whether the package lists `@leyyo/entity-types` among its dependencies of any section. */
-function dependsOnTypes(dir: string): boolean {
+/** Where a warning points: a model of the package, by its name, file and line. */
+type Anchor = Pick<ManifestEntry, 'name' | 'file' | 'line'>;
+
+/** A literal or an enum a `-types` package declares, found without a definition call. */
+interface DeclaredValue extends Anchor {
+  readonly kind: 'literal' | 'enum';
+  /** The specifier of its file from the generated module. */
+  readonly from: string;
+}
+
+/**
+ * The name of the package and whether it lists `@leyyo/entity-types` among its dependencies of any
+ * section.
+ */
+function packageOf(dir: string): { readonly name: string; readonly dependsOnTypes: boolean } {
   const file = path.join(dir, 'package.json');
   if (!fs.existsSync(file)) {
-    return false;
+    return { name: '', dependsOnTypes: false };
   }
-  const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Readonly<
-    Record<string, Readonly<Record<string, string>> | undefined>
-  >;
-  return ['dependencies', 'peerDependencies', 'devDependencies'].some(
-    (section) => json[section]?.[TYPES_PACKAGE] !== undefined,
-  );
+  const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Readonly<Record<string, unknown>>;
+  const name = typeof json['name'] === 'string' ? json['name'] : '';
+  const dependsOnTypes = ['dependencies', 'peerDependencies', 'devDependencies'].some((section) => {
+    const deps = json[section];
+    return typeof deps === 'object' && deps !== null && TYPES_PACKAGE in deps;
+  });
+  return { name, dependsOnTypes };
+}
+
+/**
+ * The literals and enums a `-types` package declares: the type of each literal marker (`// leyyo-
+ * define:literal` above `ITEMS`, the type and `{Domain}Items`, leyyo `lit.1.2`) and each exported
+ * enum, of the files under `src`. A literal without a type (`lit.1.3`) has no lookup.
+ */
+function declaredValuesOf(dir: string, sources: readonly SourceFile[]): DeclaredValue[] {
+  const src = path.join(dir, 'src') + path.sep;
+  const found: DeclaredValue[] = [];
+  for (const source of sources) {
+    if (!source.getFilePath().startsWith(src) || source.isDeclarationFile()) {
+      continue;
+    }
+    const anchor = (name: string, line: number): Omit<DeclaredValue, 'kind'> => ({
+      name,
+      file: path.relative(dir, source.getFilePath()).split(path.sep).join('/'),
+      line,
+      from: importOf(dir, source),
+    });
+    // The marker covers the declarations of one literal (lit.1.1): `ITEMS`, then its type. A
+    // marker over anything else (a list without a type, lit.1.3) covers no type.
+    let isMarked = false;
+    for (const statement of source.getStatements()) {
+      if (statement.getLeadingCommentRanges().some((c) => c.getText().includes(LITERAL_MARKER))) {
+        isMarked = true;
+      }
+      if (!isMarked) {
+        continue;
+      }
+      if (
+        Node.isVariableStatement(statement) &&
+        statement.getDeclarations().some((d) => d.getName() === 'ITEMS')
+      ) {
+        continue;
+      }
+      if (Node.isTypeAliasDeclaration(statement) && statement.isExported()) {
+        found.push({
+          ...anchor(statement.getName(), statement.getStartLineNumber()),
+          kind: 'literal',
+        });
+      }
+      isMarked = false;
+    }
+    for (const e of source.getEnums()) {
+      if (e.isExported()) {
+        found.push({ ...anchor(e.getName(), e.getStartLineNumber()), kind: 'enum' });
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The lookup and ref aliases of a literal or an enum a `-types` package declares, on `BaseLookup`:
+ * the package registers no display values, so one with display fields writes its lookup by hand
+ * (`export type CountryLookup = DisplayLookup<Country>;`), which wins by name.
+ */
+function declaredAliasesOf(value: DeclaredValue, taken: ReadonlySet<string>): ModelAlias[] {
+  const imports = { name: value.name, from: value.from };
+  return [
+    { name: `${value.name}Lookup`, type: `BaseLookup<${value.name}>` },
+    { name: `${value.name}Ref`, type: `BaseRef<${value.name}>` },
+  ]
+    .filter((a) => !taken.has(a.name))
+    .map((a) => ({ ...a, model: value.name, kind: value.kind, imports }));
 }
 
 /**
@@ -210,7 +322,7 @@ function entityAliasesOf(
   project: Project,
   entry: ManifestEntry,
   taken: ReadonlySet<string>,
-  warn: (entry: ManifestEntry, message: string) => void,
+  warn: (entry: Anchor, message: string) => void,
 ): ModelAlias[] {
   const model = entry.model;
   if (model === undefined) {
@@ -271,14 +383,15 @@ function idTypeOf(cls: ClassDeclaration): string {
 
 /**
  * The lookup and ref aliases of a literal or an enum that the package does not write itself, over
- * its type (`BaseLookup<Country>`), imported from where it is declared.
+ * its type (`BaseLookup<Country>`), imported from where it is declared. A type of another package
+ * (a `-types` package, leyyo `lit.1.4`) gets none here: that package writes them.
  */
 function valueAliasesOf(
   dir: string,
   project: Project,
   entry: ManifestEntry,
   taken: ReadonlySet<string>,
-  warn: (entry: ManifestEntry, message: string) => void,
+  warn: (entry: Anchor, message: string) => void,
 ): ModelAlias[] {
   const lookup = `${entry.name}Lookup`;
   const ref = `${entry.name}Ref`;
@@ -296,6 +409,15 @@ function valueAliasesOf(
     return [];
   }
   const isDisplay = call !== undefined && hasDisplay(call);
+  if (!from.startsWith('.')) {
+    if (isDisplay && !taken.has(lookup) && !declaresDisplayLookup(dir, from, lookup)) {
+      warn(
+        entry,
+        `the display values of ${entry.name} give its lookup display fields, but its type comes from ${packageNameOf(from)}, which writes ${lookup} as BaseLookup; write export type ${lookup} = DisplayLookup<${entry.name}>; there beside ${entry.name} (leyyo nam.6.3)`,
+      );
+    }
+    return [];
+  }
   const kind = entry.kind === 'enum' ? 'enum' : 'literal';
   const imports = { name: entry.name, from };
   return [
@@ -387,6 +509,60 @@ function importOfType(
   }
   const declaring = project.getSourceFiles().find((f) => declares(f));
   return declaring === undefined ? undefined : importOf(dir, declaring);
+}
+
+/** The package of a module specifier: `@acme/shop-types/x` -> `@acme/shop-types`. */
+function packageNameOf(specifier: string): string {
+  const parts = specifier.split('/');
+  return (specifier.startsWith('@') ? parts.slice(0, 2) : parts.slice(0, 1)).join('/');
+}
+
+/**
+ * Whether the package of `specifier`, as installed for the package in `dir` (its `node_modules` or
+ * one above, a workspace link in a monorepo), writes `name` on `DisplayLookup` by hand, in its
+ * sources or its declarations. A package that cannot be found counts as not writing it.
+ */
+function declaresDisplayLookup(dir: string, specifier: string, name: string): boolean {
+  const pkg = packageNameOf(specifier);
+  let root: string | undefined;
+  for (let at = dir; ; at = path.dirname(at)) {
+    const candidate = path.join(at, 'node_modules', pkg);
+    if (fs.existsSync(path.join(candidate, 'package.json'))) {
+      root = fs.realpathSync(candidate);
+      break;
+    }
+    if (path.dirname(at) === at) {
+      return false;
+    }
+  }
+  const pattern = new RegExp(
+    `\\b(type\\s+${name}\\s*=\\s*DisplayLookup\\s*<|interface\\s+${name}\\b[^{]*\\bDisplayLookup\\s*<)`,
+  );
+  const visit = (folder: string, depth: number): boolean => {
+    if (depth > 6) {
+      return false;
+    }
+    for (const item of fs.readdirSync(folder, { withFileTypes: true })) {
+      if (item.name === 'node_modules' || item.name.startsWith('.')) {
+        continue;
+      }
+      const file = path.join(folder, item.name);
+      if (
+        item.isDirectory()
+          ? visit(file, depth + 1)
+          : isTypeScript(item.name) && pattern.test(fs.readFileSync(file, 'utf8'))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return visit(root, 0);
+}
+
+/** Whether a file name is a TypeScript source or declaration. */
+function isTypeScript(name: string): boolean {
+  return /\.(ts|mts|cts)$/.test(name);
 }
 
 /** The specifier of a file of the package from the generated module in `src`. */

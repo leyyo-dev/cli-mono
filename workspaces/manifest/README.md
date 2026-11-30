@@ -191,7 +191,10 @@ types of the entities, literals and enums (leyyo `nam.6.3`), as part of `generat
 `display` option of `defineLiteral` / `defineEnum`, and `{Model}Ref` on `BaseRef` over the id type
 of the entity's `id` field or the type of the literal or enum. A type of that name declared or
 imported by the package wins; an entity whose ref embeds fields gets no ref alias and a warning; a
-package without `@leyyo/entity-types` among its dependencies gets nothing. The README of
+package without `@leyyo/entity-types` among its dependencies gets nothing. A `-types` package
+writes the aliases of its marked literals and exported enums; a literal whose type comes from
+another package gets none (with a warning while its `display` values have no hand-written
+`DisplayLookup` there); a package of the `@leyyo` scope gets no module and no warning. The README of
 `@leyyo/cli-runner` ("Lookup and ref types") shows the module.
 
 `generateTypes(dir, deps, options)` writes the records of `types.json` (`leyyo gen`): an explicit

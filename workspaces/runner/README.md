@@ -360,17 +360,24 @@ export type CountryRef = BaseRef<Country>;
   source: an `@InLookup('icon')` field, also of a class it extends in the package, or a function in
   `@Entity(fqn, { lookup: { color: ... } })`; else on `BaseLookup`. Its id type is the type of its
   `id` field (`string`, `number` or `bigint`; `string` when it cannot be read).
-- A literal or an enum is on `BaseLookup` over its type, imported from the file that declares it
-  or from the package its `defineLiteral` / `defineEnum` imports the list from (a `-types`
-  package). One whose definition gives `display` values (`defineLiteral(CountryItems, fqn,
+- A literal or an enum is on `BaseLookup` over its type, imported from the file of the package
+  that declares it. One whose definition gives `display` values (`defineLiteral(CountryItems, fqn,
 { display: { TR: { icon: '...' } } })`, leyyo `nam.6.5`) is on `DisplayLookup`.
 - A type of the same name that the package declares or imports itself wins: `leyyo gen` writes
   nothing for it. An entity whose ref embeds fields (relations or enums with `inRef`) gets no ref
   alias; its ref is an interface the developer writes
   (`export interface ProductRef extends BaseRef<string> { brand: BrandRef }`), and `leyyo gen`
   warns until it exists.
-- Only a package that depends on `@leyyo/entity-types` gets the module; one with entities but
-  without the dependency gets a warning. A package without models gets no module; one that has the
+- A `-types` package (its name ends with `-types`) writes the aliases of its own literals and
+  enums, which a front end imports from it: the type under each literal marker
+  (`// leyyo-define:literal`) and each exported `enum`, on `BaseLookup`. A literal with display
+  fields gets its lookup by hand there (`export type ChannelLookup = DisplayLookup<Channel>;`).
+  The package that registers the literal (`defineLiteral(ChannelItems, ...)` with `ChannelItems`
+  from the `-types` package) writes nothing for it, and warns while its `display` values have no
+  `DisplayLookup` in the `-types` package.
+- Packages of the `@leyyo` scope (leyyo's own libraries) get no module and no warning.
+- Only a package that depends on `@leyyo/entity-types` gets the module; one with entities, or a
+  `-types` package with literals or enums, without the dependency gets a warning. A package without models gets no module; one that has the
   module keeps it, with `export {};` only.
 - The code of the package imports the types from `./leyyo.models.gen.ts`; a library exports them
   from its index (`export type * from './leyyo.models.gen.ts';`) and `leyyo gen` warns while it

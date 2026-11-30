@@ -530,6 +530,31 @@ without extra fields they are aliases, and `leyyo gen` writes them into one gene
 - **Only packages that depend on `@leyyo/entity-types`.** The aliases import it; a core or a driver
   with literals but no entities does not take a dependency for them. A package with entities but
   without it gets a warning.
+- **Not for leyyo's own libraries** (user, 2026-11-30). A package of the `@leyyo` scope
+  (`@leyyo/entity`, a driver) gets no module and no warning, also none about its index: its
+  lookups and refs are typed by hand in its `-types` package. Applications and the libraries of
+  the users keep the module.
+- **The aliases belong to the package that declares the type** (user, 2026-11-30). A front end
+  depends only on the `-types` package of a service, so a `-types` package (its name ends with
+  `-types`, as `{name}-types` of a monorepo) writes the aliases of its own literals and enums: each
+  literal marker (`// leyyo-define:literal` above `ITEMS` and the type, leyyo `lit.1.2`; a list
+  without a type has no lookup) and each exported `enum` of `src`. It needs no `defineLiteral`
+  call; without `@leyyo/entity-types` it gets a warning, as a package with entities does. The
+  package that registers such a literal (`defineLiteral(ChannelItems, ...)` with `ChannelItems`
+  imported from `@acme/shop-types`) writes nothing for it, so one name has one declaration: a
+  consumer importing both packages never sees two `ChannelLookup`s.
+- **Display of a `-types` type is stated where the type is.** The display values live in the
+  registering package, which the `-types` package does not see (the dependency runs the other way),
+  so its generated lookup is `BaseLookup<X>`. A literal whose values have display fields gets them
+  by hand in the `-types` package (`export type ChannelLookup = DisplayLookup<Channel>;`, which
+  wins by name), and the registering package warns while its `defineLiteral` / `defineEnum` gives
+  `display` values and the installed `-types` package (its sources or declarations, found through
+  `node_modules` as a workspace link or a dependency) has no `ChannelLookup` on `DisplayLookup`.
+  Rejected: the registering package writing a `DisplayLookup` override of the same name (two
+  generated types of one name in two packages clash for a consumer importing both), the `-types`
+  package searching its consumers for the call (they are not its dependencies and may live in
+  other repositories), and `DisplayLookup` for every literal (its optional fields would promise
+  icons that no value has).
 - **Exported by the library's index, not by a template.** Most packages never get the module, so
   `leyyo new` and the monorepo template do not add an export of a file that does not exist; a
   library that gets the module is warned until its index has `export type * from
