@@ -8,6 +8,7 @@ import {
   fillTypes,
   generateTypes,
   LAZY_FILE,
+  MODELS_FILE,
   type Manifest,
   manifestProblems,
   readManifest,
@@ -658,7 +659,8 @@ function isApplication(json: Json | undefined, isMonorepo: boolean): boolean {
 /**
  * The checks of a user's application: `.gitignore` (dependencies, the build and `.env` stay out,
  * the lock is committed), `.nvmrc`, its sources as any package's (the manifest, the decorators,
- * `leyyo fill`, `src/assets`), its `types.json` and its `src/leyyo.lazy.gen.ts` (`leyyo gen`).
+ * `leyyo fill`, `src/assets`), its `types.json`, its `src/leyyo.lazy.gen.ts` and its
+ * `src/leyyo.models.gen.ts` (`leyyo gen`).
  */
 function checkApplication(root: string, json: Json): Finding[] {
   const found: Finding[] = [];
@@ -688,9 +690,9 @@ function checkApplication(root: string, json: Json): Finding[] {
 }
 
 /**
- * What `leyyo gen` says of an application: a `types.json` or a `src/leyyo.lazy.gen.ts` that is
- * missing or out of date is a warning (`npm run dev`, `build` and `test` write them; `--fix`
- * writes both now, with one run of `leyyo gen`), a type it cannot record a problem (the core
+ * What `leyyo gen` says of an application: a `types.json`, a `src/leyyo.lazy.gen.ts` or a
+ * `src/leyyo.models.gen.ts` that is missing or out of date is a warning (`npm run dev`, `build`
+ * and `test` write them; `--fix` writes them now, with one run of `leyyo gen`), a type it cannot record a problem (the core
  * refuses such a handler at the start), a type of another package it waits for a warning.
  */
 function typesFindings(dir: string): Finding[] {
@@ -716,6 +718,15 @@ function typesFindings(dir: string): Finding[] {
             file: LAZY_FILE,
             message:
               'leyyo.lazy.gen.ts is missing or out of date: the start would run the @Lazy() classes by their old declaration; leyyo gen writes it',
+          },
+        ]
+      : []),
+    ...(result.models.isStale
+      ? [
+          {
+            file: MODELS_FILE,
+            message:
+              'leyyo.models.gen.ts is missing or out of date: the lookup and ref types of the entities, literals and enums do not fit their sources; leyyo gen writes it',
           },
         ]
       : []),

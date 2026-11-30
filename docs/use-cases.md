@@ -424,7 +424,7 @@ and a normal stop sends `SIGTERM`, waits 5 s for the server to drain and then ki
 
 ## The records of `leyyo gen` say what the application casts
 
-**Situation.** An entity stores a relation as a portion (`@Field('object | undefined') brand?:
+**Situation.** An entity stores a relation as a ref (`@Field('object | undefined') brand?:
 ...`), two files of a package each declare an interface `BikeRef`, and an options interface holds
 `pattern?: string | (() => string)` and `signal?: AbortSignal` next to its data fields.
 

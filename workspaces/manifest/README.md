@@ -47,9 +47,9 @@ and answers what it defines:
 - classes with a role: errors (their parent, message and params), DTOs, config sections (their
   keys `<PREFIX>_<FIELD>`, types, defaults and secrets), settings, contracts (their routes),
   controllers, remotes, services (their hooks), hosts, overriders, providers (their area);
-- entities of leyyo/entity-mono (`@Entity`), with their model: isolation, pair keys and their
-  fields (`@InPair`, the `name` field, `null` for a computed key), portion (`inPortion` relations
-  and enums), relations and enum fields, search paths by level (`@Search('high' | 'middle')`),
+- entities of leyyo/entity-mono (`@Entity`), with their model: isolation, lookup keys and their
+  fields (`@InLookup`, the `name` field, `null` for a computed key), ref (`inRef` relations and
+  enums), relations and enum fields, search paths by level (`@Search('high' | 'middle')`),
   `@Filterable` and `@Sortable` fields, and the standard routes when the package defines them
   (`@HttpApi(path) class X extends EntityApi(Entity)`, served by `EntityController(X, Entity)`);
 - definitions: literals and enums (their values, followed into other files), types, validators,
@@ -182,6 +182,17 @@ its file with the URL of that file, and `isolated: true` for a `@Scheduler` clas
 another lazy area, or on a scheduled job without `@Lazy()`, is one of its problems, as is a lazy
 host or controller whose base class is no class of the package. The README of
 `@leyyo/cli-runner` ("Lazy classes") shows the module and its problems.
+
+`generateModels(dir, manifest, project, { isWrite, isApp })` (`MODELS_FILE`, `ModelAlias`,
+`ModelsGenOptions`, `ModelsGenResult`) writes `src/leyyo.models.gen.ts`, the lookup and ref
+types of the entities, literals and enums (leyyo `nam.6.3`), as part of `generateTypes` (its
+`models` result; its warnings join `warnings`, it never fails): `{Model}Lookup` on `BaseLookup` or
+`DisplayLookup` by the lookup sources of the entity (the display keys of `model.lookup`) or the
+`display` option of `defineLiteral` / `defineEnum`, and `{Model}Ref` on `BaseRef` over the id type
+of the entity's `id` field or the type of the literal or enum. A type of that name declared or
+imported by the package wins; an entity whose ref embeds fields gets no ref alias and a warning; a
+package without `@leyyo/entity-types` among its dependencies gets nothing. The README of
+`@leyyo/cli-runner` ("Lookup and ref types") shows the module.
 
 `generateTypes(dir, deps, options)` writes the records of `types.json` (`leyyo gen`): an explicit
 `@Field(...)` on an `@Infer` field wins over its TypeScript type; a second type under an FQN taken

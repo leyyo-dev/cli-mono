@@ -541,6 +541,63 @@ export class ReportScheduler {}
     },
   );
 
+  test(
+    '[cli-t608] an application whose src/leyyo.models.gen.ts is out of date gets a warning; --fix writes it',
+    { timeout: 30_000 },
+    () => {
+      const root = app();
+      const json = path.join(root, 'package.json');
+      const pkg = JSON.parse(fs.readFileSync(json, 'utf8')) as {
+        dependencies?: Record<string, string>;
+      };
+      fs.writeFileSync(
+        json,
+        `${JSON.stringify(
+          { ...pkg, dependencies: { ...pkg.dependencies, '@leyyo/entity-types': '^2.0.23' } },
+          null,
+          2,
+        )}\n`,
+      );
+      doctor(root, { isFix: true });
+      const entity = (lookup: string): string => `import { Field } from '@leyyo/core';
+import { Entity } from '@leyyo/entity';
+import { FQN } from '../namespace.ts';
+
+@Entity(FQN.of('Order')${lookup})
+export class Order {
+  @Field('leyyo.core.PlainText') id!: string;
+  @Field('leyyo.core.PlainText') name!: string;
+}
+`;
+      const modelsFile = path.join(root, 'src/leyyo.models.gen.ts');
+      fs.mkdirSync(path.join(root, 'src/entities'));
+      fs.writeFileSync(path.join(root, 'src/entities/order.ts'), entity(''));
+      const stale = (): string[] =>
+        doctor(root)
+          .problems.filter((p) => p.file === 'src/leyyo.models.gen.ts')
+          .map((p) => `${p.rule} ${String(p.isWarning)} ${String(p.isFixable)}`);
+      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+      const fixed = doctor(root, { isFix: true }).fixed.filter(
+        (p) => p.file === 'src/leyyo.models.gen.ts',
+      );
+      assert.equal(fixed.length, 1);
+      assert.match(fixed[0]?.message ?? '', /lookup and ref types/);
+      assert.ok(
+        fs
+          .readFileSync(modelsFile, 'utf8')
+          .includes('export type OrderLookup = BaseLookup<string>;'),
+      );
+      testMatch.same(stale(), []);
+
+      // A color source moves the lookup to DisplayLookup: the module is stale again.
+      fs.writeFileSync(
+        path.join(root, 'src/entities/order.ts'),
+        entity(", { lookup: { color: () => 'red' } }"),
+      );
+      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+    },
+  );
+
   test('[cli-t456] an application with a broken .gitignore, an ignored lock and a type gen cannot write', () => {
     const root = app();
     fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\npackage-lock.json\n');

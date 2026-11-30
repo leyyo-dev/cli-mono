@@ -40,26 +40,26 @@ export abstract class Named {
 `,
   'entities/brand.ts': `
 import { Field } from '@leyyo/core';
-import { Entity, InPair } from '@leyyo/entity';
+import { Entity, InLookup } from '@leyyo/entity';
 import { FQN } from '../namespace.ts';
 import { Named } from './named.ts';
-@Entity(FQN.of('Brand'), { pair: { color: (d) => (d.isActive ? 'green' : 'red') } })
+@Entity(FQN.of('Brand'), { lookup: { color: (d) => (d.isActive ? 'green' : 'red') } })
 export class Brand extends Named {
-  @Field('leyyo.core.PlainText | undefined') @InPair('icon') logo?: string;
+  @Field('leyyo.core.PlainText | undefined') @InLookup('icon') logo?: string;
 }
 `,
   'entities/product.ts': `
 import { Field } from '@leyyo/core';
-import { Entity, Enum, Filterable, InPair, Relation, Search, Sortable } from '@leyyo/entity';
+import { Entity, Enum, Filterable, InLookup, Relation, Search, Sortable } from '@leyyo/entity';
 import { ProductStatusItems } from '../product-status.ts';
 import { Brand } from './brand.ts';
 @Entity('velo.shop.Product', { isolation: ['tenant'], mode: 'current' })
 export class Product {
-  @Field('text') @InPair('name') @Search('high') title!: string;
+  @Field('text') @InLookup('name') @Search('high') title!: string;
   @Field('text') @Search('middle') @Filterable() code!: string;
-  @Field('object') @Relation(() => Brand, { inPortion: true }) @Search('middle') brand!: unknown;
+  @Field('object') @Relation(() => Brand, { inRef: true }) @Search('middle') brand!: unknown;
   @Field('object[]') @Relation(() => Tag, { isMany: true }) tags!: unknown;
-  @Field('object') @Enum(ProductStatusItems, { inPortion: true }) @Filterable() status!: unknown;
+  @Field('object') @Enum(ProductStatusItems, { inRef: true }) @Filterable() status!: unknown;
   @Field('integer') @Sortable() price!: number;
 }
 `,
@@ -81,7 +81,7 @@ export class ProductController extends EntityController(ProductApi, Product) {}
 };
 
 describe('entity models', () => {
-  test('[cli-t286] reads the entities with their FQN, pair, portion, relations and search fields', () => {
+  test('[cli-t286] reads the entities with their FQN, lookup, ref, relations and search fields', () => {
     const manifest = readManifest(makePackage(FILES));
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
     const product = byName['Product'];
@@ -90,8 +90,8 @@ describe('entity models', () => {
     assert.equal(product.file, 'src/entities/product.ts');
     testMatch.same(product.model, {
       isolation: ['tenant'],
-      pair: { name: 'title' },
-      portion: ['brand', 'status'],
+      lookup: { name: 'title' },
+      ref: ['brand', 'status'],
       relations: [
         { field: 'brand', target: 'Brand', fqn: 'velo.shop.Brand', isMany: false },
         { field: 'tags', target: 'Tag', isMany: true },
@@ -102,13 +102,13 @@ describe('entity models', () => {
       sortable: ['price'],
       crud: { contract: 'ProductApi', path: '/products', controller: 'ProductController' },
     });
-    // The fields of the classes it extends count; the name field fills the pair's name.
+    // The fields of the classes it extends count; the name field fills the lookup's name.
     const brand = byName['Brand'];
     assert.equal(brand?.fqn, 'velo.shop.Brand');
     testMatch.same(brand.model, {
       isolation: [],
-      pair: { icon: 'logo', name: 'name', color: null },
-      portion: [],
+      lookup: { icon: 'logo', name: 'name', color: null },
+      ref: [],
       relations: [],
       enums: [],
       search: { high: ['name'], middle: [] },
@@ -129,8 +129,8 @@ describe('entity models', () => {
       'package',
       'entity',
       'path',
-      'pair',
-      'portion',
+      'lookup',
+      'ref',
       'search',
       'fqn',
     ]);

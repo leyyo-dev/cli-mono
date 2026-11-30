@@ -606,7 +606,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   gen: {
     description:
-      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs), and src/leyyo.lazy.gen.ts, the records of the @Lazy() classes; --check fails when the file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
+      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs), src/leyyo.lazy.gen.ts, the records of the @Lazy() classes, and src/leyyo.models.gen.ts, the lookup and ref types of the entities, literals and enums; --check fails when the file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
     run: (ctx, parsed): void | Promise<void> => {
       if (parsed.flags['watch'] === 'true') {
         return watchTypes(packageDirsOf(ctx, parsed), ctx.pwd, parsed.flags['run']);
@@ -633,7 +633,7 @@ const ONE: Readonly<Record<string, Command>> = {
             member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
           });
         }
-        for (const written of [result, result.lazy]) {
+        for (const written of [result, result.lazy, result.models]) {
           if (written.isWritten) {
             log.info('written', { workspace, file: path.relative(ctx.pwd, written.path) });
           } else if (written.isStale) {
@@ -653,9 +653,9 @@ const ONE: Readonly<Record<string, Command>> = {
           {
             stale,
             problems,
-            hint: 'The runtime reads the types of an @Infer class from types.json and starts the @Lazy() classes from src/leyyo.lazy.gen.ts; an out-of-date file checks the input against old types or starts a lazy class by an old declaration.',
+            hint: 'The runtime reads the types of an @Infer class from types.json and starts the @Lazy() classes from src/leyyo.lazy.gen.ts, and the code types its lookups and refs from src/leyyo.models.gen.ts; an out-of-date file checks the input against old types, starts a lazy class by an old declaration or types a lookup or a ref wrong.',
             fix: isCheck
-              ? 'Run leyyo gen and commit src/assets/leyyo/types.json and src/leyyo.lazy.gen.ts.'
+              ? 'Run leyyo gen and commit src/assets/leyyo/types.json, src/leyyo.lazy.gen.ts and src/leyyo.models.gen.ts.'
               : 'Give the classes reported above an FQN (@Fqn(FQN)) and write the types that have no type expression, then run leyyo gen again.',
           },
         );
@@ -1588,10 +1588,15 @@ function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise
           member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
         });
       }
-      genLog.info(result.isWritten || result.lazy.isWritten ? 'written' : 'up to date', {
-        workspace,
-        problems: result.problems.length,
-      });
+      genLog.info(
+        result.isWritten || result.lazy.isWritten || result.models.isWritten
+          ? 'written'
+          : 'up to date',
+        {
+          workspace,
+          problems: result.problems.length,
+        },
+      );
     };
     write();
     // Later writes run in a timer: a file saved half-way (a package.json, a source being edited)
@@ -1606,7 +1611,12 @@ function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise
     };
     const watcher = fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
       // The files it writes itself never start it again.
-      if (file === null || file.startsWith('assets') || file === 'leyyo.lazy.gen.ts') {
+      if (
+        file === null ||
+        file.startsWith('assets') ||
+        file === 'leyyo.lazy.gen.ts' ||
+        file === 'leyyo.models.gen.ts'
+      ) {
         return;
       }
       clearTimeout(timer);

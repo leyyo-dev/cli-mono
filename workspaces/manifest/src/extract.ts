@@ -1049,8 +1049,8 @@ class Extractor {
 
   /**
    * The model of an entity from the decorators of its fields, also those of the classes it
-   * extends in the package (`@Search`, `@Filterable`, `@Sortable`, `@InPair`, `@Relation`,
-   * `@Enum`) and the options of `@Entity` (`isolation`, `pair`). The routes and the FQNs of the
+   * extends in the package (`@Search`, `@Filterable`, `@Sortable`, `@InLookup`, `@Relation`,
+   * `@Enum`) and the options of `@Entity` (`isolation`, `lookup`). The routes and the FQNs of the
    * targets are added once every class is read (`_linkModels`).
    */
   private _model(cls: ClassDeclaration, options: Node | undefined): ManifestModel {
@@ -1071,10 +1071,10 @@ class Extractor {
     const search = { high: [] as string[], middle: [] as string[] };
     const filterable: string[] = [];
     const sortable: string[] = [];
-    const portion: string[] = [];
+    const ref: string[] = [];
     const relations: ManifestRelation[] = [];
     const enums: ManifestEnumField[] = [];
-    const pairFields: Record<string, string> = {};
+    const lookupFields: Record<string, string> = {};
     for (const [name, p] of properties) {
       const relation = p.getDecorator('Relation');
       const enumField = p.getDecorator('Enum');
@@ -1098,8 +1098,8 @@ class Extractor {
           isMany: flag(enumField, 'isMany'),
         });
       }
-      if (flag(relation, 'inPortion') || flag(enumField, 'inPortion')) {
-        portion.push(name);
+      if (flag(relation, 'inRef') || flag(enumField, 'inRef')) {
+        ref.push(name);
       }
       const level = stringOf(p.getDecorator('Search')?.getArguments()[0]);
       if (level === 'high' || level === 'middle') {
@@ -1111,12 +1111,12 @@ class Extractor {
       if (p.getDecorator('Sortable') !== undefined) {
         sortable.push(name);
       }
-      const pairKey = stringOf(p.getDecorator('InPair')?.getArguments()[0]);
-      if (pairKey !== undefined) {
-        pairFields[pairKey] = name;
+      const lookupKey = stringOf(p.getDecorator('InLookup')?.getArguments()[0]);
+      if (lookupKey !== undefined) {
+        lookupFields[lookupKey] = name;
       }
     }
-    const computed = propOf(options, 'pair');
+    const computed = propOf(options, 'lookup');
     const computedKeys =
       computed !== undefined && Node.isObjectLiteralExpression(computed)
         ? computed
@@ -1129,22 +1129,22 @@ class Extractor {
                 : [],
             )
         : [];
-    // Without a name of its own the pair takes the `name` field (`EntityMeta._pair`).
+    // Without a name of its own the lookup takes the `name` field (`EntityMeta._lookup`).
     if (
-      pairFields['name'] === undefined &&
+      lookupFields['name'] === undefined &&
       !computedKeys.includes('name') &&
       (properties.get('name')?.getDecorators().length ?? 0) > 0
     ) {
-      pairFields['name'] = 'name';
+      lookupFields['name'] = 'name';
     }
-    const pair: Record<string, string | null> = { ...pairFields };
+    const lookup: Record<string, string | null> = { ...lookupFields };
     for (const key of computedKeys) {
-      pair[key] = null;
+      lookup[key] = null;
     }
     return {
       isolation: stringsOf(propOf(options, 'isolation')) ?? [],
-      pair,
-      portion,
+      lookup,
+      ref,
       relations,
       enums,
       search,

@@ -41,7 +41,7 @@ describe('the schemas of the leyyo files', () => {
     const isText = validatorOf('leyyo texts');
     assert.ok(
       isText({
-        'leyyo.entity.PortionMode': { historical: 'Historical', 'historical#short': 'Hist.' },
+        'leyyo.entity.RefMode': { historical: 'Historical', 'historical#short': 'Hist.' },
         'leyyo.orm.OrmOnDelete': { 'SET NULL': 'Set null' },
         'leyyo.entity.error': { RecordNotFoundError: '{{entity}} {{id}} was not found' },
         'sales.Order': { meta: { title: 'Order' }, property: { total: 'Total' } },

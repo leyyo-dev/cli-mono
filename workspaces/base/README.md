@@ -102,9 +102,10 @@ registry:
 - `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
   problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
   it can. The scripts it expects are the ones of the `leyyo new` templates. In an application a
-  `src/assets/leyyo/types.json` or a `src/leyyo.lazy.gen.ts` that is missing or out of date (also
-  a module edited by hand) is a warning under `leyyo.cli.gen`; a stale lazy module would start the
-  `@Lazy()` classes by their old declaration. `isFix` writes both with one run of `leyyo gen`.
+  `src/assets/leyyo/types.json`, a `src/leyyo.lazy.gen.ts` or a `src/leyyo.models.gen.ts` that is
+  missing or out of date (also a module edited by hand) is a warning under `leyyo.cli.gen`; a stale
+  lazy module would start the `@Lazy()` classes by their old declaration, a stale models module
+  types the lookups and refs wrong. `isFix` writes them with one run of `leyyo gen`.
 - `packageStability` is the stability check of `doctor` (`key.1.7`): a published library of the
   leyyo scope (`@leyyo/*` or `create-leyyo`, not `private`, a component type) carries exactly one
   keyword, `stable` or `experimental`, and one README line under the keyword lines that says the

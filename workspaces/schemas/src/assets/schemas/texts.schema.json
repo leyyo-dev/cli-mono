@@ -4,7 +4,7 @@
   "description": "A text file of a leyyo package or application (src/assets/i18n/{language}.json): one root key per FQN, the texts below it (leyyo rule txt.1.2). A literal or enum FQN holds one text per value, <package FQN>.error one text per error class with its {{params}}, an entity FQN its meta, property and actions groups. Any key may have a variation: key#variation (txt.1.4).",
   "type": "object",
   "propertyNames": {
-    "description": "An FQN: dotted, a lowercase package first (leyyo.entity.PortionMode, leyyo.entity.error).",
+    "description": "An FQN: dotted, a lowercase package first (leyyo.entity.RefMode, leyyo.entity.error).",
     "type": "string",
     "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z][A-Za-z0-9-]*)+$"
   },

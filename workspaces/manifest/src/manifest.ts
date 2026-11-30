@@ -85,7 +85,7 @@ export interface ManifestLive {
   readonly hasUnknownTopics?: true;
 }
 
-/** A relation of an entity to another (`@Relation(() => Brand, { inPortion, isMany })`). */
+/** A relation of an entity to another (`@Relation(() => Brand, { inRef, isMany })`). */
 export interface ManifestRelation {
   /** The field of the entity. */
   readonly field: string;
@@ -96,7 +96,7 @@ export interface ManifestRelation {
   readonly isMany: boolean;
 }
 
-/** An enum field of an entity (`@Enum(OrderStatusItems, { inPortion, isMany })`). */
+/** An enum field of an entity (`@Enum(OrderStatusItems, { inRef, isMany })`). */
 export interface ManifestEnumField {
   /** The field of the entity. */
   readonly field: string;
@@ -123,12 +123,12 @@ export interface ManifestModel {
   /** The isolation dimensions (`@Entity(fqn, { isolation: ['tenant'] })`). */
   readonly isolation: readonly string[];
   /**
-   * The pair keys and the field each comes from (`@InPair('name')`, the `name` field when nothing
-   * else gives the name); `null` for a key computed by `@Entity(fqn, { pair })`.
+   * The lookup keys and the field each comes from (`@InLookup('name')`, the `name` field when
+   * nothing else gives the name); `null` for a key computed by `@Entity(fqn, { lookup })`.
    */
-  readonly pair: Readonly<Record<string, string | null>>;
-  /** The fields of the portion other entities embed: relations and enums with `inPortion`. */
-  readonly portion: readonly string[];
+  readonly lookup: Readonly<Record<string, string | null>>;
+  /** The fields of the ref other entities embed: relations and enums with `inRef`. */
+  readonly ref: readonly string[];
   readonly relations: readonly ManifestRelation[];
   readonly enums: readonly ManifestEnumField[];
   /** The search paths by level (`@Search('high' | 'middle')`); a relation is searched by `<field>.name`. */

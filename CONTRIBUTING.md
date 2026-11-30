@@ -53,6 +53,12 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   version; a base outside the package is a problem, and so is a route that another controller of
   the package serves (the lazy side is the one reported, as the server mounts it after the eager
   ones). The server builds the same from a loaded class.
+- `leyyo gen` also writes `src/leyyo.models.gen.ts` (`generateModels` of
+  `workspaces/manifest/src/models.ts`): the `{Model}Lookup` and `{Model}Ref` aliases of the
+  entities, literals and enums that the package does not write itself (leyyo `nam.6.3`), read
+  statically from the decorators (`@InLookup`, the `lookup` option of `@Entity`, `inRef`, the `id`
+  field) and the `display` option of `defineLiteral` / `defineEnum`. It never fails `leyyo gen`;
+  what it leaves out is a warning.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
 - Tests import `describe`/`test` from `vitest` (never `it`) and assert with `node:assert`

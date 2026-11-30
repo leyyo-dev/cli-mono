@@ -217,7 +217,7 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
       return [[pkg, e.name, (e.hooks ?? []).join(', '), where(e)]];
     case 'entities': {
       const model = e.model;
-      const pair = Object.entries(model?.pair ?? {})
+      const lookup = Object.entries(model?.lookup ?? {})
         .map(([key, field]) =>
           field === null ? `${key} (computed)` : field === key ? key : `${key}=${field}`,
         )
@@ -231,8 +231,8 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
           pkg,
           e.name,
           model?.crud?.path ?? '',
-          pair,
-          (model?.portion ?? []).join(', '),
+          lookup,
+          (model?.ref ?? []).join(', '),
           search,
           e.fqn ?? '',
         ],
@@ -264,7 +264,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   middleware: ['package', 'kind', 'name', 'contexts', 'fqn'],
   validators: ['package', 'validator', 'message', 'fqn'],
   services: ['package', 'service', 'hooks', 'file'],
-  entities: ['package', 'entity', 'path', 'pair', 'portion', 'search', 'fqn'],
+  entities: ['package', 'entity', 'path', 'lookup', 'ref', 'search', 'fqn'],
 };
 
 /**

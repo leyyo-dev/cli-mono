@@ -36,6 +36,7 @@ import {
 } from './fill.ts';
 import { installedDir } from './deps.ts';
 import { generateLazy, type LazyGenResult } from './lazy.ts';
+import { generateModels, type ModelsGenResult } from './models.ts';
 import { unionProblems, variantRulesOf } from './unions.ts';
 import type { Manifest } from './manifest.ts';
 
@@ -152,6 +153,11 @@ export interface GenResult {
    * their problems are in `problems` too.
    */
   readonly lazy: LazyGenResult;
+  /**
+   * The lookup and ref types of the entities, literals and enums (`src/leyyo.models.gen.ts`,
+   * leyyo `nam.6.3`), written with `types.json`; their warnings are in `warnings` too.
+   */
+  readonly models: ModelsGenResult;
 }
 
 /** Options of `generateTypes`. */
@@ -171,7 +177,8 @@ export function typesText(file: TypesFile): string {
  * and of its dependencies (`deps`) as their FQNs, a format type as its validator's FQN; an explicit
  * `@Field(...)` wins over the TypeScript type. A class without an FQN, or a field whose type has no
  * type expression, is a problem and is left out; so is a second type under an FQN taken already.
- * With them it writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes (`lazy`).
+ * With them it writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes (`lazy`), and
+ * `src/leyyo.models.gen.ts`, the lookup and ref types of the models (`models`).
  */
 export function generateTypes(
   dir: string,
@@ -301,6 +308,8 @@ export function generateTypes(
   };
   const lazy = generateLazy(dir, own, project, options.isWrite === true);
   problems.push(...lazy.problems);
+  const models = generateModels(dir, own, project, { isWrite: options.isWrite === true, isApp });
+  warnings.push(...models.warnings);
   const target = path.join(dir, TYPES_FILE);
   const text = typesText(generated);
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
@@ -327,6 +336,7 @@ export function generateTypes(
     warnings,
     foreign,
     lazy,
+    models,
   };
 }
 
@@ -427,7 +437,7 @@ function recordOf(
     }
     // An explicit `@Field(...)` wins over the TypeScript type, as it does at runtime: the record
     // says what the field takes, also where the type has no type expression (a relation's
-    // `Portion`, cli-502).
+    // `BaseRef`, cli-502).
     const explicit = decoratorOf(file, p.getDecorators(), 'Field');
     const given = explicit === undefined ? undefined : writer.fieldArgument(explicit, scope);
     if (given !== undefined) {

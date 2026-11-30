@@ -346,7 +346,7 @@ running on its port.
 - **An explicit `@Field(...)` wins over the TypeScript type.** The core reads the decorator at run
   time, so a record taken from the TypeScript type would describe a field other than the one the
   application casts. It also gives a field whose TypeScript type has no type expression (a
-  relation's `Portion`, a mapped type) a record instead of a problem.
+  relation's `BaseRef`, a mapped type) a record instead of a problem.
 - **One FQN per type, the first one kept.** Two interfaces of one name in two files are two types
   for TypeScript (modules never merge), but one FQN for Leyyo; merging their fields would describe
   neither. The second declaration is a problem and the first stays, so the record of the first
@@ -503,3 +503,34 @@ CycloneDX 1.6 JSON.
   found, writes nothing and exits with 1.
 - **After the last build.** Like the coverage, the file lives in `dist`; no publish tool runs it
   yet.
+
+## Lookup and ref types are generated beside the lazy module (2026-11-30)
+
+leyyo `nam.6.3` gives every entity, literal and enum a `{Model}Lookup` and a `{Model}Ref` type;
+without extra fields they are aliases, and `leyyo gen` writes them into one generated module,
+`src/leyyo.models.gen.ts` (`generateModels`), rather than into the files of the models:
+
+- **One module, not a region in each model's file.** A generated region inside a hand-written file
+  would be rewritten by `leyyo gen` and Prettier both, and a model file would mix the developer's
+  code with generated code. A module of its own has the life of `src/leyyo.lazy.gen.ts`: one text
+  compared as it is (`--check`, the commit hook, `leyyo doctor`), committed, never edited by hand,
+  kept with `export {};` once nothing is left in it.
+- **The developer wins by name.** A type of that name declared or imported anywhere in the package
+  (not counting imports of the module itself) means it was written by hand: an interface with extra
+  fields (`interface ProductRef extends BaseRef<string> { brand: BrandRef }`) or one taken from a
+  `-types` package. The module then leaves it out, so an import inside the package moves from the
+  module to the hand-written file once; the package index exports both, so its users see no change.
+- **Display is read, not declared**, as `entityMeta` decides it at run time: an entity is on
+  `DisplayLookup` when a display key has a source (`@InLookup('icon')` on a field of the class or a
+  class it extends in the package, or a key of the `lookup` option of `@Entity`); a literal or an
+  enum when its `defineLiteral` / `defineEnum` gives `display` values written in place (leyyo
+  `nam.6.5`, common-1578; options not written in place count as none).
+- **An entity whose ref embeds fields gets no ref alias**: `BaseRef<string>` would drop the
+  embedded refs (`inRef`), so `leyyo gen` warns and the developer writes the interface.
+- **Only packages that depend on `@leyyo/entity-types`.** The aliases import it; a core or a driver
+  with literals but no entities does not take a dependency for them. A package with entities but
+  without it gets a warning.
+- **Exported by the library's index, not by a template.** Most packages never get the module, so
+  `leyyo new` and the monorepo template do not add an export of a file that does not exist; a
+  library that gets the module is warned until its index has `export type * from
+'./leyyo.models.gen.ts';`. An application exports nothing and imports the module directly.

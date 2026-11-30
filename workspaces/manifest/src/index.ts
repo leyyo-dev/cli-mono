@@ -37,6 +37,13 @@ export {
   type LazyGenRoute,
 } from './lazy.ts';
 export {
+  generateModels,
+  MODELS_FILE,
+  type ModelAlias,
+  type ModelsGenOptions,
+  type ModelsGenResult,
+} from './models.ts';
+export {
   fillTypes,
   narrowsType,
   unfilledFields,

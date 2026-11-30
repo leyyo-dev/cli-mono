@@ -1603,7 +1603,7 @@ export class Brand {
 @Fqn(FQN.of('Bike'))
 export class Bike {
   id!: string;
-  /** Stored as a portion. */
+  /** Stored as a ref. */
   @Field('object | undefined') brand?: { [K in 'id' | 'country']: string };
   @Field(Brand) maker!: { [K in 'id']: string };
   @Field('number') wheels!: string;
