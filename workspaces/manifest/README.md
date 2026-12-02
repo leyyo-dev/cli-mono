@@ -190,8 +190,11 @@ types of the entities, literals and enums (leyyo `nam.6.3`), as part of `generat
 `DisplayLookup` by the lookup sources of the entity (the display keys of `model.lookup`) or the
 `display` option of `defineLiteral` / `defineEnum`, and `{Model}Ref` on `BaseRef` over the id type
 of the entity's `id` field or the type of the literal or enum. A type of that name declared or
-imported by the package wins; an entity whose ref embeds fields gets no ref alias and a warning; a
-package without `@leyyo/entity-types` among its dependencies gets nothing. A `-types` package
+imported by the package wins; an entity whose ref embeds fields gets no ref alias and a warning; an
+`@Enum(list)` field whose list has no FQN (an inline array, or a list of the package that no
+`defineLiteral` / `defineEnum` names) gets a warning saying that `EntityResolver` of
+`@leyyo/entity-graphql` refuses the entity (`leyyo.entity.graphql.unnamed-enum`) and how to name the
+list (a list of another package is that package's to name); a package without `@leyyo/entity-types` among its dependencies gets nothing. A `-types` package
 writes the aliases of its marked literals and exported enums; a literal whose type comes from
 another package gets none (with a warning while its `display` values have no hand-written
 `DisplayLookup` there); a package of the `@leyyo` scope gets no module and no warning. The README of

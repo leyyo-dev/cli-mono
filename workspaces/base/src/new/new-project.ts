@@ -233,6 +233,9 @@ export function newProject(
     '__SCOPE__/': options.scope === undefined ? '' : `${options.scope}/`,
     __PACKAGE__: packageName,
     __NAME__: base,
+    // The project of the test ids (`[salesreport-t1]`): the name without dashes, as `leyyo id`
+    // takes it.
+    __ID__: base.replaceAll('-', ''),
     __GITHUB__: options.github ?? '',
     __DESCRIPTION__:
       options.description ??

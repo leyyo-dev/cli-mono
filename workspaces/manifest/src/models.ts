@@ -129,6 +129,9 @@ export function generateModels(
     ? declaredValuesOf(dir, sources).filter((d) => !values.some((v) => v.name === d.name))
     : [];
   const aliases: ModelAlias[] = [];
+  for (const entry of entities) {
+    unnamedEnumsOf(dir, project, entry, values, warn);
+  }
   if (pkg.dependsOnTypes) {
     for (const entry of entities) {
       aliases.push(...entityAliasesOf(dir, project, entry, taken, warn));
@@ -353,6 +356,79 @@ function entityAliasesOf(
     }
   }
   return aliases;
+}
+
+/**
+ * Warns for each `@Enum(list)` field of an entity whose list has no FQN (cli-627): an inline array,
+ * or a list of the package that no `defineLiteral` / `defineEnum` names. `EntityResolver` of
+ * `@leyyo/entity-graphql` refuses such an entity (`leyyo.entity.graphql.unnamed-enum`), since the
+ * GraphQL enum and lookup type are named after the list, and the texts of its values have no
+ * name either. A list of another package is that package's to register and is not checked here.
+ */
+function unnamedEnumsOf(
+  dir: string,
+  project: Project,
+  entry: ManifestEntry,
+  named: readonly ManifestEntry[],
+  warn: (entry: Anchor, message: string) => void,
+): void {
+  const fields = (entry.model?.enums ?? []).filter((f) => !named.some((n) => n.name === f.literal));
+  if (fields.length === 0) {
+    return;
+  }
+  const src = path.join(dir, 'src') + path.sep;
+  for (const field of fields) {
+    let at = project.getSourceFile(path.join(dir, entry.file))?.getClass(entry.name);
+    let property = at?.getProperty(field.field);
+    for (let depth = 0; at !== undefined && property === undefined && depth < 5; depth++) {
+      at = at.getBaseClass();
+      property = at?.getProperty(field.field);
+    }
+    const list = property?.getDecorator('Enum')?.getArguments()[0];
+    if (property === undefined || list === undefined) {
+      continue;
+    }
+    const isInline = Node.isArrayLiteralExpression(list);
+    // An imported list is read where it is declared; one of a package not installed is skipped.
+    const symbol = Node.isIdentifier(list) ? list.getSymbol() : undefined;
+    const declaration = (symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol)
+      ?.getDeclarations()
+      .at(0);
+    if (!isInline && !declaration?.getSourceFile().getFilePath().startsWith(src)) {
+      continue;
+    }
+    const text = list.getText();
+    const name = isInline ? 'Name' : typeNameOf(text);
+    const define = Node.isEnumDeclaration(declaration) ? 'defineEnum' : 'defineLiteral';
+    const fix = isInline
+      ? `move the values into a literal of their own (leyyo lit.1.2) and register it: defineLiteral(${name}Items, FQN.of('${name}'))`
+      : `give the list an FQN: ${define}(${text}, FQN.of('${name}'))`;
+    warn(
+      {
+        name: entry.name,
+        file: path.relative(dir, property.getSourceFile().getFilePath()).split(path.sep).join('/'),
+        line: property.getStartLineNumber(),
+      },
+      `${entry.name}.${field.field}: the list of @Enum(${text}) has no FQN, so EntityResolver of @leyyo/entity-graphql refuses the entity over GraphQL (leyyo.entity.graphql.unnamed-enum) and the texts of its values have no name; ${fix}`,
+    );
+  }
+}
+
+/**
+ * The type name a list suggests for its FQN: `BikeKindItems` → `BikeKind`, `BRAND_COUNTRIES` →
+ * `BrandCountries`, `colors` → `Colors`.
+ */
+function typeNameOf(list: string): string {
+  const base = list.replace(/Items$/, '');
+  if (/^[A-Z0-9_]+$/.test(base)) {
+    return base
+      .toLowerCase()
+      .split('_')
+      .filter((w) => w !== '')
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join('');
+  }
+  return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
 /**

@@ -403,6 +403,11 @@ export type CountryRef = BaseRef<Country>;
   alias; its ref is an interface the developer writes
   (`export interface ProductRef extends BaseRef<string> { brand: BrandRef }`), and `leyyo gen`
   warns until it exists.
+- An `@Enum(list)` field whose list has no FQN (an inline array, or a list of the package that no
+  `defineLiteral` / `defineEnum` names) gets a warning: `EntityResolver` of `@leyyo/entity-graphql`
+  refuses the entity (`leyyo.entity.graphql.unnamed-enum`), since its GraphQL enum and lookup type
+  are named after the list. The warning gives the fix, `defineLiteral(BRAND_COUNTRIES,
+FQN.of('BrandCountries'))` (`defineEnum` for a TypeScript enum).
 - A `-types` package (its name ends with `-types`) writes the aliases of its own literals and
   enums, which a front end imports from it: the type under each literal marker
   (`// leyyo-define:literal`) and each exported `enum`, on `BaseLookup`. A literal with display

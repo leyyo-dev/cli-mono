@@ -17,6 +17,7 @@ import {
 import { checkConvert } from '../convert/convert-check.ts';
 import { writeBanner } from './files.ts';
 import { jsonFile } from './json-file.ts';
+import { readmeGuarantees } from './readme-guarantees.ts';
 import { packageStability } from './stability.ts';
 
 /** A rule a project breaks, found by `doctor`. */
@@ -292,7 +293,34 @@ function checkPackage(
     });
   }
   found.push(...stabilityFindings(root, folder, json, change));
+  found.push(...guaranteeFindings(dir, folder, type));
   return found;
+}
+
+/**
+ * The guarantee sentences of a library's README without a test id (common-1598): one warning per
+ * README, with the lines, never failing `doctor`. A promise that a test proves names it; a known
+ * defect that breaks one goes to `limits.md` instead.
+ */
+function guaranteeFindings(dir: string, folder: string, type: string | undefined): Finding[] {
+  if (type === undefined || ![...COMPONENTS, 'x-ng-component'].includes(type)) {
+    return [];
+  }
+  const found = readmeGuarantees.findIn(dir);
+  const first = found[0];
+  if (first === undefined) {
+    return [];
+  }
+  const lines = [...new Set(found.map((g) => g.line))];
+  return [
+    {
+      rule: 'leyyo.cli.guarantees',
+      file: path.join(folder, `README.md:${String(first.line)}`),
+      message: `${String(found.length)} sentence${found.length === 1 ? '' : 's'} promise what the package never, always or once does without a test id (lines ${lines.join(', ')}): name the test that proves each in the sentence, as (<project>-t<n>), or write a known limit into limits.md`,
+      isFixable: false,
+      isWarning: true,
+    },
+  ];
 }
 
 /**

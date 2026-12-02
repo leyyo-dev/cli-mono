@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { describe, test } from 'vitest';
 
-describe('[1.1] package', () => {
-  it('[1.1.1] loads', async () => {
-    await expect(import('__SCOPE__/__NAME__')).resolves.toBeDefined();
+describe('package', () => {
+  test('[__ID__-t1] loads', async () => {
+    assert.ok(await import('__SCOPE__/__NAME__'));
   });
 });

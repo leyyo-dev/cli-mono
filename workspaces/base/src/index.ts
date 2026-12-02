@@ -41,6 +41,11 @@ export {
 export { doctor, type DoctorProblem, type DoctorResult } from './local/doctor.ts';
 export { changelog, CHANGELOG_FILE, type Changelog } from './local/changelog.ts';
 export { packageStability, type PackageStability, type Stability } from './local/stability.ts';
+export {
+  readmeGuarantees,
+  type ReadmeGuarantee,
+  type ReadmeGuarantees,
+} from './local/readme-guarantees.ts';
 export { doctorLint, type DoctorLint } from './local/doctor-lint.ts';
 export {
   editorFiles,

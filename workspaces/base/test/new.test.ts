@@ -80,13 +80,56 @@ describe('new', () => {
     testMatch.same(base['peerDependencies'], { '@leyyo/core': '^4.1.50' });
     assert.ok(read('tsconfig.base.json').includes('"customConditions": ["sales-report-mono"]'));
     assert.ok(read('CONTRIBUTING.md').includes('leyyo g fqn salesreport -w base'));
-    // The to-do list is a committed document of the project (tdo.2).
-    assert.ok(result.files.includes('docs/todo.md'));
-    assert.ok(!result.files.includes('docs/private/todo.md'));
+    // No to-do list of its own: leyyo keeps one for every project (leyyo tdo.1.1).
+    assert.ok(!result.files.some((f) => f.startsWith('docs/')));
     assert.ok(!read('.gitignore').includes('docs/private/'));
     assert.notEqual(fs.statSync(path.join(result.dir, '.githooks/pre-commit')).mode & 0o111, 0);
     testMatch.same(shell.runs, ['git init -b main', 'git config core.hooksPath .githooks']);
     assert.equal(result.next[0], 'cd sales-report-mono');
+  });
+
+  test("[cli-t631] a monorepo is set up as today's: test ids, the module condition, own versions, no to-do list", () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'bike-rental', {
+      shell: new RecordingShell(),
+      isMono: true,
+      isBanner: false,
+      isGitInit: false,
+    });
+    const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
+    assert.equal(fs.existsSync(path.join(result.dir, 'docs')), false);
+    // Test titles carry `[<project>-tN]`, the project without dashes as `leyyo id` takes it.
+    const eslint = read('eslint.config.ts');
+    assert.ok(
+      eslint.includes(
+        "it: ['^\\\\[[a-z0-9]+-t\\\\d+\\\\] ', 'Start the title with its id, e.g. [bikerental-t12]']",
+      ),
+    );
+    assert.ok(eslint.includes("describe: ['^[^[]', 'A describe title carries no id']"));
+    assert.ok(
+      eslint.includes(
+        "'vitest/consistent-test-it': ['error', { fn: 'test', withinDescribe: 'test' }]",
+      ),
+    );
+    assert.ok(eslint.includes("'vitest/expect-expect'"));
+    assert.doesNotMatch(eslint, /\[1\.4\.2\]/);
+    const title = /it: \['(.+?)', /.exec(eslint)?.[1]?.replaceAll('\\\\', '\\') ?? '';
+    assert.match('[bikerental-t1] loads', new RegExp(title));
+    assert.doesNotMatch('[1.1.1] loads', new RegExp(title));
+    assert.ok(
+      read('workspaces/base/test/package.test.ts').includes("test('[bikerental-t1] loads'"),
+    );
+    // Vite's `module` condition points packages such as the AWS SDK at files Node cannot load.
+    assert.ok(
+      read('vitest.shared.ts').includes(
+        "const server = defaultServerConditions.filter((c) => c !== 'module');",
+      ),
+    );
+    assert.doesNotMatch(read('vitest.shared.ts'), /\[\.\.\.defaultServerConditions\]/);
+    const contributing = read('CONTRIBUTING.md');
+    assert.ok(contributing.includes('`workspaces/<folder>` and each has its\nown version'));
+    assert.doesNotMatch(contributing, /share one\s+version/);
+    assert.ok(contributing.includes('`leyyo id bikerental N --kind t`'));
   });
 
   test('[cli-t232] options, banners and a name with -mono', () => {

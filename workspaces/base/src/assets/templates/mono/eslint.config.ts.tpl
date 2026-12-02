@@ -67,18 +67,24 @@ export default defineConfig(
     ...vitest.configs.recommended,
   },
   {
-    // Every describe/it/test title starts with its id, e.g. `[1.4]` or `[1.4.2]`.
+    // Every it/test title starts with its id (`[__ID__-t12] ...`); a describe carries none.
     files: ['**/test/**/*.ts'],
     rules: {
+      // Tests assert with node:assert and testMatch of @leyyo/core/testing (the leyyo `tst` rule).
+      'vitest/expect-expect': [
+        'error',
+        { assertFunctionNames: ['assert', 'assert.*', 'testMatch.*', 'expectTypeOf'] },
+      ],
+      'vitest/consistent-test-it': ['error', { fn: 'test', withinDescribe: 'test' }],
       // The second argument is the message shown on failure.
       'vitest/valid-expect': ['error', { maxArgs: 2 }],
       'vitest/valid-title': [
         'error',
         {
           mustMatch: {
-            describe: ['^\\[\\d+(\\.\\d+)*\\] ', 'Start the title with its id, e.g. [1.4]'],
-            it: ['^\\[\\d+(\\.\\d+)+\\] ', 'Start the title with its id, e.g. [1.4.2]'],
-            test: ['^\\[\\d+(\\.\\d+)+\\] ', 'Start the title with its id, e.g. [1.4.2]'],
+            describe: ['^[^[]', 'A describe title carries no id'],
+            it: ['^\\[[a-z0-9]+-t\\d+\\] ', 'Start the title with its id, e.g. [__ID__-t12]'],
+            test: ['^\\[[a-z0-9]+-t\\d+\\] ', 'Start the title with its id, e.g. [__ID__-t12]'],
           },
         },
       ],

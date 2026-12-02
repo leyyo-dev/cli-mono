@@ -87,13 +87,16 @@ registry:
   `CLAUDE.md` and `.cursor/rules` pointing to it, and the namespace derived from the package name
   (`namespaceTool.derive` of `@leyyo/core`) locked in package.json. With `isMono` (`--mono`) it
   creates the monorepo `<name>-mono` from `src/assets/templates/mono`, whose hook guards the
-  versions (it has no check of `leyyo gen` yet). Templates are `*.tpl`,
-  `dot-x` for `.x`, with the placeholders `__PACKAGE__`, `__SCOPE__/`, `__NAME__`, `__GITHUB__`,
+  versions (it has no check of `leyyo gen` yet), whose packages version on their own, whose test
+  titles carry `[<project>-tN]` (the name without dashes, as `leyyo id` takes it; a `describe`
+  carries none), whose Vitest leaves out Vite's `module` condition, and which has no `docs/` (leyyo
+  keeps one to-do list for every project). Templates are `*.tpl`,
+  `dot-x` for `.x`, with the placeholders `__PACKAGE__`, `__SCOPE__/`, `__NAME__`, `__ID__`, `__GITHUB__`,
   `__DESCRIPTION__`, `__AUTHOR__`, `__FQN__`, `__NAMESPACE_ARG__` and the versions `__V_*__`
   (the monorepo's `__CORE__`, `__BUILD__`, `__ESLINT__`); without `--github` the repository
   fields are left out, without `--scope` the package has none. `leyyo new` and `@leyyo/create`
-  run it. The monorepo templates follow leyyo/http-mono's root; change them when the root files
-  of the leyyo monorepos change.
+  run it. The monorepo templates follow the roots of leyyo/lock-mono and leyyo/delayed-mono;
+  change them when the root files of the leyyo monorepos change.
 - `dependencyInfo(shell, root, { scope, registry })` lists the dependencies of a scope (`@leyyo`
   by default): where they are named and with which ranges, their copies in every `node_modules`
   (links counted once) and the registry's version; `updateDependencies(shell, root, options)`
@@ -106,6 +109,14 @@ registry:
   missing or out of date (also a module edited by hand) is a warning under `leyyo.cli.gen`; a stale
   lazy module would start the `@Lazy()` classes by their old declaration, a stale models module
   types the lookups and refs wrong. `isFix` writes them with one run of `leyyo gen`.
+- `readmeGuarantees.find(text)` (and `findIn(dir)`) is the promise check of `doctor`
+  (common-1598): a README sentence that says what a library `never` or `always` does, or that
+  something runs `once` (`exactly once`, `at most once`, `runs once`, `once per ...`), names the
+  test that proves it, as a test id in the sentence (`(core-t123)`). `doctor` warns once per
+  library README (`leyyo.cli.guarantees`, with the lines) and never fails for it. Prose only: code
+  fences, tables, headings, quotes, comments and code spans are skipped; a sentence that starts
+  with `Never` or `Always` tells the reader what to do, and `once the ...` means "as soon as". A
+  known defect that breaks a promise goes to the package's `limits.md` instead.
 - `packageStability` is the stability check of `doctor` (`key.1.7`): a published library of the
   leyyo scope (`@leyyo/*` or `create-leyyo`, not `private`, a component type) carries exactly one
   keyword, `stable` or `experimental`, and one README line under the keyword lines that says the

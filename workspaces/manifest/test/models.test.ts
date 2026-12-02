@@ -445,4 +445,57 @@ defineLiteral(TierItems, FQN.of('Tier'));
       testMatch.same(generateTypes(fixed, []).models.warnings, []);
     },
   );
+
+  test('[cli-t632] an @Enum list without an FQN warns that GraphQL refuses it and how to name it', () => {
+    const entity = (list: string, head = ''): Record<string, string> => ({
+      'brand.entity.ts': `
+import { Field } from '@leyyo/core';
+import { Entity, Enum } from '@leyyo/entity';
+import { FQN } from './namespace.ts';
+${head}
+@Entity(FQN.of('Brand'))
+export class Brand {
+  @Field('leyyo.core.PlainText') id!: string;
+  @Field('object') @Enum(${list}) country!: unknown;
+}
+`,
+    });
+    const messagesOf = (files: Record<string, string>): string[] =>
+      generateTypes(makePackage(files), []).models.warnings.map((w) => w.message);
+    const consequence =
+      'has no FQN, so EntityResolver of @leyyo/entity-graphql refuses the entity over GraphQL (leyyo.entity.graphql.unnamed-enum) and the texts of its values have no name';
+    const plain = "export const BRAND_COUNTRIES = ['IT', 'NL', 'DK'] as const;";
+    testMatch.same(messagesOf(entity('BRAND_COUNTRIES', plain)), [
+      `Brand.country: the list of @Enum(BRAND_COUNTRIES) ${consequence}; give the list an FQN: defineLiteral(BRAND_COUNTRIES, FQN.of('BrandCountries'))`,
+    ]);
+    testMatch.same(messagesOf(entity("['IT', 'NL']")), [
+      `Brand.country: the list of @Enum(['IT', 'NL']) ${consequence}; move the values into a literal of their own (leyyo lit.1.2) and register it: defineLiteral(NameItems, FQN.of('Name'))`,
+    ]);
+    // A list of another file of the package, and an enum: defineEnum.
+    testMatch.same(
+      messagesOf({
+        ...entity('Country', "import { Country } from './country.ts';"),
+        'country.ts': "export enum Country {\n  It = 'it',\n}\n",
+      }),
+      [
+        `Brand.country: the list of @Enum(Country) ${consequence}; give the list an FQN: defineEnum(Country, FQN.of('Country'))`,
+      ],
+    );
+    // Named with defineLiteral: no warning.
+    testMatch.same(
+      messagesOf({
+        ...entity('BrandCountryItems', "import { BrandCountryItems } from './brand-country.ts';"),
+        'brand-country.ts':
+          "export const BrandCountryItems = ['IT', 'NL'] as const;\nexport type BrandCountry = (typeof BrandCountryItems)[number];\n",
+        'literals.ts':
+          "import { defineLiteral } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\nimport { BrandCountryItems } from './brand-country.ts';\ndefineLiteral(BrandCountryItems, FQN.of('BrandCountry'));\n",
+      }),
+      [],
+    );
+    // A list of another package is that package's to name.
+    testMatch.same(
+      messagesOf(entity('CountryItems', "import { CountryItems } from '@acme/geo';")),
+      [],
+    );
+  });
 });

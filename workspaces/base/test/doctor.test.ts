@@ -5,7 +5,15 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import { cli, doctor, doctorLint, newProject, type DoctorProblem, type Shell } from '@leyyo/cli';
+import {
+  cli,
+  doctor,
+  doctorLint,
+  newProject,
+  readmeGuarantees,
+  type DoctorProblem,
+  type Shell,
+} from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
@@ -781,5 +789,62 @@ export class OrdersController {
         'Stability: experimental — 0.x, no stability promise yet.\n\n# @leyyo/sales-pg\n',
       ),
     );
+  });
+
+  test('[cli-t629] a README sentence that promises never, always or once names its test id', () => {
+    const text = [
+      '# @acme/store',
+      '',
+      'A job runs once across pods. A failed try is tried again (store-t12).',
+      'Never edit dist by hand; always run the build.',
+      '',
+      '- A claimed job is never replaced or moved;',
+      '  it finishes (store-t13).',
+      '- A cancel never stops a run.',
+      '',
+      '| Case | never |',
+      '| ---- | ----- |',
+      '',
+      '```ts',
+      'never(); // code',
+      '```',
+      '',
+      '<!-- never in a comment -->',
+      '',
+      'Subscribers start once the connection is back, and `a.never.b` is a key.',
+      'Delivery is at least once: a pod that dies runs it again.',
+    ].join('\n');
+    testMatch.same(
+      readmeGuarantees.find(text).map((g) => [g.line, g.sentence]),
+      [
+        [3, 'A job runs once across pods.'],
+        [8, '- A cancel never stops a run.'],
+        [19, 'Delivery is at least once: a pod that dies runs it again.'],
+      ],
+    );
+  });
+
+  test('[cli-t630] doctor warns once per library README with promises without a test id, and never fails for it', () => {
+    const root = healthy();
+    const readme = path.join(root, 'workspaces/base/README.md');
+    fs.appendFileSync(
+      readme,
+      '\nA message is never lost. It runs exactly once (sales-t1). It is always kept.\n',
+    );
+    const lines = fs.readFileSync(readme, 'utf8').split('\n');
+    const first =
+      lines.indexOf(
+        'A message is never lost. It runs exactly once (sales-t1). It is always kept.',
+      ) + 1;
+    const warnings = doctor(root).problems.filter((p) => p.rule === 'leyyo.cli.guarantees');
+    testMatch.same(warnings, [
+      {
+        rule: 'leyyo.cli.guarantees',
+        file: `workspaces/base/README.md:${String(first)}`,
+        message: `2 sentences promise what the package never, always or once does without a test id (lines ${String(first)}): name the test that proves each in the sentence, as (<project>-t<n>), or write a known limit into limits.md`,
+        isFixable: false,
+        isWarning: true,
+      },
+    ]);
   });
 });
