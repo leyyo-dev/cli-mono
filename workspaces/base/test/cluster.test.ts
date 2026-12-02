@@ -251,6 +251,39 @@ describe('publish', () => {
     assert.ok(!JSON.stringify(cli.help('all')).includes('force'));
   });
 
+  test('[cli-t622] leyyo-all publish --dry-run lists what would publish and runs nothing that writes (03b-01)', async () => {
+    const { pwd } = standard();
+    const shell = new FakeShell();
+    shell.dirty['core-mono'] = 1;
+    setVersion(pwd('core-mono'), 'core', '5.0.0');
+    Cluster.find(pwd('core-mono'), shell).projectOf(pwd('core-mono')).stage('call language');
+    const lines = logger.$testCapture();
+    for (const flag of ['--dry-run', '--dry-run=true']) {
+      await cli.all(['publish', flag], pwd('core-mono'), shell);
+      testMatch.like(lines.at(-1), {
+        message: 'would publish',
+        fields: {
+          wouldPublish: [
+            '@leyyo/core-mono@5.0.0',
+            '@leyyo/http-mono@4.1.3',
+            '@leyyo/app-mono@4.1.5',
+            '@leyyo/server-mono@4.1.13',
+          ],
+        },
+      });
+    }
+    // Nothing installed, checked, staged, committed, pushed or published; no range rewritten.
+    testMatch.same(shell.runs, []);
+    const http = JSON.parse(
+      fs.readFileSync(path.join(pwd('http-mono'), 'workspaces/http/package.json'), 'utf8'),
+    ) as { peerDependencies: Record<string, string> };
+    assert.equal(http.peerDependencies['@leyyo/core'], '^4.1.29');
+    assert.equal(
+      Cluster.find(pwd('core-mono'), shell).projectOf(pwd('core-mono')).staged,
+      'call language',
+    );
+  });
+
   test('[cli-t80] a build number stays in every range: only the changed project publishes', async () => {
     const { pwd } = standard();
     const shell = new FakeShell();

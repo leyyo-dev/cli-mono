@@ -1073,13 +1073,15 @@ const ALL: Readonly<Record<string, Command>> = {
   ),
   publish: {
     description:
-      'Publishes every changed project and every project that uses one, in dependency order',
+      'Publishes every changed project and every project that uses one, in dependency order; --dry-run only lists them [--registry k] [--dry-run] [<project> ...]',
     run: async (ctx, parsed) => {
       report(
         await ctx.cluster.publish({
           ...(parsed.registry === undefined ? {} : { registry: parsed.registry }),
           ...(parsed.words.length === 0 ? {} : { only: parsed.words }),
+          isDryRun: parsed.isDryRun,
         }),
+        parsed.isDryRun,
       );
     },
   },
@@ -1239,7 +1241,10 @@ class CliImpl implements Cli {
       words: rest,
       registry,
       message,
-      isDryRun: flags.has('--dry-run'),
+      // `--dry-run=true` is a dry run too, never a real publish (03b-01); only `=false` is not.
+      isDryRun: [...flags].some(
+        (f) => f === '--dry-run' || (f.startsWith('--dry-run=') && f !== '--dry-run=false'),
+      ),
       isMinified: flags.has('--minify'),
       flags: values,
     };
@@ -1546,9 +1551,11 @@ function rowOf(project: Project, isFull: boolean): Record<string, unknown> {
  * `leyyo-all publish` exits with an error.
  * @throws {CliCommandError} when a project failed or was skipped.
  */
-function report(summary: Awaited<ReturnType<Cluster['publish']>>): void {
-  log.info('publish done', {
-    published: summary.published.map((p) => `${p.project}@${p.version}`),
+function report(summary: Awaited<ReturnType<Cluster['publish']>>, isDryRun: boolean): void {
+  log.info(isDryRun ? 'would publish' : 'publish done', {
+    [isDryRun ? 'wouldPublish' : 'published']: summary.published.map(
+      (p) => `${p.project}@${p.version}`,
+    ),
     failed: summary.failed.map((f) => f.project),
     skipped: summary.skipped,
     current: summary.current,

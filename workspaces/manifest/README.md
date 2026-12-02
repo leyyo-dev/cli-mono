@@ -49,7 +49,7 @@ and answers what it defines:
   controllers, remotes, services (their hooks), hosts, overriders, providers (their area);
 - entities of leyyo/entity-mono (`@Entity`), with their model: isolation, lookup keys and their
   fields (`@InLookup`, the `name` field, `null` for a computed key), ref (`inRef` relations and
-  enums), relations and enum fields, search paths by level (`@Search('high' | 'middle')`),
+  enums), relations (with their kind, `role` and the `@Inverse` sides) and enum fields, search paths by level (`@Search('high' | 'middle')`),
   `@Filterable` and `@Sortable` fields, and the standard routes when the package defines them
   (`@HttpApi(path) class X extends EntityApi(Entity)`, served by `EntityController(X, Entity)`);
 - definitions: literals and enums (their values, followed into other files), types, validators,

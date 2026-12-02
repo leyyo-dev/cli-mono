@@ -16,10 +16,22 @@ interface PipelineEdit {
   readonly text: string;
 }
 
+/**
+ * A `next(error)` of a middleware, now `throw error;`: the range `[start, end)` of the statement
+ * and its old text, wrapped in a `manual` region for a hand review.
+ */
+interface PipelineReject {
+  readonly start: number;
+  readonly end: number;
+  readonly was: string;
+}
+
 /** A pipeline class that converts: what it becomes and the changes of its source. */
 export interface PipelinePlan {
   readonly kind: PipelineKind;
   readonly edits: readonly PipelineEdit[];
+  /** The `next(error)` statements of a middleware, each a `manual` region around its `throw`. */
+  readonly rejects: readonly PipelineReject[];
   /** The Leyyo names of `@leyyo/core` the new code uses. */
   readonly needs: readonly string[];
 }
@@ -133,8 +145,9 @@ export function pipelinePlan(
     );
   }
   const edits: PipelineEdit[] = [];
+  const rejects: PipelineReject[] = [];
   const needs = new Set<string>([DEFINERS[spec.kind]]);
-  const inner = bodyEdits(body, params, deps, spec.kind, isNest, needs);
+  const inner = bodyEdits(body, params, deps, spec.kind, isNest, needs, rejects);
   if (typeof inner === 'string') {
     return stop(inner);
   }
@@ -147,7 +160,7 @@ export function pipelinePlan(
       ? `},\n});`
       : `},\n});\n\n/** ${name}, from the ${face} of NestJS. */\nexport const ${name} = ${def}.factory(() => ${def}.decorate());`;
   edits.push({ start: body.getEnd() - 1, end: cls.getEnd(), text: tail });
-  return { kind: spec.kind, edits, needs: [...needs] };
+  return { kind: spec.kind, edits, rejects, needs: [...needs] };
 }
 
 /** The head of the definition, up to the `{` of the callback. */
@@ -208,6 +221,12 @@ function headOf(
 /**
  * The changes inside the method body: the request from the handler context, the services from
  * the container, `next.handle()` as the call; a text when something has no counterpart.
+ *
+ * In a middleware only `next();` (no argument, a statement of its own) goes: an enricher hands
+ * the call on by returning. `next(error);` becomes `throw error;` (the enricher fails the call
+ * as the middleware did) and is added to `rejects`, for a `manual` region. Any other use of
+ * `next` (`return next(err)`, `cond ? next() : next(err)`, `verify(req, next)`, `.catch(next)`)
+ * keeps the class as it is.
  */
 function bodyEdits(
   body: Node,
@@ -216,6 +235,7 @@ function bodyEdits(
   kind: PipelineKind,
   isNest: (local: string) => boolean,
   needs: Set<string>,
+  rejects: PipelineReject[],
 ): PipelineEdit[] | string {
   const edits: PipelineEdit[] = [];
   const [first, second, third] = params;
@@ -239,13 +259,44 @@ function bodyEdits(
         const statement = parent.getParent();
         if (
           Node.isCallExpression(parent) &&
+          parent.getExpression() === id &&
           statement !== undefined &&
           Node.isExpressionStatement(statement)
         ) {
-          edits.push({ start: statement.getStart(), end: statement.getEnd(), text: '' });
-          continue;
+          const args = parent.getArguments();
+          const [error] = args;
+          if (error === undefined) {
+            edits.push({ start: statement.getStart(), end: statement.getEnd(), text: '' });
+            continue;
+          }
+          if (args.length === 1) {
+            // `next(error);` → `throw error;`: only the call around the error changes, so the
+            // error itself (`new UnauthorizedException()`) is converted like any other. A bare
+            // `return;` right after it goes too; it could no longer be reached.
+            const after = statement.getNextSibling();
+            const end =
+              after !== undefined &&
+              Node.isReturnStatement(after) &&
+              after.getExpression() === undefined
+                ? after.getEnd()
+                : statement.getEnd();
+            edits.push(
+              { start: statement.getStart(), end: error.getStart(), text: 'throw ' },
+              { start: error.getEnd(), end, text: ';' },
+            );
+            rejects.push({
+              start: statement.getStart(),
+              end,
+              was: body
+                .getSourceFile()
+                .getFullText()
+                .slice(statement.getStart(), end)
+                .replace(/\s*\n\s*/g, ' '),
+            });
+            continue;
+          }
         }
-        return 'it hands next on';
+        return `it hands next on (${shortOf(parent.getText())})`;
       }
       if (text === first) {
         const access = Node.isPropertyAccessExpression(parent) ? parent.getName() : undefined;

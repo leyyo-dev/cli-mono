@@ -1786,6 +1786,243 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
   });
 });
 
+/** A NestJS middleware of Velo whose `use` body is `body` (indented by four spaces). */
+function middlewareOf(name: string, body: string, extra = ''): string {
+  return `import { Injectable, NestMiddleware, UnauthorizedException } from '@nestjs/common';
+import { NextFunction, Request, Response } from 'express';
+${extra}
+@Injectable()
+export class ${name} implements NestMiddleware {
+  use(req: Request, res: Response, next: NextFunction) {
+${body}
+  }
+}
+`;
+}
+
+/** A small NestJS project of Velo: an entry point, a module with a controller, and `files`. */
+function makePipeline(files: Record<string, string>, main = ''): string {
+  return testKit.tempFolder({
+    'package.json': SHOP_PACKAGE,
+    'src/main.ts': `import { NestFactory, Reflector } from '@nestjs/core';
+import { ClassSerializerInterceptor, ValidationPipe } from '@nestjs/common';
+import { AppModule } from './app.module';
+import { SanitizePipe } from './sanitize.pipe';
+import { AuditInterceptor } from './audit.interceptor';
+import { pipeOptions } from './pipe-options';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+${main}  await app.listen(3000);
+}
+bootstrap();
+`,
+    'src/app.module.ts': `import { Module } from '@nestjs/common';
+import { ShopController } from './shop.controller';
+
+@Module({ controllers: [ShopController] })
+export class AppModule {}
+`,
+    'src/shop.controller.ts': `import { Controller, Get } from '@nestjs/common';
+
+@Controller('shops')
+export class ShopController {
+  @Get()
+  all(): string[] {
+    return [];
+  }
+}
+`,
+    'src/sanitize.pipe.ts': 'export class SanitizePipe {}\n',
+    'src/audit.interceptor.ts': 'export class AuditInterceptor {}\n',
+    'src/pipe-options.ts': 'export const pipeOptions = { whitelist: true };\n',
+    ...files,
+  }).path;
+}
+
+describe('convert nest: what the pipeline must not lose', () => {
+  test('[cli-t612] a middleware that refuses with next(error) and returns: the enricher throws the error in a manual region, leyyo doctor fails on it; a plain next() goes', () => {
+    const dir = makePipeline({
+      'src/api-key.middleware.ts': middlewareOf(
+        'ApiKeyMiddleware',
+        [
+          "    if (req.headers['x-api-key'] !== 'k') {",
+          '      next(new UnauthorizedException());',
+          '      return;',
+          '    }',
+          '    next();',
+        ].join('\n'),
+      ),
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const item = itemOf(report.items, 'manual', 'middleware-next');
+    testMatch.like(item, {
+      file: 'src/api-key.middleware.ts',
+      was: 'next(new UnauthorizedException()); return;',
+    });
+    const text = read(dir, 'src/api-key.middleware.ts');
+    const id = String(item.id);
+    assert.ok(
+      text.includes(
+        `    if (req.headers['x-api-key'] !== 'k') {\n      // leyyo-convert#${id}:start manual middleware-next\n`,
+      ),
+    );
+    assert.ok(
+      text.includes(
+        `      throw new UnauthorizedError();\n      // leyyo-convert#${id}:end\n    }\n  },\n});`,
+      ),
+    );
+    // Outside the markers neither next nor the return that followed the refusal is left.
+    const code = text.replace(/^ *\/\/.*$/gm, '');
+    assert.ok(!/\bnext\b/.test(code));
+    assert.ok(!code.includes('return;'));
+    // leyyo doctor (the same check) fails while the item is open.
+    const check = checkConvert(dir);
+    assert.equal(check?.findings.find((f) => f.id === item.id)?.isWarning, false);
+    assert.ok(read(dir, CONVERT_MD).includes('middleware-next'));
+  });
+
+  test('[cli-t613] try { verify(); next(); } catch (err) { next(err); }: the catch throws err in a manual region, never empty', () => {
+    const dir = makePipeline({
+      'src/jwt.middleware.ts': middlewareOf(
+        'JwtMiddleware',
+        [
+          '    try {',
+          "      verify(req.headers['authorization']);",
+          '      next();',
+          '    } catch (err) {',
+          '      next(err);',
+          '    }',
+        ].join('\n'),
+        'declare function verify(token: unknown): void;\n',
+      ),
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const item = itemOf(report.items, 'manual', 'middleware-next');
+    testMatch.like(item, { file: 'src/jwt.middleware.ts', was: 'next(err);' });
+    const id = String(item.id);
+    assert.ok(
+      read(dir, 'src/jwt.middleware.ts').includes(
+        `    try {\n      verify(req.headers['authorization']);\n    } catch (err) {\n      // leyyo-convert#${id}:start manual middleware-next\n      // > problem: JwtMiddleware: next(...) with an error refused the request; it now throws that error\n`,
+      ),
+    );
+    assert.ok(
+      read(dir, 'src/jwt.middleware.ts').includes(
+        `      // > was: next(err);\n      throw err;\n      // leyyo-convert#${id}:end\n    }`,
+      ),
+    );
+  });
+
+  test('[cli-t614] return next(err), and next handed to another function: the middleware stays as it is, in a manual region', () => {
+    const dir = makePipeline({
+      'src/return.middleware.ts': middlewareOf(
+        'ReturnMiddleware',
+        [
+          "    if (req.headers['x-key'] === undefined) {",
+          '      return next(new UnauthorizedException());',
+          '    }',
+          '    next();',
+        ].join('\n'),
+      ),
+      'src/handed.middleware.ts': middlewareOf(
+        'HandedMiddleware',
+        "    check(req.headers['x-key'], next);",
+        'declare function check(key: unknown, next: NextFunction): void;\n',
+      ),
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const kept = itemsOf(report.items, 'manual', 'middleware');
+    testMatch.like(
+      kept.find((i) => i.file === 'src/return.middleware.ts'),
+      { problem: 'ReturnMiddleware: it hands next on (next(new UnauthorizedException()))' },
+    );
+    testMatch.like(
+      kept.find((i) => i.file === 'src/handed.middleware.ts'),
+      { problem: "HandedMiddleware: it hands next on (check(req.headers['x-key'], next))" },
+    );
+    // The region keeps the code; only the exception inside it became its Leyyo error.
+    assert.ok(
+      read(dir, 'src/return.middleware.ts').includes('      return next(new UnauthorizedError());'),
+    );
+    assert.ok(
+      read(dir, 'src/handed.middleware.ts').includes("    check(req.headers['x-key'], next);"),
+    );
+    assert.equal(itemsOf(report.items, 'manual', 'middleware-next').length, 0);
+  });
+
+  test('[cli-t615] useGlobalPipes and useGlobalInterceptors with another pipe or interceptor next to ValidationPipe or ClassSerializerInterceptor stay in manual regions', () => {
+    const pipes =
+      'app.useGlobalPipes(new ValidationPipe({ whitelist: true }), new SanitizePipe());';
+    const interceptors =
+      'app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)), new AuditInterceptor());';
+    const dir = makePipeline({}, `  ${pipes}\n  ${interceptors}\n`);
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const main = read(dir, 'src/main.ts');
+    const pipe = itemOf(report.items, 'manual', 'pipe');
+    const interceptor = itemOf(report.items, 'manual', 'interceptor');
+    assert.ok(main.includes(`${pipes}\n// leyyo-convert#${String(pipe.id)}:end`));
+    assert.ok(main.includes(`${interceptors}\n// leyyo-convert#${String(interceptor.id)}:end`));
+    assert.equal(itemsOf(report.items, 'redundant', 'validation-pipe').length, 0);
+    assert.equal(itemsOf(report.items, 'review', 'serializer-options').length, 0);
+  });
+
+  test('[cli-t616] ValidationPipe with options that are no literal is a review, never redundant', () => {
+    const dir = makePipeline({}, '  app.useGlobalPipes(new ValidationPipe(pipeOptions));\n');
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    testMatch.like(itemOf(report.items, 'review', 'validation-options'), {
+      was: 'app.useGlobalPipes(new ValidationPipe(pipeOptions));',
+    });
+    assert.equal(itemsOf(report.items, 'redundant', 'validation-pipe').length, 0);
+  });
+
+  test('[cli-t617] a route parameter pipe given options is a review (pipe-options); one without options stays a redundant note', () => {
+    const dir = makePipeline({
+      'src/shop.controller.ts': `import { Body, Controller, Param, ParseIntPipe, ParseUUIDPipe, Post, ValidationPipe } from '@nestjs/common';
+
+export class ShopDto {
+  name!: string;
+}
+
+@Controller('shops')
+export class ShopController {
+  @Post(':id/:rank')
+  save(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('rank', ParseIntPipe) rank: number,
+    @Body(new ValidationPipe({ forbidNonWhitelisted: true })) dto: ShopDto,
+  ): string {
+    return id + String(rank) + dto.name;
+  }
+}
+`,
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const reviews = itemsOf(report.items, 'review', 'pipe-options');
+    testMatch.like(
+      reviews.find((i) => i.was?.includes('ParseUUIDPipe') === true),
+      {
+        was: "new ParseUUIDPipe({ version: '4' }) on id",
+        why: 'the field is checked with @IsUuid(); the options of the pipe are not taken over (a rule of the field)',
+      },
+    );
+    testMatch.like(
+      reviews.find((i) => i.was?.includes('ValidationPipe') === true),
+      {
+        was: 'new ValidationPipe({ forbidNonWhitelisted: true }) on dto',
+        why: "the input DTO is cast and validated by its @Field and rules; the options of the pipe are not taken over (forbidNonWhitelisted is @Dto({ extra: 'reject' }) of the input DTO; the others a rule of a field)",
+      },
+    );
+    assert.equal(reviews.length, 2);
+    testMatch.like(itemOf(report.items, 'redundant', 'param-pipe'), {
+      was: 'ParseIntPipe on rank',
+    });
+    const id = String(reviews[0]?.id ?? 0);
+    assert.ok(
+      read(dir, 'src/shop.controller.ts').includes(`// leyyo-convert#${id}:review pipe-options`),
+    );
+  });
+});
+
 describe('convert nest: @nestjs/graphql', () => {
   test('[cli-t114] object, input and union types, enums and federation directives', () => {
     const dir = makeCatalog();

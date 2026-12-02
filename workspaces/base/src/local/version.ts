@@ -142,6 +142,7 @@ export interface PackageFile {
   readonly readmeBanner?: { readonly text?: string };
   readonly main?: string;
   readonly exports?: unknown;
+  readonly dependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
 }
 

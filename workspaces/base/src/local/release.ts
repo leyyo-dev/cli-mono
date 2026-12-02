@@ -14,6 +14,7 @@ import {
   tryGit,
 } from './git.ts';
 import { changelog, CHANGELOG_FILE } from './changelog.ts';
+import { floorCheck } from './floors.ts';
 import { minify } from './minify.ts';
 import {
   bump,
@@ -649,16 +650,22 @@ export async function publish(
     return pending;
   };
   if (options.isDryRun === true) {
+    // Every command of a dry run goes through a shell that refuses to publish, commit or push.
+    const dry = dryShellOf(shell);
+    // What a release needs from the registry is read in a dry run too (common-1595).
+    checkFloors(dry, root, url);
     const pending = pendingOf();
     if (pending.length > 0) {
-      shell.run('npm', ['run', 'build'], root);
-      loadCheck(shell, pending);
+      dry.run('npm', ['run', 'build'], root);
+      loadCheck(dry, pending);
     }
     for (const p of pending) {
       log.info('would publish', { package: p.label, from: path.relative(root, p.dir) || '.' });
     }
     return pending;
   }
+  // Before anything is committed or pushed: a floor to raise is one more change of the commit.
+  checkFloors(shell, root, url);
   const changes = shell.capture('git', ['status', '--porcelain'], root);
   if (changes !== '') {
     if (options.message === undefined) {
@@ -718,6 +725,75 @@ export async function publish(
     log.info('published', { package: p.label, registry: key });
   }
   return pending;
+}
+
+/**
+ * The shell of a dry run: it refuses every command that would leave the machine or the tree as a
+ * release does (`npm publish` without `--dry-run`, `npm unpublish`, `git commit`, `git push`,
+ * `git tag`), so a dry run can never publish, whatever runs inside it (03b-01).
+ */
+export function dryShellOf(shell: Shell): Shell {
+  const refuse = (command: string, args: readonly string[]): void => {
+    const [verb] = args;
+    const isWrite =
+      (command === 'npm' &&
+        ((verb === 'publish' && !args.includes('--dry-run')) || verb === 'unpublish')) ||
+      (command === 'git' && (verb === 'commit' || verb === 'push' || verb === 'tag'));
+    if (isWrite) {
+      throw new DeveloperError(
+        'leyyo.cli.publish.dry-run-write',
+        `A dry run refused to run ${[command, ...args].join(' ')}`,
+        {
+          command: [command, ...args].join(' '),
+          hint: 'A dry run only builds, checks and lists what would be published; a command that publishes, commits or pushes is refused, so a dry run never releases anything.',
+          fix: 'This is a defect of leyyo publish: report it with the command above. Run leyyo publish without --dry-run to release.',
+        },
+      );
+    }
+  };
+  return {
+    capture: (command, args, cwd, timeoutMs) => {
+      refuse(command, args);
+      return shell.capture(command, args, cwd, timeoutMs);
+    },
+    run: (command, args, cwd, env, timeoutMs) => {
+      refuse(command, args);
+      shell.run(command, args, cwd, env, timeoutMs);
+    },
+  };
+}
+
+/**
+ * Checks the floors of the `@leyyo/*` ranges (and those of the package's own scope) of every
+ * published package of the project (`floorCheck`): each name a package imports from a dependency
+ * or peer must exist in the lowest version of the registry its range accepts, or an application
+ * whose lock holds that version breaks at start after it upgrades (Y5-08, common-1595). It runs in
+ * `leyyo publish` (and its dry run), not in `leyyo commit`: it needs the registry, which a commit
+ * never asks, and a release is where a range reaches the applications.
+ * @throws {DeveloperError} `leyyo.cli.publish.floor` naming each package, import and range.
+ */
+function checkFloors(shell: Shell, root: string, url: string): void {
+  const targets = publishTargets(root).filter(
+    (t) => !t.isPrivate && fs.existsSync(path.join(t.dir, 'src')),
+  );
+  const problems = floorCheck.check(shell, root, targets, { url });
+  if (problems.length === 0) {
+    return;
+  }
+  const lines = problems.map(
+    (p) =>
+      `${p.package} imports ${p.missing.join(', ')} from ${p.dependency}${p.entry === '.' ? '' : p.entry.slice(1)}, which ${p.floor === undefined ? `has no version on the registry in ${p.range}` : `${p.floor} (the lowest version of ${p.range}) does not export`}; raise ${p.kind}.${p.dependency} in ${p.file}${p.raiseTo === undefined ? '' : ` to ${p.raiseTo}`}`,
+  );
+  throw new DeveloperError(
+    'leyyo.cli.publish.floor',
+    `The lowest versions some ranges accept lack names the packages import: ${lines.join('; ')}`,
+    {
+      root,
+      problems,
+      hint: 'npm keeps the version a lock holds while it is in the range, so an application that upgrades this package may still run the lowest version the range accepts; a name that version lacks breaks the application at start. Nothing was committed, pushed or published.',
+      fix: 'Raise each range named above (to the installed version the build used, where it is named), stage and commit it, then run leyyo publish again.',
+    },
+  );
 }
 
 /** What the load check prints before the error of a package that does not load. */

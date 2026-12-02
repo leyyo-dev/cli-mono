@@ -28,6 +28,11 @@ export interface PublishOptions {
   readonly registry?: string;
   /** Only these projects (and what they make publish), by name; all changed ones by default. */
   readonly only?: readonly string[];
+  /**
+   * Only tells what would be published, in order: nothing is installed, checked, staged,
+   * committed, pushed or published (03b-01: `leyyo-all publish --dry-run` once published).
+   */
+  readonly isDryRun?: boolean;
 }
 
 /** What `publish` did. */
@@ -241,6 +246,20 @@ export class Cluster {
         if (!project.isChanged && !project.isPending && project.leftBy(versions).length === 0) {
           current.push(project.name);
           log.info('in range, not published', { project: project.name });
+          continue;
+        }
+        if (options.isDryRun === true) {
+          // The commit raises build numbers only, which stay in the ranges: the versions on disk
+          // tell which projects a published one makes publish.
+          for (const pkg of project.packages) {
+            versions.set(pkg.name, pkg.version);
+          }
+          published.push({ project: project.name, version: project.version ?? '' });
+          log.info('would publish', {
+            project: project.name,
+            message: this._messageOf(project, versions) ?? '',
+            packages: project.packages.map((p) => `${p.name}@${p.version}`),
+          });
           continue;
         }
         const done = await this._publishOne(project, registry, versions);

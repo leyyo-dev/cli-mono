@@ -24,6 +24,7 @@ const ITEMS = [
   'interceptor',
   'pipe',
   'middleware',
+  'middleware-next',
   'exception-filter',
   'graphql',
   'pubsub',
@@ -71,6 +72,7 @@ const ITEMS = [
   'unknown-setup',
   // review
   'validation-options',
+  'pipe-options',
   'validation-message',
   'exception-options',
   'route-path',

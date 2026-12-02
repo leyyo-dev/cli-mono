@@ -216,6 +216,49 @@ export class Order {
     });
   });
 
+  test('[cli-t623] a mark in the union, the intersection or the array of a field stays in its record (04a-01)', () => {
+    const dir = makePackage({
+      'account.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Secret, ServerSet, leyyo } from '@leyyo/rule-types';
+import { FQN } from './namespace.ts';
+
+export interface AccountShape {
+  token: Secret<string> | undefined;
+  keys: Secret<string>[];
+  name: string & leyyo.Trim & Secret<string>;
+  ids: readonly (ServerSet<string> | null)[];
+  nested: Record<string, Secret<string>>;
+}
+
+@Infer()
+@Fqn(FQN.of('Account'))
+export class Account {
+  createdAt!: ServerSet<Date> | null;
+  token: Secret<string> | undefined;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.AccountShape']?.fields, {
+      token: { type: 'string | undefined', secret: true },
+      keys: { type: 'string[]', secret: true },
+      name: { type: 'string', rules: [{ fqn: 'leyyo.rule.Trim' }], secret: true },
+      ids: { type: '(string | null)[]', serverSet: true },
+      nested: { type: 'Record<string, string>' },
+    });
+    testMatch.same(result.file.types['velo.sales.Account']?.fields, {
+      createdAt: { type: 'date | null', serverSet: true },
+      token: { type: 'string | undefined', secret: true },
+    });
+    // A mark inside another type marks nothing: said, never dropped silently.
+    testMatch.same(
+      result.warnings.filter((w) => w.message.includes('marks nothing')).map((w) => w.member),
+      ['nested'],
+    );
+  });
+
   test('[cli-t314] a pipe that is not idempotent and a tag inside another type give notes', () => {
     const dir = makePackage({
       'price.ts': `import { Fqn, Infer } from '@leyyo/core';

@@ -93,8 +93,15 @@ describe('entity models', () => {
       lookup: { name: 'title' },
       ref: ['brand', 'status'],
       relations: [
-        { field: 'brand', target: 'Brand', fqn: 'velo.shop.Brand', isMany: false },
-        { field: 'tags', target: 'Tag', isMany: true },
+        {
+          field: 'brand',
+          target: 'Brand',
+          fqn: 'velo.shop.Brand',
+          isMany: false,
+          kind: 'many-to-one',
+          role: 'peer',
+        },
+        { field: 'tags', target: 'Tag', isMany: true, kind: 'many-to-many', role: 'peer' },
       ],
       enums: [{ field: 'status', literal: 'ProductStatus', isMany: false }],
       search: { high: ['title'], middle: ['code', 'brand.name'] },
@@ -120,6 +127,123 @@ describe('entity models', () => {
     assert.equal(byName['Named'].model, undefined);
     assert.equal(byName['ProductStatus']?.kind, 'literal');
     assert.equal(byName['ProductStatus'].fqn, 'velo.shop.ProductStatus');
+  });
+
+  test('[cli-t624] derives the kind and the role of a relation and mirrors them on its inverse', () => {
+    // The rules of EntityMeta in @leyyo/entity, mirrored: cli-mono cannot load entity-mono.
+    const manifest = readManifest(
+      makePackage({
+        'entities/shop.ts': `
+import { Field } from '@leyyo/core';
+import { Entity, Inverse, Relation, Unique } from '@leyyo/entity';
+@Entity('velo.shop.Company')
+export class Company {
+  @Field('text') name!: string;
+  @Inverse(() => Order, 'company') orders!: unknown;
+  @Inverse(() => Profile, 'company') profile!: unknown;
+  @Inverse(() => Order, 'partners') partnerOrders!: unknown;
+}
+@Entity('velo.shop.Profile')
+export class Profile {
+  @Field('object') @Unique() @Relation(() => Company) company!: unknown;
+}
+@Entity('velo.shop.Order')
+export class Order {
+  @Field('object') @Relation(() => Company, { role: 'parent' }) company!: unknown;
+  @Field('object[]') @Relation(() => Company, { isMany: true }) partners!: unknown;
+  @Field('object') @Relation(() => Company) @Unique({ with: ['code'] }) seller!: unknown;
+  @Field('object') @Relation(() => Company) @Unique({ with: [] }) buyer!: unknown;
+  @Field('object[]') @Unique() @Relation(() => Company, { isMany: true }) owners!: unknown;
+  @Field('text') code!: string;
+}
+@Entity('velo.shop.Folder')
+export class Folder {
+  @Field('object') @Relation(() => Folder, { role: 'parent' }) parent!: unknown;
+  @Inverse(() => Folder, 'parent') children!: unknown;
+}
+`,
+      }),
+    );
+    const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
+    const relation = (
+      field: string,
+      fqn: string,
+      kind: string,
+      role: string,
+      isMany = kind !== 'many-to-one' && kind !== 'one-to-one',
+    ): Record<string, unknown> => ({
+      field,
+      target: fqn.replace('velo.shop.', ''),
+      fqn,
+      isMany,
+      kind,
+      role,
+    });
+    const company = 'velo.shop.Company';
+    testMatch.same(byName['Order']?.model?.relations, [
+      relation('company', company, 'many-to-one', 'parent'),
+      relation('partners', company, 'many-to-many', 'peer'),
+      // @Unique with other fields keeps it many-to-one; an empty with does not.
+      relation('seller', company, 'many-to-one', 'peer'),
+      relation('buyer', company, 'one-to-one', 'peer'),
+      // isMany wins over @Unique.
+      relation('owners', company, 'many-to-many', 'peer'),
+    ]);
+    testMatch.same(byName['Profile']?.model?.relations, [
+      relation('company', company, 'one-to-one', 'peer'),
+    ]);
+    testMatch.same(byName['Company']?.model?.relations, [
+      { ...relation('orders', 'velo.shop.Order', 'one-to-many', 'parent'), inverseOf: 'company' },
+      { ...relation('profile', 'velo.shop.Profile', 'one-to-one', 'peer'), inverseOf: 'company' },
+      {
+        ...relation('partnerOrders', 'velo.shop.Order', 'many-to-many', 'peer'),
+        inverseOf: 'partners',
+      },
+    ]);
+    // A parent relation to the same entity makes a tree.
+    testMatch.same(byName['Folder']?.model?.relations, [
+      relation('parent', 'velo.shop.Folder', 'many-to-one', 'parent'),
+      { ...relation('children', 'velo.shop.Folder', 'one-to-many', 'parent'), inverseOf: 'parent' },
+    ]);
+  });
+
+  test('[cli-t625] an inverse whose relation is not in the package, or is none back, has no kind', () => {
+    const manifest = readManifest(
+      makePackage({
+        'entities/shop.ts': `
+import { Field } from '@leyyo/core';
+import { Entity, Inverse, Relation } from '@leyyo/entity';
+import { Invoice } from '@acme/billing';
+@Entity('velo.shop.Brand')
+export class Brand {
+  @Field('text') name!: string;
+}
+@Entity('velo.shop.Company')
+export class Company {
+  @Inverse(() => Invoice, 'company') invoices!: unknown;
+  @Inverse(() => Order, 'brand') brandOrders!: unknown;
+  @Inverse(() => Order, 'code') codes!: unknown;
+}
+@Entity('velo.shop.Order')
+export class Order {
+  @Field('object') @Relation(() => Brand) brand!: unknown;
+  @Field('text') code!: string;
+}
+`,
+      }),
+    );
+    const company = manifest.entries.find((e) => e.name === 'Company');
+    testMatch.same(company?.model?.relations, [
+      { field: 'invoices', target: 'Invoice', isMany: false, inverseOf: 'company' },
+      {
+        field: 'brandOrders',
+        target: 'Order',
+        fqn: 'velo.shop.Order',
+        isMany: false,
+        inverseOf: 'brand',
+      },
+      { field: 'codes', target: 'Order', fqn: 'velo.shop.Order', isMany: false, inverseOf: 'code' },
+    ]);
   });
 
   test('[cli-t287] leyyo list entities and models', () => {

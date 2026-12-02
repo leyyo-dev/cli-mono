@@ -1049,25 +1049,12 @@ class Extractor {
 
   /**
    * The model of an entity from the decorators of its fields, also those of the classes it
-   * extends in the package (`@Search`, `@Filterable`, `@Sortable`, `@InLookup`, `@Relation`,
-   * `@Enum`) and the options of `@Entity` (`isolation`, `lookup`). The routes and the FQNs of the
+   * extends in the package (`@Search`, `@Filterable`, `@Sortable`, `@InLookup`, `@Relation` with
+   * `@Unique`, `@Inverse`, `@Enum`) and the options of `@Entity` (`isolation`, `lookup`). The routes and the FQNs of the
    * targets are added once every class is read (`_linkModels`).
    */
   private _model(cls: ClassDeclaration, options: Node | undefined): ManifestModel {
-    const chain: ClassDeclaration[] = [];
-    for (
-      let at: ClassDeclaration | undefined = cls;
-      at !== undefined && chain.length <= 5;
-      at = this._parentOf(at)
-    ) {
-      chain.unshift(at);
-    }
-    const properties = new Map<string, PropertyDeclaration>();
-    for (const c of chain) {
-      for (const p of c.getProperties()) {
-        properties.set(p.getName(), p);
-      }
-    }
+    const properties = this._propertiesOf(cls);
     const search = { high: [] as string[], middle: [] as string[] };
     const filterable: string[] = [];
     const sortable: string[] = [];
@@ -1080,15 +1067,13 @@ class Extractor {
       const enumField = p.getDecorator('Enum');
       const flag = (d: Decorator | undefined, key: string): boolean =>
         propOf(d?.getArguments()[1], key)?.getText() === 'true';
-      if (relation !== undefined) {
-        const [target] = relation.getArguments();
-        const body =
-          target !== undefined && Node.isArrowFunction(target) ? target.getBody() : target;
-        relations.push({
-          field: name,
-          target: body?.getText() ?? '',
-          isMany: flag(relation, 'isMany'),
-        });
+      const stored = this._relationOf(p);
+      if (stored !== undefined) {
+        relations.push({ field: name, ...stored });
+      }
+      const inverse = p.getDecorator('Inverse');
+      if (inverse !== undefined) {
+        relations.push(this._inverseOf(cls, name, inverse));
       }
       if (enumField !== undefined) {
         const keys = enumField.getArguments()[0]?.getText() ?? '';
@@ -1150,6 +1135,91 @@ class Extractor {
       search,
       filterable,
       sortable,
+    };
+  }
+
+  /** The properties of a class and of the classes it extends in the package, the nearest last. */
+  private _propertiesOf(cls: ClassDeclaration): Map<string, PropertyDeclaration> {
+    const chain: ClassDeclaration[] = [];
+    for (
+      let at: ClassDeclaration | undefined = cls;
+      at !== undefined && chain.length <= 5;
+      at = this._parentOf(at)
+    ) {
+      chain.unshift(at);
+    }
+    const properties = new Map<string, PropertyDeclaration>();
+    for (const c of chain) {
+      for (const p of c.getProperties()) {
+        properties.set(p.getName(), p);
+      }
+    }
+    return properties;
+  }
+
+  /**
+   * The stored relation of a field (`@Relation`), with its kind and role derived as
+   * `EntityMeta` of `@leyyo/entity` derives them: `isMany: true` is `many-to-many`, else a
+   * `@Unique` of the field without `with` (or with an empty one) is `one-to-one`, else
+   * `many-to-one`; `role` is `parent` only when written so, `peer` otherwise. Options that are no
+   * literals cannot be read: a `with` that is no array literal counts as given.
+   */
+  private _relationOf(p: PropertyDeclaration): Omit<ManifestRelation, 'field'> | undefined {
+    const relation = p.getDecorator('Relation');
+    if (relation === undefined) {
+      return undefined;
+    }
+    const [target, options] = relation.getArguments();
+    const body = target !== undefined && Node.isArrowFunction(target) ? target.getBody() : target;
+    const isMany = propOf(options, 'isMany')?.getText() === 'true';
+    const unique = p.getDecorator('Unique');
+    let isOne = false;
+    if (unique !== undefined) {
+      let given = propOf(unique.getArguments()[0], 'with');
+      while (
+        given !== undefined &&
+        (Node.isAsExpression(given) || Node.isSatisfiesExpression(given))
+      ) {
+        given = given.getExpression();
+      }
+      isOne =
+        given === undefined ||
+        (Node.isArrayLiteralExpression(given) && given.getElements().length === 0);
+    }
+    return {
+      target: body?.getText() ?? '',
+      isMany,
+      kind: isMany ? 'many-to-many' : isOne ? 'one-to-one' : 'many-to-one',
+      role: stringOf(propOf(options, 'role')) === 'parent' ? 'parent' : 'peer',
+    };
+  }
+
+  /**
+   * The side of a relation that is not stored (`@Inverse(() => Order, 'company')`): its kind and
+   * role mirror the relation it names (`one-to-many` for a `many-to-one`), read from the target
+   * class in the package; both are missing when that class or field is not there, or the field is
+   * no relation back to `cls` (the start of `@leyyo/entity` refuses such an inverse).
+   */
+  private _inverseOf(cls: ClassDeclaration, field: string, inverse: Decorator): ManifestRelation {
+    const [target, name] = inverse.getArguments();
+    const body = target !== undefined && Node.isArrowFunction(target) ? target.getBody() : target;
+    const targetName = body?.getText() ?? '';
+    const inverseOf = stringOf(name) ?? '';
+    const targetClass = this._findClass(targetName);
+    const property =
+      targetClass === undefined ? undefined : this._propertiesOf(targetClass).get(inverseOf);
+    const mirrored = property === undefined ? undefined : this._relationOf(property);
+    if (mirrored?.kind === undefined || mirrored.target !== cls.getName()) {
+      return { field, target: targetName, isMany: false, inverseOf };
+    }
+    const kind = mirrored.kind === 'many-to-one' ? 'one-to-many' : mirrored.kind;
+    return {
+      field,
+      target: targetName,
+      isMany: kind !== 'one-to-one',
+      kind,
+      ...(mirrored.role === undefined ? {} : { role: mirrored.role }),
+      inverseOf,
     };
   }
 

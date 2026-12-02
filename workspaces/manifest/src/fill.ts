@@ -159,7 +159,18 @@ export interface Scope {
    * notes them and still passes). Without it they are problems like any other.
    */
   foreign?: string[];
+  /**
+   * The marks (`ServerSet<T>`, `Secret<T>`) met where they mark the field, set by `convertField`
+   * while it converts: a member of the field's union, a part of its intersection, the items of
+   * its array (`Secret<string> | undefined`, `string & leyyo.Trim & Secret<string>`; 04a-01).
+   */
+  marks?: Set<FieldMark> | undefined;
+  /** The mark nodes at those places; a mark elsewhere marks nothing and gets a warning. */
+  markable?: ReadonlySet<TsTypeNode> | undefined;
 }
+
+/** A mark of a field's type (`ServerSet<T>`, `Secret<T>` of `@leyyo/rule-types`). */
+type FieldMark = 'ServerSet' | 'Secret';
 
 /** The `leyyo.fill` settings of a project's package.json. */
 export interface FillSettings {
@@ -478,6 +489,29 @@ export class TypeWriter {
         }
         return tag === undefined;
       });
+      // A mark among the parts (`string & leyyo.Trim & Secret<string>`) marks the field; its
+      // type is the part's own, written once.
+      const seen = new Set<string>();
+      typeNodes = typeNodes
+        .map((part) => {
+          let peeled = part;
+          for (;;) {
+            const mark = this._markOf(peeled, scope);
+            const [inner] = Node.isTypeReference(peeled) ? peeled.getTypeArguments() : [];
+            if (mark === undefined || inner === undefined) {
+              return peeled;
+            }
+            serverSet ||= mark === 'ServerSet';
+            secret ||= mark === 'Secret';
+            peeled = inner;
+          }
+        })
+        .filter((part) => {
+          const text = part.getText();
+          const isNew = !seen.has(text);
+          seen.add(text);
+          return isNew;
+        });
     }
     const tagFqns = rules.map((r) => r.fqn);
     for (const fqn of new Set(tagFqns.filter((f, index) => tagFqns.indexOf(f) !== index))) {
@@ -486,22 +520,35 @@ export class TypeWriter {
     const [single] = typeNodes;
     let options: unknown;
     let type: TypeNode | undefined;
-    if (typeNodes.length === 1 && single !== undefined) {
-      const format = this._formatUse(single, scope);
-      if (format !== undefined) {
-        type = refType(format.fqn);
-        options = format.options;
+    // Marks inside the field's union or array (`Secret<string> | undefined`) are read while it
+    // is converted (`_reference`); they were left out of the record before (04a-01).
+    const outer = { marks: scope.marks, markable: scope.markable };
+    const marks = new Set<FieldMark>();
+    scope.marks = marks;
+    scope.markable = this._markPlaces(typeNodes, scope);
+    try {
+      if (typeNodes.length === 1 && single !== undefined) {
+        const format = this._formatUse(single, scope);
+        if (format !== undefined) {
+          type = refType(format.fqn);
+          options = format.options;
+        } else {
+          type = this.convert(single, scope, at);
+        }
+      } else if (typeNodes.length > 1) {
+        const items = this._intersection(typeNodes, scope, at);
+        type = items === undefined ? undefined : intersectionType(...items);
       } else {
-        type = this.convert(single, scope, at);
+        scope.problems.push(
+          `${node.getText()}: only tags, no type; write the type the tags constrain`,
+        );
       }
-    } else if (typeNodes.length > 1) {
-      const items = this._intersection(typeNodes, scope, at);
-      type = items === undefined ? undefined : intersectionType(...items);
-    } else {
-      scope.problems.push(
-        `${node.getText()}: only tags, no type; write the type the tags constrain`,
-      );
+    } finally {
+      scope.marks = outer.marks;
+      scope.markable = outer.markable;
     }
+    serverSet ||= marks.has('ServerSet');
+    secret ||= marks.has('Secret');
     if (type?.kind === 'union' && new Set(scope.formats ?? []).size > 1) {
       scope.warnings?.push(
         `${node.getText()}: a union of formats implies none of their rules; check the value yourself`,
@@ -584,8 +631,36 @@ export class TypeWriter {
       : { type, discriminator: { field: field ?? '', map } };
   }
 
+  /**
+   * The mark nodes (`Secret<string>`) where they mark the field: the field's type itself, a
+   * member of its union, a part of its intersection, the items of its array, also nested in
+   * these (`(Secret<string> | null)[]`), and inside another mark.
+   */
+  private _markPlaces(nodes: readonly TsTypeNode[], scope: Scope): Set<TsTypeNode> {
+    const found = new Set<TsTypeNode>();
+    const visit = (node: TsTypeNode): void => {
+      if (Node.isParenthesizedTypeNode(node)) {
+        visit(node.getTypeNode());
+      } else if (
+        Node.isTypeOperatorTypeNode(node) &&
+        node.getOperator() === SyntaxKind.ReadonlyKeyword
+      ) {
+        visit(node.getTypeNode());
+      } else if (Node.isArrayTypeNode(node)) {
+        visit(node.getElementTypeNode());
+      } else if (Node.isUnionTypeNode(node) || Node.isIntersectionTypeNode(node)) {
+        node.getTypeNodes().forEach(visit);
+      } else if (Node.isTypeReference(node) && this._markOf(node, scope) !== undefined) {
+        found.add(node);
+        node.getTypeArguments().forEach(visit);
+      }
+    };
+    nodes.forEach(visit);
+    return found;
+  }
+
   /** `ServerSet` or `Secret` of `@leyyo/rule-types` with one type argument; else `undefined`. */
-  private _markOf(node: TsTypeNode, scope: Scope): 'ServerSet' | 'Secret' | undefined {
+  private _markOf(node: TsTypeNode, scope: Scope): FieldMark | undefined {
     if (!Node.isTypeReference(node) || node.getTypeArguments().length !== 1) {
       return undefined;
     }
@@ -887,7 +962,17 @@ export class TypeWriter {
     const items = nodes.map((n) =>
       this.convert(n, scope, objects.length === 1 && objects[0] === n ? at : undefined),
     );
-    return items.every((i) => i !== undefined) ? items : undefined;
+    if (!items.every((i) => i !== undefined)) {
+      return undefined;
+    }
+    // `string & Secret<string>` is `string & string` once the mark is read: one is enough.
+    const seen = new Set<string>();
+    return items.filter((i) => {
+      const key = JSON.stringify(i);
+      const isNew = !seen.has(key);
+      seen.add(key);
+      return isNew;
+    });
   }
 
   /**
@@ -961,6 +1046,20 @@ export class TypeWriter {
       return undefined;
     }
     const name = typeName.getText();
+    const mark = this._markOf(node, scope);
+    const [marked] = reference.getTypeArguments();
+    if (mark !== undefined && marked !== undefined) {
+      // A mark is no type of its own: the type is what it marks. It marks the field only where
+      // `convertField` reads it (`_markPlaces`); elsewhere it is noted, never dropped silently.
+      if (scope.marks !== undefined && scope.markable?.has(node) === true) {
+        scope.marks.add(mark);
+      } else {
+        scope.warnings?.push(
+          `${node.getText()}: ${mark}<T> marks a field only on its type, a member of its union or the items of its array; here it marks nothing`,
+        );
+      }
+      return this.convert(marked, scope);
+    }
     const settled = scope.params.has(name) ? undefined : this._setting(name, scope);
     if (settled === 'ignore') {
       scope.isIgnored = true;

@@ -154,12 +154,22 @@ interface InputPart {
   /** The type of `@Field` the pipe gives (`ParseIntPipe`), when there is one. */
   readonly pipeType: string | undefined;
   /** The built-in pipes it had, dropped (`ParseUUIDPipe`). */
-  readonly pipes: readonly string[];
+  readonly pipes: readonly DroppedPipe[];
   /** The own pipes it had, now field pipes of Leyyo (`@ParseSlugPipe()`). */
   readonly fieldPipes: readonly string[];
   readonly isUuid: boolean;
   /** The header name of `@Headers('x-tenant')`. */
   readonly header?: string;
+}
+
+/** A built-in pipe of a route parameter the input DTO makes redundant. */
+interface DroppedPipe {
+  /** Its name in NestJS (`ParseUUIDPipe`). */
+  readonly name: string;
+  /** Its text as written (`new ParseUUIDPipe({ version: '4' })`). */
+  readonly text: string;
+  /** Whether it was given options, which the field does not take over. */
+  readonly hasOptions: boolean;
 }
 
 /** What a route parameter is for the input of a route. */
@@ -571,6 +581,17 @@ export class NestFile {
         }
       }
       this._need(LEYYO.core, ...plan.needs);
+      for (const r of plan.rejects) {
+        this._wrap(r.start, r.end, {
+          kind: 'manual',
+          reason: 'middleware-next',
+          fields: {
+            problem: `${name}: next(...) with an error refused the request; it now throws that error`,
+            fix: 'check that the enricher fails the call as the middleware did (the error and its status); a middleware that only lets a request through or refuses it is a check (defineCheck)',
+            was: r.was,
+          },
+        });
+      }
       this._done(cls.getStart(), `${face} ${name} → ${plan.kind} ${name}`, 'middleware');
       return;
     }
@@ -2088,20 +2109,34 @@ export class NestFile {
         },
       };
     }
+    // A pipe given options (`new ValidationPipe({ forbidNonWhitelisted: true })`,
+    // `new ParseUUIDPipe({ version: '4' })`) is no plain redundancy: the field does not take the
+    // options over, so it is an open `review` item, never a note `leyyo convert clear` removes.
     const notes = [...parts, ...wholes].flatMap((p) =>
-      p.pipes.map((pipe) =>
-        this._noteLine({
-          kind: 'redundant',
-          reason: 'param-pipe',
-          fields: {
-            was: `${pipe} on ${p.local}`,
-            why:
-              pipe === 'ParseUUIDPipe'
-                ? 'the field is checked with @IsUuid()'
-                : `@Field('${p.pipeType ?? ''}') casts and checks it`,
-          },
-        }),
-      ),
+      p.pipes.map((pipe) => {
+        const why =
+          pipe.name === 'ParseUUIDPipe'
+            ? 'the field is checked with @IsUuid()'
+            : pipe.name === 'ValidationPipe'
+              ? 'the input DTO is cast and validated by its @Field and rules'
+              : `@Field('${p.pipeType ?? ''}') casts and checks it`;
+        return this._noteLine(
+          pipe.hasOptions
+            ? {
+                kind: 'review',
+                reason: 'pipe-options',
+                fields: {
+                  why: `${why}; the options of the pipe are not taken over (${pipe.name === 'ValidationPipe' ? "forbidNonWhitelisted is @Dto({ extra: 'reject' }) of the input DTO; the others a rule of a field" : 'a rule of the field'})`,
+                  was: `${pipe.text} on ${p.local}`,
+                },
+              }
+            : {
+                kind: 'redundant',
+                reason: 'param-pipe',
+                fields: { was: `${pipe.name} on ${p.local}`, why },
+              },
+        );
+      }),
     );
     const whole = wholes[0];
     const taken = new Set(method.getParameters().map((p) => p.getName()));
@@ -2292,19 +2327,24 @@ export class NestFile {
     }
     let pipeType: string | undefined;
     let isUuid = false;
-    const dropped: string[] = [];
+    const dropped: DroppedPipe[] = [];
     const fieldPipes: string[] = [];
     for (const pipe of pipes) {
       const pipeName = (Node.isNewExpression(pipe) ? pipe.getExpression() : pipe).getText();
       const known = this._nest(pipeName)?.name ?? pipeName;
+      const drop: DroppedPipe = {
+        name: known,
+        text: pipe.getText(),
+        hasOptions: Node.isNewExpression(pipe) && pipe.getArguments().length > 0,
+      };
       if (known === 'ValidationPipe') {
-        dropped.push(known);
+        dropped.push(drop);
         continue;
       }
       if (known in PARAM_PIPES) {
         pipeType = PARAM_PIPES[known];
         isUuid ||= known === 'ParseUUIDPipe';
-        dropped.push(known);
+        dropped.push(drop);
       } else if (
         key !== undefined &&
         this._facts.pipeline.get(middlewareName(pipe) ?? '') === 'pipe'
@@ -3920,8 +3960,11 @@ export class NestFile {
    * move to the environment); other options are a `review` note.
    */
   private _validationPipe(text: string, arg: string): string[] {
-    const options = /^new\s+ValidationPipe\(\s*(\{[\s\S]*\})?\s*\)$/.exec(arg)?.[1];
-    const pairs = (options ?? '')
+    // Options that are no object literal of true/false values (a variable, a factory) are not
+    // known, so the pipe is no plain redundancy.
+    const inner = /^new\s+ValidationPipe\(([\s\S]*)\)$/.exec(arg)?.[1]?.trim() ?? '';
+    const isObject = /^\{[\s\S]*\}$/.test(inner);
+    const pairs = (isObject ? inner : '')
       .replace(/^\{|\}$/g, '')
       .split(',')
       .map((p) => p.trim())
@@ -3929,6 +3972,7 @@ export class NestFile {
       .map((p) => /^(\w+)\s*:\s*(true|false)$/.exec(p));
     const known = new Set(['whitelist', 'transform', 'forbidNonWhitelisted']);
     const isPlain =
+      (inner === '' || isObject) &&
       pairs.every((p) => p !== null && known.has(p[1] ?? '')) &&
       !pairs.some((p) => p?.[1] === 'whitelist' && p[2] === 'false');
     if (!isPlain) {
@@ -4070,6 +4114,10 @@ export class NestFile {
       const call = new RegExp(`^(?:await\\s+)?${app}\\.(\\w+)\\(([\\s\\S]*)\\);?$`).exec(text);
       const method = call?.[1];
       const arg = call?.[2]?.trim() ?? '';
+      // `useGlobalPipes(new ValidationPipe(), new SanitizePipe())`: the redundant pipe or
+      // interceptor is only dropped when it stands alone; with others the statement stays.
+      const argCount =
+        s.getFirstDescendantByKind(SyntaxKind.CallExpression)?.getArguments().length ?? 0;
       if (method === 'listen') {
         port = /^\d+$/.test(arg) ? arg : `Number(${arg.split(',')[0] ?? arg})`;
         this._done(s.getStart(), `${shortText(text)} → .http({ port })`, 'statement');
@@ -4079,10 +4127,15 @@ export class NestFile {
       } else if (method === 'enableCors' && arg === '') {
         cors = "{ origins: '*' }";
         this._done(s.getStart(), `${shortText(text)} → cors: { origins: '*' }`, 'statement');
-      } else if (method === 'useGlobalPipes' && /^new\s+ValidationPipe\(/.test(arg)) {
+      } else if (
+        method === 'useGlobalPipes' &&
+        argCount === 1 &&
+        /^new\s+ValidationPipe\(/.test(arg)
+      ) {
         body.push(...this._validationPipe(text, arg));
       } else if (
         method === 'useGlobalInterceptors' &&
+        argCount === 1 &&
         /^new\s+ClassSerializerInterceptor\(/.test(arg)
       ) {
         const isPlain = /^new\s+ClassSerializerInterceptor\([^,]*\)$/.test(arg);

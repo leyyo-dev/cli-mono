@@ -85,7 +85,12 @@ export interface ManifestLive {
   readonly hasUnknownTopics?: true;
 }
 
-/** A relation of an entity to another (`@Relation(() => Brand, { inRef, isMany })`). */
+/**
+ * A relation of an entity to another (`@Relation(() => Brand, { inRef, isMany, role })`), or the
+ * side of one that is not stored (`@Inverse(() => Order, 'company')`); the shape of the
+ * `EntityRelationInfo` that `@leyyo/entity` announces at run time, plus the target as written and
+ * `isMany`.
+ */
 export interface ManifestRelation {
   /** The field of the entity. */
   readonly field: string;
@@ -93,7 +98,23 @@ export interface ManifestRelation {
   readonly target: string;
   /** The FQN of the target when it is an entity of the same package. */
   readonly fqn?: string;
+  /** The field holds many: `isMany: true`, or an inverse of a `one-to-many` or `many-to-many` side. */
   readonly isMany: boolean;
+  /**
+   * The kind, derived from the decorators as `@leyyo/entity` derives it: `@Relation` alone
+   * `many-to-one`, with a field-level `@Unique()` (without `with`) `one-to-one`, with
+   * `isMany: true` `many-to-many`; an inverse mirrors the relation it names (`one-to-many` for a
+   * `many-to-one`). Missing in older manifests and on an inverse whose relation is not in the
+   * package.
+   */
+  readonly kind?: 'many-to-one' | 'one-to-one' | 'many-to-many' | 'one-to-many';
+  /**
+   * What the target is to the record that holds the relation (`role` of `@Relation`, `peer` by
+   * default); an inverse takes the role of the relation it names. Missing like `kind`.
+   */
+  readonly role?: 'peer' | 'parent';
+  /** The target's field of the relation this side mirrors (`@Inverse`); missing on a stored relation. */
+  readonly inverseOf?: string;
 }
 
 /** An enum field of an entity (`@Enum(OrderStatusItems, { inRef, isMany })`). */
