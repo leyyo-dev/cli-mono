@@ -188,6 +188,37 @@ describe('add', () => {
       'leyyo.cli.add.not-found',
     );
   });
+
+  test('[cli-t640] several names are added together; a wrong one among them writes nothing (cli-544)', async () => {
+    const root = makeRepo({ api: {} });
+    const shell = new RegistryShell();
+    await cli.one(
+      ['add', 'zod@^4.0.0', 'yaml@^2.0.0', 'zod@^4.0.0', '-w', 'api', '--no-install'],
+      root,
+      shell,
+    );
+    testMatch.same(read(path.join(root, 'workspaces/api/package.json'))['dependencies'], {
+      yaml: '^2.0.0',
+      zod: '^4.0.0',
+    });
+    assert.equal(
+      keyOf(() =>
+        addPackage(shell, root, ['ms@^2.0.0', 'Not A Name'], {
+          workspace: 'api',
+          isInstall: false,
+        }),
+      ),
+      'leyyo.cli.add.invalid-name',
+    );
+    assert.equal(
+      keyOf(() => addPackage(shell, root, [], { workspace: 'api', isInstall: false })),
+      'leyyo.cli.add.invalid-name',
+    );
+    assert.equal(
+      read(path.join(root, 'workspaces/api/package.json'))['dependencies']?.['ms'],
+      undefined,
+    );
+  });
 });
 
 describe('run', () => {

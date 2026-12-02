@@ -8,12 +8,25 @@ export interface TokenFact {
   readonly name: string;
   /** The FQN of the token (`velo.rentals.TimeZone`). */
   readonly fqn: string;
+  /** Its name in the namespace of the project (`TimeZone`), for `FQN.of('TimeZone')`. */
+  readonly local: string;
   /** The type of its value, from an injection or a provided value; `unknown` when none says. */
   type: string;
 }
 
 /** The file of the tokens, relative to the project. */
 export const TOKENS_FILE = 'src/tokens.ts';
+
+/**
+ * The namespace of the project (`export const FQN = defineNamespace('<prefix>')`), relative to
+ * it: the converted FQNs are built from it (`FQN.of('TimeZone')`, `@Fqn(FQN)`).
+ */
+export const NAMESPACE_FILE = 'src/namespace.ts';
+
+/** The code of the FQN of a token: from the namespace, or the plain FQN without a prefix. */
+export function tokenFqnArg(token: TokenFact, hasNamespace: boolean): string {
+  return hasNamespace ? `FQN.of('${token.local}')` : `'${token.fqn}'`;
+}
 
 /** The words of a key: `TIME_ZONE`, `timeZone`, `time-zone` → `time`, `zone`. */
 function wordsOf(key: string): string[] {
@@ -34,6 +47,7 @@ export function tokenOf(key: string, prefix: string | undefined): TokenFact | un
   return {
     name: words.join('_').toUpperCase(),
     fqn: prefix === undefined ? pascal : `${prefix}.${pascal}`,
+    local: pascal,
     type: 'unknown',
   };
 }
@@ -52,14 +66,27 @@ export function literalTypeOf(text: string): string | undefined {
   return undefined;
 }
 
-/** The lines of `src/tokens.ts`: one typed token per key, in the order of the keys. */
-export function tokensText(tokens: Iterable<TokenFact>, note: string): string {
+/**
+ * The lines of `src/tokens.ts`: one typed token per key, in the order of the keys; with
+ * `hasNamespace` their FQNs come from `src/namespace.ts`.
+ */
+export function tokensText(
+  tokens: Iterable<TokenFact>,
+  note: string,
+  hasNamespace: boolean,
+): string {
   const list = [...tokens];
   return [
     note,
     "import { token } from '@leyyo/core';",
+    ...(hasNamespace ? [NAMESPACE_IMPORT] : []),
     '',
-    ...list.flatMap((t) => [`export const ${t.name} = token<${t.type}>('${t.fqn}');`]),
+    ...list.flatMap((t) => [
+      `export const ${t.name} = token<${t.type}>(${tokenFqnArg(t, hasNamespace)});`,
+    ]),
     '',
   ].join('\n');
 }
+
+/** The import of the namespace in `src/tokens.ts`. */
+export const NAMESPACE_IMPORT = "import { FQN } from './namespace.ts';";

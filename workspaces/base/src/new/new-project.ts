@@ -167,6 +167,80 @@ function ask(shell: Shell, command: string, args: readonly string[], cwd: string
 }
 
 /**
+ * The templates of `leyyo new`, shared with `leyyo convert nest`, which gives a converted project
+ * the toolchain of a new application (cli-540) from the same files instead of a copy of them.
+ */
+export interface AppTemplates {
+  /**
+   * The versions of the packages the templates name, by placeholder (`__V_CORE__` → `^2.0.141`):
+   * the registry's latest of each in one ask, else the range of the fallback; `keys` limits the
+   * ask to those placeholders.
+   */
+  versions(shell: Shell, cwd: string, keys?: readonly string[]): Record<string, string>;
+  /** The files of the application template, as their targets (`tsconfig.json`, `.gitignore`). */
+  files(): string[];
+  /**
+   * The content of a file of the application template by its target (`tsconfig.json`,
+   * `src/namespace.ts`), with `values` filled in (`__V_CORE__`, `__NAMESPACE_ARG__`, ...).
+   * @throws {DeveloperError} `leyyo.cli.new.no-template` for a file the template lacks.
+   */
+  fileOf(target: string, values: Readonly<Record<string, string>>): string;
+}
+
+class AppTemplatesImpl implements AppTemplates {
+  versions(shell: Shell, cwd: string, keys?: readonly string[]): Record<string, string> {
+    const wanted = Object.entries(VERSIONED).filter(([key]) => keys?.includes(key) ?? true);
+    const latest = askVersions(
+      shell,
+      wanted.map(([, [pkg]]) => pkg),
+      cwd,
+    );
+    const values: Record<string, string> = {};
+    for (const [key, [pkg, fallback]] of wanted) {
+      const version = latest[pkg] ?? '';
+      values[key] = /^\d+\.\d+\.\d+/.test(version) ? `^${version}` : fallback;
+    }
+    return values;
+  }
+
+  files(): string[] {
+    const templates = path.join(TEMPLATES, 'app');
+    return fs
+      .readdirSync(templates, { recursive: true, encoding: 'utf8' })
+      .filter((f) => fs.statSync(path.join(templates, f)).isFile())
+      .map((f) => targetOf(f).split(path.sep).join('/'))
+      .sort();
+  }
+
+  fileOf(target: string, values: Readonly<Record<string, string>>): string {
+    const templates = path.join(TEMPLATES, 'app');
+    const source = fs
+      .readdirSync(templates, { recursive: true, encoding: 'utf8' })
+      .find((f) => targetOf(f).split(path.sep).join('/') === target);
+    if (source === undefined) {
+      throw new DeveloperError('leyyo.cli.new.no-template', `No template writes ${target}`, {
+        target,
+        hint: 'leyyo new and leyyo convert nest write the files of the application template in src/assets/templates/app of @leyyo/cli.',
+        fix: 'Name a file of that template (tsconfig.json, vitest.config.ts, src/namespace.ts, ...).',
+      });
+    }
+    return fill(fs.readFileSync(path.join(templates, source), 'utf8'), target, values);
+  }
+}
+
+/** The templates of `leyyo new`, shared with `leyyo convert nest`. */
+export const appTemplates: AppTemplates = new AppTemplatesImpl();
+
+/** A template with its placeholders replaced by `values`. */
+function fill(content: string, target: string, values: Readonly<Record<string, string>>): string {
+  let out = content;
+  for (const [key, value] of Object.entries(values)) {
+    out = out.replaceAll(key, valueFor(target, value));
+  }
+  return out;
+}
+
+/**
  * Creates a Leyyo project in `parent` from the templates of the CLI. By default one application
  * `<name>` (cli-413): `src/main.ts` serving `GET /hello` of `src/hello.controller.ts` on port 3000,
  * a test on the test kit, `npm run dev`, `npm start` and `npm test`, `AGENTS.md` with `CLAUDE.md`
@@ -244,24 +318,15 @@ export function newProject(
     __FQN__: fqn,
     __NAMESPACE_ARG__: options.fqn === undefined ? '' : `'${options.fqn}'`,
   };
-  const wanted = Object.entries(VERSIONED).filter(
-    ([key]) =>
+  const wanted = Object.keys(VERSIONED).filter(
+    (key) =>
       !(key === '__V_CORE__' && options.core !== undefined) &&
       (!isMono || Object.values(MONO_ALIASES).includes(key)),
   );
-  const latest = askVersions(
-    shell,
-    wanted.map(([, [pkg]]) => pkg),
-    parent,
-  );
-  for (const [key, [pkg, fallback]] of Object.entries(VERSIONED)) {
-    const version = latest[pkg] ?? '';
+  const asked = appTemplates.versions(shell, parent, wanted);
+  for (const [key, [, fallback]] of Object.entries(VERSIONED)) {
     values[key] =
-      key === '__V_CORE__' && options.core !== undefined
-        ? options.core
-        : /^\d+\.\d+\.\d+/.test(version)
-          ? `^${version}`
-          : fallback;
+      key === '__V_CORE__' && options.core !== undefined ? options.core : (asked[key] ?? fallback);
   }
   for (const [alias, key] of Object.entries(MONO_ALIASES)) {
     values[alias] = values[key] ?? '';
@@ -274,10 +339,7 @@ export function newProject(
       continue;
     }
     const target = targetOf(relative);
-    let content = fs.readFileSync(source, 'utf8');
-    for (const [key, value] of Object.entries(values)) {
-      content = content.replaceAll(key, valueFor(target, value));
-    }
+    const content = fill(fs.readFileSync(source, 'utf8'), target, values);
     fs.mkdirSync(path.dirname(path.join(dir, target)), { recursive: true });
     fs.writeFileSync(path.join(dir, target), content);
     files.push(target.split(path.sep).join('/'));

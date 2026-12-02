@@ -121,7 +121,9 @@ registry:
   leyyo scope (`@leyyo/*` or `create-leyyo`, not `private`, a component type) carries exactly one
   keyword, `stable` or `experimental`, and one README line under the keyword lines that says the
   same, `Stability: stable — follows semantic versioning from 1.0.` or
-  `Stability: experimental — 0.x, no stability promise yet.`; a private package or an application
+  `Stability: experimental, no stability promise yet.` (the older
+  `Stability: experimental — 0.x, no stability promise yet.` is still read as experimental and left
+  as it is); a private package or an application
   carries none, and `--fix` removes it there. `expectedOf(dir, folder, json)` tells the keyword
   from the package's role: `stable` for the six stable drivers (`@leyyo/broker-kafka`,
   `@leyyo/cache-redis`, `@leyyo/sql-postgres`, `@leyyo/server-node`, `@leyyo/server-express`,
@@ -171,12 +173,23 @@ registry:
   `@leyyo/core` (an own `XException` renamed `XError` and its `x.exception.ts` moved to
   `x.error.ts` with ts-morph `move()`, written as `git mv` in a git repository), the entry point
   `lifecycle.start()` with the `NodeHttpProvider` (`enableCors()` → `cors`), relative imports the
-  `.ts` extension and tsconfig.json loses `experimentalDecorators` and `emitDecoratorMetadata`.
+  `.ts` extension and `import type` for the names that are only types (in every file of `src`), the
+  `X-` form of a header the core names plainly its plain name (`headers['x-api-key']` →
+  `headers['api-key']`, `headerAliases` of `@leyyo/core`), and the FQNs come from `src/namespace.ts`,
+  written with the prefix (`@Fqn(FQN)`, `FQN.of('Name')`). A single project gets the toolchain of
+  `leyyo new` from the same templates (`appTemplates`): tsconfig.json on ES modules with the TC39
+  decorators transformed (the strictness options it set stay), tsconfig.build.json, Vitest, ESLint,
+  Prettier, `.nvmrc`, `src/assets/`, the scripts (`dev`, `check`, ...) and dev dependencies, Jest
+  and the NestJS build removed; a workspace of a monorepo keeps its root's and only loses
+  `experimentalDecorators` and `emitDecoratorMetadata`.
   String keys of providers become typed tokens in `src/tokens.ts` (custom providers
   `container.provide` in the entry point), the keys `@nestjs/config` reads `@Config` sections in
   `src/config/` (grouped by prefix, `registerAs` by namespace) read by `@InjectConfig`, guards,
   interceptors, pipes and middleware `defineCheck`, `defineInterceptor`, `definePipe` and
-  `defineEnricher` under their names (`pipeline.use` for the global ones), `@EventPattern` a
+  `defineEnricher` under their names (`pipeline.use` for the global ones: `useGlobal*` and the
+  `APP_GUARD`, `APP_INTERCEPTOR`, `APP_PIPE`, `APP_FILTER` providers), their `ConfigService` reads
+  `config.get(Section).field`, a guard a check tagged `security` (a controller with routes no guard ran
+  before gets a `review unsecured-routes` note, never `@Public()`), `@EventPattern` a
   `@Listener` of `@leyyo/broker`, the NestJS `Logger` `logger.named(fqn)`, `@Req()` the request of
   the handler context, `HttpException` subclasses the error of their status, `each: true` the
   `.items` rules, and `@nestjs/graphql` the decorators of `@leyyo/graphql` with a test of the
@@ -201,7 +214,7 @@ clear`) removes the notes and, once nothing is open, the record.
 - `start(shell, root, { workspace, isProd, isMigrate, isSeed })` runs the application's `dev`
   script (or `build` and `start`); `isMigrate` / `isSeed` (`leyyo start --migrate` / `--seed`)
   set the `*_MIGRATE_ON_START=true` / `*_SEED_ON_START=true` of every area of `@leyyo/migrate`
-  (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`, `GRAPHDB_`, `COLUMNAR_`, `SEARCH_`, `VECTOR_`, `TIMESERIES_`) in its environment, the same as setting them by hand; `addPackage(shell, pwd, spec, options)` adds a package with its `@leyyo` peers.
+  (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`, `GRAPHDB_`, `COLUMNAR_`, `SEARCH_`, `VECTOR_`, `TIMESERIES_`) in its environment, the same as setting them by hand; `addPackage(shell, pwd, specs, options)` adds one package or several (`leyyo add a b c`) with their `@leyyo` peers.
   They are `leyyo start` and `leyyo add`.
 - `runTask(shell, root, task, args, { workspace, isBuild })` runs a task of the application
   (`tasks` of `@leyyo/core`, e.g. `entity.schema`): its `start` script with `LEYYO_TASK` and

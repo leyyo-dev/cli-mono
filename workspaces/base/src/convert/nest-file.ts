@@ -56,7 +56,9 @@ import {
   PUBSUB_MODULES,
   resolverTypeOf,
 } from './nest-pubsub.ts';
-import { TOKENS_FILE, type TokenFact } from './nest-tokens.ts';
+import { NAMESPACE_FILE, TOKENS_FILE, tokenFqnArg, type TokenFact } from './nest-tokens.ts';
+import { relativeImports } from './relative-imports.ts';
+import { requestHeaders } from './request-headers.ts';
 import { TextEdits } from './text-edits.ts';
 
 /** An item of a conversion while it is made; its line is read from the written text. */
@@ -119,6 +121,8 @@ export interface ConvertFacts {
   readonly unions: ReadonlyMap<string, readonly string[]>;
   /** The channels of `@leyyo/pubsub` of the triggers the subscriptions iterate, by trigger. */
   readonly channels: ReadonlyMap<string, string>;
+  /** Whether a guard runs for every route (`useGlobalGuards`, an `APP_GUARD` provider). */
+  readonly hasGlobalGuard: boolean;
   /** The module files converted so far, in their order; the entry point writes them. */
   readonly moduleBlocks: ModuleBlock[];
   /** The files moved before the conversion: the new absolute path and the old relative one. */
@@ -222,6 +226,38 @@ const FRAMEWORK_TYPES = new Set([
 ]);
 /** The options of `ConfigModule.forRoot` that change nothing in Leyyo. */
 const PLAIN_CONFIG_OPTIONS = new Set(['isGlobal', 'cache', 'expandVariables']);
+
+/**
+ * The tokens of `@nestjs/core` that register a pipeline class for every route, with the Leyyo
+ * kind it must have to go to `pipeline.use`, the reason of its item, its NestJS interface and the
+ * `app.useGlobal*` call it stands for (cli-543).
+ */
+const APP_TOKENS: Readonly<
+  Record<
+    string,
+    {
+      readonly kind: PipelineKind | undefined;
+      readonly reason: ConvertReason;
+      readonly face: string;
+      readonly global: string;
+    }
+  >
+> = {
+  APP_GUARD: { kind: 'check', reason: 'guard', face: 'CanActivate', global: 'useGlobalGuards' },
+  APP_INTERCEPTOR: {
+    kind: 'interceptor',
+    reason: 'interceptor',
+    face: 'NestInterceptor',
+    global: 'useGlobalInterceptors',
+  },
+  APP_PIPE: { kind: 'pipe', reason: 'pipe', face: 'PipeTransform', global: 'useGlobalPipes' },
+  APP_FILTER: {
+    kind: undefined,
+    reason: 'exception-filter',
+    face: 'ExceptionFilter',
+    global: 'useGlobalFilters',
+  },
+};
 
 /** The words of a name in PascalCase (`findOne` → `FindOne`). */
 function pascal(name: string): string {
@@ -412,7 +448,12 @@ export class NestFile {
     if (this.isDeleted) {
       return undefined;
     }
-    if (this._edits.isEmpty && !isNest && !this._facts.moves.has(this._sf.getFilePath())) {
+    if (
+      this._edits.isEmpty &&
+      !isNest &&
+      !this._facts.moves.has(this._sf.getFilePath()) &&
+      !this.hasImportsToFix
+    ) {
       return undefined;
     }
     return this._finish(this._edits.apply());
@@ -444,8 +485,8 @@ export class NestFile {
   }
 
   /** `body` (lines without indentation) in a region. */
-  private _region(flag: Flag, body: readonly string[]): string[] {
-    const item = this._item(flag.kind, flag.reason, flag.fields);
+  private _region(flag: Flag, body: readonly string[], file = this._rel): string[] {
+    const item = this._item(flag.kind, flag.reason, flag.fields, file);
     return [
       ...convertMarkers.start(item.id, item.kind, item.reason, item.fields),
       ...body,
@@ -571,8 +612,20 @@ export class NestFile {
    */
   private _pipelineClass(cls: ClassDeclaration, face: string): void {
     const name = cls.getName() ?? 'default';
-    const plan = pipelinePlan(cls, face, this._fqn(name), (n) => this._nest(n) !== undefined);
+    const plan = pipelinePlan(
+      cls,
+      face,
+      this._fqnArg(name),
+      (n) => this._nest(n) !== undefined,
+      this._facts.config.keys,
+    );
     if ('kind' in plan) {
+      for (const c of plan.configClasses) {
+        const file = this._facts.config.classes.get(c)?.file;
+        if (file !== undefined) {
+          this._needLocal(file, c);
+        }
+      }
       for (const e of plan.edits) {
         if (e.text === '') {
           this._edits.remove(e.start, e.end);
@@ -592,13 +645,22 @@ export class NestFile {
           },
         });
       }
+      if (plan.kind === 'check') {
+        this._note(cls.getStart(), {
+          kind: 'review',
+          reason: 'guard-security',
+          fields: {
+            why: `${name} is tagged security, so Leyyo counts the routes it guards as secured (leyyo.server.route.unsecured); keep the tag when it decides who may call, remove it when it does not (opening hours, a feature switch) and give those routes a security decorator or @Public()`,
+          },
+        });
+      }
       this._done(cls.getStart(), `${face} ${name} → ${plan.kind} ${name}`, 'middleware');
       return;
     }
     this._wrap(cls.getStart(), cls.getEnd(), {
       kind: 'manual',
       reason: plan.reason,
-      fields: { problem: plan.problem, fix: PIPELINE_FACES[face]?.fix ?? '' },
+      fields: { problem: plan.problem, fix: plan.fix ?? PIPELINE_FACES[face]?.fix ?? '' },
     });
     this._keepNode(cls);
   }
@@ -778,6 +840,14 @@ export class NestFile {
             continue;
           }
           if (Node.isObjectLiteralExpression(item)) {
+            const global = this._appProvider(item, block, where);
+            if (global !== undefined) {
+              if (global !== true) {
+                this._keepNode(item);
+                leave(key, text, global);
+              }
+              continue;
+            }
             const provide = item.getProperty('provide');
             const token =
               provide !== undefined && Node.isPropertyAssignment(provide)
@@ -871,6 +941,78 @@ export class NestFile {
         'class',
       );
     }
+  }
+
+  /**
+   * A provider of `APP_GUARD`, `APP_INTERCEPTOR`, `APP_PIPE` or `APP_FILTER` of `@nestjs/core`: a
+   * pipeline class for every route, as `app.useGlobal*` registers it (cli-543). A class that became
+   * a check or an interceptor is `pipeline.use(registry.get(X))` in the entry point, a
+   * `ValidationPipe` is redundant (or the review of its options); `true` then. The rest is the
+   * `manual` item of its kind (the flag answered). `undefined` for any other provider.
+   */
+  private _appProvider(item: Node, block: ModuleBlock, where: string): Flag | true | undefined {
+    if (!Node.isObjectLiteralExpression(item)) {
+      return undefined;
+    }
+    const props = new Map<string, Node | undefined>();
+    for (const p of item.getProperties()) {
+      props.set(
+        Node.isPropertyAssignment(p) ? p.getName() : p.getText(),
+        Node.isPropertyAssignment(p) ? p.getInitializer() : undefined,
+      );
+    }
+    const token = props.get('provide')?.getText() ?? '';
+    const nest = this._nest(token);
+    const spec = nest?.module === NEST.core ? APP_TOKENS[nest.name] : undefined;
+    if (spec === undefined) {
+      return undefined;
+    }
+    const text = item.getText();
+    const useClass = props.get('useClass')?.getText();
+    const useValue = props.get('useValue')?.getText();
+    const isPlain = [...props.keys()].every(
+      (k) => k === 'provide' || k === 'useClass' || k === 'useValue',
+    );
+    const pipe =
+      useClass !== undefined && this._nest(useClass)?.name === 'ValidationPipe'
+        ? 'new ValidationPipe()'
+        : useValue !== undefined && /^new\s+ValidationPipe\(/.test(useValue)
+          ? useValue
+          : undefined;
+    if (spec.reason === 'pipe' && pipe !== undefined && isPlain) {
+      block.statements.push(...this._validationPipe(shortText(text), pipe, where));
+      return true;
+    }
+    if (
+      useClass !== undefined &&
+      isPlain &&
+      useValue === undefined &&
+      spec.kind !== undefined &&
+      this._facts.pipeline.get(useClass) === spec.kind
+    ) {
+      block.statements.push(`pipeline.use(registry.get(${useClass}));`);
+      const target = this._targetOf(useClass);
+      if (target?.startsWith('/') === true) {
+        block.imports.push({ target, names: [useClass] });
+      }
+      this._need(LEYYO.core, 'pipeline', 'registry');
+      if (this._facts.entry === undefined) {
+        this._done(item.getStart(), `${token} of ${useClass} → pipeline.use`, 'provider');
+      }
+      return true;
+    }
+    const name = useClass ?? useValue ?? 'the class';
+    return {
+      kind: 'manual',
+      reason: spec.reason,
+      fields: {
+        problem: `${shortText(text)} registers ${name} for every route, as app.${spec.global}(...) does`,
+        fix:
+          spec.kind === undefined || spec.kind === 'pipe'
+            ? (PIPELINE_FACES[spec.face]?.fix ?? '')
+            : `pipeline.use(registry.get(${name})) of @leyyo/core in the entry point, once ${name} is ${spec.kind === 'check' ? 'a check' : 'an interceptor'}: ${PIPELINE_FACES[spec.face]?.fix ?? ''}`,
+      },
+    };
   }
 
   /**
@@ -1116,7 +1258,7 @@ export class NestFile {
     const header = this._header(cls);
     header.extendsText = mapped;
     this._need(LEYYO.core, mapped, 'ErrorDef');
-    header.decorators.unshift(`@ErrorDef({ fqn: '${this._fqn(name)}' })`);
+    header.decorators.unshift(`@ErrorDef(${this._fqnArg(name, true)})`);
     this._writeHeader(cls, header);
     this._done(cls.getStart(), `error ${name}: extends ${mapped} with @ErrorDef`, 'error');
   }
@@ -1150,20 +1292,59 @@ export class NestFile {
           ),
         );
     if (!cls.getDecorators().some((d) => d.getName() === 'Fqn')) {
-      header.decorators.unshift(`@Fqn('${this._fqn(name)}')`);
+      header.decorators.unshift(`@Fqn(${this._fqnArg(name, true)})`);
       this._need(LEYYO.core, 'Fqn');
     }
     this._classDecorators(cls, header);
     this._dropLifecycleFaces(header);
+    const open = this._isListener ? [] : this._unguardedRoutes(cls);
+    if (open.length > 0) {
+      header.decorators.unshift(
+        this._noteLine({
+          kind: 'review',
+          reason: 'unsecured-routes',
+          fields: {
+            problem: `no guard ran before ${open.join(', ')} in NestJS; Leyyo closes a route without security outside development (leyyo.server.route.unsecured)`,
+            fix: `@Public() of @leyyo/security on ${name} or on a route when it is open on purpose, else a security decorator (@Authenticate, a permission rule, an app-wide one); the converter never opens a route itself`,
+          },
+        }),
+      );
+    }
     this._writeHeader(cls, header);
     this._members(cls, true);
+  }
+
+  /**
+   * The routes of a controller no NestJS guard ran before: no global guard, no `@UseGuards` on
+   * the class or the method. A guarded route keeps its guard as a check tagged `security`, which
+   * Leyyo counts as secured.
+   */
+  private _unguardedRoutes(cls: ClassDeclaration): string[] {
+    const isGuard = (d: { getName(): string }): boolean =>
+      this._nest(d.getName())?.name === 'UseGuards';
+    if (this._facts.hasGlobalGuard || cls.getDecorators().some(isGuard)) {
+      return [];
+    }
+    return cls
+      .getMethods()
+      .filter((m) => {
+        const names = m.getDecorators().map((d) => this._nest(d.getName())?.name);
+        return (
+          names.some(
+            (n) =>
+              n !== undefined &&
+              (ROUTE_METHODS.has(n) || ['All', 'Options', 'Head', 'Search'].includes(n)),
+          ) && !m.getDecorators().some(isGuard)
+        );
+      })
+      .map((m) => m.getName());
   }
 
   private _dto(cls: ClassDeclaration): void {
     const name = cls.getName() ?? 'default';
     const header = this._header(cls);
     if (!cls.getDecorators().some((d) => d.getName() === 'Fqn')) {
-      header.decorators.unshift(`@Fqn('${this._fqn(name)}')`);
+      header.decorators.unshift(`@Fqn(${this._fqnArg(name, true)})`);
       this._need(LEYYO.core, 'Fqn');
     }
     this._classDecorators(cls, header);
@@ -2420,7 +2601,7 @@ export class NestFile {
         reason: 'input-dto',
         fields: { derived: `the parameters of ${cls.getName() ?? ''}.${method.getName()}` },
       }),
-      `@Fqn('${this._fqn(name)}')`,
+      `@Fqn(${this._fqnArg(name, true)})`,
       `class ${name}${whole === undefined ? '' : ` extends ${whole.type ?? ''}`} {`,
     ];
     this._need(LEYYO.core, 'Fqn', 'Field');
@@ -2922,7 +3103,7 @@ export class NestFile {
       ...(description === undefined || cls.getJsDocs().length > 0 ? [] : [`/** ${description} */`]),
       ...(isInterface ? ['@GraphqlInterface()'] : []),
       ...(isArgs ? [] : [`@GraphqlName('${graphqlName}')`]),
-      `@Fqn('${this._fqn(name)}')`,
+      `@Fqn(${this._fqnArg(name, true)})`,
       ...others,
     ];
     if (odd.length > 0) {
@@ -2974,7 +3155,9 @@ export class NestFile {
   private _graphqlResolver(cls: ClassDeclaration): void {
     const header = this._header(cls);
     if (!cls.getDecorators().some((d) => d.getName() === 'Fqn')) {
-      header.decorators.push(`@Fqn('${this._fqn(cls.getName() ?? 'default')}')`);
+      header.decorators.push(
+        `@Fqn(${this._fqnArg(cls.getName() ?? 'default', cls.getName() !== undefined)})`,
+      );
       this._need(LEYYO.core, 'Fqn');
     }
     this._classDecorators(cls, header);
@@ -3141,7 +3324,7 @@ export class NestFile {
           reason: 'input-dto',
           fields: { derived: `the arguments of ${cls.getName() ?? ''}.${name}` },
         }),
-        `@Fqn('${this._fqn(input)}')`,
+        `@Fqn(${this._fqnArg(input, true)})`,
         `class ${input}${whole === undefined ? '' : ` extends ${whole.type}`} {`,
         ...parts.map(
           (p) =>
@@ -3433,7 +3616,7 @@ export class NestFile {
           derived: `the key fields of ${type} (@key ${keys.map((k) => `"${k}"`).join(', ')})`,
         },
       }),
-      `@Fqn('${this._fqn(input)}')`,
+      `@Fqn(${this._fqnArg(input, true)})`,
       `class ${input} {`,
       ...fields.map(
         (f) =>
@@ -3710,7 +3893,7 @@ export class NestFile {
       }
       this._definedEnums.add(enumName);
       this._need(LEYYO.core, 'defineEnum');
-      const line = `defineEnum(${enumName}, '${this._fqn(enumName)}');`;
+      const line = `defineEnum(${enumName}, ${this._fqnArg(enumName)});`;
       const named =
         second !== undefined && Node.isObjectLiteralExpression(second)
           ? second.getProperty('name')
@@ -3784,7 +3967,15 @@ export class NestFile {
       ) {
         continue;
       }
-      this._edits.replace(init.getStart(), init.getEnd(), `token<${fact.type}>('${fact.fqn}')`);
+      const hasNamespace = this._facts.prefix !== undefined;
+      if (hasNamespace) {
+        this._needLocal(NAMESPACE_FILE, 'FQN');
+      }
+      this._edits.replace(
+        init.getStart(),
+        init.getEnd(),
+        `token<${fact.type}>(${tokenFqnArg(fact, hasNamespace)})`,
+      );
       this._need(LEYYO.core, 'token');
       this._done(v.getStart(), `${shortText(v.getText())} → a typed token`, 'token');
     }
@@ -3810,7 +4001,7 @@ export class NestFile {
         reason: 'enum-registration',
         fields: { why: `@IsEnum named it; Leyyo casts and checks ${name} by its registration` },
       });
-      this._edits.insert(e.getEnd(), `\n${note}\ndefineEnum(${name}, '${this._fqn(name)}');`);
+      this._edits.insert(e.getEnd(), `\n${note}\ndefineEnum(${name}, ${this._fqnArg(name)});`);
       this._need(LEYYO.core, 'defineEnum');
     }
   }
@@ -3959,7 +4150,7 @@ export class NestFile {
    * `forbidNonWhitelisted` becomes `INPUT_EXTRA=reject`, written as code in a `review` region (to
    * move to the environment); other options are a `review` note.
    */
-  private _validationPipe(text: string, arg: string): string[] {
+  private _validationPipe(text: string, arg: string, file = this._rel): string[] {
     // Options that are no object literal of true/false values (a variable, a factory) are not
     // known, so the pipe is no plain redundancy.
     const inner = /^new\s+ValidationPipe\(([\s\S]*)\)$/.exec(arg)?.[1]?.trim() ?? '';
@@ -3977,27 +4168,33 @@ export class NestFile {
       !pairs.some((p) => p?.[1] === 'whitelist' && p[2] === 'false');
     if (!isPlain) {
       return [
-        this._noteLine({
-          kind: 'review',
-          reason: 'validation-options',
-          fields: {
-            why: 'every @Input is cast and validated by its @Field and rules, and the fields a DTO does not declare are dropped (INPUT_EXTRA=strip; reject or allow per DTO with @Dto({ extra })); the other options of the pipe have no switch',
-            was: text,
+        this._noteLine(
+          {
+            kind: 'review',
+            reason: 'validation-options',
+            fields: {
+              why: 'every @Input is cast and validated by its @Field and rules, and the fields a DTO does not declare are dropped (INPUT_EXTRA=strip; reject or allow per DTO with @Dto({ extra })); the other options of the pipe have no switch',
+              was: text,
+            },
           },
-        }),
+          file,
+        ),
       ];
     }
     const isReject = pairs.some((p) => p?.[1] === 'forbidNonWhitelisted' && p[2] === 'true');
     if (!isReject) {
       return [
-        this._noteLine({
-          kind: 'redundant',
-          reason: 'validation-pipe',
-          fields: {
-            was: text,
-            why: 'every @Input is cast and validated by its @Field and rules; the fields a DTO does not declare are dropped',
+        this._noteLine(
+          {
+            kind: 'redundant',
+            reason: 'validation-pipe',
+            fields: {
+              was: text,
+              why: 'every @Input is cast and validated by its @Field and rules; the fields a DTO does not declare are dropped',
+            },
           },
-        }),
+          file,
+        ),
       ];
     }
     return this._region(
@@ -4010,6 +4207,7 @@ export class NestFile {
         },
       },
       ["process.env['INPUT_EXTRA'] ??= 'reject';"],
+      file,
     );
   }
 
@@ -4266,7 +4464,7 @@ export class NestFile {
         reason: 'error-body',
         fields: {
           clients:
-            "an error answers Leyyo's body (the error's name and its params), not NestJS's { statusCode, message, error }; the statuses stay",
+            "an error answers Leyyo's body (the error's name and its params), not NestJS's { statusCode, message, error }; the statuses stay, except an input that fails its validation: 422 Unprocessable Content, where the ValidationPipe of NestJS answered 400 Bad Request",
         },
       }),
       `NodeHttpProvider.create().http({ ${options.join(', ')} }).attach();`,
@@ -4456,6 +4654,9 @@ export class NestFile {
       }
     }
     this._extensions();
+    for (const r of requestHeaders.rename(this._sf, this._rel)) {
+      this._changes.push({ line: r.line, what: r.what, unit: 'header' });
+    }
     // Removed classes leave blank lines behind; at most one in a row, one newline at the end.
     let out = `${this._sf
       .getFullText()
@@ -4534,35 +4735,23 @@ export class NestFile {
     return out;
   }
 
-  /** Writes the `.ts` extension of every relative import, as Node.js resolves ES modules. */
+  /**
+   * Whether the relative imports of the file need a change to run as ES modules: a missing
+   * `.ts` extension, or a name that is only a type imported as a value (`_extensions`).
+   */
+  get hasImportsToFix(): boolean {
+    return relativeImports.changesOf(this._sf, false).length > 0;
+  }
+
+  /**
+   * Writes the `.ts` extension of every relative import, as Node.js resolves ES modules, and
+   * imports the names that are only types (interfaces, type aliases) with `import type`: Node
+   * strips the types, so a value import of an interface stops the start (cli-539).
+   */
   private _extensions(): void {
-    const dir = path.dirname(this._sf.getFilePath());
-    const project = this._sf.getProject();
-    const exists = (file: string): boolean =>
-      project.getSourceFile(file) !== undefined || fs.existsSync(file);
-    let count = 0;
-    for (const decl of [...this._sf.getImportDeclarations(), ...this._sf.getExportDeclarations()]) {
-      const spec = decl.getModuleSpecifierValue();
-      if (spec === undefined || !spec.startsWith('.') || /\.(?:[cm]?[jt]s|json)$/.test(spec)) {
-        continue;
-      }
-      const target = path.resolve(dir, spec);
-      const fixed = exists(`${target}.ts`)
-        ? `${spec}.ts`
-        : exists(path.join(target, 'index.ts'))
-          ? `${spec}/index.ts`
-          : undefined;
-      if (fixed !== undefined) {
-        decl.setModuleSpecifier(fixed);
-        count++;
-      }
-    }
-    for (let index = 0; index < count; index++) {
-      this._changes.push({
-        line: 1,
-        what: 'a relative import with the .ts extension',
-        unit: 'import',
-      });
+    const changes = relativeImports.changesOf(this._sf);
+    for (const what of changes) {
+      this._changes.push({ line: 1, what, unit: 'import' });
     }
   }
 
@@ -4576,6 +4765,25 @@ export class NestFile {
 
   private _fqn(name: string): string {
     return this._facts.prefix === undefined ? name : `${this._facts.prefix}.${name}`;
+  }
+
+  /**
+   * The FQN of `name` as code, built from the namespace of the project (`src/namespace.ts`,
+   * written by the conversion), so `leyyo/prefer-fqn-of` passes: `FQN` where a class decorator
+   * names its own class (`@Fqn(FQN)` adds the class name), `FQN.of('Name')` elsewhere; a string
+   * without a prefix.
+   */
+  private _fqnArg(name: string, isOwnClass = false): string {
+    if (this._facts.moves.get(this._sf.getFilePath())?.reason === 'types-file') {
+      // A file moved to the {name}-types workspace: the namespace of the application is no
+      // file of that package.
+      return `'${this._fqn(name)}'`;
+    }
+    if (this._facts.prefix === undefined) {
+      return `'${name}'`;
+    }
+    this._needLocal(NAMESPACE_FILE, 'FQN');
+    return isOwnClass ? 'FQN' : `FQN.of('${name}')`;
   }
 
   private _need(module: string, ...names: string[]): void {

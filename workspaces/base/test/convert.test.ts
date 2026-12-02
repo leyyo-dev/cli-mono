@@ -1,9 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
+import { sourceNames } from '@leyyo/cli-manifest/names';
 import {
   checkConvert,
   clearConvert,
@@ -926,14 +928,14 @@ describe('convert nest', () => {
     );
     assert.ok(
       out.includes(
-        "@Fqn('velo.rentals.RentalsController')\n@Tag('rentals')\n@Controller({ path: '/rentals' })\nexport class RentalsController {",
+        "@Fqn(FQN)\n@Tag('rentals')\n@Controller({ path: '/rentals' })\nexport class RentalsController {",
       ),
     );
     assert.ok(out.includes('@Inject(RentalsService) private accessor rentals!: RentalsService;'));
     // A generated input DTO is a `new` note; the dropped ParseUUIDPipe a `redundant` one.
     assert.match(
       out,
-      /\/\/ leyyo-convert#\d+:new input-dto > derived: the parameters of RentalsController\.one\n@Fqn\('velo\.rentals\.RentalsOneInput'\)\nclass RentalsOneInput \{\n {2}@Path\(\) @Field\('leyyo\.core\.PlainText'\) @IsUuid\(\) id!: string;\n\}/,
+      /\/\/ leyyo-convert#\d+:new input-dto > derived: the parameters of RentalsController\.one\n@Fqn\(FQN\)\nclass RentalsOneInput \{\n {2}@Path\(\) @Field\('leyyo\.core\.PlainText'\) @IsUuid\(\) id!: string;\n\}/,
     );
     assert.match(
       out,
@@ -987,7 +989,7 @@ describe('convert nest', () => {
     assert.ok(out.includes("@Field('velo.rentals.BikeCategory')\n  category!: BikeCategory;"));
     assert.match(
       out,
-      /\}\n\/\/ leyyo-convert#\d+:new enum-registration > why: @IsEnum named it; Leyyo casts and checks BikeCategory by its registration\ndefineEnum\(BikeCategory, 'velo\.rentals\.BikeCategory'\);/,
+      /\}\n\/\/ leyyo-convert#\d+:new enum-registration > why: @IsEnum named it; Leyyo casts and checks BikeCategory by its registration\ndefineEnum\(BikeCategory, FQN\.of\('BikeCategory'\)\);/,
     );
     assert.match(
       out,
@@ -995,7 +997,7 @@ describe('convert nest', () => {
     );
     assert.ok(
       out.includes(
-        "@Fqn('velo.rentals.UpdateRentalDto')\nexport class UpdateRentalDto extends PartialType(CreateRentalDto) {}",
+        '@Fqn(FQN)\nexport class UpdateRentalDto extends PartialType(CreateRentalDto) {}',
       ),
     );
   });
@@ -1028,7 +1030,7 @@ describe('convert nest', () => {
     const tokens = itemOf(report.items, 'new', 'token-file');
     assert.equal(
       read(dir, 'src/tokens.ts'),
-      `${convertMarkers.note(tokens.id, 'new', 'token-file', tokens)}\nimport { token } from '@leyyo/core';\n\nexport const TIME_ZONE = token<string>('velo.rentals.TimeZone');\nexport const MAX_RENTAL_DAYS = token<number>('velo.rentals.MaxRentalDays');\nexport const BRANCH_NAME = token<string>('velo.rentals.BranchName');\n`,
+      `${convertMarkers.note(tokens.id, 'new', 'token-file', tokens)}\nimport { token } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\n\nexport const TIME_ZONE = token<string>(FQN.of('TimeZone'));\nexport const MAX_RENTAL_DAYS = token<number>(FQN.of('MaxRentalDays'));\nexport const BRANCH_NAME = token<string>(FQN.of('BranchName'));\n`,
     );
     const branch = itemsOf(report.items, 'new', 'config-class').find(
       (i) => i.file === 'src/config/branch.config.ts',
@@ -1036,12 +1038,12 @@ describe('convert nest', () => {
     assert.ok(branch !== undefined);
     assert.ok(
       read(dir, branch.file).endsWith(
-        "@Config('velo.rentals.BranchConfig', { prefix: 'BRANCH' })\nexport class BranchConfig {\n  /** `BRANCH_OPEN_HOUR`. */\n  @Field('number') openHour = 9;\n  /** `BRANCH_LABEL`. */\n  @Field('leyyo.core.PlainText') label!: string;\n}\n",
+        "@Config(FQN, { prefix: 'BRANCH' })\nexport class BranchConfig {\n  /** `BRANCH_OPEN_HOUR`. */\n  @Field('number') openHour = 9;\n  /** `BRANCH_LABEL`. */\n  @Field('leyyo.core.PlainText') label!: string;\n}\n",
       ),
     );
     assert.ok(
       read(dir, 'src/config/app.config.ts').includes(
-        "@Config('velo.rentals.AppConfig', { prefix: '' })\nexport class AppConfig {\n  /** `PORT`. */\n  @Field('leyyo.core.PlainText | undefined') port?: string;\n}",
+        "@Config(FQN, { prefix: '' })\nexport class AppConfig {\n  /** `PORT`. */\n  @Field('leyyo.core.PlainText | undefined') port?: string;\n}",
       ),
     );
     const env = itemOf(report.items, 'config', 'env-keys');
@@ -1093,7 +1095,7 @@ describe('convert nest', () => {
     const error = read(dir, 'src/rentals/bike-taken.error.ts');
     assert.match(
       error,
-      /^\/\/ leyyo-convert#\d+:moved exception-file > was: BikeTakenException > from: src\/rentals\/bike-taken\.exception\.ts\n\/\/ leyyo-convert#\d+:replaced > 1 change: 1 error\nimport \{ ConflictError, ErrorDef \} from '@leyyo\/core';\n\n@ErrorDef\(\{ fqn: 'velo\.rentals\.BikeTakenError' \}\)\nexport class BikeTakenError extends ConflictError \{/,
+      /^\/\/ leyyo-convert#\d+:moved exception-file > was: BikeTakenException > from: src\/rentals\/bike-taken\.exception\.ts\n\/\/ leyyo-convert#\d+:replaced > 1 change: 1 error\nimport \{ ConflictError, ErrorDef \} from '@leyyo\/core';\nimport \{ FQN \} from '\.\.\/namespace\.ts';\n\n@ErrorDef\(FQN\)\nexport class BikeTakenError extends ConflictError \{/,
     );
   });
 
@@ -1132,10 +1134,11 @@ describe('convert nest', () => {
       /leyyo-convert#\d+:contract error-body > clients: .*\nNodeHttpProvider\.create\(\)\.http\(\{ port: 7380, contextPath: 'api', cors: \{ origins: '\*' \} \}\)\.attach\(\);\nawait lifecycle\.start\(\);\n$/,
     );
     assert.ok(!main.includes('NestFactory'));
-    assert.equal(
-      read(dir, 'tsconfig.json'),
-      '{\n  "compilerOptions": {\n    "module": "commonjs",\n    "target": "ES2021"\n  }\n}\n',
-    );
+    // The tsconfig.json of leyyo new (cli-540): ES modules, the TC39 decorators transformed.
+    const tsconfig = read(dir, 'tsconfig.json');
+    assert.ok(tsconfig.includes('"module": "nodenext",'));
+    assert.ok(tsconfig.includes('"target": "ES2025",'));
+    assert.ok(!tsconfig.includes('experimentalDecorators') && !tsconfig.includes('commonjs'));
     assert.ok(report.written.includes(path.join(dir, 'tsconfig.json')));
   });
 
@@ -1255,7 +1258,7 @@ describe('convert nest', () => {
     const text = renderConvertReport(convertNest(makeNest()));
     const summary =
       // leyyo-sample-start: cli#5
-      `leyyo convert nest (dry run, nothing written): 37 new item(s), 17 open; 17 file(s) change
+      `leyyo convert nest (dry run, nothing written): 40 new item(s), 18 open; 27 file(s) change
 FQN prefix: velo.rentals
 moved: src/rentals/bike-taken.exception.ts -> src/rentals/bike-taken.error.ts
 deleted: src/app.module.ts (its content moved to the entry point)
@@ -1263,8 +1266,8 @@ Next: grep -rn "leyyo-convert" . ; leyyo doctor checks the markers; leyyo conver
     // leyyo-sample-end
     const counts =
       // leyyo-sample-start: cli#6
-      `- Open: 17 (manual 8, review 3, contract 2, config 2, unsupported 1, unknown 1)
-- Notes: 20 (replaced 7, new 7, moved 2, redundant 4)
+      `- Open: 18 (manual 8, review 4, contract 2, config 2, unsupported 1, unknown 1)
+- Notes: 22 (replaced 7, new 9, moved 2, redundant 4)
 - Closed: 0`;
     // leyyo-sample-end
     assert.ok(text.startsWith(`${summary}\n`));
@@ -1566,7 +1569,7 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
     const guard = read(dir, 'src/open.guard.ts');
     assert.ok(
       guard.includes(
-        "const openGuardDef = defineCheck({\n  fqn: 'velo.shop.OpenGuard',\n  contexts: ['http'],\n  failure: ForbiddenError,\n  callback: (ctx: HandlerContext) => {\n    const req = ctx.get(CALL_REQUEST);\n    if (req.headers['x-key'] === undefined) {\n      throw new UnauthorizedError('No key');\n    }\n    return container.get(Clock).open();\n  },\n});\n\n/** OpenGuard, from the CanActivate of NestJS. */\nexport const OpenGuard = openGuardDef.factory(() => openGuardDef.decorate());",
+        "const openGuardDef = defineCheck({\n  fqn: FQN.of('OpenGuard'),\n  contexts: ['http'],\n  tags: ['security'],\n  failure: ForbiddenError,\n  callback: (ctx: HandlerContext) => {\n    const req = ctx.get(CALL_REQUEST);\n    if (req.headers['x-key'] === undefined) {\n      throw new UnauthorizedError('No key');\n    }\n    return container.get(Clock).open();\n  },\n});\n\n/** OpenGuard, from the CanActivate of NestJS. */\nexport const OpenGuard = openGuardDef.factory(() => openGuardDef.decorate());",
       ),
     );
     assert.ok(!guard.includes('@nestjs/'));
@@ -1578,7 +1581,7 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
     assert.ok(!read(dir, 'src/timing.interceptor.ts').includes('rxjs'));
     assert.ok(
       read(dir, 'src/slug.pipe.ts').includes(
-        "export const SlugPipe = definePipe({\n  fqn: 'velo.shop.SlugPipe',\n  mode: 'beforeValidate',\n  transform: (value: unknown) => {\n    if (typeof value !== 'string') {\n      return value;\n    }\n    return value.trim().toLowerCase();\n  },\n});",
+        "export const SlugPipe = definePipe({\n  fqn: FQN.of('SlugPipe'),\n  mode: 'beforeValidate',\n  transform: (value: unknown) => {\n    if (typeof value !== 'string') {\n      return value;\n    }\n    return value.trim().toLowerCase();\n  },\n});",
       ),
     );
     const tenant = read(dir, 'src/tenant.middleware.ts');
@@ -1647,7 +1650,7 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
     const error = read(dir, 'src/shop-closed.error.ts');
     assert.ok(
       error.includes(
-        "@ErrorDef({ fqn: 'velo.shop.ShopClosedError' })\nexport class ShopClosedError extends ConflictError {\n  constructor() {\n    super('The shop is closed');\n  }\n}",
+        "@ErrorDef(FQN)\nexport class ShopClosedError extends ConflictError {\n  constructor() {\n    super('The shop is closed');\n  }\n}",
       ),
     );
     assert.ok(!error.includes('HttpStatus'));
@@ -1658,7 +1661,7 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     assert.equal(
       read(dir, 'src/shop.tokens.ts').split('\n').slice(1).join('\n'),
-      "import { token } from '@leyyo/core';\n\nexport const SHOP_NAME = token<string>('velo.shop.ShopName');\n",
+      "import { token } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\n\nexport const SHOP_NAME = token<string>(FQN.of('ShopName'));\n",
     );
     assert.ok(!fs.existsSync(path.join(dir, 'src/tokens.ts')));
     assert.ok(
@@ -1670,7 +1673,7 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
     assert.equal(mail.file, 'src/config/mail.config.ts');
     assert.ok(
       read(dir, mail.file).endsWith(
-        "@Config('velo.shop.MailConfig', { prefix: 'MAIL' })\nexport class MailConfig {\n  /** `MAIL_HOST`. */\n  @Field('leyyo.core.PlainText') host = 'localhost';\n  /** `MAIL_PORT`. */\n  @Field('number') port = 25;\n  /** `MAIL_FROM`. */\n  @Field('leyyo.core.PlainText | undefined') @Alias('MAIL_FROM') sender?: string;\n}\n",
+        "@Config(FQN, { prefix: 'MAIL' })\nexport class MailConfig {\n  /** `MAIL_HOST`. */\n  @Field('leyyo.core.PlainText') host = 'localhost';\n  /** `MAIL_PORT`. */\n  @Field('number') port = 25;\n  /** `MAIL_FROM`. */\n  @Field('leyyo.core.PlainText | undefined') @Alias('MAIL_FROM') sender?: string;\n}\n",
       ),
     );
     const mailer = read(dir, 'src/mailer.ts');
@@ -1688,7 +1691,7 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
     const listener = read(dir, 'src/orders.listener.ts');
     assert.ok(
       listener.includes(
-        "@Fqn('velo.shop.OrdersListener')\n@Listener()\nexport class OrdersListener {\n  @OnEvent('orders.order-created')\n  @Input(ShopDto)\n  created(order: ShopDto): void {",
+        "@Fqn(FQN)\n@Listener()\nexport class OrdersListener {\n  @OnEvent('orders.order-created')\n  @Input(ShopDto)\n  created(order: ShopDto): void {",
       ),
     );
     testMatch.like(itemOf(report.items, 'review', 'listener-topic'), {
@@ -1706,7 +1709,14 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
     fs.writeFileSync(path.join(dir, 'node_modules/.bin/prettier'), '');
     const shell = new GitShell();
     const report = convertNest(dir, { isWrite: true, shell });
-    assert.equal(read(dir, 'package.json'), '{\n  "name": "@velo/shop",\n  "type": "module"\n}\n');
+    const pkg = JSON.parse(read(dir, 'package.json')) as Record<string, unknown>;
+    assert.equal(pkg['name'], '@velo/shop');
+    assert.equal(pkg['type'], 'module');
+    assert.equal(pkg['dependencies'], undefined);
+    // The toolchain of leyyo new (cli-540).
+    assert.ok(
+      (pkg['scripts'] as Record<string, string>)['dev']?.includes('--import tsx src/main.ts'),
+    );
     testMatch.like(itemOf(report.items, 'config', 'packages'), {
       problem:
         'removed from package.json: @nestjs/common, @nestjs/config, @nestjs/core, @nestjs/microservices, rxjs; "type": "module" set',
@@ -1767,6 +1777,7 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
       file: '../types/src/shop.dto.ts',
       from: 'src/shop.dto.ts',
     });
+    // The types package has no namespace of the application: the FQN stays written out.
     assert.ok(read(root, 'workspaces/types/src/shop.dto.ts').includes("@Fqn('velo.shop.ShopDto')"));
     assert.equal(
       read(root, 'workspaces/types/src/index.ts'),
@@ -1864,7 +1875,7 @@ describe('convert nest: what the pipeline must not lose', () => {
     const id = String(item.id);
     assert.ok(
       text.includes(
-        `    if (req.headers['x-api-key'] !== 'k') {\n      // leyyo-convert#${id}:start manual middleware-next\n`,
+        `    if (req.headers['api-key'] !== 'k') {\n      // leyyo-convert#${id}:start manual middleware-next\n`,
       ),
     );
     assert.ok(
@@ -2031,7 +2042,7 @@ describe('convert nest: @nestjs/graphql', () => {
     assert.ok(!model.includes('@nestjs/graphql'));
     assert.ok(
       model.includes(
-        "/** A bicycle of the shop */\n@GraphqlName('Bike')\n@Fqn('velo.catalog.Bike')\n@GraphqlKey('id')\nexport class Bike {\n  @Field('leyyo.core.PlainText | leyyo.core.Integer')\n  id!: string;\n\n  /** The name on the frame */\n  @Field('leyyo.core.PlainText | undefined')\n  name?: string;\n\n  @Field('leyyo.core.Integer')\n  gears!: number;\n\n  @Field('leyyo.core.PlainText[]')\n  tags!: string[];\n\n  @Field('velo.catalog.BikeKind')\n  kind!: BikeKind;\n}",
+        "/** A bicycle of the shop */\n@GraphqlName('Bike')\n@Fqn(FQN)\n@GraphqlKey('id')\nexport class Bike {\n  @Field('leyyo.core.PlainText | leyyo.core.Integer')\n  id!: string;\n\n  /** The name on the frame */\n  @Field('leyyo.core.PlainText | undefined')\n  name?: string;\n\n  @Field('leyyo.core.Integer')\n  gears!: number;\n\n  @Field('leyyo.core.PlainText[]')\n  tags!: string[];\n\n  @Field('velo.catalog.BikeKind')\n  kind!: BikeKind;\n}",
       ),
     );
     assert.ok(
@@ -2043,7 +2054,7 @@ describe('convert nest: @nestjs/graphql', () => {
     const enumItem = itemOf(report.items, 'contract', 'graphql-schema');
     assert.ok(
       model.includes(
-        `// leyyo-convert#${String(enumItem.id)}:start contract graphql-schema\n// > was: registerEnumType(BikeKind, { name: 'BikeKind' });\n// > clients: the GraphQL names of BikeKind change, NestJS published its keys, Leyyo its values: Mountain → MOUNTAIN\ndefineEnum(BikeKind, 'velo.catalog.BikeKind');\n`,
+        `// leyyo-convert#${String(enumItem.id)}:start contract graphql-schema\n// > was: registerEnumType(BikeKind, { name: 'BikeKind' });\n// > clients: the GraphQL names of BikeKind change, NestJS published its keys, Leyyo its values: Mountain → MOUNTAIN\ndefineEnum(BikeKind, FQN.of('BikeKind'));\n`,
       ),
     );
     assert.ok(model.includes("import { GraphqlKey } from '@leyyo/graphql-federation';"));
@@ -2053,11 +2064,7 @@ describe('convert nest: @nestjs/graphql', () => {
     const dir = makeCatalog();
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const resolver = read(dir, 'src/bike.resolver.ts');
-    assert.ok(
-      resolver.includes(
-        "@Fqn('velo.catalog.BikeResolver')\n@GraphqlResolver(Bike)\nexport class BikeResolver {",
-      ),
-    );
+    assert.ok(resolver.includes('@Fqn(FQN)\n@GraphqlResolver(Bike)\nexport class BikeResolver {'));
     assert.ok(
       resolver.includes(
         "class BikeFindArgs {\n  @Field('leyyo.core.PlainText') text!: string;\n  @Field('leyyo.core.Integer | undefined') limit?: number;\n}",
@@ -2203,7 +2210,7 @@ describe('convert nest: @nestjs/graphql', () => {
     const resolver = read(dir, 'src/review.resolver.ts');
     assert.ok(
       resolver.includes(
-        "@Fqn('velo.reviews.ReviewKey')\nclass ReviewKey {\n  @Field('leyyo.core.PlainText | leyyo.core.Integer | undefined') id?: string;\n  @Field('leyyo.core.PlainText | undefined') bikeId?: string;\n  @Field('leyyo.core.Integer | undefined') stars?: number;\n}",
+        "@Fqn(FQN)\nclass ReviewKey {\n  @Field('leyyo.core.PlainText | leyyo.core.Integer | undefined') id?: string;\n  @Field('leyyo.core.PlainText | undefined') bikeId?: string;\n  @Field('leyyo.core.Integer | undefined') stars?: number;\n}",
       ),
     );
     assert.ok(
@@ -2278,4 +2285,550 @@ describe('convert nest: @nestjs/graphql', () => {
       ),
     );
   });
+});
+
+/** The NestJS service of leyyo-site's "from NestJS" tutorial: a shop with an API key. */
+const API_PACKAGE = JSON.stringify({
+  name: '@velo/shop-api',
+  version: '0.0.1',
+  scripts: {
+    build: 'nest build',
+    start: 'nest start',
+    'start:dev': 'nest start --watch',
+    'test:e2e': 'jest --config ./test/jest-e2e.json',
+    seed: 'node scripts/seed.js',
+  },
+  dependencies: {
+    '@nestjs/common': '^11.1.0',
+    '@nestjs/core': '^11.1.0',
+    '@nestjs/config': '^4.0.0',
+    'class-validator': '^0.14.2',
+    'reflect-metadata': '^0.2.2',
+    rxjs: '^7.8.2',
+  },
+  devDependencies: {
+    typescript: '^5.8.0',
+    jest: '^30.0.0',
+    'ts-jest': '^29.4.0',
+    supertest: '^7.1.0',
+  },
+  jest: { rootDir: 'src' },
+});
+
+const API_TSCONFIG = `{
+  "compilerOptions": {
+    "module": "commonjs",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "target": "ES2021",
+    "strictNullChecks": false,
+    "noImplicitAny": false
+  }
+}
+`;
+
+const API_MAIN = `import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
+  await app.listen(3000);
+}
+bootstrap();
+`;
+
+const API_MODULE = `import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ProductsController } from './products/products.controller';
+import { ProductsService } from './products/products.service';
+import { ApiKeyGuard } from './api-key.guard';
+
+@Module({
+  imports: [ConfigModule.forRoot()],
+  controllers: [ProductsController],
+  providers: [ProductsService, { provide: APP_GUARD, useClass: ApiKeyGuard }],
+})
+export class AppModule {}
+`;
+
+const API_GUARD = `import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+
+@Injectable()
+export class ApiKeyGuard implements CanActivate {
+  constructor(private readonly config: ConfigService) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest();
+    return req.headers['x-api-key'] === this.config.get<string>('SHOP_API_KEY');
+  }
+}
+`;
+
+const API_PRODUCT = `export interface Product {
+  id: string;
+  name: string;
+  price: number;
+}
+
+export type ProductId = string;
+
+export const CURRENCY = 'EUR';
+`;
+
+const API_DTO = `import { IsNumber, IsString } from 'class-validator';
+
+export class CreateProductDto {
+  @IsString()
+  name: string;
+
+  @IsNumber()
+  price: number;
+}
+`;
+
+const API_SERVICE = `import { Injectable, NotFoundException } from '@nestjs/common';
+import { Product } from './product';
+import { CreateProductDto } from './create-product.dto';
+
+@Injectable()
+export class ProductsService {
+  private readonly products = new Map<string, Product>();
+
+  list(): Product[] {
+    return [...this.products.values()];
+  }
+
+  one(id: string): Product {
+    const product = this.products.get(id);
+    if (!product) {
+      throw new NotFoundException(\`No product \${id}\`);
+    }
+    return product;
+  }
+
+  create(dto: CreateProductDto): Product {
+    const product: Product = { id: String(this.products.size + 1), ...dto };
+    this.products.set(product.id, product);
+    return product;
+  }
+}
+`;
+
+const API_CONTROLLER = `import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Product } from './product';
+import { CreateProductDto } from './create-product.dto';
+import { ProductsService } from './products.service';
+
+@Controller('products')
+export class ProductsController {
+  constructor(private readonly products: ProductsService) {}
+
+  @Get()
+  list(): Product[] {
+    return this.products.list();
+  }
+
+  @Get(':id')
+  one(@Param('id') id: string): Product {
+    return this.products.one(id);
+  }
+
+  @Post()
+  create(@Body() dto: CreateProductDto): Product {
+    return this.products.create(dto);
+  }
+}
+`;
+
+/** A file of the project that is no NestJS: it imports a type and a value of one file. */
+const API_PRICES = `import { Product, ProductId, CURRENCY } from './products/product';
+
+export function label(product: Product, id: ProductId): string {
+  return \`\${id}: \${String(product.price)} \${CURRENCY}\`;
+}
+`;
+
+/** The shop API of the tutorial, with the files given over it. */
+function makeApi(files: Record<string, string> = {}): string {
+  return testKit.tempFolder({
+    'package.json': API_PACKAGE,
+    'tsconfig.json': API_TSCONFIG,
+    '.env': 'SHOP_API_KEY=secret\n',
+    'src/main.ts': API_MAIN,
+    'src/app.module.ts': API_MODULE,
+    'src/api-key.guard.ts': API_GUARD,
+    'src/prices.ts': API_PRICES,
+    'src/products/product.ts': API_PRODUCT,
+    'src/products/create-product.dto.ts': API_DTO,
+    'src/products/products.service.ts': API_SERVICE,
+    'src/products/products.controller.ts': API_CONTROLLER,
+    ...files,
+  }).path;
+}
+
+describe('convert nest: what the tutorial of leyyo-site found', () => {
+  test('[cli-t635] a name that is only a type is imported with import type, in every file (cli-539)', () => {
+    const dir = makeApi({
+      'src/products/index.ts': "export { Product, CURRENCY } from './product';\n",
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    for (const file of [
+      'src/products/products.controller.ts',
+      'src/products/products.service.ts',
+    ]) {
+      assert.ok(read(dir, file).includes("import type { Product } from './product.ts';"), file);
+      assert.ok(
+        read(dir, file).includes("import { CreateProductDto } from './create-product.dto.ts';"),
+      );
+    }
+    // A file without NestJS is fixed too: the types only, the value stays.
+    assert.ok(
+      read(dir, 'src/prices.ts').includes(
+        "import { type Product, type ProductId, CURRENCY } from './products/product.ts';",
+      ),
+    );
+    assert.ok(
+      read(dir, 'src/products/index.ts').includes(
+        "export { type Product, CURRENCY } from './product.ts';",
+      ),
+    );
+    const prices = report.items.find((i) => i.kind === 'replaced' && i.file === 'src/prices.ts');
+    assert.ok(prices?.changes?.some((c) => c.includes('Product, only a type, with import type')));
+    // A second run finds nothing more to change.
+    const again = convertNest(dir, { isWrite: true, shell: noGit });
+    assert.ok(!again.changed.includes('src/prices.ts'));
+  });
+
+  test('[cli-t636] the project gets the toolchain of leyyo new; its strictness and own files stay (cli-540)', () => {
+    const dir = makeApi({
+      '.prettierrc': '{ "singleQuote": true }\n',
+      'eslint.config.mjs': 'export default [];\n',
+      'tsconfig.json': API_TSCONFIG.replace(
+        '"target"',
+        '"paths": { "@app/*": ["src/*"] },\n    "target"',
+      ),
+    });
+    const dry = convertNest(dir);
+    assert.ok(!fs.existsSync(path.join(dir, 'vitest.config.ts')));
+    assert.ok(dry.changed.includes('vitest.config.ts'));
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    for (const file of [
+      'tsconfig.build.json',
+      'vitest.config.ts',
+      'vitest.setup.ts',
+      'eslint.config.js',
+      '.nvmrc',
+      '.gitignore',
+      'src/assets/.gitkeep',
+    ]) {
+      assert.ok(fs.existsSync(path.join(dir, file)), file);
+    }
+    // The project's Prettier config stays; the record of the conversion is not formatted.
+    assert.ok(!fs.existsSync(path.join(dir, '.prettierrc.json')));
+    assert.ok(read(dir, '.prettierignore').endsWith('leyyo-convert.json\nleyyo-convert.md\n'));
+    const tsconfig = read(dir, 'tsconfig.json');
+    assert.ok(tsconfig.includes('"module": "nodenext",'));
+    assert.ok(
+      tsconfig.includes(
+        '"strict": true,\n    "strictNullChecks": false,\n    "noImplicitAny": false,',
+      ),
+    );
+    assert.ok(!tsconfig.includes('experimentalDecorators') && !tsconfig.includes('paths'));
+    const pkg = JSON.parse(read(dir, 'package.json')) as {
+      scripts: Record<string, string>;
+      devDependencies: Record<string, string>;
+      jest?: unknown;
+    };
+    testMatch.same(Object.keys(pkg.scripts).sort(), [
+      'build',
+      'check',
+      'dev',
+      'fix',
+      'format',
+      'format:fix',
+      'lint',
+      'lint:fix',
+      'seed',
+      'start',
+      'test',
+      'test:watch',
+    ]);
+    assert.equal(
+      pkg.scripts['dev'],
+      'leyyo gen --watch --run "node --env-file-if-exists=.env --import tsx src/main.ts"',
+    );
+    assert.equal(pkg.scripts['test'], 'leyyo gen && vitest run --passWithNoTests');
+    assert.equal(pkg.jest, undefined);
+    assert.equal(pkg.devDependencies['jest'], undefined);
+    assert.equal(pkg.devDependencies['supertest'], '^7.1.0');
+    assert.equal(pkg.devDependencies['typescript'], '~6.0.3');
+    assert.ok(
+      pkg.devDependencies['tsx'] !== undefined &&
+        pkg.devDependencies['@leyyo/cli-eslint'] !== undefined,
+    );
+    const toolchain = itemOf(report.items, 'new', 'toolchain');
+    assert.ok(
+      String(toolchain.why).includes('removed: script start:dev, script test:e2e, jest, ts-jest'),
+    );
+    testMatch.like(itemOf(report.items, 'review', 'eslint-config'), { file: 'eslint.config.mjs' });
+    testMatch.like(itemOf(report.items, 'review', 'tsconfig-paths'), { file: 'tsconfig.json' });
+    const replaced = report.items.find((i) => i.kind === 'replaced' && i.file === 'tsconfig.json');
+    assert.ok(
+      replaced?.summary?.endsWith(
+        'kept from the old one: strictNullChecks, noImplicitAny, exactOptionalPropertyTypes off (it needs strictNullChecks)',
+      ),
+    );
+    // A second run writes the toolchain no more.
+    const again = convertNest(dir, { isWrite: true, shell: noGit });
+    assert.ok(!again.changed.includes('tsconfig.json') && !again.changed.includes('package.json'));
+  });
+
+  test('[cli-t637] the X- form of a header Leyyo names plainly is read by its plain name (cli-541)', () => {
+    const dir = makeApi({
+      'src/api-key.guard.ts': API_GUARD.replace(
+        "return req.headers['x-api-key']",
+        "void req.headers['x-tenant'];\n    return req.headers['X-Api-Key']",
+      ),
+      'src/products/products.controller.ts': API_CONTROLLER.replace(
+        'import { Body, Controller, Get, Param, Post }',
+        'import { Body, Controller, Get, Headers, Param, Post }',
+      ).replace(
+        "one(@Param('id') id: string): Product {",
+        "one(@Param('id') id: string, @Headers('x-idempotency-key') key: string): Product {\n    void key;",
+      ),
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const guard = read(dir, 'src/api-key.guard.ts');
+    assert.ok(
+      guard.includes("return req.headers['api-key'] === config.get(AppConfig).shopApiKey;"),
+    );
+    // A header the core does not alias arrives as it came.
+    assert.ok(guard.includes("void req.headers['x-tenant'];"));
+    assert.ok(
+      read(dir, 'src/products/products.controller.ts').includes("@Header('idempotency-key')"),
+    );
+    const note = report.items.find(
+      (i) => i.kind === 'replaced' && i.file === 'src/api-key.guard.ts',
+    );
+    assert.ok(
+      note?.changes?.some((c) =>
+        c.endsWith(
+          'the header X-Api-Key → api-key: Leyyo reads the X- form of its own headers by the plain name (RFC 6648)',
+        ),
+      ),
+    );
+  });
+
+  test('[cli-t638] a ConfigService of a guard is read from the @Config section; one it cannot read is a manual item (cli-542)', () => {
+    const dir = makeApi({
+      'src/region.guard.ts': `import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+
+@Injectable()
+export class RegionGuard implements CanActivate {
+  constructor(private readonly config: ConfigService) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const key = 'REGION';
+    return context.switchToHttp().getRequest().headers['region'] === this.config.get(key);
+  }
+}
+`,
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const guard = read(dir, 'src/api-key.guard.ts');
+    assert.ok(guard.includes('config.get(AppConfig).shopApiKey'));
+    assert.ok(guard.includes("import { AppConfig } from './config/app.config.ts';"));
+    assert.ok(!guard.includes('@nestjs/config') && !guard.includes('ConfigService'));
+    assert.ok(
+      read(dir, 'src/config/app.config.ts').includes(
+        "@Field('leyyo.core.PlainText | undefined') shopApiKey?: string;",
+      ),
+    );
+    testMatch.like(itemOf(report.items, 'manual', 'config-service'), {
+      file: 'src/region.guard.ts',
+      problem:
+        'RegionGuard: this.config.get(key) reads the ConfigService of @nestjs/config in a way the converter does not know',
+      fix: 'a @Config DTO in src/config/ (leyyo g config <Name>), read in the callback with config.get(<Name>) of @leyyo/core',
+    });
+  });
+
+  test('[cli-t639] APP_GUARD, APP_INTERCEPTOR, APP_PIPE and APP_FILTER are pipeline.use, a redundant pipe or a manual item of their kind (cli-543)', () => {
+    const dir = makeApi({
+      'src/app.module.ts': API_MODULE.replace(
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';\nimport { ValidationPipe } from '@nestjs/common';\nimport { TimingInterceptor } from './timing.interceptor';\nimport { AllFilter } from './all.filter';",
+      ).replace(
+        '{ provide: APP_GUARD, useClass: ApiKeyGuard }',
+        '{ provide: APP_GUARD, useClass: ApiKeyGuard },\n    { provide: APP_INTERCEPTOR, useClass: TimingInterceptor },\n    { provide: APP_PIPE, useClass: ValidationPipe },\n    { provide: APP_FILTER, useClass: AllFilter }',
+      ),
+      'src/timing.interceptor.ts': TIMING,
+      'src/all.filter.ts': `import { ArgumentsHost, Catch, ExceptionFilter } from '@nestjs/common';
+
+@Catch()
+export class AllFilter implements ExceptionFilter {
+  catch(error: unknown, host: ArgumentsHost): void {
+    void error;
+    void host;
+  }
+}
+`,
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const main = read(dir, 'src/main.ts');
+    assert.ok(
+      main.includes(
+        'pipeline.use(registry.get(ApiKeyGuard));\npipeline.use(registry.get(TimingInterceptor));\n',
+      ),
+    );
+    assert.ok(main.includes("import { ApiKeyGuard } from './api-key.guard.ts';"));
+    assert.match(
+      main,
+      /leyyo-convert#\d+:redundant validation-pipe > why: .* > was: \{ provide: APP_PIPE, useClass: ValidationPipe \}/,
+    );
+    assert.ok(!report.items.some((i) => i.reason === 'custom-provider'));
+    const filter = itemOf(report.items, 'manual', 'exception-filter');
+    testMatch.like(filter, {
+      file: 'src/app.module.ts',
+      problem:
+        '{ provide: APP_FILTER, useClass: AllFilter } registers AllFilter for every route, as app.useGlobalFilters(...) does',
+    });
+    // The module keeps only what did not convert.
+    const module = read(dir, 'src/app.module.ts');
+    assert.ok(module.includes('{ provide: APP_FILTER, useClass: AllFilter },'));
+    assert.ok(!module.includes('APP_GUARD') && !module.includes('APP_PIPE'));
+  });
+
+  test('[cli-t641] the error-body contract names the 422 of a failed validation (cli-545)', () => {
+    const report = convertNest(makeApi(), { isWrite: true, shell: noGit });
+    testMatch.like(itemOf(report.items, 'contract', 'error-body'), {
+      clients:
+        "an error answers Leyyo's body (the error's name and its params), not NestJS's { statusCode, message, error }; the statuses stay, except an input that fails its validation: 422 Unprocessable Content, where the ValidationPipe of NestJS answered 400 Bad Request",
+    });
+  });
+
+  test('[cli-t642] FQNs come from src/namespace.ts; a guard file is named by its role; env-keys is never skipped (cli-546)', () => {
+    const dir = makeApi({
+      '.env': '# leyyo-convert#90:config env-keys > to: OLD → AppConfig.old\nSHOP_API_KEY=secret\n',
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const namespace = itemOf(report.items, 'new', 'namespace-file');
+    assert.equal(
+      read(dir, 'src/namespace.ts'),
+      `${convertMarkers.note(namespace.id, 'new', 'namespace-file', namespace)}\nimport { defineNamespace } from '@leyyo/core';\n\n/** Names the classes of this application: \`@Fqn(FQN)\` adds the class name, \`FQN.of('Other')\` gives another. */\nexport const FQN = defineNamespace('velo.shopapi');\n`,
+    );
+    const controller = read(dir, 'src/products/products.controller.ts');
+    assert.ok(controller.includes("import { FQN } from '../namespace.ts';"));
+    assert.ok(controller.includes('@Fqn(FQN)\n@Controller({ path: '));
+    assert.ok(read(dir, 'src/api-key.guard.ts').includes("fqn: FQN.of('ApiKeyGuard'),"));
+    assert.ok(read(dir, 'src/config/app.config.ts').includes("@Config(FQN, { prefix: '' })"));
+    for (const file of report.written.filter((f) => f.endsWith('.ts'))) {
+      assert.ok(!/(?:@Fqn|@Config|fqn:)\(?\s*'velo\./.test(fs.readFileSync(file, 'utf8')), file);
+    }
+    // leyyo/file-name: a service named after its role word is named right.
+    const content = (file: string): Parameters<typeof sourceNames.fileProblems>[0] => ({
+      file,
+      classes: 1,
+      entries: [{ kind: 'service', name: 'ApiKeyGuard' }],
+    });
+    testMatch.same(sourceNames.fileProblems(content('src/api-key.guard.ts')), []);
+    testMatch.like(sourceNames.fileProblems(content('src/guard.ts')), [
+      { rule: 'g:fil.1.1', suffix: 'service' },
+    ]);
+    // A .env with an env-keys marker of before still gets its item, without a second marker.
+    testMatch.like(itemOf(report.items, 'config', 'env-keys'), {
+      file: '.env',
+      isMarked: false,
+      to: 'SHOP_API_KEY → AppConfig.shopApiKey',
+    });
+    assert.equal(read(dir, '.env').match(/env-keys/g)?.length, 1);
+  });
+
+  test('[cli-t645] a guarded route stays secured; a controller with routes no guard ran before gets a review, never @Public', () => {
+    const global = makeApi();
+    const guarded = convertNest(global, { isWrite: true, shell: noGit });
+    // APP_GUARD guards every route: its check is tagged security, nothing is left open.
+    assert.ok(
+      read(global, 'src/api-key.guard.ts').includes("contexts: ['http'],\n  tags: ['security'],"),
+    );
+    assert.ok(!guarded.items.some((i) => i.reason === 'unsecured-routes'));
+    testMatch.like(itemOf(guarded.items, 'review', 'guard-security'), {
+      file: 'src/api-key.guard.ts',
+    });
+    const dir = makeApi({
+      'src/app.module.ts': API_MODULE.replace(
+        ', { provide: APP_GUARD, useClass: ApiKeyGuard }',
+        '',
+      ),
+      'src/products/products.controller.ts': API_CONTROLLER.replace(
+        'import { Body, Controller, Get, Param, Post }',
+        'import { Body, Controller, Get, Param, Post, UseGuards }',
+      )
+        .replace(
+          "import { ProductsService } from './products.service';",
+          "import { ProductsService } from './products.service';\nimport { ApiKeyGuard } from '../api-key.guard';",
+        )
+        .replace('  @Post()\n', '  @Post()\n  @UseGuards(ApiKeyGuard)\n'),
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    testMatch.like(itemOf(report.items, 'review', 'unsecured-routes'), {
+      file: 'src/products/products.controller.ts',
+      problem:
+        'no guard ran before list, one in NestJS; Leyyo closes a route without security outside development (leyyo.server.route.unsecured)',
+      fix: '@Public() of @leyyo/security on ProductsController or on a route when it is open on purpose, else a security decorator (@Authenticate, a permission rule, an app-wide one); the converter never opens a route itself',
+    });
+    const controller = read(dir, 'src/products/products.controller.ts');
+    assert.match(
+      controller,
+      /\/\/ leyyo-convert#\d+:review unsecured-routes > problem: no guard ran before list, one .*\n@Fqn\(FQN\)\n@Controller/,
+    );
+    assert.ok(controller.includes('@ApiKeyGuard()'));
+    // Only a note names @Public(); no route is opened.
+    assert.ok(!/^\s*@Public\(/m.test(controller));
+  });
+
+  test(
+    '[cli-t644] the converted tutorial service type-checks with the toolchain of leyyo new',
+    { timeout: 60_000 },
+    () => {
+      const dir = makeApi();
+      convertNest(dir, { isWrite: true, shell: noGit });
+      // The packages of the monorepo, and a declaration of @leyyo/server-node, which is no
+      // dependency of leyyo/cli-mono (the tutorial installs it with leyyo add).
+      const modules = path.resolve(import.meta.dirname, '../../../node_modules');
+      const own = path.join(dir, 'node_modules');
+      fs.mkdirSync(path.join(own, '@leyyo'), { recursive: true });
+      for (const name of fs.readdirSync(modules)) {
+        if (name !== '@leyyo' && !name.startsWith('.')) {
+          fs.symlinkSync(path.join(modules, name), path.join(own, name));
+        }
+      }
+      for (const name of fs.readdirSync(path.join(modules, '@leyyo'))) {
+        fs.symlinkSync(path.join(modules, '@leyyo', name), path.join(own, '@leyyo', name));
+      }
+      fs.mkdirSync(path.join(own, '@leyyo/server-node'));
+      fs.writeFileSync(
+        path.join(own, '@leyyo/server-node/package.json'),
+        JSON.stringify({ name: '@leyyo/server-node', type: 'module', types: 'index.d.ts' }),
+      );
+      fs.writeFileSync(
+        path.join(own, '@leyyo/server-node/index.d.ts'),
+        'export declare class NodeHttpProvider {\n  static create(): { http(options: { port: number }): { attach(): unknown } };\n}\n',
+      );
+      const tsc = path.join(modules, 'typescript/bin/tsc');
+      const result = spawnSync(process.execPath, [tsc, '--noEmit', '-p', dir], {
+        encoding: 'utf8',
+      });
+      assert.equal(`${result.stdout}${result.stderr}`, '');
+      assert.equal(result.status, 0);
+      // What the tutorial ran into is gone.
+      assert.ok(read(dir, 'src/products/products.service.ts').includes('import type { Product }'));
+      assert.ok(read(dir, 'src/api-key.guard.ts').includes("req.headers['api-key']"));
+      assert.ok(read(dir, 'src/main.ts').includes('pipeline.use(registry.get(ApiKeyGuard));'));
+    },
+  );
 });

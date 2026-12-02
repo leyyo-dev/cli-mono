@@ -5,6 +5,7 @@
 
 import { Node, SyntaxKind, type ClassDeclaration, type MethodDeclaration } from 'ts-morph';
 import type { ConvertReason } from './convert-reason.ts';
+import { configReadOf } from './nest-config.ts';
 
 /** What a pipeline class becomes in Leyyo. */
 export type PipelineKind = 'check' | 'interceptor' | 'pipe' | 'enricher';
@@ -34,13 +35,20 @@ export interface PipelinePlan {
   readonly rejects: readonly PipelineReject[];
   /** The Leyyo names of `@leyyo/core` the new code uses. */
   readonly needs: readonly string[];
+  /** The `@Config` sections the new code reads with `config.get(X)`, by class name. */
+  readonly configClasses: readonly string[];
 }
 
 /** Why a pipeline class stays as it is (a `manual` region). */
 export interface PipelineStop {
   readonly reason: ConvertReason;
   readonly problem: string;
+  /** The fix, when it is not the one of the kind (a `ConfigService` read it cannot convert). */
+  readonly fix?: string;
 }
+
+/** The section and field of `@leyyo/core` config that replace an environment key. */
+export type ConfigKeys = ReadonlyMap<string, { readonly cls: string; readonly field: string }>;
 
 /** The interface of a pipeline class of NestJS, its method and what it becomes. */
 const FACES: Readonly<Record<string, { readonly method: string; readonly kind: PipelineKind }>> = {
@@ -74,14 +82,19 @@ const GET_REQUEST = /^(\w+)\.switchToHttp\(\)\.getRequest(?:<[^>]*>)?\(\)$/;
 
 /**
  * The plan of a pipeline class: the Leyyo middleware or pipe it becomes, with the same name (so
- * every import of it stays), or why it stays. `face` is the NestJS interface it implements (the
- * name in `@nestjs/common`); `isNest` tells a local name of NestJS.
+ * every import of it stays), or why it stays. A `ConfigService` of `@nestjs/config` it was given
+ * is read as `config.get(Section).field` of `@leyyo/core`, by the sections of `configKeys`, as a
+ * service gets `@InjectConfig` (cli-542); a read of a key they lack stops the class
+ * (`config-service`). `face` is the NestJS interface it implements (the
+ * name in `@nestjs/common`); `fqn` is the code of its FQN (`FQN.of('OpenGuard')`); `isNest` tells
+ * a local name of NestJS.
  */
 export function pipelinePlan(
   cls: ClassDeclaration,
   face: string,
   fqn: string,
   isNest: (local: string) => boolean,
+  configKeys: ConfigKeys = new Map(),
 ): PipelinePlan | PipelineStop {
   const spec = FACES[face];
   const name = cls.getName() ?? 'default';
@@ -147,9 +160,14 @@ export function pipelinePlan(
   const edits: PipelineEdit[] = [];
   const rejects: PipelineReject[] = [];
   const needs = new Set<string>([DEFINERS[spec.kind]]);
-  const inner = bodyEdits(body, params, deps, spec.kind, isNest, needs, rejects);
+  const configClasses = new Set<string>();
+  const configs = { keys: configKeys, classes: configClasses, owner: name };
+  const inner = bodyEdits(body, params, deps, spec.kind, isNest, needs, rejects, configs);
   if (typeof inner === 'string') {
     return stop(inner);
+  }
+  if (!Array.isArray(inner)) {
+    return inner;
   }
   edits.push(...inner);
   const def = `${name.charAt(0).toLowerCase()}${name.slice(1)}Def`;
@@ -160,7 +178,7 @@ export function pipelinePlan(
       ? `},\n});`
       : `},\n});\n\n/** ${name}, from the ${face} of NestJS. */\nexport const ${name} = ${def}.factory(() => ${def}.decorate());`;
   edits.push({ start: body.getEnd() - 1, end: cls.getEnd(), text: tail });
-  return { kind: spec.kind, edits, rejects, needs: [...needs] };
+  return { kind: spec.kind, edits, rejects, needs: [...needs], configClasses: [...configClasses] };
 }
 
 /** The head of the definition, up to the `{` of the callback. */
@@ -180,7 +198,7 @@ function headOf(
     case 'pipe':
       return [
         `export const ${name} = definePipe({`,
-        `  fqn: '${fqn}',`,
+        `  fqn: ${fqn},`,
         "  mode: 'beforeValidate',",
         `  transform: (${value}: unknown) => {`,
         ...(['string', 'number', 'boolean'].includes(valueType)
@@ -192,8 +210,10 @@ function headOf(
       needs.add('HandlerContext');
       return [
         `const ${def} = defineCheck({`,
-        `  fqn: '${fqn}',`,
+        `  fqn: ${fqn},`,
         "  contexts: ['http'],",
+        // A guard of NestJS decides who may call: its routes are secured for the server.
+        "  tags: ['security'],",
         '  failure: ForbiddenError,',
         `  callback: ${isAsync ? 'async ' : ''}(ctx: HandlerContext) => {`,
       ].join('\n');
@@ -201,7 +221,7 @@ function headOf(
       needs.add('HandlerContext');
       return [
         `const ${def} = defineInterceptor({`,
-        `  fqn: '${fqn}',`,
+        `  fqn: ${fqn},`,
         "  contexts: ['http'],",
         '  callback: async (ctx: HandlerContext, _options: undefined, call: () => Promise<unknown>) => {',
       ].join('\n');
@@ -210,7 +230,7 @@ function headOf(
       needs.add('CALL_REQUEST');
       return [
         `const ${def} = defineEnricher({`,
-        `  fqn: '${fqn}',`,
+        `  fqn: ${fqn},`,
         "  contexts: ['http'],",
         `  callback: ${isAsync ? 'async ' : ''}(ctx: HandlerContext) => {`,
         `    const ${params[0] ?? 'req'} = ctx.get(CALL_REQUEST);`,
@@ -236,7 +256,8 @@ function bodyEdits(
   isNest: (local: string) => boolean,
   needs: Set<string>,
   rejects: PipelineReject[],
-): PipelineEdit[] | string {
+  configs: { keys: ConfigKeys; classes: Set<string>; owner: string },
+): PipelineEdit[] | PipelineStop | string {
   const edits: PipelineEdit[] = [];
   const [first, second, third] = params;
   for (const id of body.getDescendantsOfKind(SyntaxKind.Identifier)) {
@@ -341,10 +362,41 @@ function bodyEdits(
     if (type === undefined) {
       return `it reads this.${access.getName()}, which is no service of the constructor`;
     }
+    if (type === 'ConfigService' && isNest(type)) {
+      const read = configEdit(access, configs);
+      if ('reason' in read) {
+        return read;
+      }
+      edits.push(read);
+      needs.add('config');
+      continue;
+    }
     edits.push({ start: access.getStart(), end: access.getEnd(), text: `container.get(${type})` });
     needs.add('container');
   }
   return edits;
+}
+
+/**
+ * `this.config.get('SHOP_API_KEY')` of a `ConfigService` as `config.get(AppConfig).shopApiKey`:
+ * the whole call replaced, its section noted; a read the sections lack stops the class.
+ */
+function configEdit(
+  access: Node,
+  configs: { keys: ConfigKeys; classes: Set<string>; owner: string },
+): PipelineEdit | PipelineStop {
+  const call = access.getParent()?.getParent();
+  const read = call === undefined ? undefined : configReadOf(call);
+  const at = read === undefined ? undefined : configs.keys.get(read.key);
+  if (call === undefined || at === undefined) {
+    return {
+      reason: 'config-service',
+      problem: `${configs.owner}: ${shortOf((call ?? access).getText())} reads the ConfigService of @nestjs/config in a way the converter does not know`,
+      fix: 'a @Config DTO in src/config/ (leyyo g config <Name>), read in the callback with config.get(<Name>) of @leyyo/core',
+    };
+  }
+  configs.classes.add(at.cls);
+  return { start: call.getStart(), end: call.getEnd(), text: `config.get(${at.cls}).${at.field}` };
 }
 
 /**

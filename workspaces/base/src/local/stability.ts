@@ -23,14 +23,19 @@ const STABLE_DRIVERS: readonly string[] = [
 /** The keyword types of a published package (leyyo rule `key`). */
 const COMPONENTS = ['x-be-component', 'x-nj-component', 'x-ng-component', 'x-js-component'];
 
-/** The README line of each stability: one line under the keyword lines. */
+/**
+ * The README line of each stability: one line under the keyword lines. The experimental line
+ * names no version (cli-547): most experimental packages are past 1.0, so the line of before
+ * (`Stability: experimental — 0.x, no stability promise yet.`) is still read as experimental,
+ * and only a README with a wrong stability is rewritten.
+ */
 const LINES: Readonly<Record<Stability, string>> = {
   stable: 'Stability: stable — follows semantic versioning from 1.0.',
-  experimental: 'Stability: experimental — 0.x, no stability promise yet.',
+  experimental: 'Stability: experimental, no stability promise yet.',
 };
 
-/** A README line that states a stability, whatever its value. */
-const LINE = /^Stability: (\S+)/;
+/** A README line that states a stability, whatever its value and its wording. */
+const LINE = /^Stability: ([a-z]+)/;
 
 /** A keyword line of a README (leyyo rule `rdm.2.2`). */
 const KEYWORD_LINE = /^(🟩|🟦|🟥) /u;

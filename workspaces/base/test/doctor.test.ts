@@ -10,6 +10,7 @@ import {
   doctor,
   doctorLint,
   newProject,
+  packageStability,
   readmeGuarantees,
   type DoctorProblem,
   type Shell,
@@ -786,8 +787,28 @@ export class OrdersController {
     );
     assert.ok(
       readmeOf('workspaces/pg').includes(
-        'Stability: experimental — 0.x, no stability promise yet.\n\n# @leyyo/sales-pg\n',
+        'Stability: experimental, no stability promise yet.\n\n# @leyyo/sales-pg\n',
       ),
+    );
+  });
+
+  test('[cli-t643] the experimental line names no version; the line of before still reads as experimental (cli-547)', () => {
+    assert.equal(
+      packageStability.lineOf('experimental'),
+      'Stability: experimental, no stability promise yet.',
+    );
+    const dir = testKit.tempFolder({
+      'old/README.md':
+        '🟩 leyyo\n\nStability: experimental — 0.x, no stability promise yet.\n\n# x\n',
+      'new/README.md': '🟩 leyyo\n\nStability: experimental, no stability promise yet.\n\n# x\n',
+    }).path;
+    testMatch.same(packageStability.readmeOf(path.join(dir, 'old')), ['experimental']);
+    testMatch.same(packageStability.readmeOf(path.join(dir, 'new')), ['experimental']);
+    // A wrong stability is rewritten with the new line, the old one goes.
+    packageStability.writeReadme(path.join(dir, 'old'), 'experimental');
+    assert.equal(
+      fs.readFileSync(path.join(dir, 'old/README.md'), 'utf8'),
+      '🟩 leyyo\n🟩 experimental\n\nStability: experimental, no stability promise yet.\n\n# x\n',
     );
   });
 

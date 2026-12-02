@@ -81,28 +81,40 @@ function providersOf(dir: string | undefined): string[] {
 }
 
 /**
- * Adds a package to the package of `pwd` (`-w` at a monorepo root): to a published component as
+ * Adds packages to the package of `pwd` (`-w` at a monorepo root): to a published component as
  * a peer and a dev dependency (`one`), to anything else as a dependency, with `^<latest>` of the
- * registry unless the name carries a range (`@leyyo/log-pino@^4.1.0`). The `@leyyo` peers it
- * needs and the package lacks are added the same way; then `npm install` at the root. A
- * provider is noted with the line that attaches it.
- * @throws {DeveloperError} `leyyo.cli.add.invalid-name`, `leyyo.cli.add.not-found` (not in the
- * registry), and the errors of finding the workspace.
+ * registry unless the name carries a range (`@leyyo/log-pino@^4.1.0`). `specs` is one name or
+ * several (`leyyo add a b c`); every name is checked before anything is written. The `@leyyo`
+ * peers they need and the package lacks are added the same way; then `npm install` at the root.
+ * A provider is noted with the line that attaches it.
+ * @throws {DeveloperError} `leyyo.cli.add.invalid-name` (also for no name at all),
+ * `leyyo.cli.add.not-found` (not in the registry), and the errors of finding the workspace.
  */
 export function addPackage(
   shell: Shell,
   pwd: string,
-  spec: string | undefined,
+  specs: string | readonly string[] | undefined,
   options: AddOptions = {},
 ): AddResult {
-  const match = SPEC.exec((spec ?? '').trim());
-  const [, first = '', firstRange] = match ?? [];
-  if (match === null) {
-    throw new DeveloperError('leyyo.cli.add.invalid-name', `Not a package name: "${spec ?? ''}"`, {
-      spec,
-      hint: 'leyyo add takes an npm package name, optionally with a range: lowercase, an optional @scope/, then @<range>.',
-      fix: 'Name the package: leyyo add @leyyo/log-pino or leyyo add @leyyo/log-pino@^4.1.0 [-w <workspace>].',
-    });
+  const list = typeof specs === 'string' ? [specs] : (specs ?? []);
+  const parsed: (readonly [string, string | undefined])[] = [];
+  for (const spec of list.length === 0 ? [undefined] : list) {
+    const match = SPEC.exec((spec ?? '').trim());
+    if (match === null) {
+      throw new DeveloperError(
+        'leyyo.cli.add.invalid-name',
+        `Not a package name: "${spec ?? ''}"`,
+        {
+          spec,
+          hint: 'leyyo add takes npm package names, each optionally with a range: lowercase, an optional @scope/, then @<range>.',
+          fix: 'Name the packages: leyyo add @leyyo/log-pino or leyyo add @leyyo/log-pino@^4.1.0 @leyyo/sql [-w <workspace>].',
+        },
+      );
+    }
+    const [, name = '', range] = match;
+    if (!parsed.some(([n]) => n === name)) {
+      parsed.push([name, range]);
+    }
   }
   const workspace = Workspace.find(pwd, options.workspace);
   const root = rootOf(workspace.dir);
@@ -132,7 +144,7 @@ export function addPackage(
     ['dependencies', 'peerDependencies', 'devDependencies'].some(
       (k) => (json[k] as Json | undefined)?.[name] !== undefined,
     );
-  let wanted: (readonly [string, string | undefined])[] = [[first, firstRange]];
+  let wanted: (readonly [string, string | undefined])[] = parsed;
   for (let round = 0; round < MAX_ROUNDS && wanted.length > 0; round++) {
     const json = jsonFile.read(file) ?? {};
     const fresh = wanted.filter(([name]) => !uses(json, name) && name !== json['name']);

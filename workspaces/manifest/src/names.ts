@@ -185,7 +185,8 @@ export interface SourceNames {
   /**
    * The file-name problems of one file: a file whose one class (or, for a definition with a
    * suffix, which has no class) has a stereotype with a suffix is named `<name>.<suffix>.ts`
-   * (`g:fil.1.1`); a class next to the main class of its file stays (`g:fil.1.4`) and a file of
+   * (`g:fil.1.1`), a service also after its role word (`ApiKeyGuard` in `api-key.guard.ts`); a
+   * class next to the main class of its file stays (`g:fil.1.4`) and a file of
    * several classes of one kind (`errors.ts`) is left alone. A config section lives in
    * `src/config/` (`env.3.1`). Test helpers shipped in `src/testing/` keep their names.
    */
@@ -254,7 +255,7 @@ class SourceNamesImpl implements SourceNames {
       // Only a file whose one class is this one (or, for a definition, a file without classes)
       // is named by it.
       const isAlone = CLASS_STEREOTYPES.has(kind) ? content.classes === 1 : content.classes === 0;
-      if (isAlone && !file.endsWith(`.${suffix}.ts`)) {
+      if (isAlone && !file.endsWith(`.${suffix}.ts`) && !this._isRoleFile(kind, file, main.name)) {
         problems.push({ rule: 'g:fil.1.1', kind, name: main.name, suffix });
       }
     }
@@ -359,6 +360,22 @@ class SourceNamesImpl implements SourceNames {
   fqnRenamed(fqn: string, name: string): string | undefined {
     const at = fqn.lastIndexOf('.');
     return fqn.slice(at + 1) === name ? undefined : `${fqn.slice(0, at + 1)}${name}`;
+  }
+
+  /**
+   * Whether a service lives in a file named after its class with its role word as the dotted
+   * suffix (`g:fil.1.1`): `ApiKeyGuard` in `api-key.guard.ts`, `OrderRepository` in
+   * `order.repository.ts`. `@Injectable` names any role, so `*.service.ts` is not the only right
+   * name of a service (cli-546).
+   */
+  private _isRoleFile(kind: string, file: string, name: string): boolean {
+    if (kind !== 'service') {
+      return false;
+    }
+    const words = this.kebabOf(name).split('-');
+    const role = words.pop();
+    const base = file.slice(file.lastIndexOf('/') + 1);
+    return role !== undefined && words.length > 0 && base === `${words.join('-')}.${role}.ts`;
   }
 
   kebabOf(text: string): string {

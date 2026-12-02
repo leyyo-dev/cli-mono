@@ -6,6 +6,8 @@ const ITEMS = [
   'config-class',
   'graphql-schema',
   'enum-registration',
+  'namespace-file',
+  'toolchain',
   // moved
   'module-file',
   'exception-file',
@@ -80,6 +82,10 @@ const ITEMS = [
   'api-property-options',
   'log-message',
   'listener-topic',
+  'eslint-config',
+  'tsconfig-paths',
+  'unsecured-routes',
+  'guard-security',
   // contract
   'error-body',
   'empty-status',

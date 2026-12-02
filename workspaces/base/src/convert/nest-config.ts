@@ -383,8 +383,16 @@ function camelToSnake(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
 }
 
-/** The text of a config section file (`note` first, when given). */
-export function configClassText(cls: ConfigClassFact, fqn: string, note: string): string {
+/**
+ * The text of a config section file (`note` first, when given). With `namespace`, the import
+ * specifier of `src/namespace.ts` from the file, `@Config(FQN, ...)` names the class from the
+ * namespace; without it the class name alone is its FQN.
+ */
+export function configClassText(
+  cls: ConfigClassFact,
+  namespace: string | undefined,
+  note: string,
+): string {
   const names = new Set(['Config', 'Field']);
   if (cls.fields.some((f) => f.isAlias)) {
     names.add('Alias');
@@ -392,9 +400,10 @@ export function configClassText(cls: ConfigClassFact, fqn: string, note: string)
   const lines = [
     note,
     `import { ${[...names].sort((a, b) => a.localeCompare(b, 'en')).join(', ')} } from '@leyyo/core';`,
+    ...(namespace === undefined ? [] : [`import { FQN } from '${namespace}';`]),
     '',
     `/** The keys ${cls.namespace === undefined ? '' : `of registerAs('${cls.namespace}') `}read by @nestjs/config before the conversion. */`,
-    `@Config('${fqn}', { prefix: '${cls.prefix}' })`,
+    `@Config(${namespace === undefined ? `'${cls.name}'` : 'FQN'}, { prefix: '${cls.prefix}' })`,
     `export class ${cls.name} {`,
   ];
   for (const f of cls.fields) {

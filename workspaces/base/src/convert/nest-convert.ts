@@ -24,9 +24,19 @@ import {
 import { collectConfig, configClassText, type ConfigFacts } from './nest-config.ts';
 import { moveDtos, typesIndex, typesTargetOf, type TypesTarget } from './nest-types.ts';
 import { GRAPHQL_TYPES, schemaTestText } from './nest-graphql.ts';
-import { pipelinePlan, type PipelineKind } from './nest-pipeline.ts';
+import { pipelinePlan, type ConfigKeys, type PipelineKind } from './nest-pipeline.ts';
+import { nestToolchain, type ToolchainPlan } from './nest-toolchain.ts';
+import { appTemplates } from '../new/new-project.ts';
 import { channelsOf, PUBSUB_MODULES } from './nest-pubsub.ts';
-import { literalTypeOf, tokenOf, tokensText, TOKENS_FILE, type TokenFact } from './nest-tokens.ts';
+import {
+  literalTypeOf,
+  NAMESPACE_FILE,
+  NAMESPACE_IMPORT,
+  tokenOf,
+  tokensText,
+  TOKENS_FILE,
+  type TokenFact,
+} from './nest-tokens.ts';
 import { EXCEPTIONS, isNestModule, MAPPED_TYPES, NEST } from './nest-tables.ts';
 
 /** How `leyyo convert nest` runs. */
@@ -134,7 +144,10 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
   );
   const ids = { next: (): number => ++lastId };
   const moves = moveExceptions(dir, sources);
-  const known = factsOf(sources, prefix);
+  // The config sections first: a pipeline class that reads them converts (cli-542).
+  const configFacts = collectConfig(sources);
+  const replacedFiles = configFiles(dir, project, configFacts);
+  const known = factsOf(sources, prefix, configFacts.keys);
   const typesTarget = typesTargetOf(dir);
   const typesMoves =
     typesTarget === undefined ? [] : moveDtos(dir, sources, typesTarget, known.dtos, known.exposed);
@@ -146,8 +159,6 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
       reason: 'types-file',
     });
   }
-  const configFacts = collectConfig(sources);
-  const replacedFiles = configFiles(dir, project, configFacts);
   const facts: ConvertFacts = {
     prefix,
     ...known,
@@ -155,6 +166,10 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     moduleBlocks: [] as ModuleBlock[],
     config: configFacts,
     channels: channelsOf(sources),
+    // A guard for every route (useGlobalGuards, APP_GUARD): no controller is left open.
+    hasGlobalGuard: sources.some((sf) =>
+      /\.useGlobalGuards\s*\(|\bprovide\s*:\s*APP_GUARD\b/.test(sf.getFullText()),
+    ),
     moves: new Map(
       moves.map((m) => [
         path.join(dir, m.to),
@@ -176,7 +191,7 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     drafts.push(item);
     const text = configClassText(
       cls,
-      prefix === undefined ? cls.name : `${prefix}.${cls.name}`,
+      prefix === undefined ? undefined : specOf(cls.file, NAMESPACE_FILE),
       convertMarkers.note(item.id, 'new', 'config-class', item.fields),
     );
     const file = path.join(dir, cls.file);
@@ -199,18 +214,27 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     });
     drafts.push(item);
     const old = project.getSourceFile(tokensPath)?.getFullText() ?? readOr(tokensPath);
-    const made = tokensText(fresh, convertMarkers.note(item.id, 'new', 'token-file', item.fields));
-    if (old !== undefined) {
-      item.isMarked = false;
-      item.line = old.split('\n').length + 1;
-    }
+    const hasNamespace = prefix !== undefined;
+    const made = tokensText(
+      fresh,
+      convertMarkers.note(item.id, 'new', 'token-file', item.fields),
+      hasNamespace,
+    );
+    const kept =
+      old === undefined || !hasNamespace || old.includes(NAMESPACE_IMPORT)
+        ? old
+        : `${NAMESPACE_IMPORT}\n${old}`;
     const text =
-      old === undefined
+      kept === undefined
         ? made
-        : `${old.trimEnd()}\n${made
+        : `${kept.trimEnd()}\n${made
             .split('\n')
             .filter((l) => l.startsWith('export '))
             .join('\n')}\n`;
+    if (kept !== undefined) {
+      item.isMarked = false;
+      item.line = kept.split('\n').length + 1;
+    }
     const sf = project.getSourceFile(tokensPath);
     if (sf === undefined) {
       project.createSourceFile(tokensPath, text);
@@ -236,7 +260,8 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
       !file.hasEnumToRegister &&
       !file.hasTokenToDeclare &&
       !file.hasPubsub &&
-      !facts.moves.has(sf.getFilePath())
+      !facts.moves.has(sf.getFilePath()) &&
+      !file.hasImportsToFix
     ) {
       continue;
     }
@@ -271,7 +296,11 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     }
     texts.set(rel, text);
   }
-  const tsconfig = tsconfigOf(dir);
+  const hasRecord = (reason: string): boolean =>
+    before?.items.some((i) => i.reason === reason) === true;
+  const isWorkspace = nestToolchain.isWorkspace(dir);
+  // A workspace of a monorepo keeps the toolchain of its root; it only loses the legacy options.
+  const tsconfig = isWorkspace ? tsconfigOf(dir) : undefined;
   if (tsconfig !== undefined) {
     const item = draft(ids, 'replaced', undefined, 'tsconfig.json', {});
     item.isMarked = false;
@@ -280,8 +309,19 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     drafts.push(item);
     texts.set('tsconfig.json', tsconfig.text);
   }
-  const hasRecord = (reason: string): boolean =>
-    before?.items.some((i) => i.reason === reason) === true;
+  if (prefix !== undefined && !fs.existsSync(path.join(dir, NAMESPACE_FILE))) {
+    const item = draft(ids, 'new', 'namespace-file', NAMESPACE_FILE, {
+      why: `the FQNs of the converted classes are built from the namespace ${prefix} (@Fqn(FQN), FQN.of('Name')), never typed by hand`,
+    });
+    drafts.push(item);
+    texts.set(
+      NAMESPACE_FILE,
+      `${convertMarkers.note(item.id, 'new', 'namespace-file', item.fields)}\n${appTemplates.fileOf(
+        NAMESPACE_FILE,
+        { __NAMESPACE_ARG__: `'${prefix}'` },
+      )}`,
+    );
+  }
   if (Object.keys(deps).includes(NEST.config) && !hasRecord('env-keys')) {
     const env = ENV_FILES.find((f) => fs.existsSync(path.join(dir, f)));
     const read = [...configFacts.classes.values()].flatMap((c) =>
@@ -293,10 +333,15 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
         'the keys keep their names; each one is read by a field of a @Config section in src/config/ (leyyo g config <Name> for the keys the converter did not see), and a missing required key now stops the start: check that every environment sets them',
     };
     if (env !== undefined) {
+      // The item is always there; a file that has an env-keys marker already (a record that
+      // was removed, a copied file) keeps it and gets no second one (cli-546).
       const text = fs.readFileSync(path.join(dir, env), 'utf8');
-      if (!text.includes(CONVERT_TAG)) {
-        const item = draft(ids, 'config', 'env-keys', env, fields);
-        drafts.push(item);
+      const item = draft(ids, 'config', 'env-keys', env, fields);
+      drafts.push(item);
+      if (/^# leyyo-convert#\d+:config env-keys\b/m.test(text)) {
+        item.isMarked = false;
+        item.line = 1;
+      } else {
         texts.set(
           env,
           `${convertMarkers.note(item.id, 'config', 'env-keys', fields, undefined, '#')}\n${text}`,
@@ -339,9 +384,25 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
       (d) => isNestModule(d) || d === 'rxjs' || (d in PUBSUB_MODULES && !pubsubLeft.includes(d)),
     )
     .sort();
-  const pkgText = packageText(pkgFile, remove, typesMoves.length === 0 ? undefined : typesTarget);
+  let toolchain: ToolchainPlan | undefined;
+  const pkgText = packageText(
+    pkgFile,
+    remove,
+    typesMoves.length === 0 ? undefined : typesTarget,
+    (json) => {
+      if (!isWorkspace) {
+        toolchain = nestToolchain.plan(dir, json, {
+          // A dry run writes nothing, so it asks the registry for nothing.
+          shell: isWrite ? shell : undefined,
+        });
+      }
+    },
+  );
   if (pkgText !== undefined) {
     texts.set('package.json', pkgText);
+  }
+  if (toolchain !== undefined) {
+    drafts.push(...toolchainItems(toolchain, ids, texts, hasRecord('toolchain')));
   }
   if (remove.length > 0 && !hasRecord('packages')) {
     const item = draft(ids, 'config', 'packages', 'package.json', {
@@ -617,9 +678,11 @@ function packageText(
   file: string,
   remove: readonly string[],
   types: TypesTarget | undefined,
+  edit: (pkg: Record<string, unknown>) => void,
 ): string | undefined {
   const old = fs.readFileSync(file, 'utf8');
   const pkg = JSON.parse(old) as Record<string, unknown>;
+  edit(pkg);
   const indent = /^(\s+)"/m.exec(old)?.[1] ?? '  ';
   for (const section of ['dependencies', 'devDependencies', 'peerDependencies']) {
     const deps = pkg[section] as Record<string, string> | undefined;
@@ -747,6 +810,7 @@ function prefixOf(name: string | undefined): string | undefined {
 function factsOf(
   files: readonly SourceFile[],
   prefix: string | undefined,
+  configKeys: ConfigKeys,
 ): {
   dtos: Set<string>;
   enums: Set<string>;
@@ -853,8 +917,9 @@ function factsOf(
           const plan = pipelinePlan(
             cls,
             face,
-            prefix === undefined ? name : `${prefix}.${name}`,
+            `'${name}'`,
             (n) => nestName(n) !== undefined,
+            configKeys,
           );
           if ('kind' in plan) {
             pipeline.set(name, plan.kind);
@@ -1028,12 +1093,74 @@ function tsconfigOf(dir: string): { text: string; line: number } | undefined {
   return { text: text.replace(pattern, ''), line };
 }
 
+/**
+ * The items of the toolchain of `leyyo new` (cli-540): the replaced tsconfig.json, one `new
+ * toolchain` note on package.json with the files, scripts and dev dependencies, and a review of
+ * what the old toolchain leaves (an ESLint config no longer read, path aliases); its files go
+ * into `texts`.
+ */
+function toolchainItems(
+  plan: ToolchainPlan,
+  ids: { next(): number },
+  texts: Map<string, string>,
+  isDone: boolean,
+): DraftItem[] {
+  const items: DraftItem[] = [];
+  for (const [rel, text] of plan.texts) {
+    texts.set(rel, text);
+  }
+  const tsconfig = plan.texts.get('tsconfig.json');
+  if (tsconfig !== undefined) {
+    const item = draft(ids, 'replaced', undefined, 'tsconfig.json', {});
+    item.isMarked = false;
+    item.line = 1;
+    item.summary = `the tsconfig.json of leyyo new: ES modules (module nodenext), TC39 decorators transformed (target ES2025), no experimentalDecorators or emitDecoratorMetadata${plan.kept.length === 0 ? '' : `; kept from the old one: ${plan.kept.join(', ')}`}`;
+    items.push(item);
+  }
+  const files = [...plan.texts.keys()].filter((f) => f !== 'tsconfig.json');
+  if (
+    !isDone &&
+    (files.length > 0 || plan.scripts.set.length > 0 || plan.devDependencies.set.length > 0)
+  ) {
+    const removed = [
+      ...plan.scripts.removed.map((s) => `script ${s}`),
+      ...plan.devDependencies.removed,
+    ];
+    const item = draft(ids, 'new', 'toolchain', 'package.json', {
+      why: `the toolchain of leyyo new: ${files.join(', ') || 'no file'}; scripts ${plan.scripts.set.join(', ') || 'kept'}; dev dependencies ${plan.devDependencies.set.join(', ') || 'kept'}${removed.length === 0 ? '' : `; removed: ${removed.join(', ')}`}. npm run dev starts the application (tsx runs the TC39 decorators), npm run check type-checks, lints, formats and tests it`,
+    });
+    item.isMarked = false;
+    items.push(item);
+  }
+  if (!isDone && plan.oldEslint.length > 0) {
+    const item = draft(ids, 'review', 'eslint-config', plan.oldEslint[0] ?? 'package.json', {
+      why: `ESLint reads eslint.config.js of leyyo new first; ${plan.oldEslint.join(', ')} ${plan.oldEslint.length === 1 ? 'is' : 'are'} no longer read: move your own rules into eslint.config.js and delete ${plan.oldEslint.length === 1 ? 'it' : 'them'}`,
+    });
+    item.isMarked = false;
+    items.push(item);
+  }
+  if (!isDone && plan.hasPaths) {
+    const item = draft(ids, 'review', 'tsconfig-paths', 'tsconfig.json', {
+      why: 'the paths and baseUrl of the old tsconfig.json are not carried: Node.js runs no path aliases; use relative imports or the imports field of package.json (#src/*)',
+    });
+    item.isMarked = false;
+    items.push(item);
+  }
+  return items;
+}
+
 function readOr(file: string): string | undefined {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
 }
 
 function relative(dir: string, file: string): string {
   return path.relative(dir, file).split(path.sep).join('/');
+}
+
+/** The import specifier of `target` from `from`, both relative to the project. */
+function specOf(from: string, target: string): string {
+  const spec = path.posix.relative(path.posix.dirname(from), target);
+  return spec.startsWith('.') ? spec : `./${spec}`;
 }
 
 /**

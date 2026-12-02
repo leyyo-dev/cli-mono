@@ -515,10 +515,10 @@ const ONE: Readonly<Record<string, Command>> = {
   ),
   add: {
     description:
-      'Adds a package: a peer and dev dependency of a component, a dependency of an app, with its missing @leyyo peers: add <name[@range]> [-w <workspace>] [--no-install]',
+      'Adds packages: a peer and dev dependency of a component, a dependency of an app, with their missing @leyyo peers: add <name[@range]>... [-w <workspace>] [--no-install]',
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
-      const result = addPackage(ctx.shell, ctx.pwd, parsed.words[0], {
+      const result = addPackage(ctx.shell, ctx.pwd, parsed.words, {
         isInstall: parsed.flags['no-install'] !== 'true',
         ...(workspace === undefined ? {} : { workspace }),
       });
