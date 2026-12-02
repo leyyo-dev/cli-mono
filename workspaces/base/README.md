@@ -214,7 +214,7 @@ clear`) removes the notes and, once nothing is open, the record.
 - `start(shell, root, { workspace, isProd, isMigrate, isSeed })` runs the application's `dev`
   script (or `build` and `start`); `isMigrate` / `isSeed` (`leyyo start --migrate` / `--seed`)
   set the `*_MIGRATE_ON_START=true` / `*_SEED_ON_START=true` of every area of `@leyyo/migrate`
-  (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`, `GRAPHDB_`, `COLUMNAR_`, `SEARCH_`, `VECTOR_`, `TIMESERIES_`) in its environment, the same as setting them by hand; `addPackage(shell, pwd, specs, options)` adds one package or several (`leyyo add a b c`) with their `@leyyo` peers.
+  (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`, `GRAPHDB_`, `COLUMNAR_`, `SEARCH_`, `VECTOR_`, `TIMESERIES_`) in its environment, the same as setting them by hand; `addPackage(shell, pwd, specs, options)` adds one package or several (`leyyo add a b c`) with their `@leyyo` peers. A host package that only an import loads (`@leyyo/graphql-http`, `@leyyo/graphql-ws`) also gets `import '<name>';` in the entry of an application (`src/main.ts`), once; `leyyo doctor` warns of an application with `@GraphqlResolver` classes that loads neither (`leyyo.cli.graphql`).
   They are `leyyo start` and `leyyo add`.
 - `runTask(shell, root, task, args, { workspace, isBuild })` runs a task of the application
   (`tasks` of `@leyyo/core`, e.g. `entity.schema`): its `start` script with `LEYYO_TASK` and

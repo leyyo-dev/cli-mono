@@ -7,7 +7,6 @@ import {
   dependencyManifests,
   fillTypes,
   generateTypes,
-  LAZY_FILE,
   MODELS_FILE,
   type Manifest,
   manifestProblems,
@@ -15,6 +14,7 @@ import {
   TYPES_FILE,
 } from '@leyyo/cli-manifest';
 import { checkConvert } from '../convert/convert-check.ts';
+import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
 import { writeBanner } from './files.ts';
 import { jsonFile } from './json-file.ts';
 import { readmeGuarantees } from './readme-guarantees.ts';
@@ -452,12 +452,57 @@ function registrationProblems(root: string, folder: string, name: string): Findi
   return found;
 }
 
+/**
+ * An application with `@GraphqlResolver` classes whose sources load no GraphQL host
+ * (graphql-235): nothing mounts `/graphql`, which answers 404; the start warns of it too
+ * (`leyyo.graphql.host.missing`). A warning; with `@leyyo/graphql-http` among the dependencies,
+ * `--fix` writes `import '@leyyo/graphql-http';` into the entry (`src/main.ts`), as
+ * `leyyo add @leyyo/graphql-http` does.
+ */
+function graphqlHostFindings(
+  dir: string,
+  folder: string,
+  json: Json,
+  manifest: Manifest,
+): Finding[] {
+  const resolvers = [
+    ...new Set(
+      (manifest.usages ?? [])
+        .filter((u) => u.decorator === 'GraphqlResolver' && u.from === '@leyyo/graphql')
+        .map((u) => u.class),
+    ),
+  ];
+  if (resolvers.length === 0) {
+    return [];
+  }
+  // An import anywhere in the sources loads the host; the entry is where it belongs.
+  const texts = sourceFiles(path.join(dir, 'src')).map((f) => fs.readFileSync(f, 'utf8'));
+  if (HOST_PACKAGES.some((name) => texts.some((t) => entryImports.loads(t, name)))) {
+    return [];
+  }
+  const [host = ''] = HOST_PACKAGES;
+  const deps = { ...(json['dependencies'] as Json | undefined) };
+  const isFixable = deps[host] !== undefined && fs.existsSync(path.join(dir, ENTRY_FILE));
+  const message = `the @GraphqlResolver classes (${resolvers.join(', ')}) are served by no host: no source imports ${HOST_PACKAGES.join(' or ')}, so POST /graphql answers 404; write import '${host}'; into ${ENTRY_FILE}${isFixable ? '' : ` (leyyo add ${host} adds the dependency and the import)`}`;
+  return [
+    {
+      rule: 'leyyo.cli.graphql',
+      file: path.join(folder, ENTRY_FILE),
+      message,
+      isFixable,
+      isWarning: true,
+      ...(isFixable ? { fix: () => void entryImports.add(dir, host) } : {}),
+    },
+  ];
+}
+
 /** The checks of the sources of a package: `src/assets` and its guard. */
 function checkSources(
   root: string,
   folder: string,
   json: Json,
   type: string | undefined,
+  isApp = false,
 ): Finding[] {
   const src = path.join(root, folder, 'src');
   if (!fs.existsSync(src)) {
@@ -478,6 +523,9 @@ function checkSources(
     isFixable: false,
   }));
   found.push(...fillFindings(dir, folder, deps));
+  if (isApp) {
+    found.push(...graphqlHostFindings(dir, folder, json, manifest));
+  }
   found.push(...registrationProblems(root, folder, textOf(json['name']) ?? ''));
   const assets = path.join(src, 'assets');
   if (!fs.existsSync(assets)) {
@@ -712,7 +760,7 @@ function checkApplication(root: string, json: Json): Finding[] {
   found.push(
     ...checkRoot(root, json, false).filter((f) => ['g:git.3.4', 'g:tol.2.2'].includes(f.rule)),
   );
-  found.push(...checkSources(root, '', json, undefined));
+  found.push(...checkSources(root, '', json, undefined, true));
   found.push(...typesFindings(root));
   return found;
 }
@@ -740,15 +788,13 @@ function typesFindings(dir: string): Finding[] {
     ...(result.isStale
       ? [{ file: TYPES_FILE, message: 'types.json is missing or out of date; leyyo gen writes it' }]
       : []),
-    ...(result.lazy.isStale
-      ? [
-          {
-            file: LAZY_FILE,
-            message:
-              'leyyo.lazy.gen.ts is missing or out of date: the start would run the @Lazy() classes by their old declaration; leyyo gen writes it',
-          },
-        ]
-      : []),
+    // One finding per stale module: a package with several entries has one module per entry.
+    ...result.lazy.modules
+      .filter((m) => m.isStale)
+      .map((m) => ({
+        file: m.file,
+        message: `${m.file} is missing or out of date: the start would run the @Lazy() classes by their old declaration; leyyo gen writes it`,
+      })),
     ...(result.models.isStale
       ? [
           {

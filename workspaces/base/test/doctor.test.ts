@@ -648,6 +648,62 @@ export class OrdersController {
       'node_modules/\ndist/\n.env\n',
     );
   });
+  test('[cli-t653] an application with @GraphqlResolver classes that loads no GraphQL host gets a warning; --fix writes the import once the dependency is there (graphql-235)', () => {
+    const root = app();
+    doctor(root, { isFix: true });
+    write(
+      path.join(root, 'src/orders.resolver.ts'),
+      `import { Fqn, Output } from '@leyyo/core';
+import { GraphqlQuery, GraphqlResolver } from '@leyyo/graphql';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN.of('OrdersResolver'))
+@GraphqlResolver()
+export class OrdersResolver {
+  @GraphqlQuery()
+  @Output('string')
+  orders(): string {
+    return 'orders';
+  }
+}
+`,
+    );
+    const host = (): DoctorProblem[] =>
+      doctor(root).problems.filter((p) => p.rule === 'leyyo.cli.graphql');
+    const [first] = host();
+    testMatch.like(first, { file: 'src/main.ts', isFixable: false, isWarning: true });
+    assert.match(first?.message ?? '', /OrdersResolver/);
+    assert.match(first?.message ?? '', /leyyo add @leyyo\/graphql-http/);
+    // With the dependency, --fix writes the import into the entry, after its last import.
+    const file = path.join(root, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<
+      string,
+      Record<string, string>
+    >;
+    json['dependencies'] = { ...json['dependencies'], '@leyyo/graphql-http': '^2.0.0' };
+    write(file, json);
+    testMatch.like(host()[0], { isFixable: true });
+    doctor(root, { isFix: true });
+    const main = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');
+    assert.match(main, /import '\.\/hello\.controller\.ts';\nimport '@leyyo\/graphql-http';\n/);
+    testMatch.same(host(), []);
+    // An import of @leyyo/graphql-ws anywhere in the sources loads a host too; a type import does not.
+    fs.writeFileSync(
+      path.join(root, 'src/main.ts'),
+      main.replace("import '@leyyo/graphql-http';\n", ''),
+    );
+    write(
+      path.join(root, 'src/setup.ts'),
+      "import type { GraphqlWsHost } from '@leyyo/graphql-ws';\n",
+    );
+    assert.equal(host().length, 1);
+    write(
+      path.join(root, 'src/setup.ts'),
+      "import { GraphqlWsHost } from '@leyyo/graphql-ws';\nexport { GraphqlWsHost };\n",
+    );
+    testMatch.same(host(), []);
+  });
+
   test('[cli-t554] a published leyyo package says its stability once, in its keywords and its README', () => {
     const root = healthy();
     const readmeOf = (folder: string): string =>

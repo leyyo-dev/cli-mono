@@ -17,6 +17,7 @@ import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
 import { Workspace } from './generate/workspace.ts';
 import { addPackage } from './local/add.ts';
+import { ENTRY_FILE } from './local/entry-imports.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { doctor } from './local/doctor.ts';
 import { doctorLint } from './local/doctor-lint.ts';
@@ -530,6 +531,9 @@ const ONE: Readonly<Record<string, Command>> = {
           package: result.workspace,
         });
       }
+      for (const name of result.imported) {
+        log.info('imported', { name, into: ENTRY_FILE, package: result.workspace });
+      }
       for (const note of result.notes) {
         log.info('next', { step: note });
       }
@@ -606,7 +610,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   gen: {
     description:
-      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs), src/leyyo.lazy.gen.ts, the records of the @Lazy() classes, and src/leyyo.models.gen.ts, the lookup and ref types of the entities, literals and enums; --check fails when the file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
+      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs), src/leyyo.lazy.gen.ts, the records of the @Lazy() classes (src/leyyo.lazy.<entry>.gen.ts per entry when package.json names several: main, exports, bin), and src/leyyo.models.gen.ts, the lookup and ref types of the entities, literals and enums; --check fails when a file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
     run: (ctx, parsed): void | Promise<void> => {
       if (parsed.flags['watch'] === 'true') {
         return watchTypes(packageDirsOf(ctx, parsed), ctx.pwd, parsed.flags['run']);
@@ -633,9 +637,13 @@ const ONE: Readonly<Record<string, Command>> = {
             member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
           });
         }
-        for (const written of [result, result.lazy, result.models]) {
+        // The lazy records: one module, or one per entry of package.json (cli-651).
+        for (const written of [result, ...result.lazy.modules, result.models]) {
           if (written.isWritten) {
-            log.info('written', { workspace, file: path.relative(ctx.pwd, written.path) });
+            log.info('text' in written && written.text === undefined ? 'removed' : 'written', {
+              workspace,
+              file: path.relative(ctx.pwd, written.path),
+            });
           } else if (written.isStale) {
             log.info(isCheck ? 'out of date' : 'would write', {
               workspace,
@@ -655,7 +663,7 @@ const ONE: Readonly<Record<string, Command>> = {
             problems,
             hint: 'The runtime reads the types of an @Infer class from types.json and starts the @Lazy() classes from src/leyyo.lazy.gen.ts, and the code types its lookups and refs from src/leyyo.models.gen.ts; an out-of-date file checks the input against old types, starts a lazy class by an old declaration or types a lookup or a ref wrong.',
             fix: isCheck
-              ? 'Run leyyo gen and commit src/assets/leyyo/types.json, src/leyyo.lazy.gen.ts and src/leyyo.models.gen.ts.'
+              ? 'Run leyyo gen and commit src/assets/leyyo/types.json, the lazy modules (src/leyyo.lazy.gen.ts, or src/leyyo.lazy.<entry>.gen.ts per entry) and src/leyyo.models.gen.ts.'
               : 'Give the classes reported above an FQN (@Fqn(FQN)) and write the types that have no type expression, then run leyyo gen again.',
           },
         );
@@ -1621,7 +1629,7 @@ function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise
       if (
         file === null ||
         file.startsWith('assets') ||
-        file === 'leyyo.lazy.gen.ts' ||
+        /^leyyo\.lazy(?:\.[^/\\]+)?\.gen\.ts$/.test(file) ||
         file === 'leyyo.models.gen.ts'
       ) {
         return;

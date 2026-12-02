@@ -33,6 +33,7 @@ export {
   type LazyGenControllerData,
   type LazyGenMethod,
   type LazyGenRecord,
+  type LazyGenModule,
   type LazyGenResult,
   type LazyGenRoute,
 } from './lazy.ts';

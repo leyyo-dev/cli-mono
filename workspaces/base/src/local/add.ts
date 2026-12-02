@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { Workspace } from '../generate/workspace.ts';
 import type { Shell } from '../shell.ts';
+import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
 import { jsonFile } from './json-file.ts';
 
 /** A dependency `addPackage` wrote. */
@@ -18,6 +19,11 @@ export interface AddResult {
   /** The package it was added to. */
   readonly workspace: string;
   readonly added: readonly AddedDependency[];
+  /**
+   * The host packages whose `import '<name>';` it wrote into the entry of an application
+   * (`src/main.ts`): `@leyyo/graphql-http`, `@leyyo/graphql-ws`, which only an import loads.
+   */
+  readonly imported: readonly string[];
   /** What the developer does next, e.g. attach a provider. */
   readonly notes: readonly string[];
 }
@@ -86,7 +92,10 @@ function providersOf(dir: string | undefined): string[] {
  * registry unless the name carries a range (`@leyyo/log-pino@^4.1.0`). `specs` is one name or
  * several (`leyyo add a b c`); every name is checked before anything is written. The `@leyyo`
  * peers they need and the package lacks are added the same way; then `npm install` at the root.
- * A provider is noted with the line that attaches it.
+ * A provider is noted with the line that attaches it. A host package that only an import loads
+ * (`@leyyo/graphql-http`, `@leyyo/graphql-ws`) gets `import '<name>';` in the entry of an
+ * application (`src/main.ts`, after its last import), also when it was a dependency already; a
+ * component gets none, the application that uses it imports the host.
  * @throws {DeveloperError} `leyyo.cli.add.invalid-name` (also for no name at all),
  * `leyyo.cli.add.not-found` (not in the registry), and the errors of finding the workspace.
  */
@@ -183,5 +192,17 @@ export function addPackage(
         `set up the provider at start: import { ${p} } from '${a.name}'; ${p}.create(); (attached when the application starts)`,
     ),
   );
-  return { workspace: workspace.name, added, notes };
+  const hosts = workspace.isPublished
+    ? []
+    : parsed.map(([name]) => name).filter((name) => HOST_PACKAGES.includes(name));
+  const imported = hosts.filter((name) => entryImports.add(workspace.dir, name));
+  if (!fs.existsSync(path.join(workspace.dir, ENTRY_FILE))) {
+    notes.push(
+      ...hosts.map(
+        (name) =>
+          `load the host at start: write import '${name}'; into the entry of the application`,
+      ),
+    );
+  }
+  return { workspace: workspace.name, added, imported, notes };
 }

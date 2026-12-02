@@ -171,8 +171,19 @@ the keys of developer errors and warnings (`err.2.2`, `err.9.2`) with their fixe
 package's own scope written by hand.
 
 `generateLazy(dir, manifest, project, isWrite)` (`LAZY_FILE`, `LazyGenRecord`, `LazyGenMethod`,
-`LazyGenResult`) writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes, as part of
-`generateTypes` (its `lazy` result; its problems join `problems`): per class its FQN, its area
+`LazyGenModule`, `LazyGenResult`) writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()`
+classes, as part of `generateTypes` (its `lazy` result; its problems join `problems`). A package
+whose package.json names several entries (`main`, `exports` but `types`, `bin`, read as their
+sources: `./dist/eager-main.js` → `src/eager-main.ts`) gets one module per entry instead,
+`src/leyyo.lazy.<entry>.gen.ts` (`modules`, each with its `entry`, `file`, `records`, `text`,
+`isStale`, `isWritten`): the records whose class files the entry's imports reach (type imports
+and literal `import()` too, the generated modules not followed), plus, for an entry that imports a
+lazy module, those no entry reaches; the route conflicts are checked per entry, against the eager
+controllers it loads. An import of another entry's lazy module (or of `src/leyyo.lazy.gen.ts`) and
+a lazy class in no module are problems, and `src/leyyo.lazy.gen.ts` is removed (a module with
+`text: undefined`). With one entry or none, `modules` is the one `src/leyyo.lazy.gen.ts`, as
+before; `path`, `text`, `isStale` and `isWritten` of the result sum the modules up. Per class the
+module holds its FQN, its area
 (`scheduler` for `@Scheduler`, `listener` for `@Listener` with its `@OnEvent` methods, its own
 and those of the classes of the package it extends, as the core reads the loaded class; likewise
 `worker`, `subscriber`, `mqtt-subscriber` and `controller`), the literal

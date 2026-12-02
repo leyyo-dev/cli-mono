@@ -176,6 +176,41 @@ describe('add', () => {
     });
   });
 
+  test('[cli-t654] a GraphQL host package gets its import in the entry of an app, once; a component gets none (graphql-235)', async () => {
+    const root = makeRepo({ api: {} });
+    const main = path.join(root, 'workspaces/api/src/main.ts');
+    write(
+      main,
+      "// Starts the app.\nimport { lifecycle } from '@leyyo/core';\nimport './hello.ts';\n\nawait lifecycle.start();\n",
+    );
+    const shell = new RegistryShell({ '@leyyo/graphql-http': '2.0.4' });
+    const result = addPackage(shell, root, '@leyyo/graphql-http', {
+      workspace: 'api',
+      isInstall: false,
+    });
+    testMatch.same(result.imported, ['@leyyo/graphql-http']);
+    assert.equal(
+      fs.readFileSync(main, 'utf8'),
+      "// Starts the app.\nimport { lifecycle } from '@leyyo/core';\nimport './hello.ts';\nimport '@leyyo/graphql-http';\n\nawait lifecycle.start();\n",
+    );
+    // Added again (a dependency already), the import is not written twice; graphql-ws gets its own.
+    await cli.one(
+      ['add', '@leyyo/graphql-http', '@leyyo/graphql-ws@^2.0.0', '-w', 'api', '--no-install'],
+      root,
+      shell,
+    );
+    const text = fs.readFileSync(main, 'utf8');
+    assert.equal(text.split("import '@leyyo/graphql-http';").length, 2);
+    assert.match(text, /import '@leyyo\/graphql-http';\nimport '@leyyo\/graphql-ws';\n/);
+    // A component imports no host; the application that uses it does.
+    const base = addPackage(shell, root, '@leyyo/graphql-http', {
+      workspace: 'base',
+      isInstall: false,
+    });
+    testMatch.same(base.imported, []);
+    assert.equal(fs.existsSync(path.join(root, 'workspaces/base/src/main.ts')), false);
+  });
+
   test('[cli-t243] a wrong name or a package the registry lacks fails', () => {
     const root = makeRepo();
     const shell = new RegistryShell();

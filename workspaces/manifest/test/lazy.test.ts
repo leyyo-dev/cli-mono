@@ -955,4 +955,177 @@ export class RemoteListener extends EventsBase {
       assert.equal(generateTypes(dir, []).lazy.isStale, true);
     },
   );
+
+  /** A package `@acme/sales` with the given package.json fields and files under `src`. */
+  const makeEntries = (
+    json: Readonly<Record<string, unknown>>,
+    files: Readonly<Record<string, string>>,
+  ): string =>
+    testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3', ...json }),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      ...Object.fromEntries(Object.entries(files).map(([f, c]) => [`src/${f}`, c])),
+    }).path;
+  /** A controller serving `GET /orders`, lazy or not. */
+  const ordersController = (name: string, isLazy: boolean): string =>
+    `import { Fqn${isLazy ? ', Lazy' : ''} } from '@leyyo/core';
+import { Get } from '@leyyo/common-http';
+import { Controller } from '@leyyo/server';
+import { FQN } from '../namespace.ts';
+
+@Fqn(FQN)
+${isLazy ? '@Lazy()\n' : ''}@Controller({ path: '/orders' })
+export class ${name} {
+  @Get()
+  list(): void {}
+}
+`;
+  /** Two entries: `main` imports its lazy module, `eager-main` the eager controller. */
+  const twoEntries = {
+    exports: { '.': './dist/main.js', './eager': './dist/eager-main.js' },
+  };
+  const rows = {
+    'records/orders.controller.ts': ordersController('OrderController', true),
+    'eager/orders.controller.ts': ordersController('EagerOrderController', false),
+    'eager-main.ts': "import './eager/orders.controller.ts';\n",
+  };
+  const conflictsOf = (dir: string): string[] =>
+    generateTypes(dir, [])
+      .lazy.problems.filter((p) => p.message.includes('is served by both'))
+      .map((p) => `${p.class}.${String(p.member)}`);
+
+  test(
+    '[cli-t655] two entries serving one route get a module each, with the records each reaches, and no conflict',
+    { timeout: 30_000 },
+    () => {
+      const dir = makeEntries(twoEntries, {
+        ...rows,
+        'main.ts': "import './leyyo.lazy.main.gen.ts';\n",
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems, []);
+      testMatch.same(
+        result.lazy.modules.map((m) => [m.entry, m.file, m.records.map((r) => r.className)]),
+        [
+          ['src/main.ts', 'src/leyyo.lazy.main.gen.ts', ['OrderController']],
+          ['src/eager-main.ts', 'src/leyyo.lazy.eager-main.gen.ts', []],
+        ],
+      );
+      const text = fs.readFileSync(path.join(dir, 'src/leyyo.lazy.main.gen.ts'), 'utf8');
+      assert.ok(text.includes('// src/main.ts imports it before the start, and no other'));
+      assert.ok(text.includes("load: () => import('./records/orders.controller.ts'),"));
+      // An entry without records and without a module gets none; the one module is never written.
+      assert.equal(fs.existsSync(path.join(dir, 'src/leyyo.lazy.eager-main.gen.ts')), false);
+      assert.equal(fs.existsSync(path.join(dir, LAZY_FILE)), false);
+      assert.equal(generateTypes(dir, []).lazy.isStale, false);
+
+      // The same files as one application: the route is served twice.
+      const one = makeEntries({}, { ...rows, 'main.ts': "import './leyyo.lazy.gen.ts';\n" });
+      testMatch.same(conflictsOf(one), ['OrderController.list']);
+    },
+  );
+
+  test(
+    '[cli-t656] a route served twice inside one entry is still refused',
+    { timeout: 30_000 },
+    () => {
+      const dir = makeEntries(twoEntries, {
+        ...rows,
+        'main.ts': "import './leyyo.lazy.main.gen.ts';\n",
+        // The eager entry reaches the lazy class too (a type import is enough) and imports its module.
+        'eager-main.ts': `import './leyyo.lazy.eager-main.gen.ts';
+import type { OrderController } from './records/orders.controller.ts';
+import './eager/orders.controller.ts';
+export type Rows = OrderController;
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(
+        result.lazy.modules.map((m) => [m.entry, m.records.map((r) => r.className)]),
+        [
+          ['src/main.ts', []],
+          ['src/eager-main.ts', ['OrderController']],
+        ],
+      );
+      testMatch.same(conflictsOf(dir), ['OrderController.list']);
+      assert.ok(
+        result.lazy.problems.some((p) =>
+          p.message.includes(
+            'is served by both EagerOrderController.list and OrderController.list',
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    '[cli-t657] a package with one entry keeps one src/leyyo.lazy.gen.ts with every record, as before',
+    { timeout: 30_000 },
+    () => {
+      const files = { ...rows, 'main.ts': "import './leyyo.lazy.gen.ts';\n" };
+      const named = makeEntries(
+        { main: './dist/main.js', bin: { sales: './dist/main.js' } },
+        files,
+      );
+      const plain = makeEntries({}, files);
+      const result = generateTypes(named, [], { isWrite: true });
+      const before = generateTypes(plain, [], { isWrite: true });
+      testMatch.same(
+        result.lazy.modules.map((m) => [m.entry, m.file]),
+        [[undefined, LAZY_FILE]],
+      );
+      assert.equal(result.lazy.text, before.lazy.text);
+      assert.equal(read(named), read(plain));
+      assert.ok(
+        read(named).startsWith(
+          '// Generated by `leyyo gen` from the classes marked @Lazy(); never edit it by hand. The entry\n// imports it before the start:',
+        ),
+      );
+      // The package is one application: the route served twice is refused as before.
+      testMatch.same(conflictsOf(named), ['OrderController.list']);
+    },
+  );
+
+  test(
+    '[cli-t658] with several entries src/leyyo.lazy.gen.ts is removed, an import of it is a problem, and a record no entry takes is one',
+    { timeout: 30_000 },
+    () => {
+      const old = makeEntries(twoEntries, {
+        ...rows,
+        'main.ts': "import './leyyo.lazy.gen.ts';\n",
+        'leyyo.lazy.gen.ts': 'export {};\n',
+      });
+      const check = generateTypes(old, []);
+      const removed = check.lazy.modules.find((m) => m.file === LAZY_FILE);
+      assert.equal(removed?.text, undefined);
+      assert.equal(removed?.isStale, true);
+      assert.ok(
+        check.lazy.problems.some(
+          (p) =>
+            p.file === 'src/main.ts' &&
+            p.message.includes('imports ./leyyo.lazy.gen.ts') &&
+            p.message.includes('Import ./leyyo.lazy.main.gen.ts instead'),
+        ),
+      );
+      // The records no entry reaches still go to the entry that imports a lazy module.
+      testMatch.same(
+        check.lazy.modules.find((m) => m.entry === 'src/main.ts')?.records.map((r) => r.className),
+        ['OrderController'],
+      );
+      generateTypes(old, [], { isWrite: true });
+      assert.equal(fs.existsSync(path.join(old, LAZY_FILE)), false);
+      assert.ok(fs.existsSync(path.join(old, 'src/leyyo.lazy.main.gen.ts')));
+
+      // No entry imports a lazy module: the lazy class would never start.
+      const none = makeEntries(twoEntries, { ...rows, 'main.ts': 'export {};\n' });
+      const result = generateTypes(none, []);
+      assert.ok(
+        result.lazy.problems.some(
+          (p) => p.class === 'OrderController' && p.message.includes('is in no lazy module'),
+        ),
+      );
+      assert.ok(result.lazy.modules.every((m) => m.records.length === 0));
+    },
+  );
 });

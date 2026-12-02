@@ -2073,7 +2073,14 @@ function relativeTarget(
   file: SourceFile,
   declaration: ReturnType<SourceFile['getImportDeclarations']>[number],
 ): SourceFile | undefined {
-  const specifier = declaration.getModuleSpecifierValue();
+  return relativeFileOf(file, declaration.getModuleSpecifierValue());
+}
+
+/**
+ * The file of the package a relative specifier written in `file` names (`./status`, `./status.ts`,
+ * `./status.js`, `./orders/index.ts`); `undefined` for a package or a file outside the project.
+ */
+export function relativeFileOf(file: SourceFile, specifier: string): SourceFile | undefined {
   if (!specifier.startsWith('.')) {
     return undefined;
   }

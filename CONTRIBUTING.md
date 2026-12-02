@@ -52,7 +52,10 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   and the classes of the package it extends (its contract), sorted by member, method, path and
   version; a base outside the package is a problem, and so is a route that another controller of
   the package serves (the lazy side is the one reported, as the server mounts it after the eager
-  ones). The server builds the same from a loaded class.
+  ones). The server builds the same from a loaded class. A package whose package.json names
+  several entries (`main`, `exports`, `bin`) gets `src/leyyo.lazy.<entry>.gen.ts` per entry
+  instead (`entryModules` there, cli-651): the records the entry's imports reach, the routes
+  checked per entry, since the server mounts every record of the modules an entry imports.
 - `leyyo gen` also writes `src/leyyo.models.gen.ts` (`generateModels` of
   `workspaces/manifest/src/models.ts`): the `{Model}Lookup` and `{Model}Ref` aliases of the
   entities, literals and enums that the package does not write itself (leyyo `nam.6.3`), read
