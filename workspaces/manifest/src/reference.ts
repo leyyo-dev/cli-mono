@@ -493,7 +493,15 @@ class PackageReferenceImpl implements PackageReference {
     }
     let out = node.getHead().getLiteralText();
     for (const span of node.getTemplateSpans()) {
-      const expression = span.getExpression();
+      let expression = span.getExpression();
+      // `${String(limit)}`, the form lint asks for numbers, reads as `<limit>`
+      if (
+        Node.isCallExpression(expression) &&
+        expression.getExpression().getText() === 'String' &&
+        expression.getArguments().length === 1
+      ) {
+        expression = expression.getArguments()[0] as typeof expression;
+      }
       const isSimple =
         Node.isIdentifier(expression) ||
         (Node.isPropertyAccessExpression(expression) &&

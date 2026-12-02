@@ -26,12 +26,14 @@ export class MemoryStore {
   }
 
   open(): void {
-    throw new DeveloperError('acme.store.closed', { hint: \`Closed by \${label(this)}\`, fix: 'Open it.' });
+    throw new DeveloperError('acme.store.closed', \`At most \${String(this.limit)} open\`, { hint: \`Closed by \${label(this)}\`, fix: 'Open it.' });
   }
 
   close(): void {
     throw new DeveloperError('acme.store.closed', 'Second place', { hint: 'Ignored' });
   }
+
+  private readonly limit = 3;
 
   private get kind(): string {
     return 'memory';
@@ -44,14 +46,15 @@ function label(value: unknown): string {
 `;
 
 describe('packageReference', () => {
-  test('[cli-t479] reads the developer errors with their literal or simple-template hint and fix, and the capability flags of a driver', () => {
+  test('[cli-t479] reads the developer errors with their literal or simple-template message, hint and fix, and the capability flags of a driver', () => {
     const dir = makePackage({ 'src/store.ts': STORE });
     const errors = packageReference.developerErrors(dir);
     assert.deepEqual(
       errors.map((e) => [e.key, e.message, e.hint, e.fix, e.file]),
       [
         // A template with a call is not simple: its hint is left out; the first place wins.
-        ['acme.store.closed', undefined, undefined, 'Open it.', 'src/store.ts'],
+        // String(x), the form lint asks for numbers, reads as <x>.
+        ['acme.store.closed', 'At most <limit> open', undefined, 'Open it.', 'src/store.ts'],
         [
           'acme.store.no-transactions',
           'The store <name> has no transactions',
