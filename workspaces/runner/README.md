@@ -231,7 +231,7 @@ A class marked `@Lazy()` of `@leyyo/core` is started by its area from a record, 
 its file (the README of `@leyyo/core`, "Lazy classes from records"). `leyyo gen` writes those
 records into `src/leyyo.lazy.gen.ts` of each package, next to `types.json`: per class a
 `lazyRecords.register({ fqn, kind, file, data, hash, load, url })` (with `isolated: true` for a
-`@Scheduler` class of `@Isolated()`) and a typed export
+`@Scheduler`, `@Worker` or `@Controller` class of `@Isolated()`) and a typed export
 (`reportSchedulerEntry: LazyEntry<ReportScheduler>`), sorted by FQN. `src/main.ts` of `leyyo new`
 imports it first. Never edit it by hand; commit it.
 
@@ -348,8 +348,10 @@ export const orderListenerEntry: LazyEntry<OrderListener> = lazyRecords.register
 - `isolated: true` is written for a class that also carries `@Isolated()` of `@leyyo/core`, when
   its area runs isolated records: its area runs each use in a worker of its own through the URL,
   and the main thread never imports it (the README of `@leyyo/core`, "Isolated workers"). Today
-  that is only the scheduler (`@Lazy() @Isolated()` jobs); `@Isolated()` anywhere else is a
-  problem (below) and the record gets no mark. Adding or removing `@Isolated()` makes the module stale. The core refuses an isolated
+  that is the scheduler (`@Lazy() @Isolated()` jobs), the queue workers (`@Worker`, each job) and
+  the controllers (`@Controller`, each call; an `@EventStream` route of one is a problem, the server
+  refuses it at start); `@Isolated()` on a listener or a subscriber is a problem (below) and the
+  record gets no mark. Adding or removing `@Isolated()` makes the module stale. The core refuses an isolated
   record without `url` (`leyyo.core.lazy.isolated-without-url`); a module written before these
   fields has neither, so its classes run on the main thread until `leyyo gen` writes it again
   (`--check` reports it out of date):
@@ -380,12 +382,34 @@ export const orderListenerEntry: LazyEntry<OrderListener> = lazyRecords.register
   since the server mounts it after the eager ones and would leave it out. `leyyo gen` fails on them, as on the other
   problems of `types.json`.
 - `@Isolated()` where it will not run in a worker is a problem too, also on a class without
-  `@Lazy()`: on a `@Listener`, `@Worker`, `@Subscriber`, `@MqttSubscriber` or `@Controller` class
+  `@Lazy()`: on a `@Listener`, `@Subscriber` or `@MqttSubscriber` class
   (`@Isolated() BillingListener is a @Listener, which does not run in a worker yet; it loads and
 runs on the main thread. Remove @Isolated(), or move the heavy work into an @Isolated() class it
-calls with isolated.entry(...)`), and on a `@Scheduler` class without `@Lazy()` (`... runs in a
-worker only with @Lazy(): the worker imports its file by the URL of its lazy record; add
-@Lazy()`). At run time the core reports the same class with `leyyo.core.isolated.loaded.in.main`.
+calls through its handle in src/leyyo.isolated.gen.ts`), and on a `@Scheduler`, `@Worker` or
+  `@Controller` class without `@Lazy()` (`... runs in a worker only with @Lazy(): the worker imports
+its file by the URL of its lazy record; add @Lazy()`).
+- A class of `@Isolated()` that no area runs (a task, a report) gets a typed handle in
+  `src/leyyo.isolated.gen.ts`, one module per package, sorted by FQN, so a caller types neither its
+  FQN nor its URL (common-1463). Import the handle where the class is called, never the class:
+
+  ```ts
+  // src/leyyo.isolated.gen.ts
+  import { isolated, type IsolatedEntry } from '@leyyo/core';
+  import type { AdminTask } from './isolated/admin.task.ts';
+
+  export const adminTaskEntry: IsolatedEntry<AdminTask> = isolated.entry<AdminTask>(
+    'velo.shop.AdminTask',
+    new URL('./isolated/admin.task.ts', import.meta.url),
+  );
+
+  // a controller
+  import { adminTaskEntry } from '../leyyo.isolated.gen.ts';
+  return adminTaskEntry.run('bikes', []);
+  ```
+
+  Such a class without an FQN (`@Fqn`) or not exported is a problem and gets no handle; a module
+  whose classes are gone is kept with `export {};` only. At run time the core reports the same class with `leyyo.core.isolated.loaded.in.main`.
+
 - A package without lazy classes gets no module; one that has the module keeps it, with
   `export {};` only (its entry imports it).
 - `--check` fails while `types.json` or a lazy module (each of them with several entries) is out

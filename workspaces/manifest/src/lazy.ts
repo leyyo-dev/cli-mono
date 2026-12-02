@@ -18,6 +18,13 @@ import type { Manifest } from './manifest.ts';
  */
 export const LAZY_FILE = 'src/leyyo.lazy.gen.ts';
 
+/**
+ * Where `leyyo gen` writes the typed handles of the classes of `@Isolated()` that no area runs
+ * (`isolated.entry` of `@leyyo/core`), relative to the package; one module per package, imported
+ * where such a class is called (common-1463).
+ */
+export const ISOLATED_FILE = 'src/leyyo.isolated.gen.ts';
+
 /** A lazy area: the kind of its records and, for a host class, the decorator of its methods. */
 interface LazyArea {
   /** The kind of the records, which the area reads at start (`lazyRecords.of(kind)`). */
@@ -51,10 +58,10 @@ interface LazyArea {
 const LAZY_KINDS: Readonly<Record<string, LazyArea>> = {
   Scheduler: { kind: 'scheduler', isIsolable: true },
   Listener: { kind: 'listener', method: 'OnEvent' },
-  Worker: { kind: 'worker', method: 'OnJob' },
+  Worker: { kind: 'worker', method: 'OnJob', isIsolable: true },
   Subscriber: { kind: 'subscriber', method: 'OnChannel' },
   MqttSubscriber: { kind: 'mqtt-subscriber', method: 'OnTopic' },
-  Controller: { kind: 'controller', hasRoutes: true },
+  Controller: { kind: 'controller', hasRoutes: true, isIsolable: true },
 };
 
 /** The route decorators of `@leyyo/common-http` and their methods. */
@@ -129,6 +136,19 @@ export interface LazyGenRecord {
 }
 
 /**
+ * The typed handle of a class of `@Isolated()` that no area runs, as `src/leyyo.isolated.gen.ts`
+ * exports it: `isolated.entry<T>(fqn, new URL(file, import.meta.url))`, so a caller types neither
+ * the FQN nor the URL.
+ */
+export interface IsolatedGenHandle {
+  readonly fqn: string;
+  /** The file of the class, relative to the package. */
+  readonly file: string;
+  /** The class name, imported as a type; the handle is named after it (`adminTaskEntry`). */
+  readonly className: string;
+}
+
+/**
  * One generated module of lazy records: `src/leyyo.lazy.gen.ts` of a package with one entry, or
  * `src/leyyo.lazy.<entry>.gen.ts` of each entry of a package with several (`entries` below).
  */
@@ -160,6 +180,8 @@ export interface LazyGenResult {
   readonly path: string;
   /** The records of every lazy class of the package, sorted by FQN. */
   readonly records: readonly LazyGenRecord[];
+  /** The handles of the classes of `@Isolated()` no area runs, sorted by FQN (`ISOLATED_FILE`). */
+  readonly handles: readonly IsolatedGenHandle[];
   /** The text of the first module (`modules`); `''` when it is removed. */
   readonly text: string;
   /** Whether a module is out of date (`modules`). */
@@ -169,7 +191,8 @@ export interface LazyGenResult {
   /**
    * The modules: the one module of a package with one entry (or none: an application whose entry
    * package.json does not name), else one per entry with the records it reaches, and
-   * `src/leyyo.lazy.gen.ts` to remove when it is left.
+   * `src/leyyo.lazy.gen.ts` to remove when it is left; then `src/leyyo.isolated.gen.ts` when the
+   * package has handles or the file exists (written without handles as an empty module).
    */
   readonly modules: readonly LazyGenModule[];
   readonly problems: readonly FillProblem[];
@@ -632,9 +655,9 @@ function importOf(file: string): string {
 
 /**
  * The problem of a class of `@Isolated()` that will not run in a worker: one of an area that does
- * not run isolated classes yet (a listener, a worker, a subscriber, a controller), or a scheduled
- * job without `@Lazy()` (its worker imports its file by the URL of its lazy record). `undefined`
- * for any other class.
+ * not run isolated classes yet (a listener, a subscriber), or a class of an area that does (a job,
+ * a queue worker, a controller) without `@Lazy()` (its worker imports its file by the URL of its
+ * lazy record). `undefined` for any other class.
  */
 function isolatedProblemOf(
   cls: ClassDeclaration,
@@ -659,13 +682,142 @@ function isolatedProblemOf(
     .join(', ');
   let message: string | undefined;
   if (isIsolable !== true) {
-    message = `@Isolated() ${className} is a @${name}, which does not run in a worker yet; it loads and runs on the main thread. Remove @Isolated(), or move the heavy work into an @Isolated() class it calls with isolated.entry(...) (isolated now: ${isolable})`;
+    message = `@Isolated() ${className} is a @${name}, which does not run in a worker yet; it loads and runs on the main thread. Remove @Isolated(), or move the heavy work into an @Isolated() class it calls through its handle in ${ISOLATED_FILE} (isolated now: ${isolable})`;
   } else if (decoratorOf(source, decorators, 'Lazy') === undefined) {
     message = `@Isolated() ${className} runs in a worker only with @Lazy(): the worker imports its file by the URL of its lazy record; add @Lazy()`;
   }
   return message === undefined
     ? undefined
     : { file, line: cls.getStartLineNumber(), class: className, member: undefined, message };
+}
+
+/**
+ * The handle of a class of `@Isolated()` that no area runs (`IsolatedGenHandle`); `undefined` for
+ * any other class, and, with a problem, for such a class without an FQN or not exported.
+ */
+function handleOf(
+  cls: ClassDeclaration,
+  source: SourceFile,
+  file: string,
+  own: Manifest,
+  problems: FillProblem[],
+): IsolatedGenHandle | undefined {
+  const decorators = cls.getDecorators();
+  if (
+    decoratorOf(source, decorators, 'Isolated') === undefined ||
+    Object.keys(LAZY_KINDS).some((name) => decoratorOf(source, decorators, name) !== undefined)
+  ) {
+    return undefined;
+  }
+  const className = cls.getName() ?? '(anonymous)';
+  const problem = (message: string): void => {
+    problems.push({
+      file,
+      line: cls.getStartLineNumber(),
+      class: className,
+      member: undefined,
+      message,
+    });
+  };
+  const fqn =
+    own.entries.find((e) => e.name === className && e.file === file)?.fqn ??
+    fqnOfDecorator(decoratorOf(source, decorators, 'Fqn'), className, own);
+  if (fqn === undefined) {
+    problem(`@Isolated() ${className} has no FQN; its worker finds it by one. Give it @Fqn(FQN)`);
+    return undefined;
+  }
+  if (!cls.isExported()) {
+    problem(`@Isolated() ${className} is not exported; its worker imports it from its file`);
+    return undefined;
+  }
+  return { fqn, file, className };
+}
+
+/**
+ * The FQN `@Fqn` gives a class that is no entry of the manifest (a plain class of `@Isolated()`):
+ * a string as it is, `FQN` the prefix of the package and the class name, `FQN.of('X')` the prefix
+ * and `X`; `undefined` without the decorator or for another argument.
+ */
+function fqnOfDecorator(
+  decorator: Decorator | undefined,
+  className: string,
+  own: Manifest,
+): string | undefined {
+  const [argument] = decorator?.getArguments() ?? [];
+  if (argument === undefined) {
+    return undefined;
+  }
+  const read = jsonOf(argument);
+  if (read.isLiteral) {
+    return typeof read.value === 'string' ? read.value : undefined;
+  }
+  const prefix = own.fqnPrefix ?? own.namespace?.prefix;
+  if (prefix === undefined) {
+    return undefined;
+  }
+  const text = argument.getText();
+  if (text === 'FQN') {
+    return `${prefix}.${className}`;
+  }
+  const of = /^FQN\.of\(\s*['"]([^'"]+)['"]\s*\)$/.exec(text)?.[1];
+  return of === undefined ? undefined : `${prefix}.${of}`;
+}
+
+/** The text of `src/leyyo.isolated.gen.ts`. */
+function isolatedText(handles: readonly IsolatedGenHandle[]): string {
+  const lines = [
+    '// Generated by `leyyo gen` from the classes marked @Isolated() that no area runs; never edit it',
+    '// by hand. Import the handle where the class is called, never the class: each call of',
+    '// handle.run(method, args) runs in a worker of its own, which imports the file of the class.',
+  ];
+  if (handles.length === 0) {
+    return `${[...lines, 'export {};'].join('\n')}\n`;
+  }
+  lines.push("import { isolated, type IsolatedEntry } from '@leyyo/core';");
+  for (const h of handles) {
+    lines.push(`import type { ${h.className} } from '${importOf(h.file)}';`);
+  }
+  for (const h of handles) {
+    lines.push(
+      '',
+      `export const ${entryNameOf(h.className)}: IsolatedEntry<${h.className}> = isolated.entry<${h.className}>(`,
+      `  ${JSON.stringify(h.fqn)},`,
+      // The URL of the file, which the worker imports; a build reads the .js beside it.
+      `  new URL('${importOf(h.file)}', import.meta.url),`,
+      ');',
+    );
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * `src/leyyo.isolated.gen.ts` with the handles, compared with the file on disk and written when
+ * `isWrite`; `undefined` when there are no handles and no file (nothing to write).
+ */
+function isolatedModuleOf(
+  dir: string,
+  handles: readonly IsolatedGenHandle[],
+  isWrite: boolean,
+): LazyGenModule | undefined {
+  const target = path.join(dir, ISOLATED_FILE);
+  const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
+  if (handles.length === 0 && current === undefined) {
+    return undefined;
+  }
+  const text = isolatedText(handles);
+  const isStale = current !== text;
+  if (isStale && isWrite) {
+    fs.writeFileSync(target, text);
+  }
+  return {
+    entry: undefined,
+    file: ISOLATED_FILE,
+    path: target,
+    records: [],
+    text,
+    isStale,
+    isWritten: isStale && isWrite,
+  };
 }
 
 /**
@@ -676,7 +828,8 @@ function isolatedProblemOf(
  * no lazy area, not exported, or with options that are not literal is a problem and is left out.
  * A package whose package.json names several entries (`main`, `exports`, `bin`) gets one module
  * per entry instead, `src/leyyo.lazy.<entry>.gen.ts`, with the records that entry reaches, and
- * the routes are checked per entry (`entryModules`).
+ * the routes are checked per entry (`entryModules`). The classes of `@Isolated()` that no area runs
+ * get a typed handle each in `src/leyyo.isolated.gen.ts` (`IsolatedGenHandle`).
  */
 export function generateLazy(
   dir: string,
@@ -687,6 +840,7 @@ export function generateLazy(
   const problems: FillProblem[] = [];
   const records: LazyGenRecord[] = [];
   const controllers: GenController[] = [];
+  const handles: IsolatedGenHandle[] = [];
   for (const source of project.getSourceFiles()) {
     const file = relativeOf(dir, source);
     for (const cls of source.getClasses()) {
@@ -694,6 +848,10 @@ export function generateLazy(
       const isolatedProblem = isolatedProblemOf(cls, source, file);
       if (isolatedProblem !== undefined) {
         problems.push(isolatedProblem);
+      }
+      const handle = handleOf(cls, source, file, own, problems);
+      if (handle !== undefined) {
+        handles.push(handle);
       }
       if (decoratorOf(source, decorators, 'Lazy') === undefined) {
         const eager = eagerControllerOf(cls, source, file);
@@ -774,6 +932,13 @@ export function generateLazy(
         if (routed === undefined) {
           continue;
         }
+        const streamed = routed.routes.find((r) => r.isEventStream === true);
+        if (streamed !== undefined && decoratorOf(source, decorators, 'Isolated') !== undefined) {
+          problem(
+            `@Isolated() ${className} serves ${streamed.method} ${streamed.path} as an @EventStream; an isolated controller answers each call whole from a worker that ends after it, so the server refuses it at start. Move the route to a controller that is not @Isolated()`,
+          );
+          continue;
+        }
         controllers.push({
           className,
           file,
@@ -818,10 +983,30 @@ export function generateLazy(
   } else {
     modules.push(...entryModules(dir, entries, records, controllers, problems, isWrite));
   }
+  handles.sort((a, b) => a.fqn.localeCompare(b.fqn, 'en'));
+  for (const [index, h] of handles.entries()) {
+    if (
+      handles.findIndex((o) => o.className === h.className) !== index ||
+      records.some((r) => r.className === h.className)
+    ) {
+      problems.push({
+        file: h.file,
+        line: 1,
+        class: h.className,
+        member: undefined,
+        message: `Two classes of @Lazy() or @Isolated() are named ${h.className}; rename one, their handles are named after them`,
+      });
+    }
+  }
+  const handleModule = isolatedModuleOf(dir, handles, isWrite);
+  if (handleModule !== undefined) {
+    modules.push(handleModule);
+  }
   const [first] = modules;
   return {
     path: first?.path ?? path.join(dir, LAZY_FILE),
     records,
+    handles,
     text: first?.text ?? '',
     isStale: modules.some((m) => m.isStale),
     isWritten: modules.some((m) => m.isWritten),

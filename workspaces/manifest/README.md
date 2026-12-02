@@ -188,10 +188,14 @@ module holds its FQN, its area
 and those of the classes of the package it extends, as the core reads the loaded class; likewise
 `worker`, `subscriber`, `mqtt-subscriber` and `controller`), the literal
 arguments of the decorators and their hash (`lazyRecords.hashOf` of `@leyyo/core`), the import of
-its file with the URL of that file, and `isolated: true` for a `@Scheduler` class of `@Isolated()`
-(`LazyGenRecord.isolated`; the only area that runs isolated records). `@Isolated()` on a class of
-another lazy area, or on a scheduled job without `@Lazy()`, is one of its problems, as is a lazy
-host or controller whose base class is no class of the package. The README of
+its file with the URL of that file, and `isolated: true` for a `@Scheduler`, `@Worker` or
+`@Controller` class of `@Isolated()` (`LazyGenRecord.isolated`; the areas that run isolated
+records). `@Isolated()` on a class of another lazy area, on one of these without `@Lazy()`, or on
+a controller with an `@EventStream` route, is one of its problems, as is a lazy host or controller
+whose base class is no class of the package. A class of `@Isolated()` that no area runs gets a
+typed handle in `src/leyyo.isolated.gen.ts` (`ISOLATED_FILE`, `IsolatedGenHandle`, the result's
+`handles`; the module is the last of `modules`): `isolated.entry<T>(fqn, new URL(file,
+import.meta.url))`, so callers type neither the FQN nor the URL. The README of
 `@leyyo/cli-runner` ("Lazy classes") shows the module and its problems.
 
 `generateModels(dir, manifest, project, { isWrite, isApp })` (`MODELS_FILE`, `ModelAlias`,

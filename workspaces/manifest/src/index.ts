@@ -29,9 +29,11 @@ export {
 } from './gen.ts';
 export {
   generateLazy,
+  ISOLATED_FILE,
   LAZY_FILE,
   type LazyGenControllerData,
   type LazyGenMethod,
+  type IsolatedGenHandle,
   type LazyGenRecord,
   type LazyGenModule,
   type LazyGenResult,

@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { defineEndpoint, defineHost, lazyRecords } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
-import { generateTypes, LAZY_FILE } from '@leyyo/cli-manifest';
+import { generateTypes, ISOLATED_FILE, LAZY_FILE } from '@leyyo/cli-manifest';
 
 /** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
@@ -761,7 +761,7 @@ export class SharedController {
     },
   );
   test(
-    '[cli-t527] @Isolated() on a class of an area that does not run it in a worker, or on a job without @Lazy(), is a problem; the record is not marked',
+    '[cli-t527] @Isolated() on a class of an area that does not run it in a worker, or on a job or a queue worker without @Lazy(), is a problem; the record is not marked',
     { timeout: 30_000 },
     () => {
       const dir = makePackage({
@@ -811,7 +811,10 @@ export class MailWorker {
             'BillingListener',
             '@Isolated() BillingListener is a @Listener, which does not run in a worker yet',
           ],
-          ['MailWorker', '@Isolated() MailWorker is a @Worker, which does not run in a worker yet'],
+          [
+            'MailWorker',
+            '@Isolated() MailWorker runs in a worker only with @Lazy(): the worker imports its file by the URL of its lazy record',
+          ],
           [
             'ReportScheduler',
             '@Isolated() ReportScheduler runs in a worker only with @Lazy(): the worker imports its file by the URL of its lazy record',
@@ -823,6 +826,172 @@ export class MailWorker {
         [['BillingListener', undefined]],
       );
       assert.ok(!read(dir).includes('isolated'));
+    },
+  );
+
+  test(
+    '[cli-t659] marks the records of a controller and a queue worker of @Lazy() @Isolated() isolated',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'report.controller.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
+import { Get } from '@leyyo/common-http';
+import { Controller } from '@leyyo/server';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Isolated()
+@Controller({ path: '/reports' })
+export class ReportController {
+  @Get('/:id')
+  one(): string {
+    return 'report';
+  }
+}
+`,
+        'report.worker.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
+import { OnJob, Worker } from '@leyyo/queue';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Isolated()
+@Worker()
+export class ReportWorker {
+  @OnJob('reports.build-report')
+  build(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems, []);
+      testMatch.same(
+        result.lazy.records.map((r) => [r.className, r.kind, r.isolated]),
+        [
+          ['ReportController', 'controller', true],
+          ['ReportWorker', 'worker', true],
+        ],
+      );
+      assert.equal(read(dir).match(/isolated: true/g)?.length, 2);
+      // No class of @Isolated() without an area: no module of handles.
+      assert.equal(fs.existsSync(path.join(dir, ISOLATED_FILE)), false);
+    },
+  );
+
+  test(
+    '[cli-t660] an @EventStream route of an isolated controller is a problem; the record is left out',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'feed.controller.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
+import { EventStream, Get } from '@leyyo/common-http';
+import { Controller } from '@leyyo/server';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Isolated()
+@Controller({ path: '/feed' })
+export class FeedController {
+  @Get()
+  @EventStream()
+  async *watch(): AsyncIterable<string> {
+    yield 'tick';
+  }
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(
+        result.lazy.problems.map((p) => [p.class, p.message.split(';')[0]]),
+        [['FeedController', '@Isolated() FeedController serves GET /feed as an @EventStream']],
+      );
+      testMatch.same(result.lazy.records, []);
+    },
+  );
+
+  test(
+    '[cli-t661] writes a typed handle of every class of @Isolated() that no area runs, so a caller types no FQN or URL',
+    { timeout: 30_000 },
+    () => {
+      const task = (name: string): string => `import { Fqn, Isolated } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
+
+@Fqn(FQN)
+@Isolated()
+export class ${name} {
+  bikes(): string {
+    return 'bikes';
+  }
+}
+`;
+      const dir = makePackage({
+        'isolated/admin.task.ts': task('AdminTask'),
+        'isolated/reports.task.ts': task('ReportsTask'),
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems, []);
+      testMatch.same(
+        result.lazy.handles.map((h) => [h.className, h.fqn, h.file]),
+        [
+          ['AdminTask', 'velo.sales.AdminTask', 'src/isolated/admin.task.ts'],
+          ['ReportsTask', 'velo.sales.ReportsTask', 'src/isolated/reports.task.ts'],
+        ],
+      );
+      const text = fs.readFileSync(path.join(dir, ISOLATED_FILE), 'utf8');
+      assert.ok(text.includes("import { isolated, type IsolatedEntry } from '@leyyo/core';"));
+      assert.ok(text.includes("import type { AdminTask } from './isolated/admin.task.ts';"));
+      assert.ok(
+        text.includes(
+          [
+            'export const adminTaskEntry: IsolatedEntry<AdminTask> = isolated.entry<AdminTask>(',
+            '  "velo.sales.AdminTask",',
+            "  new URL('./isolated/admin.task.ts', import.meta.url),",
+            ');',
+          ].join('\n'),
+        ),
+      );
+      // The URL resolves to the file of the class.
+      const url = new URL('./isolated/admin.task.ts', pathToFileURL(path.join(dir, ISOLATED_FILE)));
+      assert.ok(fs.existsSync(url));
+      assert.equal(generateTypes(dir, []).lazy.isStale, false);
+      // A handle that is gone makes the module stale; the module stays, empty.
+      fs.rmSync(path.join(dir, 'src/isolated/reports.task.ts'));
+      fs.rmSync(path.join(dir, 'src/isolated/admin.task.ts'));
+      assert.equal(generateTypes(dir, []).lazy.isStale, true);
+      generateTypes(dir, [], { isWrite: true });
+      assert.ok(fs.readFileSync(path.join(dir, ISOLATED_FILE), 'utf8').endsWith('export {};\n'));
+    },
+  );
+
+  test(
+    '[cli-t662] a class of @Isolated() without an FQN, or not exported, gets no handle and is a problem',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'plain.task.ts': `import { Isolated } from '@leyyo/core';
+
+@Isolated()
+export class PlainTask {}
+`,
+        'hidden.task.ts': `import { Fqn, Isolated } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Isolated()
+class HiddenTask {}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems.map((p) => [p.class, p.message.split(';')[0]]).sort(), [
+        ['HiddenTask', '@Isolated() HiddenTask is not exported'],
+        ['PlainTask', '@Isolated() PlainTask has no FQN'],
+      ]);
+      testMatch.same(result.lazy.handles, []);
+      assert.equal(fs.existsSync(path.join(dir, ISOLATED_FILE)), false);
     },
   );
 

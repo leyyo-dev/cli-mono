@@ -7,6 +7,7 @@ import {
   dependencyManifests,
   fillTypes,
   generateTypes,
+  ISOLATED_FILE,
   MODELS_FILE,
   type Manifest,
   manifestProblems,
@@ -793,7 +794,10 @@ function typesFindings(dir: string): Finding[] {
       .filter((m) => m.isStale)
       .map((m) => ({
         file: m.file,
-        message: `${m.file} is missing or out of date: the start would run the @Lazy() classes by their old declaration; leyyo gen writes it`,
+        message:
+          m.file === ISOLATED_FILE
+            ? `${m.file} is missing or out of date: the handles of the @Isolated() classes do not fit their sources; leyyo gen writes it`
+            : `${m.file} is missing or out of date: the start would run the @Lazy() classes by their old declaration; leyyo gen writes it`,
       })),
     ...(result.models.isStale
       ? [
