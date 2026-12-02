@@ -1,10 +1,17 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { vitestKit } from '@leyyo/test/vitest';
-import { listOf, manifestProblems, readManifest, renderListing } from '@leyyo/cli-manifest';
+import {
+  generateTypes,
+  listOf,
+  manifestProblems,
+  readManifest,
+  renderListing,
+} from '@leyyo/cli-manifest';
 
 /** A package with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
@@ -656,6 +663,139 @@ export class PgConfig {
     assert.equal(
       readManifest(makePackage({ 'a.ts': 'export class A {}\n' })).deprecations,
       undefined,
+    );
+  });
+});
+
+describe('driver directions', () => {
+  test('[cli-t663] a driver carries the inbound, outbound or mixed of its static direction or of its base; a class without one gets none', () => {
+    const manifest = readManifest(
+      makePackage({
+        'base.ts': `
+import type { ConnectionDirection } from '@leyyo/core';
+export abstract class QueueBase { static direction: ConnectionDirection = 'mixed'; }
+export class QueueRedis extends QueueBase { static create() { return 1; } }
+export class QueueSqs extends QueueBase {
+  static override direction = 'outbound' as const;
+  static create() { return 1; }
+}
+`,
+        'server.ts': `
+import { QueueBase as Base } from './base.ts';
+export class QueueServer extends Base {
+  static override direction: ConnectionDirection = 'inbound';
+  static create() { return 1; }
+}
+export class Plain { static create() { return 1; } }
+export class MailProvider extends Provider<unknown> { static create() { return 1; } }
+export class PushProvider extends Provider<unknown> {
+  static direction: ConnectionDirection = 'outbound';
+  static create() { return 1; }
+}
+`,
+      }),
+    );
+    const of = (name: string): Record<string, unknown> | undefined => {
+      const e = manifest.entries.find((x) => x.name === name);
+      return e === undefined ? undefined : { kind: e.kind, direction: e.direction };
+    };
+    testMatch.same(of('QueueRedis'), { kind: 'driver', direction: 'mixed' });
+    testMatch.same(of('QueueSqs'), { kind: 'driver', direction: 'outbound' });
+    testMatch.same(of('QueueServer'), { kind: 'driver', direction: 'inbound' });
+    testMatch.same(of('PushProvider'), { kind: 'provider', direction: 'outbound' });
+    // Without a static direction: a provider has none, any other class is no driver.
+    testMatch.same(of('MailProvider'), { kind: 'provider', direction: undefined });
+    assert.equal(of('Plain'), undefined);
+    // An abstract base is no driver.
+    assert.equal(of('QueueBase'), undefined);
+  });
+
+  test('[cli-t664] the direction of a base in an installed package: its src when linked, else the js of its dist', () => {
+    const root = testKit.tempFolder({
+      'linked/package.json': JSON.stringify({ name: '@acme/broker', version: '1.0.0' }),
+      'linked/src/index.ts': "export { BrokerBase } from './base.ts';\n",
+      'linked/src/base.ts':
+        "export abstract class BrokerBase { static direction: ConnectionDirection = 'mixed'; }\n",
+      'app/package.json': JSON.stringify({ name: '@acme/broker-kafka', version: '1.0.0' }),
+      'app/node_modules/@acme/mqtt/package.json': JSON.stringify({
+        name: '@acme/mqtt',
+        version: '1.0.0',
+      }),
+      'app/node_modules/@acme/mqtt/dist/index.js': "export * from './broker.js';\n",
+      'app/node_modules/@acme/mqtt/dist/broker.js':
+        "export class MqttBrokerProvider extends Provider {\n  static direction = 'inbound';\n}\n",
+      'app/src/kafka.ts': `
+import { BrokerBase } from '@acme/broker';
+export class BrokerKafka extends BrokerBase<Client> { static create() { return 1; } }
+`,
+      'app/src/aedes.ts': `
+import { MqttBrokerProvider } from '@acme/mqtt/testing';
+export class AedesProvider extends MqttBrokerProvider<Aedes> { static create() { return 1; } }
+`,
+      'app/src/missing.ts': `
+import { NatsBase } from '@acme/nats';
+export class BrokerNats extends NatsBase { static create() { return 1; } }
+`,
+    }).path;
+    fs.mkdirSync(path.join(root, 'app/node_modules/@acme'), { recursive: true });
+    fs.symlinkSync(path.join(root, 'linked'), path.join(root, 'app/node_modules/@acme/broker'));
+    const manifest = readManifest(path.join(root, 'app'));
+    testMatch.like(
+      manifest.entries.find((e) => e.name === 'BrokerKafka'),
+      { kind: 'driver', direction: 'mixed', parent: 'BrokerBase<Client>' },
+    );
+    testMatch.like(
+      manifest.entries.find((e) => e.name === 'AedesProvider'),
+      { kind: 'provider', direction: 'inbound' },
+    );
+    // A base that is not installed says nothing.
+    assert.equal(
+      manifest.entries.find((e) => e.name === 'BrokerNats'),
+      undefined,
+    );
+  });
+
+  test('[cli-t665] a static direction not written as one of the literals gives no direction, stops the search and is a warning of leyyo gen', () => {
+    const dir = makePackage({
+      'base.ts': `
+const OUT = 'outbound';
+export abstract class CacheBase { static direction: ConnectionDirection = 'outbound'; }
+export class CacheRedis extends CacheBase {
+  static override direction: ConnectionDirection = OUT;
+  static create() { return 1; }
+}
+export class CacheMemory extends CacheBase {
+  static override direction = 'both';
+  static create() { return 1; }
+}
+`,
+    });
+    const manifest = readManifest(dir);
+    for (const name of ['CacheRedis', 'CacheMemory']) {
+      const entry = manifest.entries.find((e) => e.name === name);
+      testMatch.like(entry, { kind: 'driver' });
+      assert.equal(entry?.direction, undefined, name);
+    }
+    testMatch.same(
+      generateTypes(dir, []).warnings.filter((w) => w.member === 'direction'),
+      [
+        {
+          file: 'src/base.ts',
+          line: 5,
+          class: 'CacheRedis',
+          member: 'direction',
+          message:
+            "static direction of CacheRedis is not written as 'inbound', 'outbound' or 'mixed' (OUT); the manifest leaves its direction out",
+        },
+        {
+          file: 'src/base.ts',
+          line: 9,
+          class: 'CacheMemory',
+          member: 'direction',
+          message:
+            "static direction of CacheMemory is not written as 'inbound', 'outbound' or 'mixed' ('both'); the manifest leaves its direction out",
+        },
+      ],
     );
   });
 });

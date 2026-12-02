@@ -46,7 +46,10 @@ and answers what it defines:
 
 - classes with a role: errors (their parent, message and params), DTOs, config sections (their
   keys `<PREFIX>_<FIELD>`, types, defaults and secrets), settings, contracts (their routes),
-  controllers, remotes, services (their hooks), hosts, overriders, providers (their area);
+  controllers, remotes, services (their hooks), hosts, overriders, providers (their area and
+  direction) and drivers of data sources (a class with `create` and a `static direction`, here or
+  on the class it extends, also in an installed package): `direction` is `inbound`, `outbound` or
+  `mixed` when written as that literal;
 - entities of leyyo/entity-mono (`@Entity`), with their model: isolation, lookup keys and their
   fields (`@InLookup`, the `name` field, `null` for a computed key), ref (`inRef` relations and
   enums), relations (with their kind, `role` and the `@Inverse` sides) and enum fields, search paths by level (`@Search('high' | 'middle')`),
@@ -188,14 +191,23 @@ module holds its FQN, its area
 and those of the classes of the package it extends, as the core reads the loaded class; likewise
 `worker`, `subscriber`, `mqtt-subscriber` and `controller`), the literal
 arguments of the decorators and their hash (`lazyRecords.hashOf` of `@leyyo/core`), the import of
-its file with the URL of that file, and `isolated: true` for a `@Scheduler`, `@Worker` or
-`@Controller` class of `@Isolated()` (`LazyGenRecord.isolated`; the areas that run isolated
-records). `@Isolated()` on a class of another lazy area, on one of these without `@Lazy()`, or on
+its file with the URL of that file, and `isolated: true` for a class of `@Isolated()` of any lazy
+area (`@Scheduler`, `@Listener`, `@Worker`, `@Subscriber`, `@MqttSubscriber`, `@Controller`;
+`LazyGenRecord.isolated`; listeners and subscribers since common-1682). Each route of an isolated
+controller carries `security` (`LazyGenSecurity`, common-1683) when `@Authenticate`,
+`@LoadPermissions` or `@Public` of `@leyyo/security` stands on it or its class: the schemes of its
+`@Authenticate` (the method's, else the class's unless `@Public` stands on the method; `[]` for the
+defaults), `loadPermissions: true`, and `opens: 'method' | 'class'` for `@Public`. The server
+authenticates the caller from it on the main thread before the worker starts; the schemes must be
+literal strings. A controller that is not isolated keeps its record as it was.
+`@Isolated()` on one of these without `@Lazy()`, or on
 a controller with an `@EventStream` route, is one of its problems, as is a lazy host or controller
 whose base class is no class of the package. A class of `@Isolated()` that no area runs gets a
 typed handle in `src/leyyo.isolated.gen.ts` (`ISOLATED_FILE`, `IsolatedGenHandle`, the result's
 `handles`; the module is the last of `modules`): `isolated.entry<T>(fqn, new URL(file,
-import.meta.url))`, so callers type neither the FQN nor the URL. The README of
+import.meta.url))`, so callers type neither the FQN nor the URL. `isolatedProblems(dir)` gives the problems of the
+`@Isolated()` classes alone (an area that runs none, a class without `@Lazy()` or without an FQN)
+without generating anything; `leyyo doctor` repeats them for every package (common-1683). The README of
 `@leyyo/cli-runner` ("Lazy classes") shows the module and its problems.
 
 `generateModels(dir, manifest, project, { isWrite, isApp })` (`MODELS_FILE`, `ModelAlias`,

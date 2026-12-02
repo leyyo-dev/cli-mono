@@ -30,6 +30,7 @@ export {
 export {
   generateLazy,
   ISOLATED_FILE,
+  isolatedProblems,
   LAZY_FILE,
   type LazyGenControllerData,
   type LazyGenMethod,
@@ -38,6 +39,7 @@ export {
   type LazyGenModule,
   type LazyGenResult,
   type LazyGenRoute,
+  type LazyGenSecurity,
 } from './lazy.ts';
 export {
   generateModels,

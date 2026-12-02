@@ -9,7 +9,7 @@ import {
   type Project,
   type SourceFile,
 } from 'ts-morph';
-import { decoratorOf, relativeFileOf, relativeOf, type FillProblem } from './fill.ts';
+import { decoratorOf, projectOf, relativeFileOf, relativeOf, type FillProblem } from './fill.ts';
 import type { Manifest } from './manifest.ts';
 
 /**
@@ -57,10 +57,10 @@ interface LazyArea {
  */
 const LAZY_KINDS: Readonly<Record<string, LazyArea>> = {
   Scheduler: { kind: 'scheduler', isIsolable: true },
-  Listener: { kind: 'listener', method: 'OnEvent' },
+  Listener: { kind: 'listener', method: 'OnEvent', isIsolable: true },
   Worker: { kind: 'worker', method: 'OnJob', isIsolable: true },
-  Subscriber: { kind: 'subscriber', method: 'OnChannel' },
-  MqttSubscriber: { kind: 'mqtt-subscriber', method: 'OnTopic' },
+  Subscriber: { kind: 'subscriber', method: 'OnChannel', isIsolable: true },
+  MqttSubscriber: { kind: 'mqtt-subscriber', method: 'OnTopic', isIsolable: true },
   Controller: { kind: 'controller', hasRoutes: true, isIsolable: true },
 };
 
@@ -91,6 +91,30 @@ export interface LazyGenRoute {
   readonly isEventStream?: true;
   /** `@UploadStorage` of the method, else of the class. */
   readonly uploadStorage?: unknown;
+  /**
+   * A route of an isolated controller (`@Isolated()`): how the main thread authenticates it before
+   * its worker starts, read from `@Authenticate`, `@LoadPermissions` and `@Public` of
+   * `@leyyo/security` (`LazyGenSecurity`); left out when none of them stands on the route or its
+   * class, and for a controller that is not isolated.
+   */
+  readonly security?: LazyGenSecurity;
+}
+
+/**
+ * The security of a route of an isolated controller, as the server of `@leyyo/server` reads it
+ * from the record (common-1683): the provider stays on the main thread, which authenticates the
+ * caller and loads its grants before the worker starts; the other rules run in the worker.
+ */
+export interface LazyGenSecurity {
+  /**
+   * The schemes of the `@Authenticate` of the method, else of the class unless `@Public` stands
+   * on the method; `[]` for the provider's defaults.
+   */
+  readonly authenticate?: readonly string[];
+  /** `@LoadPermissions` on the method, or on the class unless `@Public` stands on the method. */
+  readonly loadPermissions?: true;
+  /** `@Public` on the method (drops the app's and the class's) or on the class (drops the app's). */
+  readonly opens?: 'method' | 'class';
 }
 
 /**
@@ -379,6 +403,7 @@ function controllerDataOf(
   cls: ClassDeclaration,
   declared: Readonly<Record<string, unknown>>,
   problem: (message: string) => void,
+  isIsolated = false,
 ): LazyGenControllerData | undefined {
   const chain = chainOf(
     cls,
@@ -458,6 +483,42 @@ function controllerDataOf(
     }
     return undefined;
   };
+  /** The schemes of an `@Authenticate`: its arguments, each a literal string. */
+  const schemesOf = (decorator: Decorator, where: string): string[] | undefined => {
+    const schemes: string[] = [];
+    for (const arg of decorator.getArguments()) {
+      const read = jsonOf(arg);
+      if (!read.isLiteral || typeof read.value !== 'string') {
+        state.isLiteral = false;
+        problem(
+          `The schemes of @Authenticate on ${where} of @Lazy() @Isolated() ${className} are not literal strings; the main thread authenticates the route from its record, without the class. Write them inline`,
+        );
+        return undefined;
+      }
+      schemes.push(read.value);
+    }
+    return schemes;
+  };
+  /** The security of a route of an isolated controller (`LazyGenSecurity`). */
+  const securityOf = (member: string, where: string): LazyGenSecurity | undefined => {
+    const isMethodOpen = onMember(member, 'Public') !== undefined;
+    const isClassOpen = onClass('Public') !== undefined;
+    const authenticate =
+      onMember(member, 'Authenticate') ?? (isMethodOpen ? undefined : onClass('Authenticate'));
+    const loads =
+      onMember(member, 'LoadPermissions') ??
+      (isMethodOpen ? undefined : onClass('LoadPermissions'));
+    const schemes = authenticate === undefined ? undefined : schemesOf(authenticate, where);
+    const opens = isMethodOpen ? 'method' : isClassOpen ? 'class' : undefined;
+    if (schemes === undefined && loads === undefined && opens === undefined) {
+      return undefined;
+    }
+    return {
+      ...(schemes === undefined ? {} : { authenticate: schemes }),
+      ...(loads === undefined ? {} : { loadPermissions: true as const }),
+      ...(opens === undefined ? {} : { opens }),
+    };
+  };
   const routes: LazyGenRoute[] = [];
   for (const owner of chain) {
     for (const m of owner.getMethods()) {
@@ -486,6 +547,7 @@ function controllerDataOf(
           storageOf === undefined
             ? undefined
             : literal(storageOf, 'UploadStorage', where, (v) => v !== undefined && v !== null);
+        const security = isIsolated ? securityOf(member, where) : undefined;
         if (typeof sub !== 'string' || typeof version !== 'number' || !state.isLiteral) {
           continue;
         }
@@ -496,6 +558,7 @@ function controllerDataOf(
           version,
           ...(eventStream === undefined ? {} : { isEventStream: true as const }),
           ...(storage === undefined ? {} : { uploadStorage: storage }),
+          ...(security === undefined ? {} : { security }),
         });
       }
     }
@@ -655,7 +718,7 @@ function importOf(file: string): string {
 
 /**
  * The problem of a class of `@Isolated()` that will not run in a worker: one of an area that does
- * not run isolated classes yet (a listener, a subscriber), or a class of an area that does (a job,
+ * not run isolated classes (none since common-1682: every lazy area does), or a class of one that does (a job,
  * a queue worker, a controller) without `@Lazy()` (its worker imports its file by the URL of its
  * lazy record). `undefined` for any other class.
  */
@@ -821,6 +884,40 @@ function isolatedModuleOf(
 }
 
 /**
+ * The problems of the `@Isolated()` classes of the package that `leyyo gen` reports, without
+ * generating anything, for `leyyo doctor` (common-1683): a class of an area that does not run
+ * isolated classes, one of an area that does without `@Lazy()`, and one without an FQN
+ * (`@Fqn`), which its worker finds it by.
+ */
+export function isolatedProblems(dir: string, project: Project = projectOf(dir)): FillProblem[] {
+  const problems: FillProblem[] = [];
+  for (const source of project.getSourceFiles()) {
+    const file = relativeOf(dir, source);
+    for (const cls of source.getClasses()) {
+      const decorators = cls.getDecorators();
+      if (decoratorOf(source, decorators, 'Isolated') === undefined) {
+        continue;
+      }
+      const problem = isolatedProblemOf(cls, source, file);
+      if (problem !== undefined) {
+        problems.push(problem);
+      }
+      if (decoratorOf(source, decorators, 'Fqn') === undefined) {
+        const className = cls.getName() ?? '(anonymous)';
+        problems.push({
+          file,
+          line: cls.getStartLineNumber(),
+          class: className,
+          member: undefined,
+          message: `@Isolated() ${className} has no FQN; its worker finds it by one. Give it @Fqn(FQN)`,
+        });
+      }
+    }
+  }
+  return problems;
+}
+
+/**
  * Generates `src/leyyo.lazy.gen.ts` of the package in `dir` (`leyyo gen`): a record of every class
  * marked `@Lazy()`, with its FQN, its area, the first argument of the area's decorator (literal
  * values only: the start reads it without the class), its hash, the import of its file and the URL
@@ -928,7 +1025,12 @@ export function generateLazy(
         data = { options: declared, methods };
       }
       if (hasRoutes === true) {
-        const routed = controllerDataOf(cls, declared, problem);
+        const routed = controllerDataOf(
+          cls,
+          declared,
+          problem,
+          decoratorOf(source, decorators, 'Isolated') !== undefined,
+        );
         if (routed === undefined) {
           continue;
         }

@@ -6,7 +6,7 @@ import { strict as assert } from 'node:assert';
 import { testKit } from '@leyyo/test';
 import { testMatch } from '@leyyo/core/testing';
 import { bundleAssets, llmsDoc, LLMS_FILE, runBuild, writeManifest } from '@leyyo/build';
-import { readManifest, type Manifest } from '@leyyo/cli-manifest';
+import { listOf, readManifest, type Manifest } from '@leyyo/cli-manifest';
 
 const write = (file: string, data: unknown): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -586,5 +586,41 @@ export class OrderService {
       ),
     );
     assert.ok(text.includes('- `acme.orders.OrderService.cancel` (method): deprecated\n'));
+  });
+});
+
+describe('driver directions', () => {
+  test('[cli-t666] llms.md and leyyo list providers show the direction of a driver and of a provider', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/queue',
+        version: '1.0.0',
+        keywords: ['x-be-component'],
+      }),
+      'README.md': '# @acme/queue\n\nQueues things.\n',
+      'src/index.ts': `
+export abstract class QueueBase { static direction: ConnectionDirection = 'mixed'; }
+export class QueueRedis extends QueueBase { static create() { return 1; } }
+export class PushProvider extends Provider<unknown> {
+  readonly area = 'push';
+  static direction: ConnectionDirection = 'outbound';
+  static create() { return 1; }
+}
+`,
+    }).path;
+    const manifest = readManifest(dir);
+    const text = llmsDoc.render(dir, manifest);
+    assert.ok(
+      text.includes('### Providers\n\n- `PushProvider`, area `push`, direction `outbound`\n'),
+      text,
+    );
+    assert.ok(text.includes('### Drivers\n\n- `QueueRedis`, direction `mixed`\n'), text);
+    testMatch.same(listOf('providers', [manifest]), {
+      columns: ['package', 'kind', 'name', 'area', 'direction', 'file'],
+      rows: [
+        ['@acme/queue', 'driver', 'QueueRedis', '', 'mixed', 'src/index.ts:3'],
+        ['@acme/queue', 'provider', 'PushProvider', 'push', 'outbound', 'src/index.ts:4'],
+      ],
+    });
   });
 });

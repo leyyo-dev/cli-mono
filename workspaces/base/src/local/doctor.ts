@@ -8,6 +8,7 @@ import {
   fillTypes,
   generateTypes,
   ISOLATED_FILE,
+  isolatedProblems,
   MODELS_FILE,
   type Manifest,
   manifestProblems,
@@ -497,6 +498,23 @@ function graphqlHostFindings(
   ];
 }
 
+/**
+ * The `@Isolated()` check of `leyyo gen` repeated for a package (common-1683): a class of an
+ * area that does not run isolated classes, one of an area that does without `@Lazy()`, one
+ * without an FQN; `leyyo gen` refuses them in the application, the doctor names them in the
+ * package that defines them.
+ */
+function isolatedFindings(dir: string, folder: string): Finding[] {
+  const where = (p: { readonly class: string; readonly member: string | undefined }): string =>
+    p.member === undefined ? p.class : `${p.class}.${p.member}`;
+  return isolatedProblems(dir).map((p) => ({
+    rule: 'leyyo.cli.gen',
+    file: path.join(folder, `${p.file}:${String(p.line)}`),
+    message: `${where(p)}: ${p.message}`,
+    isFixable: false,
+  }));
+}
+
 /** The checks of the sources of a package: `src/assets` and its guard. */
 function checkSources(
   root: string,
@@ -526,6 +544,9 @@ function checkSources(
   found.push(...fillFindings(dir, folder, deps));
   if (isApp) {
     found.push(...graphqlHostFindings(dir, folder, json, manifest));
+  } else {
+    // An application has them from leyyo gen (`typesFindings`); a package is checked here.
+    found.push(...isolatedFindings(dir, folder));
   }
   found.push(...registrationProblems(root, folder, textOf(json['name']) ?? ''));
   const assets = path.join(src, 'assets');

@@ -82,6 +82,8 @@ const KINDS: readonly (readonly [string, string])[] = [
   ['error', 'Errors'],
   ['literal', 'Literals'],
   ['enum', 'Enums'],
+  ['provider', 'Providers'],
+  ['driver', 'Drivers'],
 ];
 
 class LlmsDocImpl implements LlmsDoc {
@@ -302,6 +304,14 @@ class LlmsDocImpl implements LlmsDoc {
           )
           .join(', ');
         return `\`${e.name}\`${fqn}${e.prefix === undefined ? '' : `, prefix \`${e.prefix}\``}${keys === '' ? '' : `: ${keys}`}`;
+      }
+      case 'provider':
+      case 'driver': {
+        const parts = [
+          e.area === undefined ? undefined : `area \`${e.area}\``,
+          e.direction === undefined ? undefined : `direction \`${e.direction}\``,
+        ].filter((p) => p !== undefined);
+        return `\`${e.name}\`${fqn}${parts.length === 0 ? '' : `, ${parts.join(', ')}`}`;
       }
       case 'error':
         return `\`${e.name}\`${fqn}${e.status === undefined ? '' : `, ${String(e.status)}`}${e.message === undefined ? '' : `: ${e.message}`}${e.params === undefined || e.params.length === 0 ? '' : ` (params ${e.params.join(', ')})`}`;

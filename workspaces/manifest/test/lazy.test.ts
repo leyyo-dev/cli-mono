@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { defineEndpoint, defineHost, lazyRecords } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
-import { generateTypes, ISOLATED_FILE, LAZY_FILE } from '@leyyo/cli-manifest';
+import { generateTypes, ISOLATED_FILE, isolatedProblems, LAZY_FILE } from '@leyyo/cli-manifest';
 
 /** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
@@ -761,7 +761,7 @@ export class SharedController {
     },
   );
   test(
-    '[cli-t527] @Isolated() on a class of an area that does not run it in a worker, or on a job or a queue worker without @Lazy(), is a problem; the record is not marked',
+    '[cli-t527] @Isolated() on a job or a queue worker without @Lazy() is a problem; a lazy listener of @Isolated() is marked isolated (common-1682)',
     { timeout: 30_000 },
     () => {
       const dir = makePackage({
@@ -808,10 +808,6 @@ export class MailWorker {
           .sort(([a], [b]) => String(a).localeCompare(String(b), 'en')),
         [
           [
-            'BillingListener',
-            '@Isolated() BillingListener is a @Listener, which does not run in a worker yet',
-          ],
-          [
             'MailWorker',
             '@Isolated() MailWorker runs in a worker only with @Lazy(): the worker imports its file by the URL of its lazy record',
           ],
@@ -823,9 +819,9 @@ export class MailWorker {
       );
       testMatch.same(
         result.lazy.records.map((r) => [r.className, r.isolated]),
-        [['BillingListener', undefined]],
+        [['BillingListener', true]],
       );
-      assert.ok(!read(dir).includes('isolated'));
+      assert.equal(read(dir).match(/isolated: true/g)?.length, 1);
     },
   );
 
@@ -877,6 +873,144 @@ export class ReportWorker {
       );
       assert.equal(read(dir).match(/isolated: true/g)?.length, 2);
       // No class of @Isolated() without an area: no module of handles.
+      assert.equal(fs.existsSync(path.join(dir, ISOLATED_FILE)), false);
+    },
+  );
+
+  test(
+    '[cli-t667] writes how the main thread authenticates each route of an isolated controller, from @Authenticate, @LoadPermissions and @Public',
+    { timeout: 30_000 },
+    () => {
+      const controller = (
+        name: string,
+        isolated: string,
+      ): string => `import { Fqn, Isolated, Lazy } from '@leyyo/core';
+import { Get } from '@leyyo/common-http';
+import { Authenticate, LoadPermissions, Public } from '@leyyo/security';
+import { Controller } from '@leyyo/server';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+${isolated}
+@Authenticate()
+@LoadPermissions()
+@Controller({ path: '/${name}' })
+export class ${name[0]?.toUpperCase() ?? ''}${name.slice(1)}Controller {
+  @Get('/one')
+  one(): string {
+    return 'one';
+  }
+
+  @Get('/open')
+  @Public()
+  open(): string {
+    return 'open';
+  }
+
+  @Get('/keys')
+  @Authenticate('jwt', 'api-key')
+  keys(): string {
+    return 'keys';
+  }
+}
+`;
+      const dir = makePackage({
+        'report.controller.ts': controller('report', '@Isolated()'),
+        'plain.controller.ts': controller('plain', ''),
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems, []);
+      const routes = (className: string): unknown =>
+        (
+          result.lazy.records.find((r) => r.className === className)?.data as {
+            routes: { member: string; security?: unknown }[];
+          }
+        ).routes.map((r) => [r.member, r.security]);
+      testMatch.same(routes('ReportController'), [
+        ['keys', { authenticate: ['jwt', 'api-key'], loadPermissions: true }],
+        ['one', { authenticate: [], loadPermissions: true }],
+        ['open', { opens: 'method' }],
+      ]);
+      // A controller that is not isolated keeps its record as it was.
+      testMatch.same(routes('PlainController'), [
+        ['keys', undefined],
+        ['one', undefined],
+        ['open', undefined],
+      ]);
+    },
+  );
+
+  test(
+    '[cli-t668] marks a lazy pub/sub subscriber and an MQTT subscriber of @Isolated() isolated (common-1682)',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'chat.subscriber.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
+import { OnChannel, Subscriber } from '@leyyo/pubsub';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Isolated()
+@Subscriber()
+export class ChatSubscriber {
+  @OnChannel('chat.message-posted')
+  posted(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+`,
+        'telemetry.subscriber.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
+import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Isolated()
+@MqttSubscriber()
+export class TelemetrySubscriber {
+  @OnTopic('devices/+/telemetry')
+  read(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems, []);
+      testMatch.same(
+        result.lazy.records.map((r) => [r.className, r.kind, r.isolated]),
+        [
+          ['ChatSubscriber', 'subscriber', true],
+          ['TelemetrySubscriber', 'mqtt-subscriber', true],
+        ],
+      );
+    },
+  );
+
+  test(
+    '[cli-t669] isolatedProblems names the problems of the @Isolated() classes without generating anything',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'plain.task.ts': `import { Isolated } from '@leyyo/core';
+
+@Isolated()
+export class PlainTask {}
+`,
+        'report.task.ts': `import { Fqn, Isolated } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Isolated()
+export class ReportTask {}
+`,
+      });
+      testMatch.same(
+        isolatedProblems(dir).map((p) => [p.class, p.message.split(';')[0]]),
+        [['PlainTask', '@Isolated() PlainTask has no FQN']],
+      );
       assert.equal(fs.existsSync(path.join(dir, ISOLATED_FILE)), false);
     },
   );

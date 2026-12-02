@@ -14,6 +14,7 @@ import {
   SyntaxKind,
   VariableDeclarationKind,
 } from 'ts-morph';
+import { driverDirection, type DirectionReader } from './driver-direction.ts';
 import { packageNamespace } from './package-namespace.ts';
 import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from './roles.ts';
 export { HANDLER_KINDS, VERBS } from './roles.ts';
@@ -221,6 +222,8 @@ class Extractor {
   private readonly _classObjects: ClassObjects[] = [];
   /** The name of the package, read once (`_packageName`). */
   private _name: string | undefined;
+  /** The directions of the driver classes, read from their `static direction` (broker-308). */
+  private readonly _directions: DirectionReader = driverDirection.reader();
 
   constructor(dir: string, prefix: string | undefined) {
     this._dir = dir;
@@ -904,11 +907,19 @@ class Extractor {
       .map((d) => this._nameOf(file, d.getName()));
     const hasFields = cls.getProperties().some((p) => p.getDecorator('Field') !== undefined);
     const parent = cls.getExtends()?.getText();
-    const isProvider =
-      !cls.isAbstract() && name.endsWith('Provider') && cls.getStaticMethod('create') !== undefined;
+    const canCreate = !cls.isAbstract() && cls.getStaticMethod('create') !== undefined;
+    const roleKind = classRoles.kindOf(decorators, name) ?? (hasFields ? 'dto' : undefined);
+    // A driver of a data source: a class with `create` whose class or base says its
+    // `static direction` (`BrokerKafka`); a provider of an area is named `*Provider`.
+    const direction =
+      roleKind === undefined && canCreate ? this._directions.of(cls, this._dir) : undefined;
     const kind =
-      classRoles.kindOf(decorators, name) ??
-      (hasFields ? 'dto' : isProvider ? 'provider' : undefined);
+      roleKind ??
+      (canCreate && name.endsWith('Provider')
+        ? 'provider'
+        : direction === undefined
+          ? undefined
+          : 'driver');
     if (kind === undefined) {
       return;
     }
@@ -1043,9 +1054,14 @@ class Extractor {
         entry = { ...entry, hooks, methods: [...new Set(methods)] };
         break;
       }
-      case 'provider': {
-        const area = this._areaOf(cls);
-        entry = { ...entry, ...(area === undefined ? {} : { area }) };
+      case 'provider':
+      case 'driver': {
+        const area = kind === 'provider' ? this._areaOf(cls) : undefined;
+        entry = {
+          ...entry,
+          ...(area === undefined ? {} : { area }),
+          ...(direction?.kind === 'literal' ? { direction: direction.value } : {}),
+        };
         break;
       }
       default:

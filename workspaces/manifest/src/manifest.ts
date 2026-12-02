@@ -1,3 +1,5 @@
+import type { ConnectionDirection } from '@leyyo/core';
+
 /** A field of a DTO, a config section or settings. */
 export interface ManifestField {
   readonly name: string;
@@ -164,7 +166,10 @@ export interface ManifestModel {
 
 /** One thing the package defines: a class with a role, or a definition (`defineX`). */
 export interface ManifestEntry {
-  /** The stereotype: `error`, `dto`, `entity`, `config`, `literal`, `contract`, `provider`... */
+  /**
+   * The stereotype: `error`, `dto`, `entity`, `config`, `literal`, `contract`, `provider`,
+   * `driver` (a driver of a data source: a class with `create` and a `static direction`)...
+   */
   readonly kind: string;
   /** The name in the code: the class or the exported constant. */
   readonly name: string;
@@ -217,6 +222,12 @@ export interface ManifestEntry {
   readonly mode?: string;
   /** The area of a provider. */
   readonly area?: string;
+  /**
+   * What a driver or a provider does with its server, from the `static direction` of its class or
+   * of the class it extends (broker-308): `inbound`, `outbound` or `mixed`. Missing when none says
+   * it, or when it is not written as one of these literals.
+   */
+  readonly direction?: ConnectionDirection;
   /** The lifecycle hooks of a service. */
   readonly hooks?: readonly string[];
   /** The public methods a service declares itself (not `_x`, `$x`, accessors), for `sty.3.2`. */

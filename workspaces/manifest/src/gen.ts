@@ -35,6 +35,7 @@ import {
   type Scope,
 } from './fill.ts';
 import { installedDir } from './deps.ts';
+import { driverDirection } from './driver-direction.ts';
 import { generateLazy, type LazyGenResult } from './lazy.ts';
 import { generateModels, type ModelsGenResult } from './models.ts';
 import { unionProblems, variantRulesOf } from './unions.ts';
@@ -200,6 +201,7 @@ export function generateTypes(
   writer.useShapes(new Map([...shapes].map(([name, s]) => [name, s.fqn])));
   writer.useSettings(fillSettingsOf(dir));
   warnings.push(...formatNameWarnings(dir, project));
+  warnings.push(...directionWarnings(dir, project));
   const listed = listedShapesOf(dir);
   /** What each shape wrote: its records (inline ones too) and its findings, to drop them. */
   const byShape = new Map<string, ShapeOutput>();
@@ -1299,6 +1301,23 @@ function formatNameWarnings(dir: string, project: ReturnType<typeof projectOf>):
     }
   }
   return out;
+}
+
+/**
+ * A note for each `static direction` of the project that is not written as `'inbound'`,
+ * `'outbound'` or `'mixed'`: the manifest reads only those, so the class gets no direction
+ * (broker-308).
+ */
+function directionWarnings(dir: string, project: ReturnType<typeof projectOf>): FillProblem[] {
+  return project.getSourceFiles().flatMap((file) =>
+    driverDirection.notes(file).map((n) => ({
+      file: relativeOf(dir, file),
+      line: n.line,
+      class: n.class,
+      member: 'direction',
+      message: `static direction of ${n.class} is not written as 'inbound', 'outbound' or 'mixed' (${n.text}); the manifest leaves its direction out`,
+    })),
+  );
 }
 
 /** Whether the package is an application (`x-bare-app`, `x-nest-app`): its file is merged. */

@@ -99,6 +99,45 @@ describe('doctor', { timeout: 30_000 }, () => {
     assert.equal(problems.find((p) => p.rule === 'cli.1.1')?.isFixable, false);
   });
 
+  test('[cli-t670] repeats the @Isolated() check of leyyo gen in a package: a worker without @Lazy(), a class without an FQN', () => {
+    const root = healthy();
+    const src = path.join(root, 'workspaces/base/src');
+    write(
+      path.join(src, 'report.worker.ts'),
+      `import { Fqn, Isolated } from '@leyyo/core';
+import { OnJob, Worker } from '@leyyo/queue';
+
+@Fqn('leyyo.sales.ReportWorker')
+@Isolated()
+@Worker()
+export class ReportWorker {
+  @OnJob('reports.build-report')
+  build(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+`,
+    );
+    write(
+      path.join(src, 'plain.task.ts'),
+      `import { Isolated } from '@leyyo/core';
+
+@Isolated()
+export class PlainTask {}
+`,
+    );
+    const found = doctor(root)
+      .problems.filter((p) => p.rule === 'leyyo.cli.gen')
+      .map((p) => [p.file, p.message.split(';')[0]]);
+    testMatch.same(found.sort(), [
+      ['workspaces/base/src/plain.task.ts:3', 'PlainTask: @Isolated() PlainTask has no FQN'],
+      [
+        'workspaces/base/src/report.worker.ts:4',
+        'ReportWorker: @Isolated() ReportWorker runs in a worker only with @Lazy(): the worker imports its file by the URL of its lazy record',
+      ],
+    ]);
+  });
+
   test('[cli-t142] --fix fixes what it can and leaves the rest', () => {
     const root = healthy();
     const base = path.join(root, 'workspaces/base');

@@ -331,8 +331,12 @@ and validators, the enums of `@IsEnum` registered, the exceptions to the core's 
 ones renamed and moved with `git mv`), module files into the entry point, `main.ts`. Redundant
 code (a `ValidationPipe` without options, `enableShutdownHooks`, `ConfigModule.forRoot()`,
 `ParseUUIDPipe`) is deleted and noted; with options that change behaviour it is a `review`.
-Guards, interceptors, pipes, string tokens, `@nestjs/config`, dynamic modules, exception filters
-and Jest tests are `manual`; sessions and host routing are what Leyyo lacks (`unsupported`).
+Guards, interceptors, pipes and exception filters become checks and middleware (`pipeline.use`
+for the global ones and `APP_*` providers, guards tagged `security`), string tokens become
+`token<T>(FQN.of(...))`, `@nestjs/config` reads become config sections, and the project gets the
+toolchain of `leyyo new` (cli-539..cli-546, 2026-12-02); what cannot be followed is a `manual`
+region, as are dynamic modules and Jest tests. Sessions and host routing are what Leyyo lacks
+(`unsupported`).
 `leyyo doctor` (or `leyyo convert nest --check`) checks the markers against the record and
 reports the open work; the data layer is out of scope.
 

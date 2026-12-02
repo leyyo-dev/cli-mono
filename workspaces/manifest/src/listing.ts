@@ -43,7 +43,7 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   grpc: ['grpc-controller'],
   remotes: ['remote'],
   services: ['service'],
-  providers: ['provider', 'area'],
+  providers: ['provider', 'area', 'driver'],
   decorators: ['decorator'],
   validators: ['validator'],
   pipes: ['pipe'],
@@ -206,7 +206,7 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
     case 'remotes':
       return [[pkg, e.name, e.contract ?? e.path ?? '', where(e)]];
     case 'providers':
-      return [[pkg, e.kind, e.name, e.area ?? '', where(e)]];
+      return [[pkg, e.kind, e.name, e.area ?? '', e.direction ?? '', where(e)]];
     case 'decorators':
       return [[pkg, e.name, (e.targets ?? []).join(', '), e.repeat ?? '', e.fqn ?? '']];
     case 'middleware':
@@ -259,7 +259,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   sockets: ['package', 'kind', 'message', 'handler', 'permission', 'isolation'],
   grpc: ['package', 'service', 'method', 'handler'],
   remotes: ['package', 'remote', 'contract', 'file'],
-  providers: ['package', 'kind', 'name', 'area', 'file'],
+  providers: ['package', 'kind', 'name', 'area', 'direction', 'file'],
   decorators: ['package', 'decorator', 'targets', 'repeat', 'fqn'],
   middleware: ['package', 'kind', 'name', 'contexts', 'fqn'],
   validators: ['package', 'validator', 'message', 'fqn'],

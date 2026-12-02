@@ -63,6 +63,14 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   field) and the `display` option of `defineLiteral` / `defineEnum`, in a `-types` package also
   from the literal markers and the exported enums. It never fails `leyyo gen`; what it leaves out
   is a warning. Packages of the `@leyyo` scope get nothing.
+- The manifest records the direction of a driver (`ConnectionDirection` of `@leyyo/core`,
+  broker-308) from its `static direction`, read statically (`workspaces/manifest/src/driver-direction.ts`):
+  its own, else the one of the class it extends, in the package or in an installed package (its
+  `src` when linked, else the `.js` of its `dist`; only the files that name the class are read). A
+  class with `create` and a direction that is not named `*Provider` is a `driver` entry, a
+  `*Provider` carries it beside its `area`. Only `'inbound'`, `'outbound'` and `'mixed'` written as
+  literals count; any other value leaves the direction out and is a warning of `leyyo gen`.
+  `leyyo list providers` and `dist/llms.md` show it.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
 - Tests import `describe`/`test` from `vitest` (never `it`) and assert with `node:assert`
