@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { namespaceTool } from '@leyyo/core';
+import { config, namespaceTool } from '@leyyo/core';
 import {
   MANIFEST_FILE,
   packageNamespace,
@@ -9,7 +9,9 @@ import {
   type Manifest,
 } from '@leyyo/cli-manifest';
 import { bundleAssets } from './bundle-assets.ts';
+import { BuildConfig } from './config/build.config.ts';
 import { deprecationWarnings } from './deprecation-warnings.ts';
+import { limitWarnings } from './limit-warnings.ts';
 import { llmsDoc } from './llms.ts';
 import { packageCoverage } from './package-coverage.ts';
 import { removedLedger, type RemovedLedgerResult } from './removed-ledger.ts';
@@ -106,8 +108,10 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * left the lock of its package.json (`checkNamespace`; `--rename-namespace` confirms the new one);
  * it warns, without failing, where `llms.md` finds no type keyword or no definition
  * (`llmsDoc.warningsOf`), where `@Deprecated` and the JSDoc `@deprecated` tag disagree
- * (`deprecationWarnings`), and where a deprecated object is removed before its `removeIn`
- * (`removedLedger`, which it keeps in `leyyo.removed.json`).
+ * (`deprecationWarnings`), where a deprecated object is removed before its `removeIn`
+ * (`removedLedger`, which it keeps in `leyyo.removed.json`), and, when `LEYYO_BUILD_TODO_FILE`
+ * names the shared to-do list, where an open `hot` item of it names the package and the package
+ * has no `limits.md` (`limitWarnings`).
  * `leyyo-build assets <out> [dir]` puts the assets of the application in `dir` and of its packages
  * next to a bundle in `<out>` (`bundleAssets.copy`); with `--module`, `<out>` is the module (`.js`
  * or `.ts`) of `BundledAssetSource` for an edge bundle (`bundleAssets.generate`).
@@ -221,8 +225,22 @@ export function runBuild(
     ...llmsDoc.warningsOf(root),
     ...deprecationWarnings.of(manifest),
     ...ledger.warnings,
+    ...limitWarnings.of(root, todoFileOf(cwd)),
   ]) {
     out.write(`${line}\n`);
   }
   return 0;
+}
+
+/**
+ * The shared to-do list `LEYYO_BUILD_TODO_FILE` names, resolved against `cwd`; none when it is
+ * empty or the config is not loaded (the bin loads it from the environment; a caller of `runBuild`
+ * that loads no config skips the check).
+ */
+function todoFileOf(cwd: string): string | undefined {
+  if (!config.isLoaded) {
+    return undefined;
+  }
+  const file = config.get(BuildConfig).todoFile;
+  return file === undefined || file === '' ? undefined : path.resolve(cwd, file);
 }

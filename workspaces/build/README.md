@@ -43,7 +43,7 @@ by [`@leyyo/cli-manifest`](../manifest/README.md), a peer dependency of this pac
 workspace: the light reader, so a project that builds with this package installs neither the
 engine of the CLI (`@leyyo/cli`) nor its dependencies (the leyyo `mon.3.11`). `runBuild(args, cwd)`,
 `writeManifest(dir)`, `checkNamespace(dir, isRename)`, `llmsDoc`, `bundleAssets`, `graphqlSchema`,
-`packageCoverage`, `packageSbom`, `deprecationWarnings` and `removedLedger` are its own API.
+`packageCoverage`, `packageSbom`, `deprecationWarnings`, `limitWarnings` and `removedLedger` are its own API.
 
 ## `llms.md`
 
@@ -192,6 +192,35 @@ files of the package: …`).
   `removedLedger.update(dir, manifest, objects)` does it (`scanPackage` of `@leyyo/cli-manifest`
   gives the manifest and its objects in one read); `removedLedger.next(...)` computes the ledger
   without writing.
+
+## Known defects and `limits.md`
+
+A defect that is known and not fixed yet belongs in the package's `limits.md` (or
+`docs/limits.md`), so its users read what it breaks; `llms.md` carries it under `### Limits`.
+`leyyo-build manifest` warns when the shared to-do list has an open `hot` item that names the
+package and the package has no such file. The list lives in another repository, so the build reads
+it only from the path it is given:
+
+| Env                     | Default | What it does                                                                              |
+| ----------------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `LEYYO_BUILD_TODO_FILE` | unset   | the to-do list to read (leyyo/common-mono `docs/todo.md`), relative to the build's folder |
+
+Unset, the check is skipped: a published package never depends on that repository being next to
+it (cli-t648). An item is a line `- [<id>][hot] ...` with the indented lines below it; it names the
+package by its scoped name (`@acme/orders`, also a subpath such as `@acme/orders/testing`) or its
+full name without `@` (`acme/orders`), never as part of a longer name (`@acme/orders-client`,
+`acme/orders-mono`); an unscoped package counts only in backticks (cli-t646, cli-t650). The warning
+names the items, and the build still passes (exit code 0, cli-t647, cli-t649):
+
+```text
+manifest written: dist/leyyo.manifest.json
+warning: open hot to-do item common-1598 of /home/dev/leyyo/common-mono/docs/todo.md names @leyyo/graphql, which has no limits.md; write what the known defect breaks into limits.md until it is fixed.
+```
+
+A path that does not exist gives one line saying the check is skipped. The bin loads the config
+from the environment only (the `.env` and `config/` files of the folder belong to the package being
+built); a caller of `runBuild` that loads no config skips the check. `limitWarnings.of(dir,
+todoFile)` gives the lines, `limitWarnings.itemsOf(text, name)` the ids.
 
 ## The namespace lock
 
