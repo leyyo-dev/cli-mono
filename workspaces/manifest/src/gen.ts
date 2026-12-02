@@ -1003,13 +1003,18 @@ class InlineTypes {
  * `VERBS` and `HANDLER_KINDS`: the decorators of the package and of its dependencies defined by
  * `defineEndpoint`, by their exported name and by the variable of their definition.
  */
-function endpointNamesOf(own: Manifest, deps: readonly Manifest[]): ReadonlySet<string> {
-  const names = new Set<string>();
+function endpointNamesOf(
+  own: Manifest,
+  deps: readonly Manifest[],
+): ReadonlyMap<string, readonly string[]> {
+  const names = new Map<string, readonly string[]>();
   for (const e of [own, ...deps].flatMap((m) => m.entries)) {
     if (e.endpoint === true) {
-      names.add(e.name);
+      // A composite decorator (`ChunkedUpload`) is read with the decorators it applies.
+      const applies = e.applies ?? [];
+      names.set(e.name, applies);
       if (e.defVar !== undefined) {
-        names.add(e.defVar);
+        names.set(e.defVar, applies);
       }
     }
   }
@@ -1036,7 +1041,7 @@ function handlerDecoratorsOf(
   cls: ClassDeclaration,
   method: MethodDeclaration,
   deps: readonly Manifest[],
-  endpoints: ReadonlySet<string>,
+  endpoints: ReadonlyMap<string, readonly string[]>,
 ): HandlerDecorators {
   const nameOf = (d: { getExpression(): Node; getCallExpression(): Node | undefined }): string => {
     const call = d.getCallExpression();
@@ -1045,6 +1050,11 @@ function handlerDecoratorsOf(
     return expression.getText().split('.')[0] ?? '';
   };
   const own = new Set(method.getDecorators().map((d) => nameOf(d)));
+  for (const name of [...own]) {
+    for (const applied of endpoints.get(name) ?? []) {
+      own.add(applied);
+    }
+  }
   const inherited = new Set<string>();
   if (method.hasOverrideKeyword()) {
     const name = method.getName();

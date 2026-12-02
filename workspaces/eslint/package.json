@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-eslint",
-  "version": "2.0.49",
+  "version": "2.0.50",
   "description": "ESLint plugin of the Leyyo rules (size limits, file names, the config folder, hook imports, topic names, developer error and warning keys, FQNs by hand) and a recommended config, on the roles and names of @leyyo/cli-manifest; the same findings in the editor, in leyyo doctor and in CI",
   "keywords": [
     "leyyo",
@@ -57,12 +57,12 @@
   },
   "peerDependencies": {
     "@leyyo/cli-manifest": "^2.0.26",
-    "@leyyo/core": "^2.0.138",
+    "@leyyo/core": "^2.0.141",
     "eslint": "^9.0.0 || ^10.0.0"
   },
   "devDependencies": {
     "@leyyo/cli-manifest": "*",
-    "@leyyo/core": "^2.0.138",
+    "@leyyo/core": "^2.0.141",
     "@typescript-eslint/parser": "^8.72.0",
     "eslint": "^10.13.0",
     "vitest": "^5.0.5"

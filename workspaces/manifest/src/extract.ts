@@ -58,6 +58,16 @@ const DEFAULT_TARGETS: Readonly<Record<string, readonly string[]>> = {
   defineEndpoint: ['method'],
 };
 
+/** The I/O decorators of the core a decorator factory may apply (`Input('unknown')`). */
+const IO_DECORATORS: readonly string[] = ['Input', 'NoInput', 'RawInput', 'Output', 'RawOutput'];
+
+/** The decorators a composite decorator is read for: routes, transport handlers, I/O. */
+const COMPOSABLE: ReadonlySet<string> = new Set([
+  ...Object.keys(VERBS),
+  ...Object.keys(HANDLER_KINDS),
+  ...IO_DECORATORS,
+]);
+
 /** The package of the Live plug, whose `wsLive(...)` calls the manifest reads. */
 const LIVE_PACKAGE = '@leyyo/websocket-live';
 
@@ -197,6 +207,12 @@ class Extractor {
   private readonly _conflicts = new Map<string, string[]>();
   /** Aliases by their name, with the variable of their original. */
   private readonly _aliases = new Map<string, string>();
+  /**
+   * The decorators a decorator factory puts on the method it decorates, by the factory's name
+   * (`ChunkedUpload` applies `Post`, `Patch`, `Input`): routes, transport handlers and the I/O
+   * decorators, so `leyyo gen` records its methods like those it applies (`_composites`).
+   */
+  private readonly _applied = new Map<string, readonly string[]>();
   /** The deprecations of classes and members, resolved to FQNs by `deprecations`. */
   private readonly _classDeprecations: ClassDeprecation[] = [];
   /** The deprecated values of literals and enums. */
@@ -264,6 +280,10 @@ class Extractor {
           ...(e.repeat === undefined && base.repeat !== undefined ? { repeat: base.repeat } : {}),
           ...(base.endpoint === true ? { endpoint: true as const } : {}),
         };
+      }
+      const applied = this._applied.get(e.name);
+      if (applied !== undefined) {
+        e = { ...e, endpoint: true as const, applies: applied };
       }
       // A definition takes the JSDoc of the declaration it is known by when it has none of its
       // own (`defineLiteral(OrderStatusItems, ...)`: the type of the literal, the enum), and
@@ -1574,6 +1594,9 @@ class Extractor {
         const owner = /^(\w+)\.factory\(/.exec(init?.getText() ?? '')?.[1];
         if (owner !== undefined) {
           factories.set(owner, { name: declaration.getName(), isExported: statement.isExported() });
+          if (init !== undefined) {
+            this._composites(file, init, declaration.getName());
+          }
         }
       }
     }
@@ -1598,6 +1621,31 @@ class Extractor {
           this._call(file, expression, undefined, false, undefined);
         }
       }
+    }
+  }
+
+  /**
+   * Notes the decorators a factory (`def.factory((options) => ...)`) calls in its body that make a
+   * handler or type its I/O, imported from a package: `Post(path)`, `Input('unknown')`.
+   */
+  private _composites(file: SourceFile, init: Node, name: string): void {
+    const imports = this._importsOf(file);
+    const applied = new Set<string>();
+    for (const call of init.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+      const callee = call.getExpression();
+      const called = Node.isIdentifier(callee) ? callee.getText() : undefined;
+      const imported = called === undefined ? undefined : imports.get(called);
+      if (
+        called !== undefined &&
+        imported !== undefined &&
+        !imported.from.startsWith('.') &&
+        COMPOSABLE.has(imported.name)
+      ) {
+        applied.add(imported.name);
+      }
+    }
+    if ([...applied].some((d) => VERBS[d] !== undefined || HANDLER_KINDS[d] !== undefined)) {
+      this._applied.set(name, [...applied].sort());
     }
   }
 

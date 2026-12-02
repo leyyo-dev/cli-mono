@@ -226,6 +226,12 @@ export interface ManifestEntry {
    * `leyyo gen` like routes.
    */
   readonly endpoint?: true;
+  /**
+   * The decorators a decorator factory puts on its method, as their exported names, when it makes
+   * a handler (`ChunkedUpload`: `Delete`, `Get`, `Input`, `Patch`, `Post`): `leyyo gen` reads the
+   * method as if they were written on it.
+   */
+  readonly applies?: readonly string[];
   /** The variable that holds a decorator definition (`injectableDef`), for references to it. */
   readonly defVar?: string;
   /** Decorators one of which the class must carry (`requiresClass`), as written. */

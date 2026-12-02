@@ -1908,3 +1908,124 @@ export interface ApiOptions {
     });
   });
 });
+
+describe('defaults and composite decorators (tutorial findings, 2026-12-02)', () => {
+  test('[cli-t633] a generic used without its type arguments is recorded with its defaults', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/sales',
+        version: '1.2.3',
+        dependencies: { '@acme/lookup-types': '^1.0.0' },
+      }),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'src/order.ts': `import type { DisplayLookup } from '@acme/lookup-types';
+export interface Box<T = string> {
+  value: T;
+}
+export interface Pair<A = number, B = A[]> {
+  first: A;
+  rest: B;
+}
+export interface Order {
+  owner: DisplayLookup;
+  counted: DisplayLookup<number>;
+  box: Box;
+  pair: Pair;
+  named: Pair<string>;
+  full: Pair<string, boolean>;
+}
+`,
+      'node_modules/@acme/lookup-types/package.json': JSON.stringify({
+        name: '@acme/lookup-types',
+        version: '1.0.0',
+        types: './dist/index.d.ts',
+      }),
+      'node_modules/@acme/lookup-types/dist/index.d.ts':
+        'export interface DisplayLookup<I extends string | number = string> {\n  id: I;\n  name: string;\n}\n',
+      'node_modules/@acme/lookup-types/dist/assets/leyyo/types.json': JSON.stringify({
+        version: 1,
+        package: { name: '@acme/lookup-types' },
+        packages: {},
+        types: {
+          'velo.lookup.DisplayLookup': {
+            params: ['I'],
+            fields: { id: { type: 'I' }, name: { type: 'string' } },
+          },
+        },
+        handlers: {},
+      }),
+    }).path;
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.Order']?.fields, {
+      owner: { type: 'velo.lookup.DisplayLookup<string>' },
+      counted: { type: 'velo.lookup.DisplayLookup<number>' },
+      box: { type: 'velo.sales.Box<string>' },
+      pair: { type: 'velo.sales.Pair<number, number[]>' },
+      named: { type: 'velo.sales.Pair<string, string[]>' },
+      full: { type: 'velo.sales.Pair<string, boolean>' },
+    });
+  });
+
+  test('[cli-t634] a decorator whose factory applies routes and @Input makes a handler; its output is recorded', () => {
+    const lib = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/uploads', version: '1.0.0' }),
+      'src/upload.ts': `import { defineInterceptor, Input, Patch, Post } from '@leyyo/core';
+const def = defineInterceptor({ fqn: 'velo.uploads.Chunked', contexts: ['http'] });
+export const Chunked = def.factory((path: string) => {
+  const parts = [Post(path), Patch(\`\${path}/:id\`), Input('unknown')];
+  return (value: unknown, context: unknown) => {
+    for (const part of parts) {
+      part(value as never, context as never);
+    }
+    def.decorate()(value as never, context as never);
+  };
+});
+`,
+    }).path;
+    const uploads = readManifest(lib);
+    testMatch.like(
+      uploads.entries.find((e) => e.name === 'Chunked'),
+      { endpoint: true, applies: ['Input', 'Patch', 'Post'] },
+    );
+    const dir = makePackage({
+      'photos.ts': `import { Controller, Fqn, Output } from '@leyyo/core';
+import { Chunked } from '@acme/uploads';
+import { FQN } from './namespace.ts';
+export interface Photo {
+  id: string;
+}
+export interface Upload {
+  uploadId: string;
+}
+@Controller({ path: '/photos' })
+@Fqn(FQN.of('PhotoController'))
+export class PhotoController {
+  @Chunked('/upload')
+  uploaded(file: Upload): Promise<Photo | undefined> {
+    return Promise.resolve({ id: file.uploadId });
+  }
+  @Chunked('/typed')
+  @Output('velo.sales.Photo')
+  typed(file: Upload): Promise<Photo> {
+    return Promise.resolve({ id: file.uploadId });
+  }
+}
+`,
+    });
+    const result = generateTypes(dir, [uploads]);
+    testMatch.same(result.problems, []);
+    // The factory's @Input declares the input, as @Input on the method would: recorded quietly.
+    testMatch.same(result.file.handlers, {
+      'velo.sales.PhotoController.typed': {
+        input: 'velo.sales.Upload',
+        output: 'velo.sales.Photo',
+      },
+      'velo.sales.PhotoController.uploaded': {
+        input: 'velo.sales.Upload',
+        output: 'velo.sales.Photo | undefined',
+      },
+    });
+  });
+});

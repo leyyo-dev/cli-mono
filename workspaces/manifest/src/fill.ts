@@ -10,6 +10,7 @@ import {
   parseType,
   refType,
   registry,
+  substituteType,
   tupleType,
   type DecoratorFactory,
   unionMembers,
@@ -1078,16 +1079,22 @@ export class TypeWriter {
       }
       return refType(format);
     }
-    const args = this._all(reference.getTypeArguments(), scope);
-    if (args === undefined) {
+    const written = this._all(reference.getTypeArguments(), scope);
+    if (written === undefined) {
       return undefined;
     }
-    if (scope.params.has(name) && args.length === 0) {
+    if (scope.params.has(name) && written.length === 0) {
       return refType(name);
     }
     const generic = GENERICS[name];
     if (generic !== undefined) {
-      return refType(generic, ...args);
+      return refType(generic, ...written);
+    }
+    // A type parameter left out takes its default (`DisplayLookup` is `DisplayLookup<string>`):
+    // the record names every argument, the runtime checks their number.
+    const args = scope.params.has(name) ? written : this._withDefaults(typeName, written, scope);
+    if (args === undefined) {
+      return undefined;
     }
     if (UTILITIES.has(name) && args.length > 0 && !this._importsOf(scope.file).has(name)) {
       return refType(name, ...args);
@@ -1123,6 +1130,62 @@ export class TypeWriter {
     }
     const fqn = this._fqnOf(name, scope);
     return fqn === undefined ? undefined : refType(fqn, ...args);
+  }
+
+  /**
+   * The type arguments of a generic with the left-out ones filled in by their defaults
+   * (`interface DisplayLookup<I = string>`: `DisplayLookup` gives `[string]`). A default is
+   * converted where the generic is declared and may name the parameters before it
+   * (`<A = number, B = A[]>`). The arguments as written when the name is no generic of the
+   * project or its packages, or a left-out parameter has no default (its use is checked elsewhere).
+   */
+  private _withDefaults(
+    name: Node,
+    args: readonly TypeNode[],
+    scope: Scope,
+  ): readonly TypeNode[] | undefined {
+    const symbol = name.getSymbol();
+    const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
+    const declaration = target
+      ?.getDeclarations()
+      .find(
+        (d) =>
+          (Node.isInterfaceDeclaration(d) ||
+            Node.isTypeAliasDeclaration(d) ||
+            Node.isClassDeclaration(d)) &&
+          d.getTypeParameters().length > args.length,
+      );
+    if (
+      declaration === undefined ||
+      !(
+        Node.isInterfaceDeclaration(declaration) ||
+        Node.isTypeAliasDeclaration(declaration) ||
+        Node.isClassDeclaration(declaration)
+      )
+    ) {
+      return args;
+    }
+    const parameters = declaration.getTypeParameters();
+    const names = parameters.map((p) => p.getName());
+    const filled = [...args];
+    const inner: Scope = {
+      ...scope,
+      file: declaration.getSourceFile(),
+      params: new Set(names),
+    };
+    for (const parameter of parameters.slice(args.length)) {
+      const fallback = parameter.getDefault();
+      if (fallback === undefined) {
+        return args;
+      }
+      const converted = this.convert(fallback, inner);
+      if (converted === undefined) {
+        return undefined;
+      }
+      const bindings = new Map(filled.map((a, index) => [names[index] ?? '', a] as const));
+      filled.push(substituteType(converted, bindings));
+    }
+    return filled;
   }
 
   /**
