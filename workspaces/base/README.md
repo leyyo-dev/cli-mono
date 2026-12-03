@@ -82,8 +82,9 @@ registry:
   first, imported first by `src/main.ts`, left out of Prettier), `npm run check` starting with
   `leyyo gen --check` (the step a CI runs: a stale `types.json` or lazy module fails it instead of
   being written by `npm test`), `npm run fix` starting with `leyyo gen`, a commit hook
-  `.githooks/pre-commit` running `npx --no leyyo gen --check` and a `prepare` script that sets
-  `core.hooksPath` to `.githooks` on `npm install` (`git init` sets it too), `AGENTS.md` with
+  `.githooks/pre-commit` running `npx --no leyyo gen --check` and a `prepare` script that runs
+  `leyyo gen` on `npm install`, so the first `npm run check` finds the generated files up to date,
+  and sets `core.hooksPath` to `.githooks` (`git init` sets it too), `AGENTS.md` with
   `CLAUDE.md` and `.cursor/rules` pointing to it, and the namespace derived from the package name
   (`namespaceTool.derive` of `@leyyo/core`) locked in package.json. With `isMono` (`--mono`) it
   creates the monorepo `<name>-mono` from `src/assets/templates/mono`, whose hook guards the

@@ -39,7 +39,7 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
   under the namespace's prefix, an interface that is not exported has no FQN) or a class.
 - Read settings through a `@Config` class in `src/config/` (`@Field` with its rules, e.g. `@Port()`),
   never `process.env`: a bad value fails the start at the config load, naming the key.
-- Never edit `src/assets/leyyo/types.json`; `leyyo gen` writes it (`dev`, `build` and `test` run it).
+- Never edit `src/assets/leyyo/types.json`; `leyyo gen` writes it (`npm install`, `dev`, `build` and `test` run it).
 - Import every controller from `src/main.ts`, so it is registered before the start.
 - Tests call handlers through the whole pipeline with `app().call(Controller, 'method', input)`.
 

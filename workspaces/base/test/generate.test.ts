@@ -340,6 +340,31 @@ describe('generate', () => {
     );
   });
 
+  test('[cli-t708] an app imports a generated controller in its entry, so it is served; without one a note says so', () => {
+    const dir = makePackage(['x-bare-app']);
+    fs.writeFileSync(
+      path.join(dir, 'src/main.ts'),
+      "import { app } from '@leyyo/app';\nimport './hello.controller.ts';\n\nawait app.start();\n",
+    );
+    const result = generate(dir, 'resource', 'Bike', {
+      flags: { routes: 'list', 'no-remote': 'true' },
+    });
+    assert.equal(
+      read(dir, 'src/main.ts'),
+      "import { app } from '@leyyo/app';\nimport './hello.controller.ts';\nimport './bike.controller.ts';\n\nawait app.start();\n",
+    );
+    assert.ok(!result.notes.some((n) => n.includes('never served')));
+    // Again: the entry is not changed twice.
+    generate(dir, 'controller', 'Health', { flags: { path: '/health' } });
+    assert.equal(read(dir, 'src/main.ts').match(/bike\.controller/g)?.length, 1);
+    const bare = makePackage(['x-bare-app']);
+    const notes = generate(bare, 'controller', 'Health', { flags: { path: '/health' } }).notes;
+    assert.ok(
+      notes.some((n) => n.includes('never served')),
+      notes.join('\n'),
+    );
+  });
+
   test('[cli-t168] wrong input fails with its key', () => {
     const plain = makePackage(undefined, false);
     assert.equal(

@@ -465,7 +465,7 @@ describe('new', () => {
     // The CI runs npm run check: a stale lazy module fails it instead of being written by npm test.
     assert.ok(scripts['check']?.startsWith('leyyo gen --check && '));
     assert.ok(scripts['fix']?.startsWith('leyyo gen && '));
-    assert.equal(scripts['prepare'], 'git config core.hooksPath .githooks || exit 0');
+    assert.equal(scripts['prepare'], 'leyyo gen && git config core.hooksPath .githooks || exit 0');
   });
 
   test('[cli-t505] an application is typed by its keywords, so leyyo start and leyyo run take it', () => {

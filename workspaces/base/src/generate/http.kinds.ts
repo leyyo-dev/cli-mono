@@ -325,6 +325,11 @@ const controller: Kind = {
     input.draft.create(file, content);
     needs(input, '@leyyo/server');
     input.workspace.addExport(input.draft, file, [cls]);
+    if (!input.workspace.isPublished && !input.workspace.addEntryImport(input.draft, file)) {
+      input.notes.push(
+        `import ${file} where the application starts; a controller whose module is not imported is never served`,
+      );
+    }
     addTest(
       input,
       file,

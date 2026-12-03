@@ -22,6 +22,10 @@ export interface EntryImports {
    * @returns Whether it wrote it: `false` when the entry is missing or loads `name` already.
    */
   add(dir: string, name: string): boolean;
+  /**
+   * `text` with `import '<name>';` after its last import; `undefined` when it loads `name` already.
+   */
+  withImport(text: string, name: string): string | undefined;
 }
 
 class EntryImportsImpl implements EntryImports {
@@ -38,9 +42,17 @@ class EntryImportsImpl implements EntryImports {
     if (!fs.existsSync(file)) {
       return false;
     }
-    const text = fs.readFileSync(file, 'utf8');
-    if (this.loads(text, name)) {
+    const changed = this.withImport(fs.readFileSync(file, 'utf8'), name);
+    if (changed === undefined) {
       return false;
+    }
+    fs.writeFileSync(file, changed);
+    return true;
+  }
+
+  withImport(text: string, name: string): string | undefined {
+    if (this.loads(text, name)) {
+      return undefined;
     }
     const line = `import '${name}';\n`;
     const imports = [...text.matchAll(/^import\b[^;]*;[^\n]*\n?/gm)];
@@ -48,8 +60,7 @@ class EntryImportsImpl implements EntryImports {
     const at = last === undefined ? this._afterComments(text) : last.index + last[0].length;
     const before = text.slice(0, at);
     const glue = before === '' || before.endsWith('\n') ? '' : '\n';
-    fs.writeFileSync(file, `${before}${glue}${line}${text.slice(at)}`);
-    return true;
+    return `${before}${glue}${line}${text.slice(at)}`;
   }
 
   /** The offset after the leading comment lines of a file without imports. */

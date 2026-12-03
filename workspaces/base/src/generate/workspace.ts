@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { sourceNames } from '@leyyo/cli-manifest/names';
 import type { Draft } from './draft.ts';
+import { ENTRY_FILE, entryImports } from '../local/entry-imports.ts';
 import { testIds } from './test-ids.ts';
 
 interface WorkspaceJson {
@@ -214,6 +215,22 @@ export class Workspace {
    */
   testSpecifier(test: string, file: string): string {
     return this.isPublished ? this.name : this.specifier(test, file);
+  }
+
+  /**
+   * Imports `file` in the entry of an application (`src/main.ts`), so the module loads and its
+   * class registers (a controller is served only once its module is imported); a published package
+   * exports it instead (`addExport`).
+   * @returns Whether the entry imports it now; `false` for a package or without an entry.
+   */
+  addEntryImport(draft: Draft, file: string): boolean {
+    const entry = path.join(this.dir, ENTRY_FILE);
+    if (this.isPublished || !draft.exists(entry)) {
+      return false;
+    }
+    const spec = this.specifier(entry, file);
+    draft.edit(entry, (current) => entryImports.withImport(current ?? '', spec) ?? current ?? '');
+    return true;
   }
 
   /**
