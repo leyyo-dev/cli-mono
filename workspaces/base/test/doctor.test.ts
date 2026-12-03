@@ -940,6 +940,43 @@ export class OrdersResolver {
     );
   });
 
+  test('[cli-t679] advice, instructions after ; or :, test runs and definitions are no promises; real promises stay (cli-678)', () => {
+    const negatives = [
+      'Applications import `s3` from `@acme/bucket-s3/sdk` and never install the SDK themselves.',
+      '- `azureFunctions` is the library this package installs; applications take it from here and never install it themselves.',
+      'grpc-js is re-exported as `grpcJs`, so applications never install it themselves.',
+      'Applications/services take it from here and never install it themselves.',
+      'Services read `caller`, never the headers:',
+      'Such a class is reported by `leyyo gen` and left out; never edit the generated file by hand.',
+      '`download` keeps the lock until the stream ends: always read the stream to its end or destroy it.',
+      '- Fix: use `rediss://` and give a private CA as `.native({ tls: { ca } })`, never `rejectUnauthorized: false`.',
+      '- Tested with `signedLinkStoreSuite` of `@acme/testing`: the memory store always, MongoDB and Couchbase when their variables are set.',
+      'The shared suite runs on the memory entity store always, and on PostgreSQL when its keys are set.',
+      'The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.',
+      'It is a test package: a dev dependency of tests only, never a dependency of production code, so `npm ci --omit=dev` carries neither it nor Vitest.',
+    ];
+    for (const sentence of negatives) {
+      testMatch.same(readmeGuarantees.find(sentence), [], sentence);
+    }
+    const positives = [
+      'Applications never see a half-written file.',
+      'Callers never set a `_` field (`FieldNotWritableError`), views never show it.',
+      'The params carry `connection` and the `status`; never the body of the answer.',
+      'The driver never retries, so applications never retry it themselves.',
+      'All six sit at the root of the host: `/robots.txt`, never `/orders-api/robots.txt`.',
+      '- **Answer**: always HTTP 200, with one entry per part.',
+      'The store always keeps the last value when the key is set.',
+      'A message is never lost; never twice either.',
+    ];
+    for (const sentence of positives) {
+      testMatch.same(
+        readmeGuarantees.find(sentence).map((g) => g.sentence),
+        [sentence],
+        sentence,
+      );
+    }
+  });
+
   test('[cli-t630] doctor warns once per library README with promises without a test id, and never fails for it', () => {
     const root = healthy();
     const readme = path.join(root, 'workspaces/base/README.md');
@@ -962,5 +999,130 @@ export class OrdersResolver {
         isWarning: true,
       },
     ]);
+  });
+  test('[cli-t680] lists the transport exceptions of the env files, the config files and the code, never failing (common-1660)', () => {
+    const root = app();
+    doctor(root, { isFix: true });
+    write(
+      path.join(root, '.env'),
+      'ORDERS_DB_INSECURE_REASON=closed network\nTRANSPORT_TRUSTED_HOSTS=*.svc.cluster.local\nTRANSPORT_TRUSTED_REASON="service mesh mTLS (Istio)"\n',
+    );
+    write(
+      path.join(root, '.env.example'),
+      'ORDERS_DB_INSECURE_REASON=\nMAIL_INSECURE_REASON=relay\n',
+    );
+    write(path.join(root, '.env.staging'), '# staging\nLEDGER_INSECURE_REASON=\n');
+    write(path.join(root, 'config/production.json'), {
+      TRANSPORT_TRUSTED_HOSTS: 'orders.internal',
+      'mrp.work-orders': { timeout: 34 },
+    });
+    write(
+      path.join(root, 'src/clients.ts'),
+      [
+        "export const ledger = { host: 'ledger.internal', insecure: { reason: 'legacy line' } };",
+        "export const mail = { host: 'smtp.internal', insecure: { reason: '' } };",
+        'export const relay = (options: { insecure?: { reason: string } }) => ({',
+        '  insecure: options.insecure,',
+        '});',
+        'export const none = { insecure: {} };',
+        'export const off = { insecure: undefined };',
+        'export interface Options {',
+        '  insecure: { reason: string };',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const result = doctor(root);
+    testMatch.same(result.transportExceptions, [
+      { file: '.env:1', key: 'ORDERS_DB_INSECURE_REASON', reason: 'closed network' },
+      {
+        file: '.env:2',
+        key: 'TRANSPORT_TRUSTED_HOSTS',
+        reason: 'service mesh mTLS (Istio)',
+        hosts: '*.svc.cluster.local',
+      },
+      { file: '.env.example:2', key: 'MAIL_INSECURE_REASON', reason: 'relay' },
+      { file: '.env.staging:2', key: 'LEDGER_INSECURE_REASON', reason: '' },
+      {
+        file: 'config/production.json:2',
+        key: 'TRANSPORT_TRUSTED_HOSTS',
+        reason: undefined,
+        hosts: 'orders.internal',
+      },
+      { file: 'src/clients.ts:1', key: 'insecure', reason: 'legacy line' },
+      { file: 'src/clients.ts:2', key: 'insecure', reason: '' },
+      { file: 'src/clients.ts:4', key: 'insecure', reason: undefined },
+      { file: 'src/clients.ts:6', key: 'insecure', reason: undefined },
+    ]);
+    const warnings = result.problems.filter((p) => p.rule === 'leyyo.cli.transport');
+    testMatch.same(
+      warnings.map((w) => [w.file, w.isWarning, w.isFixable]),
+      [
+        ['.env.staging:2', true, false],
+        ['config/production.json:2', true, false],
+        ['src/clients.ts:2', true, false],
+        ['src/clients.ts:6', true, false],
+      ],
+    );
+    testMatch.same(
+      warnings.map((w) =>
+        /^(?:\w+: )?(?:the reason of|TRANSPORT_TRUSTED_HOSTS is set|insecure has no reason)/.test(
+          w.message,
+        ),
+      ),
+      [true, true, true, true],
+    );
+  });
+
+  test('[cli-t681] a trusted reason falls back to the base file, a blank one warns; a project without exceptions lists none', () => {
+    const root = app();
+    doctor(root, { isFix: true });
+    assert.equal(doctor(root).transportExceptions, undefined);
+    write(path.join(root, '.env'), 'TRANSPORT_TRUSTED_REASON=service mesh mTLS\n');
+    write(path.join(root, '.env.production'), 'TRANSPORT_TRUSTED_HOSTS=*.svc\n');
+    write(path.join(root, 'config/default.json'), {
+      TRANSPORT_TRUSTED_HOSTS: '*.internal',
+      TRANSPORT_TRUSTED_REASON: ' ',
+    });
+    const result = doctor(root);
+    testMatch.same(
+      result.transportExceptions?.map((e) => [e.file, e.hosts, e.reason]),
+      [
+        ['.env.production:1', '*.svc', 'service mesh mTLS'],
+        ['config/default.json:2', '*.internal', ' '],
+      ],
+    );
+    testMatch.same(
+      result.problems.filter((p) => p.rule === 'leyyo.cli.transport').map((p) => p.file),
+      ['config/default.json:2'],
+    );
+  });
+
+  test('[cli-t682] leyyo doctor prints the transport exceptions as one section and does not fail for them', async () => {
+    const root = app();
+    doctor(root, { isFix: true });
+    write(path.join(root, '.env'), 'ORDERS_DB_INSECURE_REASON=\n');
+    write(
+      path.join(root, 'src/clients.ts'),
+      "export const ledger = { insecure: { reason: 'legacy line' } };\n",
+    );
+    const lines = logger.$testCapture();
+    await cli.one(['doctor'], root, quiet);
+    testMatch.like(
+      lines.find((l) => l.message === 'transport exceptions'),
+      {
+        fields: {
+          count: 2,
+          exceptions: [
+            ".env:1 ORDERS_DB_INSECURE_REASON: ''",
+            "src/clients.ts:1 insecure: 'legacy line'",
+          ],
+        },
+      },
+    );
+    testMatch.like(
+      lines.find((l) => l.fields?.['rule'] === 'leyyo.cli.transport'),
+      { fields: { file: '.env:1', recommendation: true } },
+    );
   });
 });

@@ -48,6 +48,12 @@ export {
 } from './local/readme-guarantees.ts';
 export { doctorLint, type DoctorLint } from './local/doctor-lint.ts';
 export {
+  transportExceptions,
+  type TransportExceptionEntry,
+  type TransportExceptionScan,
+  type TransportExceptions,
+} from './local/transport-exceptions.ts';
+export {
   editorFiles,
   type EditorFiles,
   type EditorOptions,

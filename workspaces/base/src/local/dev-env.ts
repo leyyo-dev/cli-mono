@@ -33,6 +33,27 @@ function formatOf(value: string): string {
   return /[\s#"'`]/.test(value) ? `"${value.replace(/["\\]/g, '\\$&')}"` : value;
 }
 
+/** A variable of a `.env` file. */
+export interface EnvLine {
+  readonly key: string;
+  /** The value, without its quotes. */
+  readonly value: string;
+  /** The line it stands on, from 1. */
+  readonly line: number;
+}
+
+/** The variables of the text of a `.env` file, in their order; comments and blank lines skipped. */
+export function readEnv(text: string): EnvLine[] {
+  const found: EnvLine[] = [];
+  text.split(/\r?\n/).forEach((raw, index) => {
+    const match = LINE.exec(raw);
+    if (match?.[1] !== undefined && !raw.trimStart().startsWith('#')) {
+      found.push({ key: match[1], value: valueOf(match[2] ?? ''), line: index + 1 });
+    }
+  });
+  return found;
+}
+
 /**
  * Merges variables into the text of a `.env` file without touching what the developer wrote:
  * comments, blank lines and the order stay; a missing key is appended under a comment of its
@@ -44,12 +65,9 @@ export function mergeEnv(text: string, blocks: readonly EnvBlock[]): EnvMerge {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
   const present = new Map<string, { index: number; value: string }>();
-  lines.forEach((line, index) => {
-    const match = LINE.exec(line);
-    if (match?.[1] !== undefined && !line.trimStart().startsWith('#')) {
-      present.set(match[1], { index, value: valueOf(match[2] ?? '') });
-    }
-  });
+  for (const variable of readEnv(text)) {
+    present.set(variable.key, { index: variable.line - 1, value: variable.value });
+  }
   const added: string[] = [];
   const kept: string[] = [];
   const seen = new Set<string>();

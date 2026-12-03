@@ -21,6 +21,7 @@ import { writeBanner } from './files.ts';
 import { jsonFile } from './json-file.ts';
 import { readmeGuarantees } from './readme-guarantees.ts';
 import { packageStability } from './stability.ts';
+import { transportExceptions, type TransportExceptionEntry } from './transport-exceptions.ts';
 
 /** A rule a project breaks, found by `doctor`. */
 export interface DoctorProblem {
@@ -41,6 +42,11 @@ export interface DoctorResult {
   readonly problems: readonly DoctorProblem[];
   /** The problems it fixed. */
   readonly fixed: readonly DoctorProblem[];
+  /**
+   * The exceptions of the transport policy written in the project (`transportExceptions`):
+   * listed, never failing; missing when there are none.
+   */
+  readonly transportExceptions?: readonly TransportExceptionEntry[];
 }
 
 interface Finding extends DoctorProblem {
@@ -859,7 +865,9 @@ function typesFindings(dir: string): Finding[] {
  * Checks a leyyo project against the mechanical rules (keywords, package.json fields, scripts,
  * `.gitignore`, the commit hook, `.nvmrc`, banners, `src/assets`, the package guard); a user's
  * application against the rules that fit it (`checkApplication`). With `isFix`, fixes what it
- * can and answers the rest.
+ * can and answers the rest. In every package it lists the exceptions of the transport policy
+ * (`transportExceptions`), warning of a blank reason and of trusted hosts without one
+ * (`leyyo.cli.transport`).
  */
 export function doctor(root: string, options: { readonly isFix?: boolean } = {}): DoctorResult {
   const json = jsonFile.read(path.join(root, 'package.json'));
@@ -882,6 +890,21 @@ export function doctor(root: string, options: { readonly isFix?: boolean } = {})
     findings.push(...checkBuildTool(root, json, workspaces));
   }
   findings.push(...['', ...workspaces].flatMap((w) => convertFindings(root, w)));
+  const transport = ['', ...workspaces]
+    .filter((w) => !w.includes('*'))
+    .map((w) => transportExceptions.find(root, w, sourceFiles(path.join(root, w, 'src'))));
+  findings.push(
+    ...transport.flatMap((t) =>
+      t.warnings.map((w) => ({
+        rule: 'leyyo.cli.transport',
+        file: w.file,
+        message: w.message,
+        isFixable: false,
+        isWarning: true as const,
+      })),
+    ),
+  );
+  const exceptions = transport.flatMap((t) => t.exceptions);
   const fixed: DoctorProblem[] = [];
   const problems: DoctorProblem[] = [];
   for (const { fix, ...problem } of findings) {
@@ -892,7 +915,7 @@ export function doctor(root: string, options: { readonly isFix?: boolean } = {})
       problems.push(problem);
     }
   }
-  return { problems, fixed };
+  return { problems, fixed, ...(exceptions.length > 0 ? { transportExceptions: exceptions } : {}) };
 }
 
 /**

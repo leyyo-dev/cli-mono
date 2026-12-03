@@ -760,7 +760,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   doctor: {
     description:
-      'Checks the project against the mechanical rules (keywords, the stability of a published package, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard; README promises without a test id are warnings) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; an application of leyyo new gets the rules that fit it (.gitignore, .nvmrc, its sources, types.json of leyyo gen) and keeps its own scripts; --fix fixes what it can',
+      'Checks the project against the mechanical rules (keywords, the stability of a published package, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard; README promises without a test id are warnings; lists the transport exceptions: *_INSECURE_REASON keys, insecure options, TRANSPORT_TRUSTED_HOSTS) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; an application of leyyo new gets the rules that fit it (.gitignore, .nvmrc, its sources, types.json of leyyo gen) and keeps its own scripts; --fix fixes what it can',
     run: async (ctx, parsed) => {
       const isFix = parsed.flags['fix'] === 'true';
       const checked = doctor(ctx.root, { isFix });
@@ -771,6 +771,17 @@ const ONE: Readonly<Record<string, Command>> = {
         problems: [...checked.problems, ...linted.problems],
         fixed: [...checked.fixed, ...linted.fixed],
       };
+      // The transport exceptions of the project, as the health check lists them at runtime.
+      const exceptions = checked.transportExceptions ?? [];
+      if (exceptions.length > 0) {
+        log.info('transport exceptions', {
+          count: exceptions.length,
+          exceptions: exceptions.map(
+            (e) =>
+              `${e.file} ${e.key}${e.hosts === undefined ? '' : `=${e.hosts}`}: ${e.reason === undefined ? '(no literal reason)' : `'${e.reason}'`}`,
+          ),
+        });
+      }
       for (const problem of result.fixed) {
         log.info('fixed', { rule: problem.rule, file: problem.file, problem: problem.message });
       }

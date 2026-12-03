@@ -17,9 +17,22 @@ export interface ReadmeGuarantee {
  * `[core-t123]`); `leyyo doctor` warns about the ones that do not, never failing.
  *
  * The check is cheap and textual: prose only (no code fences, tables, headings or HTML
- * comments), sentences split at `.`, `!` or `?` before a space; a sentence that starts with
- * `Never` or `Always` tells the reader what to do and is no promise of the package, and `once`
- * as "as soon as" (`once the connection is back`) is no promise either.
+ * comments), sentences split at `.`, `!` or `?` before a space, and each sentence into clauses at
+ * `;` or `:`. No promise of the package (cli-678):
+ *
+ * - an instruction to the reader: a sentence that starts with `Never`, `Always` or a `Fix:` label,
+ *   or a clause after `;` or `:` that starts with `never` or `always` (`...; never edit the
+ *   generated file by hand`, `...: \`.native({ ca })\`, never \`rejectUnauthorized: false\``);
+ * - advice to the reader after its subject, from there to the end of the clause: applications,
+ *   services or you, then reading, taking, importing, installing or using something
+ *   (`Applications import it from the /sdk entry and never install it themselves`, `Services read
+ *   \`caller\`, never the headers`);
+ * - `always` of a test run: a sentence about tests or a suite where `always` is followed by the
+ *   databases it runs on `when ... is set` (`Tested with ...: the memory store always, MongoDB
+ *   when its variables are set`);
+ * - the definition of a `DeveloperError` (`a mistake in the code or its setup, never a runtime
+ *   failure`) and of a test package (`never a dependency of production code`);
+ * - `once` as "as soon as" (`once the connection is back`).
  */
 export interface ReadmeGuarantees {
   /** The guarantee sentences of a Markdown text that carry no test id, in their order. */
@@ -31,10 +44,37 @@ export interface ReadmeGuarantees {
 /** A promise in a sentence: `never`, `always`, or something done once. */
 const PROMISE =
   /\b(?:never|always)\b|\b(?:exactly|at most|at least|only|runs?|ran|delivers?|delivered|handles?|handled)\s+once\b|\bonce\s+(?:per|across|within)\b/i;
-/** An instruction to the reader, not a promise of the package. */
-const INSTRUCTION = /^(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:never|always)\b/i;
+/** An instruction to the reader, not a promise of the package: `Never ...`, `Fix: ...`. */
+const INSTRUCTION = /^(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:(?:never|always)\b|fix\b(?:\*\*)?:)/i;
+/** Where a clause ends: `;` or `:` before whitespace. */
+const CLAUSE_END = /[;:]\s+/;
+/**
+ * A clause after `;` or `:` that tells the reader what to do, `never` or `always` and a verb in
+ * the imperative: `...; never edit it by hand`, `...: always read the stream to its end`. A clause
+ * without the verb (`...; never the body of the answer`) still promises.
+ */
+const INSTRUCTION_CLAUSE =
+  /^\s*(?:never|always)\s+(?:add|call|catch|change|drop|edit|give|import|install|keep|pass|put|read|rely|remove|return|set|throw|trust|use|write)\b/i;
+/**
+ * Advice to the reader after its subject, up to the end of the clause: `Applications import ...
+ * and never install it themselves`, `...; applications never install it`, `Services read
+ * \`caller\`, never the headers`.
+ */
+const READER_ADVICE =
+  /(?:^[\s*-]*|\b(?:so|and|then)\s+)(?:applications|services|you)(?:\s*\/\s*(?:applications|services))?\s+(?:\([^)]*\)\s*)?(?:(?:never|always|only)\s+)?(?:read|take|import|install|use)\b/i;
+/** A sentence about tests: `Tested with ...`, `The shared suite ...`, `webhookStoreSuite`. */
+const TEST_MENTION = /\btested\b|\btests?\b|suite|\btest process\b/i;
+/** `always` of a test run, beside the servers it runs on when they are set. */
+const TEST_RUN_ALWAYS = /\balways\b(?=[^.]*\bwhen\b[^.]*\b(?:is|are)\s+set\b)/gi;
+/** The definition of a `DeveloperError`: `a mistake in the code or its setup, never a runtime failure`. */
+const DEVELOPER_ERROR_DEFINITION =
+  /\ba mistake (?:in|of) the code or its setup,? never a runtime failure\b/gi;
+/** The definition of a test package: `never a dependency of production code`. */
+const TEST_PACKAGE_DEFINITION = /\bnever a dependency of production code\b/gi;
 /** A test id of the leyyo `tst` rule: `core-t123`. */
 const TEST_ID = /\b[a-z0-9]+-t\d+\b/;
+/** What stands for a code span in the prose of a sentence. */
+const CODE_MARK = '\uE001';
 /** Where a sentence ends: `.`, `!` or `?` (after a closing mark) before whitespace. */
 const SENTENCE_END = /(?<=[.!?][)`*"']?)\s+/;
 
@@ -43,14 +83,36 @@ class ReadmeGuaranteesImpl implements ReadmeGuarantees {
     const found: ReadmeGuarantee[] = [];
     for (const block of this._blocks(text)) {
       for (const sentence of this._sentences(block.text)) {
-        // A word inside a code span (`a.never.b`) is a name, not a promise.
-        const prose = sentence.replace(/`[^`]*`/g, '');
-        if (PROMISE.test(prose) && !INSTRUCTION.test(prose) && !TEST_ID.test(sentence)) {
+        // A word inside a code span (`a.never.b`) is a name, not a promise; the mark keeps its
+        // place, so a clause that starts with a code span never starts with the word after it.
+        const prose = sentence.replace(/`[^`]*`/g, CODE_MARK);
+        if (this._isPromise(prose, sentence) && !TEST_ID.test(sentence)) {
           found.push({ line: block.line, sentence });
         }
       }
     }
     return found;
+  }
+
+  /**
+   * Whether the prose of a sentence (its code spans removed) promises a behavior: the phrases
+   * that say `never` or `always` without a promise are removed, then each clause is tested.
+   */
+  private _isPromise(prose: string, sentence: string): boolean {
+    if (INSTRUCTION.test(prose)) {
+      return false;
+    }
+    let text = prose.replace(DEVELOPER_ERROR_DEFINITION, '').replace(TEST_PACKAGE_DEFINITION, '');
+    if (TEST_MENTION.test(sentence)) {
+      text = text.replace(TEST_RUN_ALWAYS, '');
+    }
+    return text.split(CLAUSE_END).some((clause, index) => {
+      if (index > 0 && INSTRUCTION_CLAUSE.test(clause)) {
+        return false;
+      }
+      const advice = READER_ADVICE.exec(clause);
+      return PROMISE.test(advice === null ? clause : clause.slice(0, advice.index));
+    });
   }
 
   findIn(dir: string): ReadmeGuarantee[] {

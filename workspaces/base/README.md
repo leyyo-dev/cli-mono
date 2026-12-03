@@ -114,9 +114,28 @@ registry:
   something runs `once` (`exactly once`, `at most once`, `runs once`, `once per ...`), names the
   test that proves it, as a test id in the sentence (`(core-t123)`). `doctor` warns once per
   library README (`leyyo.cli.guarantees`, with the lines) and never fails for it. Prose only: code
-  fences, tables, headings, quotes, comments and code spans are skipped; a sentence that starts
-  with `Never` or `Always` tells the reader what to do, and `once the ...` means "as soon as". A
-  known defect that breaks a promise goes to the package's `limits.md` instead.
+  fences, tables, headings, quotes, comments and code spans are skipped, and `once the ...` means
+  "as soon as". No promise either (cli-678): an instruction to the reader (a sentence that starts
+  with `Never`, `Always` or `Fix:`, a clause after `;` or `:` that starts with `never` or `always`
+  and a verb, `...; never edit the generated file by hand`), advice after the reader as subject
+  (`Applications import it from the /sdk entry and never install it themselves`, `Services read
+caller, never the headers`), `always` of a test run (`Tested with ...: the memory store always,
+MongoDB when its variables are set`), and the definitions of a `DeveloperError` (`a mistake in
+the code or its setup, never a runtime failure`) and of a test package (`never a dependency of
+production code`). A known defect that breaks a promise goes to the package's `limits.md`
+  instead.
+- `transportExceptions.find(root, folder, sources)` lists the exceptions of the transport policy
+  of `@leyyo/core` (common-1660) written in a package, what `transportPolicy.exceptions()` and the
+  health check `transport-exceptions` list at runtime: every `<PREFIX>_INSECURE_REASON` key of its
+  env files (`.env`, `.env.*`) and config files (`config/*.json`, their flat keys), every
+  `insecure:` option in the code of `src` (with its `reason` when it is a literal), and
+  `TRANSPORT_TRUSTED_HOSTS` with `TRANSPORT_TRUSTED_REASON` of the same file, else of its base
+  file (`.env`, `config/default.json`). A blank key of an example file (`.env.example`,
+  `.env.sample`, `.env.template`) is a placeholder and skipped. `doctor` answers them as
+  `transportExceptions` and `leyyo doctor` prints them as one section (`transport exceptions`,
+  info, never failing; cli-t682); a blank reason, an `insecure` without `reason` and trusted hosts without
+  a reason are warnings (`leyyo.cli.transport`; cli-t680, cli-t681), since the core refuses a
+  blank reason in `staging` and `production`.
 - `packageStability` is the stability check of `doctor` (`key.1.7`): a published library of the
   leyyo scope (`@leyyo/*` or `create-leyyo`, not `private`, a component type) carries exactly one
   keyword, `stable` or `experimental`, and one README line under the keyword lines that says the
