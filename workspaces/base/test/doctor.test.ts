@@ -977,6 +977,36 @@ export class OrdersResolver {
     }
   });
 
+  test('[cli-t683] imperative advice, Relied on lines, the request-scope rule, once as "as soon as" and at once are no promises', () => {
+    const negatives = [
+      "Use a Redis that keeps its data, never the cache's Redis.",
+      'Keep keys hashed, never in clear, and compare them in constant time.',
+      'The index is not made by the driver: run it from a command, never on connect.',
+      'Run both from a command, never on connect.',
+      '- Relied on: the API serves Singapore and Frankfurt, never the Chinese mainland.',
+      'Under the `request` scope, `native` belongs to the request that reads it and is never kept in a field or across requests.',
+      'The events are signed only once the webhook signature is enabled.',
+      'Up to 100 at once per connection.',
+      'Applications import the library from `@acme/x/sdk` (`azureTables`, e.g. for its credentials) and never install it themselves.',
+    ];
+    for (const sentence of negatives) {
+      testMatch.same(readmeGuarantees.find(sentence), [], sentence);
+    }
+    const positives = [
+      'Runs once per pod, never on every request.',
+      'A delivery is handled only once, never twice.',
+      'Uses the pool of the connection and never opens one of its own.',
+      'The driver, e.g. the Redis one, never keeps a value past its TTL.',
+    ];
+    for (const sentence of positives) {
+      testMatch.same(
+        readmeGuarantees.find(sentence).map((g) => g.sentence),
+        [sentence],
+        sentence,
+      );
+    }
+  });
+
   test('[cli-t630] doctor warns once per library README with promises without a test id, and never fails for it', () => {
     const root = healthy();
     const readme = path.join(root, 'workspaces/base/README.md');

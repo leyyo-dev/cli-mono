@@ -32,7 +32,15 @@ export interface ReadmeGuarantee {
  *   when its variables are set`);
  * - the definition of a `DeveloperError` (`a mistake in the code or its setup, never a runtime
  *   failure`) and of a test package (`never a dependency of production code`);
- * - `once` as "as soon as" (`once the connection is back`).
+ * - `once` as "as soon as" (`once the connection is back`, `only once the signature is enabled`)
+ *   and `at once` as "at the same time" (`100 at once per connection`);
+ * - advice in the imperative, at the start of a sentence or of a clause after `;` or `:`
+ *   (`Use a Redis that keeps its data, never the cache's Redis`, `...; run it from a command,
+ *   never on connect`) and a `Relied on:` line, which cites the documentation of a vendor;
+ * - the rule of the `request` scope for `native` (`belongs to the request that reads it and is
+ *   never kept in a field or across requests`), which tells the reader how to hold it.
+ *
+ * `e.g.` and `i.e.` never end a sentence, so the subject before them stays with the clause.
  */
 export interface ReadmeGuarantees {
   /** The guarantee sentences of a Markdown text that carry no test id, in their order. */
@@ -43,9 +51,19 @@ export interface ReadmeGuarantees {
 
 /** A promise in a sentence: `never`, `always`, or something done once. */
 const PROMISE =
-  /\b(?:never|always)\b|\b(?:exactly|at most|at least|only|runs?|ran|delivers?|delivered|handles?|handled)\s+once\b|\bonce\s+(?:per|across|within)\b/i;
+  /\b(?:never|always)\b|\b(?:exactly|at most|at least|only|runs?|ran|delivers?|delivered|handles?|handled)\s+once\b(?!\s+(?:the|its|their|this|that|a|an|it|they)\b)|(?<!\bat\s)\bonce\s+(?:per|across|within)\b/i;
 /** An instruction to the reader, not a promise of the package: `Never ...`, `Fix: ...`. */
-const INSTRUCTION = /^(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:(?:never|always)\b|fix\b(?:\*\*)?:)/i;
+const INSTRUCTION =
+  /^(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:(?:never|always)\b|fix\b(?:\*\*)?:|relied on\b)/i;
+/**
+ * Advice in the imperative at the start of a sentence or of a clause: `Use ...`, `Keep ...`,
+ * `run it from a command, never on connect`. The third person (`Runs once`, `Uses`) still promises.
+ */
+const IMPERATIVE =
+  /^(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:use|run|keep|give|pass|register|close|put|call)\s+(?:it|them|both|a|an|the|one|its|your|keys|\uE001)/i;
+/** The rule of the `request` scope for `native`: how the reader holds it, no promise. */
+const REQUEST_SCOPE_RULE =
+  /\bbelongs to the request that reads it and is never kept in a field or across requests\b/gi;
 /** Where a clause ends: `;` or `:` before whitespace. */
 const CLAUSE_END = /[;:]\s+/;
 /**
@@ -75,8 +93,8 @@ const TEST_PACKAGE_DEFINITION = /\bnever a dependency of production code\b/gi;
 const TEST_ID = /\b[a-z0-9]+-t\d+\b/;
 /** What stands for a code span in the prose of a sentence. */
 const CODE_MARK = '\uE001';
-/** Where a sentence ends: `.`, `!` or `?` (after a closing mark) before whitespace. */
-const SENTENCE_END = /(?<=[.!?][)`*"']?)\s+/;
+/** Where a sentence ends: `.`, `!` or `?` (after a closing mark) before whitespace, never after `e.g.` or `i.e.`. */
+const SENTENCE_END = /(?<=[.!?][)`*"']?)(?<!\b(?:e\.g|i\.e)\.)\s+/;
 
 class ReadmeGuaranteesImpl implements ReadmeGuarantees {
   find(text: string): ReadmeGuarantee[] {
@@ -102,12 +120,15 @@ class ReadmeGuaranteesImpl implements ReadmeGuarantees {
     if (INSTRUCTION.test(prose)) {
       return false;
     }
-    let text = prose.replace(DEVELOPER_ERROR_DEFINITION, '').replace(TEST_PACKAGE_DEFINITION, '');
+    let text = prose
+      .replace(DEVELOPER_ERROR_DEFINITION, '')
+      .replace(TEST_PACKAGE_DEFINITION, '')
+      .replace(REQUEST_SCOPE_RULE, '');
     if (TEST_MENTION.test(sentence)) {
       text = text.replace(TEST_RUN_ALWAYS, '');
     }
     return text.split(CLAUSE_END).some((clause, index) => {
-      if (index > 0 && INSTRUCTION_CLAUSE.test(clause)) {
+      if ((index > 0 && INSTRUCTION_CLAUSE.test(clause)) || IMPERATIVE.test(clause.trim())) {
         return false;
       }
       const advice = READER_ADVICE.exec(clause);
