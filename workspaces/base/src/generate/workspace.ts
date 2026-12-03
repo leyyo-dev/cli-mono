@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { sourceNames } from '@leyyo/cli-manifest/names';
 import type { Draft } from './draft.ts';
+import { testIds } from './test-ids.ts';
 
 interface WorkspaceJson {
   readonly name?: string;
@@ -16,8 +17,6 @@ interface WorkspaceJson {
 
 /** The types of packages that are published and export what they have from `src/index.ts`. */
 const COMPONENTS = ['x-be-component', 'x-nj-component', 'x-js-component'];
-
-const DESCRIBE = /describe\(\s*['"`]\[(\d+)\./g;
 
 function readJson(file: string): WorkspaceJson | undefined {
   return fs.existsSync(file)
@@ -307,23 +306,12 @@ export class Workspace {
     });
   }
 
-  /** The next free test file number (`tst`): one above the highest `describe('[n.` in `test`. */
-  nextTestNumber(draft: Draft): number {
-    const dir = path.join(this.dir, 'test');
-    const files = fs.existsSync(dir)
-      ? fs
-          .readdirSync(dir, { recursive: true, encoding: 'utf8' })
-          .filter((f) => f.endsWith('.test.ts'))
-          .map((f) => path.join(dir, f))
-      : [];
-    const drafted = draft.files.map((f) => f.file).filter((f) => f.endsWith('.test.ts'));
-    let highest = 0;
-    for (const file of new Set([...files, ...drafted])) {
-      for (const match of (draft.read(file) ?? '').matchAll(DESCRIBE)) {
-        highest = Math.max(highest, Number(match[1]));
-      }
-    }
-    return highest + 1;
+  /**
+   * The ids of `count` new tests (`velo-t2`), as `testIds.take` gives them; the files of this run
+   * count too, and a dry run never moves the counter of the org.
+   */
+  nextTestIds(draft: Draft, count: number, isDryRun = false): string[] {
+    return testIds.take(this.dir, count, { drafted: draft.files, isDryRun });
   }
 }
 

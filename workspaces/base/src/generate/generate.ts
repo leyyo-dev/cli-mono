@@ -96,6 +96,7 @@ export function generate(
     name: name.trim(),
     options: flags,
     notes,
+    ...(options.isDryRun === true ? { isDryRun: true } : {}),
     ...(options.shell === undefined ? {} : { shell: options.shell }),
   });
   if (options.isDryRun !== true) {

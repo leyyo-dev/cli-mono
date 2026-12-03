@@ -77,7 +77,9 @@ describe('generate', () => {
     });
     const test = read(dir, 'test/order-locked.error.test.ts');
     assert.ok(test.includes("import { OrderLockedError } from '@acme/sales';"));
-    assert.ok(test.includes("describe('[1.1] OrderLockedError', () => {"));
+    assert.ok(test.includes("describe('OrderLockedError', () => {"));
+    // The id of the project comes from the package name without its scope (no tests yet).
+    assert.match(test, /\n {2}test\('\[sales-t1\] /);
     assert.ok(test.includes("const e = new OrderLockedError(1, 'x');"));
   });
 
@@ -111,7 +113,14 @@ describe('generate', () => {
     assert.ok(
       config.includes("@Field('leyyo.core.PlainText | undefined') @Secret() token?: string;"),
     );
-    assert.ok(read(dir, 'test/orders.config.test.ts').includes("describe('[2.1] OrdersConfig'"));
+    const errorTest = read(dir, 'test/payment-failed.error.test.ts');
+    const configTest = read(dir, 'test/orders.config.test.ts');
+    assert.ok(configTest.includes("describe('OrdersConfig'"));
+    // The config's ids follow the highest id of the tests written before.
+    const numbers = (text: string): number[] =>
+      [...text.matchAll(/test\('\[sales-t(\d+)\] /g)].map((m) => Number(m[1]));
+    const before = Math.max(...numbers(errorTest));
+    assert.equal(numbers(configTest)[0], before + 1);
   });
 
   test('[cli-t163] dto: fields, generics and the derived ones', () => {
@@ -659,7 +668,13 @@ describe('generate', () => {
     assert.equal(fs.existsSync(path.join(dir, 'src/invoice.controller.ts')), true);
     assert.equal(fs.existsSync(path.join(dir, 'src/invoice.remote.ts')), false);
     generate(dir, 'test', 'order-flow', { flags: { cases: "lists the orders,can't add" } });
-    assert.ok(read(dir, 'test/order-flow.test.ts').includes("  test.todo('[4.1.2] can\\'t add');"));
+    const flow = read(dir, 'test/order-flow.test.ts');
+    assert.ok(flow.includes("describe('order flow', () => {"));
+    const [first, second] = [...flow.matchAll(/test\.todo\('\[sales-t(\d+)\] /g)].map((m) =>
+      Number(m[1]),
+    );
+    assert.equal(second, (first ?? 0) + 1);
+    assert.ok(flow.includes(`  test.todo('[sales-t${String(second)}] can\\'t add');`));
   });
 
   test('[cli-t181] workspace: set up like a sibling and listed in the root', () => {

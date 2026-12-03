@@ -2103,7 +2103,8 @@ describe('convert nest: @nestjs/graphql', () => {
     assert.ok(
       test.includes("const sdl = readFileSync(new URL('../schema.gql', import.meta.url), 'utf8');"),
     );
-    assert.ok(test.includes("describe('[1.1] the GraphQL schema', () => {"));
+    assert.ok(test.includes("describe('the GraphQL schema', () => {"));
+    assert.match(test, /\n {2}test\('\[[a-z0-9]+-t1\] keeps the schema NestJS wrote/);
     assert.ok(test.includes('graphqlSdl.breakingChanges(sdl, schema)'));
     assert.ok(test.includes('.breakingChanges(printSchema(schema), graphqlSdl.schemaOf(sdl))'));
     assert.match(

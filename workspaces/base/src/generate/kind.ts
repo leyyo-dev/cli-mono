@@ -16,6 +16,8 @@ export interface KindInput {
   readonly notes: string[];
   /** Runs a tool the kind reads from (`buf build` of a `.proto`); none in some tests. */
   readonly shell?: Shell;
+  /** A run that writes nothing (`--dry-run`): test ids never move the counter of the org. */
+  readonly isDryRun?: boolean;
 }
 
 /** A kind of `leyyo generate`: `error`, `dto`, `config`... */
@@ -41,8 +43,9 @@ export function needs(input: KindInput, name: string): void {
 }
 
 /**
- * Drafts the test of a generated file, `test/<file>.test.ts`, as one suite with the next free
- * number: `cases` are `[title, body lines]`. In `imports`, `<self>` is where the test imports
+ * Drafts the test of a generated file, `test/<file>.test.ts`, as one suite titled without an id,
+ * each case with the next free test id (`[velo-t2] ...`, `testIds`): `cases` are
+ * `[title, body lines]`. In `imports`, `<self>` is where the test imports
  * the file from (the package name or its path) and `<rel:/abs/path>` the path of another file.
  */
 export function addTest(
@@ -55,12 +58,12 @@ export function addTest(
   testName = path.basename(file, '.ts'),
 ): void {
   const { workspace, draft } = input;
-  const number = String(workspace.nextTestNumber(draft));
+  const ids = workspace.nextTestIds(draft, cases.length, input.isDryRun === true);
   const test = path.join(workspace.dir, 'test', `${testName}.test.ts`);
   const allLines = cases.flatMap(([, lines]) => lines);
   const body = cases.map(([name, lines], index) =>
     [
-      `  test('[${number}.1.${String(index + 1)}] ${name}', ${lines.some((l) => l.includes('await ')) ? 'async ' : ''}() => {`,
+      `  test('[${ids[index] ?? ''}] ${name}', ${lines.some((l) => l.includes('await ')) ? 'async ' : ''}() => {`,
       ...lines.map((l) => `    ${l}`),
       '  });',
     ].join('\n'),
@@ -80,7 +83,7 @@ export function addTest(
     ),
     '',
     ...(preamble.length > 0 ? [...preamble, ''] : []),
-    `describe('[${number}.1] ${title}', () => {`,
+    `describe('${title}', () => {`,
     body.join('\n\n'),
     '});',
     '',

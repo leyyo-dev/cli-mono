@@ -24,6 +24,7 @@ import {
 import { collectConfig, configClassText, type ConfigFacts } from './nest-config.ts';
 import { moveDtos, typesIndex, typesTargetOf, type TypesTarget } from './nest-types.ts';
 import { GRAPHQL_TYPES, schemaTestText } from './nest-graphql.ts';
+import { testIds } from '../generate/test-ids.ts';
 import { pipelinePlan, type ConfigKeys, type PipelineKind } from './nest-pipeline.ts';
 import { nestToolchain, type ToolchainPlan } from './nest-toolchain.ts';
 import { appTemplates } from '../new/new-project.ts';
@@ -359,7 +360,7 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
       typesIndex(typesTarget, typesMoves),
     );
   }
-  drafts.push(...graphqlSchemaTest(dir, known, ids, texts, hasRecord('graphql-schema')));
+  drafts.push(...graphqlSchemaTest(dir, known, ids, texts, hasRecord('graphql-schema'), isWrite));
   if (channels.size > 0 && !hasRecord('pubsub-connection')) {
     const item = draft(ids, 'config', 'pubsub-connection', 'package.json', {
       problem: `the PubSub of NestJS is the main connection of @leyyo/pubsub (pubsubs.get()); its triggers are channels now: ${[
@@ -626,6 +627,7 @@ function graphqlSchemaTest(
   ids: { next(): number },
   texts: Map<string, string>,
   isDone: boolean,
+  isWrite: boolean,
 ): DraftItem[] {
   if (known.resolvers.size === 0 || isDone) {
     return [];
@@ -642,15 +644,11 @@ function graphqlSchemaTest(
   if (fs.existsSync(path.join(dir, file))) {
     return [];
   }
-  let number = 0;
   const testDir = path.join(dir, 'test');
-  for (const f of fs.existsSync(testDir) ? fs.readdirSync(testDir) : []) {
-    for (const m of fs
-      .readFileSync(path.join(testDir, f), 'utf8')
-      .matchAll(/describe\(\s*['"`]\[(\d+)\./g)) {
-      number = Math.max(number, Number(m[1]));
-    }
-  }
+  const drafted = [...texts]
+    .filter(([f]) => f.endsWith('.test.ts'))
+    .map(([f, content]) => ({ file: path.join(dir, f), content }));
+  const [testId = ''] = testIds.take(dir, 1, { drafted, isDryRun: !isWrite });
   const item = draft(ids, 'new', 'graphql-schema', file, {
     why: `the schema of the converted resolvers must equal ${known.schemaFile ?? ''}, the one NestJS wrote: its clients must not break`,
   });
@@ -661,7 +659,7 @@ function graphqlSchemaTest(
   texts.set(
     file,
     schemaTestText(
-      number + 1,
+      testId,
       spec(sdl),
       [...known.resolvers].map(spec),
       convertMarkers.note(item.id, 'new', 'graphql-schema', item.fields),

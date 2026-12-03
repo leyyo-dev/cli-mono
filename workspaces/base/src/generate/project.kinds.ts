@@ -287,25 +287,25 @@ const workspaceKind: Kind = {
 /** A test file of its own: `leyyo generate test order-flow --cases "lists the orders,adds one"`. */
 const test: Kind = {
   description:
-    'A test file test/<name>.test.ts with the next free number and its cases as todos: [--cases "a,b"]',
+    'A test file test/<name>.test.ts with its cases as todos, each with the next free test id: [--cases "a,b"]',
   /**
    *
    */
   run: (input) => {
     const words = wordsOf(input.name);
     const { workspace, draft } = input;
-    const number = String(workspace.nextTestNumber(draft));
     const cases = (input.options['cases'] ?? sentenceOf(words).toLowerCase())
       .split(',')
       .map((c) => c.trim().replaceAll("'", "\\'"))
       .filter((c) => c !== '');
+    const ids = workspace.nextTestIds(draft, cases.length, input.isDryRun === true);
     draft.create(
       path.join(workspace.dir, 'test', `${kebabOf(words)}.test.ts`),
       [
         `import { describe, test } from 'vitest';`,
         '',
-        `describe('[${number}.1] ${words.join(' ')}', () => {`,
-        ...cases.map((c, index) => `  test.todo('[${number}.1.${String(index + 1)}] ${c}');`),
+        `describe('${words.join(' ')}', () => {`,
+        ...cases.map((c, index) => `  test.todo('[${ids[index] ?? ''}] ${c}');`),
         '});',
         '',
       ].join('\n'),

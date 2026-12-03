@@ -8,7 +8,15 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import type { DeveloperError } from '@leyyo/core';
 import { config, ConfigLoadError, ConfigValueError, logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import { cli, defaultFqnPrefix, newProject, runTask, start, type Shell } from '@leyyo/cli';
+import {
+  cli,
+  defaultFqnPrefix,
+  generate,
+  newProject,
+  runTask,
+  start,
+  type Shell,
+} from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
@@ -130,6 +138,68 @@ describe('new', () => {
     assert.ok(contributing.includes('`workspaces/<folder>` and each has its\nown version'));
     assert.doesNotMatch(contributing, /share one\s+version/);
     assert.ok(contributing.includes('`leyyo id bikerental N --kind t`'));
+  });
+
+  test("[cli-t673] leyyo generate writes test titles the monorepo's ESLint config accepts, with ids that never repeat", () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'bike-rental', {
+      shell: new RecordingShell(),
+      isMono: true,
+      isBanner: false,
+      isGitInit: false,
+    });
+    const base = path.join(result.dir, 'workspaces/base');
+    // The title rules of `vitest/valid-title`, read from the written config so they cannot drift.
+    const eslint = fs.readFileSync(path.join(result.dir, 'eslint.config.ts'), 'utf8');
+    const ruleOf = (fn: string): RegExp =>
+      new RegExp(
+        new RegExp(`${fn}: \\['(.+?)', `).exec(eslint)?.[1]?.replaceAll('\\\\', '\\') ?? '$^',
+      );
+    const [describeRule, testRule] = [ruleOf('describe'), ruleOf('test')];
+    const titles = (text: string, fn: string): string[] =>
+      [...text.matchAll(new RegExp(`\\b${fn}(?:\\.todo)?\\('((?:[^'\\\\]|\\\\.)*)'`, 'g'))].map(
+        (m) => m[1] ?? '',
+      );
+    generate(base, 'fqn', 'bike.rental');
+    const first = generate(base, 'error', 'OrderLocked', { flags: { params: 'orderId' } });
+    const flow = generate(base, 'test', 'order-flow', { flags: { cases: 'lists,adds' } });
+    const written = [...first.files, ...flow.files]
+      .filter((f) => f.file.endsWith('.test.ts'))
+      .map((f) => f.content);
+    const ids: string[] = [];
+    for (const text of written) {
+      const describes = titles(text, 'describe');
+      assert.ok(describes.length > 0);
+      for (const title of describes) {
+        assert.match(title, describeRule);
+      }
+      for (const title of titles(text, 'test')) {
+        assert.match(title, testRule);
+        ids.push(/^\[([a-z0-9]+-t\d+)\]/.exec(title)?.[1] ?? '');
+      }
+    }
+    assert.ok(ids.length >= 3);
+    assert.notEqual(String(describeRule), '/$^/');
+    // `leyyo new` wrote [bikerental-t1]; the generated tests go on from there, one id each.
+    testMatch.same(
+      ids,
+      ids.map((_, i) => `bikerental-t${String(i + 2)}`),
+    );
+    // With a counter of the org, it is moved above the ids the repository holds, then taken from.
+    const counter = path.join(parent, 'docs', 'ids.json');
+    fs.mkdirSync(path.dirname(counter));
+    fs.writeFileSync(counter, '{ "bikerental": 1 }\n');
+    const dry = generate(base, 'test', 'dry-flow', { flags: { cases: 'a' }, isDryRun: true });
+    assert.ok(dry.files[0]?.content.includes(`'[bikerental-t${String(ids.length + 2)}] a'`));
+    testMatch.same(JSON.parse(fs.readFileSync(counter, 'utf8')), { bikerental: 1 });
+    const next = generate(base, 'test', 'next-flow', { flags: { cases: 'a,b' } });
+    const text = next.files[0]?.content ?? '';
+    const from = ids.length + 2;
+    testMatch.same(titles(text, 'test'), [
+      `[bikerental-t${String(from)}] a`,
+      `[bikerental-t${String(from + 1)}] b`,
+    ]);
+    testMatch.same(JSON.parse(fs.readFileSync(counter, 'utf8')), { bikerental: from + 1 });
   });
 
   test('[cli-t232] options, banners and a name with -mono', () => {
