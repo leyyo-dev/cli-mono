@@ -48,7 +48,7 @@ creates `my-api-mono` instead, a library monorepo for platform and library autho
 (package.json, tsconfig, ESLint, Prettier, Vitest, knip, the commit hook) and its base workspace
 `workspaces/base`, with the README banners. It is `leyyo new` of `@leyyo/cli-runner` without
 installing the CLI; the flags are the same. `@leyyo/cli` is a dependency of this package, never
-only a peer, so `npm create @leyyo` always installs a current CLI with it instead of reusing an old
+only a peer (cli-t508), so `npm create @leyyo` always installs a current CLI with it instead of reusing an old
 one from the npm cache:
 
 | Flag                 | Default                                                       |

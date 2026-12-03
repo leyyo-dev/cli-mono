@@ -134,6 +134,43 @@ if (!fs.existsSync('src/later.ts')) {
     assert.deepEqual(json.leyyo, { namespace: { prefix: 'myapi', derivedFrom: 'my-api' } });
   });
 
+  test(
+    '[cli-t692] --watch writes its lazy module again on a change of src and never reacts to that write',
+    { timeout: 30_000 },
+    async () => {
+      const job = (pattern: string): string => `import { Fqn, Lazy } from '@leyyo/core';
+import { Scheduler } from '@leyyo/scheduler';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN.of('ReportScheduler'))
+@Lazy()
+@Scheduler({ pattern: '${pattern}' })
+export class ReportScheduler {}
+`;
+      const dir = testKit.tempFolder({
+        'package.json': JSON.stringify({ name: 'my-api', version: '0.1.0' }, null, 2),
+        'src/namespace.ts':
+          "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace();\n",
+        'src/report.scheduler.ts': job('0 3 * * *'),
+        // The first run changes the job, so the watch writes a new lazy module; the second run
+        // stays a while: a watch that reacted to its own module would start it a third time.
+        'run.cjs': `const fs = require('node:fs');
+fs.appendFileSync('runs.txt', 'run\\n');
+if (fs.readFileSync('src/report.scheduler.ts', 'utf8').includes('0 3 * * *')) {
+  fs.writeFileSync('src/report.scheduler.ts', ${JSON.stringify(job('0 4 * * *'))});
+  process.exit(1);
+}
+setTimeout(() => process.exit(0), 1500);
+`,
+      }).path;
+      await cli.one(['gen', '--watch', '--run', 'node run.cjs'], dir);
+      assert.equal(fs.readFileSync(path.join(dir, 'runs.txt'), 'utf8'), 'run\nrun\n');
+      assert.ok(
+        fs.readFileSync(path.join(dir, 'src/leyyo.lazy.gen.ts'), 'utf8').includes('0 4 * * *'),
+      );
+    },
+  );
+
   test('[cli-t474] --run states DEPLOY_ENV=development when neither the shell nor .env states the environment', async () => {
     const saved = { DEPLOY_ENV: process.env['DEPLOY_ENV'], NODE_ENV: process.env['NODE_ENV'] };
     onTestFinished(() => {

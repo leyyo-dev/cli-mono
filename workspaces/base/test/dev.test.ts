@@ -341,6 +341,23 @@ describe('the containers', () => {
     assert.ok(shell.runs.includes('npm run dev'));
   });
 
+  test('[cli-t685] the setup steps run once, in a container just created; a stopped or running one gets none', async () => {
+    const overrides = {
+      add: ['memcached'],
+      servers: { memcached: { setup: [['memcached-tool', 'stats']] } },
+    };
+    for (const state of ['exited', 'running']) {
+      const { root, home } = makeApp({}, overrides);
+      const shell = new DockerShell({ 'ly-memcached': `${state}|leyyo-resources` });
+      await dev(shell, root, options(home, { isDashboard: false }));
+      assert.ok(!shell.execs.some((e) => e.includes('memcached-tool')), state);
+    }
+    const { root, home } = makeApp({}, overrides);
+    const shell = new DockerShell({});
+    await dev(shell, root, options(home, { isDashboard: false }));
+    assert.equal(shell.execs.filter((e) => e.includes('memcached-tool')).length, 1);
+  });
+
   test('[cli-t133] a server that does not answer, or no docker, fails before the service starts', async () => {
     const { root, home } = makeApp(
       { '@leyyo/cache-redis': '^2.0.0' },

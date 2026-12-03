@@ -412,6 +412,46 @@ export class PlainTask {}
     );
   });
 
+  test('[cli-t690] doctor --fix writes the fixes of the rules, never their suggestions', async () => {
+    const modules = path.resolve(import.meta.dirname, '../../../node_modules');
+    const source = "await import('./x.ts');\n";
+    const root = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: 'named', type: 'module' }),
+      'eslint.config.mjs': [
+        "import parser from '@typescript-eslint/parser';",
+        "export default [{ files: ['**/*.ts'], languageOptions: { parser } }];",
+        '',
+      ].join('\n'),
+      'src/order.ts': source,
+      // A stand-in for @leyyo/cli-eslint: one rule that only suggests.
+      'node_modules/@leyyo/cli-eslint/package.json': JSON.stringify({
+        name: '@leyyo/cli-eslint',
+        type: 'module',
+        exports: './index.js',
+      }),
+      'node_modules/@leyyo/cli-eslint/index.js': [
+        'const hook = { meta: { hasSuggestions: true }, create: (context) => ({',
+        '  ImportExpression: (node) => context.report({ node, message: "defer it",',
+        '    suggest: [{ desc: "defer", fix: (fixer) => fixer.insertTextBefore(node, "void ") }] }),',
+        '}) };',
+        "const plugin = { rules: { 'hook-import': hook }, configs: {} };",
+        "plugin.configs.recommended = [{ plugins: { leyyo: plugin }, rules: { 'leyyo/hook-import': 'error' } }];",
+        'export default plugin;',
+        '',
+      ].join('\n'),
+    }).path;
+    for (const name of ['eslint', '@typescript-eslint']) {
+      fs.symlinkSync(path.join(modules, name), path.join(root, 'node_modules', name));
+    }
+    const fixed = await doctorLint.find(root, { isFix: true });
+    testMatch.same(fixed.fixed, []);
+    testMatch.same(
+      fixed.problems.filter((p) => p.rule === 'leyyo/hook-import').map((p) => p.file),
+      ['src/order.ts:1'],
+    );
+    assert.equal(fs.readFileSync(path.join(root, 'src/order.ts'), 'utf8'), source);
+  });
+
   /** A static website as leyyo's own (`key.1.1`): Astro scripts, no tests, no leyyo sources. */
   function site(): string {
     const root = testKit.tempFolder({}).path;
@@ -907,6 +947,29 @@ export class OrdersResolver {
     );
   });
 
+  test('[cli-t684] --fix never changes a single stability keyword; the README line follows it', () => {
+    const root = healthy();
+    const file = path.join(root, 'workspaces/base/package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    // The base of a leyyo monorepo would be stable; the developer chose experimental.
+    const keywords = ['leyyo', 'experimental', 'typescript', 'x-be-component', 'x-mr-child'];
+    write(file, { ...json, keywords });
+    write(
+      path.join(root, 'workspaces/base/README.md'),
+      '<!-- prettier-ignore-start -->\n<!-- banner:start -->\nart\n<!-- banner:end -->\n<!-- prettier-ignore-end -->\n\n🟩 leyyo\n\n🟦 typescript\n\n🟥 x-be-component\n🟥 x-mr-child\n\n# @leyyo/sales\n\nText.\n',
+    );
+    const result = doctor(root, { isFix: true });
+    assert.ok(!result.problems.some((p) => p.rule === 'key.1.7'));
+    testMatch.same(
+      (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>)['keywords'],
+      keywords,
+    );
+    assert.equal(
+      fs.readFileSync(path.join(root, 'workspaces/base/README.md'), 'utf8'),
+      '<!-- prettier-ignore-start -->\n<!-- banner:start -->\nart\n<!-- banner:end -->\n<!-- prettier-ignore-end -->\n\n🟩 leyyo\n🟩 experimental\n\n🟦 typescript\n\n🟥 x-be-component\n🟥 x-mr-child\n\nStability: experimental, no stability promise yet.\n\n# @leyyo/sales\n\nText.\n',
+    );
+  });
+
   test('[cli-t629] a README sentence that promises never, always or once names its test id', () => {
     const text = [
       '# @acme/store',
@@ -988,6 +1051,9 @@ export class OrdersResolver {
       'The events are signed only once the webhook signature is enabled.',
       'Up to 100 at once per connection.',
       'Applications import the library from `@acme/x/sdk` (`azureTables`, e.g. for its credentials) and never install it themselves.',
+      'Install it once per machine, never per project.',
+      'Import the handle where the class is called, never the class.',
+      "An area builds on it too; an application uses the area's own `lazy`, never `lazyHost`.",
     ];
     for (const sentence of negatives) {
       testMatch.same(readmeGuarantees.find(sentence), [], sentence);

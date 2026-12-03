@@ -301,6 +301,34 @@ describe('generate', () => {
     assert.equal(fs.existsSync(path.join(dir, 'src/order.dto.ts')), false);
   });
 
+  test('[cli-t693] test ids come from the docs/ids.json of the org, which a dry run never moves', () => {
+    // The counter in a repository of the org, one level down, so no other package of this file
+    // finds it.
+    const org = testKit.tempFolder({}).path;
+    const counter = path.join(org, 'common-mono/docs/ids.json');
+    fs.mkdirSync(path.dirname(counter), { recursive: true });
+    fs.writeFileSync(counter, '{ "sales": 40 }\n');
+    const dir = path.join(org, 'sales-mono');
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: '@acme/sales', version: '1.0.0', keywords: ['x-be-component'] }),
+    );
+    fs.writeFileSync(path.join(dir, 'src/index.ts'), "import './guard.ts';\n");
+    generate(dir, 'fqn', 'velo.sales');
+    const idsOf = (text: string): number[] =>
+      [...text.matchAll(/'\[sales-t(\d+)\] /g)].map((m) => Number(m[1]));
+    const testOf = (files: readonly { file: string; content: string }[]): string =>
+      files.find((f) => f.file.endsWith('.test.ts'))?.content ?? '';
+    const dry = generate(dir, 'error', 'Gone', { isDryRun: true });
+    testMatch.same(idsOf(testOf(dry.files)), [1]);
+    assert.equal(fs.readFileSync(counter, 'utf8'), '{ "sales": 40 }\n');
+    const written = generate(dir, 'error', 'Gone');
+    testMatch.same(idsOf(testOf(written.files)), [41]);
+    testMatch.same(JSON.parse(fs.readFileSync(counter, 'utf8')), { sales: 41 });
+    fs.rmSync(org, { recursive: true, force: true });
+  });
+
   test('[cli-t167] an app imports in tests by path and exports nothing', () => {
     const dir = makePackage(['x-bare-app']);
     const result = generate(dir, 'error', 'Gone', { flags: { parent: 'gone' } });

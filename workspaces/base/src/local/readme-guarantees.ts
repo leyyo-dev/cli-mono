@@ -60,7 +60,7 @@ const INSTRUCTION =
  * `run it from a command, never on connect`. The third person (`Runs once`, `Uses`) still promises.
  */
 const IMPERATIVE =
-  /^(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:use|run|keep|give|pass|register|close|put|call)\s+(?:it|them|both|a|an|the|one|its|your|keys|\uE001)/i;
+  /^(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:use|run|keep|give|pass|register|close|put|call|install|import|read)\s+(?:it|them|both|a|an|the|one|its|your|keys|their|this|\uE001)/i;
 /** The rule of the `request` scope for `native`: how the reader holds it, no promise. */
 const REQUEST_SCOPE_RULE =
   /\bbelongs to the request that reads it and is never kept in a field or across requests\b/gi;
@@ -79,7 +79,7 @@ const INSTRUCTION_CLAUSE =
  * \`caller\`, never the headers`.
  */
 const READER_ADVICE =
-  /(?:^[\s*-]*|\b(?:so|and|then)\s+)(?:applications|services|you)(?:\s*\/\s*(?:applications|services))?\s+(?:\([^)]*\)\s*)?(?:(?:never|always|only)\s+)?(?:read|take|import|install|use)\b/i;
+  /(?:^[\s*-]*|\b(?:so|and|then)\s+)(?:an application|a service|applications|services|you)(?:\s*\/\s*(?:applications|services))?\s+(?:\([^)]*\)\s*)?(?:(?:never|always|only)\s+)?(?:reads?|takes?|imports?|installs?|uses?)\b/i;
 /** A sentence about tests: `Tested with ...`, `The shared suite ...`, `webhookStoreSuite`. */
 const TEST_MENTION = /\btested\b|\btests?\b|suite|\btest process\b/i;
 /** `always` of a test run, beside the servers it runs on when they are set. */

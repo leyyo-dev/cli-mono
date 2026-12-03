@@ -52,7 +52,7 @@ leyyo editor
 
 `leyyo editor` maps them in `.vscode/settings.json` (`json.schemas`, and `yaml.schemas` of the Red
 Hat YAML extension) and in `.idea/jsonSchemas.xml`, from the installed package; the CLI reads
-`catalog.json` and never loads this package's code. When the project's packages have `@Settings`
+`catalog.json` and never loads this package's code (cli-t151). When the project's packages have `@Settings`
 classes it writes `node_modules/.cache/leyyo/settings.schema.json`, the generic settings schema
 with their FQNs and fields (typed by their defaults), and maps that one instead; run it again after
 adding a settings class.

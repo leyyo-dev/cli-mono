@@ -57,8 +57,9 @@ in one of two forms, chosen by the type keyword of its package.json (the leyyo `
 | none of them                                                           | detailed, with a warning                   |
 
 The short form is the name, the version and a one-paragraph definition: the package's
-`description`, else the first paragraph of its README (a heading, list, fence or comment is never
-taken), on one line; no install line, API or signatures.
+`description`, else the first paragraph of its README (a heading, list, quote, table, fence or
+comment is skipped, a fence whole even with a blank line inside; cli-t686), on one line; no
+install line, API or signatures.
 
 ```md
 # @acme/orders-service 3.1.0
@@ -79,7 +80,7 @@ it still passes. `llmsDoc.formOf(dir)` gives the form, `llmsDoc.warningsOf(dir)`
 
 The detailed form is the documentation of a library for coding agents,
 generated on every build and never written by hand, so it matches the installed version:
-`node_modules/<package>/dist/llms.md`. It holds the README (without the banner and the keyword
+`node_modules/<package>/dist/llms.md` (cli-t429). It holds the README (without the banner and the keyword
 lines), the public API from the manifest (decorators with their targets, config classes with their
 keys, types and defaults, errors with their status, message and params, literals, the other
 exported roles), the deprecated objects ("Deprecations") and the use cases of the project's `docs/use-cases.md` that name the package (all
@@ -126,7 +127,7 @@ files of the package: …`).
   src/order.service.ts:9 warning: acme.orders.OrderService.update has @Deprecated but no JSDoc @deprecated tag, so the editor does not strike its uses through; add "@deprecated Since 2.4, removed in 3.0: use OrderService.place." to its JSDoc.
   ```
 
-  Literal values and config keys have no JSDoc of their own and are never warned about.
+  Literal values and config keys have no JSDoc of their own and are never warned about (cli-t687).
   `deprecationWarnings.of(manifest)` gives the lines.
 
 - **`## Deprecated` in `llms.md`**, after the API, so an agent never writes new code on them: one
@@ -150,9 +151,9 @@ files of the package: …`).
   `deprecated` that the package no longer defines at all (no class, public member, literal value
   or alias key of that FQN) moves to `removed`, with the version of the package at this build as
   `removedIn`; one still defined but no longer deprecated just drops out. The tools never delete
-  an entry of `removed`; a person may edit them. The file is sorted and has no timestamps, so a
+  an entry of `removed`; a person may edit them (cli-t574). The file is sorted and has no timestamps, so a
   build without a change writes the same bytes; a package that never had a deprecation gets no
-  ledger. Objects with only the JSDoc tag are left out: they have no versions, and the warning
+  ledger (cli-t576). Objects with only the JSDoc tag are left out: they have no versions, and the warning
   above asks for `@Deprecated`.
 
   ```json
@@ -234,7 +235,7 @@ package was renamed and the derived prefix left the lock, it fails with
 text keys, stored values) would change: keep the old prefix by writing it
 (`defineNamespace('acme.salesapi')`), or confirm the new one with
 `leyyo-build manifest --rename-namespace`. A prefix written in `src/namespace.ts` always wins and
-is not locked. `checkNamespace(dir, isRename)` is the check.
+is not locked (cli-t424). `checkNamespace(dir, isRename)` is the check.
 
 ## Next to a bundle
 
@@ -326,7 +327,7 @@ hold the step.
 - The step runs only where the `build` script names it; a package without GraphQL, or a library
   of resolvers that is no subgraph, leaves it out.
 - `@leyyo/graphql` and `graphql` are the package's own, found from its folder: this package lists
-  `@leyyo/graphql` as an optional peer and never installs it.
+  `@leyyo/graphql` as an optional peer and never installs it (cli-t688).
 - A subgraph (`@leyyo/graphql-federation` in the package's reach) gets the SDL of
   `graphqlFederation.sdl()`, with its federation directives (`@link`, `@key`, ...), what its
   `_service { sdl }` answers and what `rover subgraph publish` needs.
@@ -359,7 +360,7 @@ status of the leyyo site reads it):
   is taken from `--summary <file>`, else from `dir`, else from the nearest folder above it, so a
   monorepo whose coverage runs at its root needs no flag.
 - It counts only the files of the package (the summary's file entries below `dir`) and sums them,
-  so each workspace of a monorepo gets its own numbers, never the root's `total`. `pct` is
+  so each workspace of a monorepo gets its own numbers, never the root's `total` (cli-t536). `pct` is
   Istanbul's: floored to two decimals, `100` when there is nothing to cover.
 - `version` is the package's own; the file holds no date, so the same run writes the same file.
 - It fails (exit 1, nothing written) when the package.json has no `version`, there is no summary,
@@ -391,7 +392,7 @@ default): its production dependencies, deep, as CycloneDX 1.6 JSON.
   package, from the installed tree (`node_modules`, resolved as Node.js resolves it).
 - It follows the package's `dependencies` and `optionalDependencies`, never its `devDependencies`
   or `peerDependencies` (the application installs those); a dependency follows its own
-  dependencies, optional ones and peers.
+  dependencies, optional ones and peers (cli-t557).
 - Each component has its package URL (`pkg:npm/%40scope/name@version`, also its `bom-ref`), its
   license, the hash of its tarball (`integrity`) and the tarball's URL; `dependencies` says which
   component needs which. The file holds no date and no serial number, so the same lock writes the

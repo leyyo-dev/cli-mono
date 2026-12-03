@@ -665,6 +665,34 @@ export class PgConfig {
       undefined,
     );
   });
+
+  test('[cli-t691] a part of a deprecation that is no string literal is missing, never guessed', () => {
+    const dir = makePackage({
+      'namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'order.service.ts': `
+import { Deprecated, Fqn, Injectable } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+const SINCE = '2.4';
+const major = 3;
+@Fqn(FQN)
+@Injectable()
+export class OrderService {
+  @Deprecated({ since: SINCE, removeIn: \`\${major}.0\`, use: 'OrderService.place', sunset: String(2027) })
+  create(): void {}
+  place(): void {}
+}
+`,
+    });
+    const [only, ...rest] = readManifest(dir).deprecations ?? [];
+    testMatch.same(rest, []);
+    assert.ok(only !== undefined);
+    assert.equal(only.fqn, 'velo.sales.OrderService.create');
+    assert.equal(only.use, 'OrderService.place');
+    for (const part of ['since', 'removeIn', 'sunset', 'deprecatedAt'] as const) {
+      assert.equal(only[part], undefined, part);
+    }
+  });
 });
 
 describe('driver directions', () => {

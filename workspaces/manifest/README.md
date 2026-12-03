@@ -62,7 +62,7 @@ and answers what it defines:
   also through a `const` of the package that holds one (`@Config(BROKER_KAFKA_CONFIG, ...)` with
   `export const BROKER_KAFKA_CONFIG = 'leyyo.broker.kafka.BrokerKafkaConfig'`, in the same file or
   imported from another file, also renamed or through a barrel); a name imported from another
-  package, a `let` or a parameter leaves it missing, never guessed;
+  package, a `let` or a parameter leaves it missing, never guessed (cli-t489, cli-t490);
 - the first sentence of the JSDoc of each (`doc`, on one line, `{@link X}` as `X`; backticks and
   `e.g.` don't end it): of the class, or of the statement of a definition; a decorator, check or
   interceptor made with a factory (`export const Signed = def.factory(...)`) takes the factory's,
@@ -73,7 +73,7 @@ and answers what it defines:
   events are given and the topics with their permission and isolation. A value read through a
   `const` that holds a literal counts; one that is not a literal (a `let`, a parameter, a
   function call, a spread of a call, a computed name) is left out of `live`, never guessed
-  (`hasUnknownTopics` when only some topics could not be read).
+  (`hasUnknownTopics` when only some topics could not be read) (cli-t485).
 
 ### Deprecations
 
@@ -89,7 +89,7 @@ has no such key. Each entry is a `ManifestDeprecation`:
 | `config-alias`                                    | each key of `@Alias(...keys, { deprecated })` of `@leyyo/core` on a field of a class | `<config FQN>.<field>#<KEY>`  |
 
 - `since`, `removeIn`, `use`, `deprecatedAt` and `sunset` are taken when they are string
-  literals; a part written another way is missing, never guessed.
+  literals; a part written another way is missing, never guessed (cli-t691).
 - `file` (relative to the package) and `line`: the decorator's line, else the declaration's; a
   value's own line in `deprecated`.
 - `isDecorated`: marked by `@Deprecated`, the `deprecated` of `defineLiteral` / `defineEnum`, or
@@ -213,7 +213,7 @@ without generating anything; `leyyo doctor` repeats them for every package (comm
 `generateModels(dir, manifest, project, { isWrite, isApp })` (`MODELS_FILE`, `ModelAlias`,
 `ModelsGenOptions`, `ModelsGenResult`) writes `src/leyyo.models.gen.ts`, the lookup and ref
 types of the entities, literals and enums (leyyo `nam.6.3`), as part of `generateTypes` (its
-`models` result; its warnings join `warnings`, it never fails): `{Model}Lookup` on `BaseLookup` or
+`models` result; its warnings join `warnings`, it never fails; cli-t605, cli-t611): `{Model}Lookup` on `BaseLookup` or
 `DisplayLookup` by the lookup sources of the entity (the display keys of `model.lookup`) or the
 `display` option of `defineLiteral` / `defineEnum`, and `{Model}Ref` on `BaseRef` over the id type
 of the entity's `id` field or the type of the literal or enum. A type of that name declared or

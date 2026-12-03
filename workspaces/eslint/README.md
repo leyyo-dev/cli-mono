@@ -76,7 +76,7 @@ the decorators); `@leyyo/cli-manifest` and `eslint` (9 or 10) are peers.
 | `leyyo/decorator-own-line`    | every decorator of a class or a class member stands on its own line above it, also a single one (`@Field()`, then `name!: string;` on the next line); several on one line each get their own; a decorator over several lines only needs what follows it on a new line; parameter decorators (`constructor(@Inject(X) x: X)`, `find(@Body() body: B)`) stay inline and are not checked | fix: a line break after each decorator, at the indentation of the first   | cli-672                |                   |
 
 A fix changes only what cannot change the meaning; a suggestion (the editor's quick fix, never
-`--fix`) is offered where a name others may compare (a topic, a key) or the behaviour (an awaited
+`--fix`; cli-t689) is offered where a name others may compare (a topic, a key) or the behaviour (an awaited
 import) would change. The decorators and classes count only when they are the area's (`prd.4.4`):
 `DeveloperError` imported from another package, or a `@Listener` of another library, is not
 checked.
@@ -162,7 +162,7 @@ needs to repeat them.
 `leyyo doctor` runs the `leyyo/*` rules with the project's own ESLint and config, over the `src`
 of the project and of its workspaces: its levels and limits, the rules it turns off and its
 disable comments count. A finding at `error` fails doctor, one at `warn` is a recommendation;
-`leyyo doctor --fix` writes the fixes of the rules (never the suggestions). These checks left the
+`leyyo doctor --fix` writes the fixes of the rules (never the suggestions; cli-t690). These checks left the
 manifest reader on 2026-11-18, so each is reported once, by its ESLint rule id.
 
 - The plugin installed but not in `eslint.config`: doctor still runs the rules, at the levels of

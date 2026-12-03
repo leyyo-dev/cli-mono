@@ -191,13 +191,16 @@ class LlmsDocImpl implements LlmsDoc {
 
   /**
    * The one-paragraph definition of a short `llms.md`: the package's `description`, else the
-   * first paragraph of its README (no heading, list, table, fence or comment), on one line.
+   * first paragraph of its README (no heading, list, quote, table, fence or comment), on one line.
+   * Fences are removed whole before the paragraphs are split at blank lines, so a blank line inside
+   * a fence never makes a part of it a paragraph.
    */
   private _definition(dir: string, json: PackageJson): string | undefined {
     if (typeof json.description === 'string' && json.description.trim() !== '') {
       return json.description.trim().replace(/\s+/g, ' ');
     }
     const paragraph = this._readme(dir)
+      .replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, '')
       .split(/\n\s*\n/)
       .map((p) => p.trim())
       .find((p) => p !== '' && !/^(#|```|<!--|[-*|>]\s|\d+\.\s)/.test(p));

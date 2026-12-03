@@ -121,4 +121,21 @@ describe('leyyo-build schema', () => {
     assert.equal(code, 1);
     assert.ok(out.startsWith('schema not written: no package.json in'), out);
   });
+
+  test('[cli-t688] @leyyo/graphql is an optional peer of this package, never installed with it', () => {
+    const own = JSON.parse(
+      fs.readFileSync(path.resolve(import.meta.dirname, '../package.json'), 'utf8'),
+    ) as {
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+      peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+    };
+    assert.ok(own.peerDependencies?.['@leyyo/graphql'] !== undefined);
+    assert.equal(own.peerDependenciesMeta?.['@leyyo/graphql']?.optional, true);
+    for (const name of ['@leyyo/graphql', 'graphql']) {
+      assert.equal(own.dependencies?.[name], undefined, name);
+      assert.equal(own.optionalDependencies?.[name], undefined, name);
+    }
+  });
 });

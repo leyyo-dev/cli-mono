@@ -149,6 +149,22 @@ describe('leyyo/hook-import', () => {
       },
     ],
   });
+
+  test('[cli-t689] a suggestion is offered to the editor, never applied by --fix', () => {
+    const linter = new Linter({ configType: 'flat' });
+    const code = loader("  @OnReady() async e(): Promise<void> { void import('./y.ts'); }");
+    const config = [
+      { files: ['**/*.ts'], languageOptions: { parser } },
+      { files: ['**/*.ts'], plugins: { leyyo }, rules: { 'leyyo/hook-import': 'error' as const } },
+    ];
+    const fixed = linter.verifyAndFix(code, config, 'src/loader.ts');
+    assert.equal(fixed.fixed, false);
+    assert.equal(fixed.output, code);
+    assert.deepEqual(
+      fixed.messages.map((m) => [m.ruleId, m.fix === undefined, m.suggestions?.length]),
+      [['leyyo/hook-import', true, 1]],
+    );
+  });
 });
 
 describe('leyyo/topic-name', () => {

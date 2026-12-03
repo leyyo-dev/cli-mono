@@ -445,6 +445,46 @@ describe('llms.md by the type of the package', () => {
     testMatch.same(warnings, []);
   });
 
+  test('[cli-t686] the definition from the README skips headings, lists, quotes, tables, fences and comments, also a fence with a blank line inside', () => {
+    const readme = [
+      '# @acme/thing',
+      '',
+      '## About',
+      '',
+      '- a list item',
+      '',
+      '1. a numbered item',
+      '',
+      '```ts',
+      'const fenced = 1;',
+      '```',
+      '',
+      '<!-- a comment -->',
+      '',
+      '> a quote',
+      '',
+      '| a | table |',
+      '',
+      'The first  plain',
+      'paragraph.',
+      '',
+    ].join('\n');
+    const dir = testKit.tempFolder({
+      ...SOURCE,
+      'README.md': readme,
+      'package.json': JSON.stringify({ name: '@acme/thing', keywords: ['x-nest-app'] }),
+    }).path;
+    const { text } = run(dir);
+    assert.ok(text.endsWith('-->\n\nThe first plain paragraph.\n'), text);
+    // A fence is removed whole, so the part after a blank line inside it is no paragraph.
+    fs.writeFileSync(
+      path.join(dir, 'README.md'),
+      '# @acme/thing\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\n\nThe paragraph.\n',
+    );
+    const fenced = run(dir).text;
+    assert.ok(fenced.endsWith('-->\n\nThe paragraph.\n'), fenced);
+  });
+
   test('[cli-t590] a library keeps the detailed llms.md: the guide, the API and the signatures', () => {
     for (const type of ['x-be-component', 'x-js-component', 'x-nj-component', 'x-ng-component']) {
       const dir = testKit.tempFolder({
@@ -568,6 +608,47 @@ export class OrderService {
       ),
     );
     assert.ok(!sink.text().includes('OrderService.create has'));
+  });
+
+  test('[cli-t687] a deprecated literal value or config key is never warned about: it has no JSDoc of its own', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/orders',
+        version: '2.4.0',
+        keywords: ['x-be-component'],
+      }),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
+      'src/order-status.ts': `import { defineLiteral } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+// leyyo-define:literal
+const ITEMS = ['draft', 'legacy-hold'] as const;
+export type OrderStatus = (typeof ITEMS)[number];
+export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
+defineLiteral(OrderStatusItems, FQN.of('OrderStatus'), {
+  deprecated: { 'legacy-hold': { since: '2.4', removeIn: '3.0' } },
+});
+`,
+      'src/pg.config.ts': `import { Alias, Config, Field } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+@Config(FQN.of('PgConfig'), { prefix: 'PG' })
+export class PgConfig {
+  @Alias('PG_HOSTNAME', { deprecated: { since: '2.4', removeIn: '3.0' } })
+  @Field('text')
+  host = 'localhost';
+}
+`,
+    }).path;
+    const sink = collect();
+    assert.equal(runBuild(['manifest'], dir, sink.out), 0);
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(dir, 'dist/leyyo.manifest.json'), 'utf8'),
+    ) as Manifest;
+    testMatch.same((manifest.deprecations ?? []).map((d) => d.kind).sort(), [
+      'config-alias',
+      'literal-value',
+    ]);
+    assert.ok(!sink.text().includes('warning:'), sink.text());
   });
 
   test('[cli-t572] llms.md lists the deprecated objects with their versions and what replaces them', () => {
