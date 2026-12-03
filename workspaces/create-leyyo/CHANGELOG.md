@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.46 (2026-12-03)
+
+Generate: --public opens a controller; a note says its routes are closed otherwise
+
 ## 2.0.45 (2026-12-03)
 
 Generated controllers are imported in the entry; the app scaffold runs leyyo gen on install

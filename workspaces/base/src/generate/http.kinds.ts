@@ -251,7 +251,7 @@ const contract: Kind = {
 /** A controller of a contract, or one with its own path: `leyyo generate controller Order`. */
 const controller: Kind = {
   description:
-    'A controller (@Controller) that serves the contract <Name>Api, or has its own --path',
+    'A controller (@Controller) that serves the contract <Name>Api, or has its own --path; --public opens its routes to everyone (@Public)',
   /**
    *
    */
@@ -261,13 +261,18 @@ const controller: Kind = {
     const cls = `${pascal}Controller`;
     const file = path.join(folderOf(input), `${kebabOf(words)}.controller.ts`);
     const ownPath = input.options['path'];
+    const isPublic = input.options['public'] === 'true';
+    const publicImport = isPublic ? [`import { Public } from '@leyyo/security';`] : [];
+    const publicLine = isPublic ? ['@Public()'] : [];
     let content: string;
     if (ownPath !== undefined) {
       content = withFqn(input, file, [
+        ...publicImport,
         `import { Controller } from '@leyyo/server';`,
         '',
         `/** The endpoints of \`${ownPath}\`. */`,
         `@Controller({ path: '${ownPath}' })`,
+        ...publicLine,
         `export class ${cls} {}`,
         '',
       ]).join('\n');
@@ -298,6 +303,7 @@ const controller: Kind = {
         .map(([spec, names]) => `import type { ${[...names].sort().join(', ')} } from '${spec}';`);
       content = withFqn(input, file, [
         `import { DeveloperError } from '@leyyo/core';`,
+        ...publicImport,
         `import { Controller } from '@leyyo/server';`,
         ...imports.filter((i) => !i.includes("from '.")),
         `import { ${api.cls} } from '${input.workspace.specifier(file, api.file)}';`,
@@ -305,6 +311,7 @@ const controller: Kind = {
         '',
         `/** Serves \`${api.cls}\`. */`,
         '@Controller()',
+        ...publicLine,
         `export class ${cls} extends ${api.cls} {`,
         methods
           .map(([name, result]) =>
@@ -324,6 +331,13 @@ const controller: Kind = {
     }
     input.draft.create(file, content);
     needs(input, '@leyyo/server');
+    if (isPublic) {
+      needs(input, '@leyyo/security');
+    } else {
+      input.notes.push(
+        `the routes of ${cls} are closed in production until something says who may call them: a security middleware for the app (pipeline.use(registry.get(Authenticate)), the usual default), one on the class, or @Public() for routes open to everyone (--public)`,
+      );
+    }
     input.workspace.addExport(input.draft, file, [cls]);
     if (!input.workspace.isPublished && !input.workspace.addEntryImport(input.draft, file)) {
       input.notes.push(
@@ -395,7 +409,7 @@ const remote: Kind = {
 /** A resource: the contract with its DTOs, its controller and its remote at once. */
 const resource: Kind = {
   description:
-    'A resource: the contract <Name>Api with its DTOs, <Name>Controller and <Name>Remote at once (the flags of contract; --no-remote, --no-controller)',
+    'A resource: the contract <Name>Api with its DTOs, <Name>Controller and <Name>Remote at once (the flags of contract; --no-remote, --no-controller, --public)',
   /**
    *
    */

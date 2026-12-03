@@ -32,7 +32,10 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
   `FQN.of('Other')` only for another name); `FQN` comes from `src/namespace.ts`. Its routes use `@Get`, `@Post`, ... of `@leyyo/common-http`.
 - Every route says who may call it: a security decorator of `@leyyo/security` (`@Authenticate`,
   a permission rule) or `@Public()` for a route open to everyone; in production and staging a
-  route that says neither is closed.
+  route that says neither is closed. The usual setup secures the whole app once
+  (`pipeline.use(registry.get(Authenticate))`); a controller or a route then inherits it, and only
+  the routes open to everyone take `@Public()` (on the class or the method;
+  `leyyo g controller --public`). There is no app-wide `@Public`.
 - A handler takes at most one parameter, its input, and returns its output (or a promise of it).
   Both are typed: a handler with an untyped input or output is refused at start, so give them real
   types, never `any`: an exported interface (`export interface CreateOrder`; `leyyo gen` records it

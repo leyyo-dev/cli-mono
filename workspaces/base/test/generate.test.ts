@@ -365,6 +365,25 @@ describe('generate', () => {
     );
   });
 
+  test('[cli-t711] --public opens a generated controller with @Public(); without it a note says its routes are closed', () => {
+    const dir = makePackage(['x-bare-app']);
+    const open = generate(dir, 'controller', 'Health', {
+      flags: { path: '/health', public: 'true' },
+    });
+    const text = read(dir, 'src/health.controller.ts');
+    assert.ok(text.includes("import { Public } from '@leyyo/security';"), text);
+    assert.ok(text.includes("@Controller({ path: '/health' })\n@Public()\n"), text);
+    assert.ok(!open.notes.some((n) => n.includes('closed in production')));
+    const closed = generate(dir, 'resource', 'Bike', {
+      flags: { routes: 'list', 'no-remote': 'true' },
+    });
+    assert.ok(!read(dir, 'src/bike.controller.ts').includes('@Public'));
+    assert.ok(
+      closed.notes.some((n) => n.includes('BikeController are closed in production')),
+      closed.notes.join('\n'),
+    );
+  });
+
   test('[cli-t168] wrong input fails with its key', () => {
     const plain = makePackage(undefined, false);
     assert.equal(
