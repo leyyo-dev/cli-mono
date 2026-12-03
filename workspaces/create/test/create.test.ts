@@ -20,20 +20,6 @@ interface PackageJson {
 const readPackage = (file: string): PackageJson =>
   JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, file), 'utf8')) as PackageJson;
 
-/** Whether the `^` range covers `version`: the same major and not below the floor. */
-const coversCaret = (range: string, version: string): boolean => {
-  const floor = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range);
-  const actual = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  if (floor === null || actual === null || floor[1] !== actual[1]) {
-    return false;
-  }
-  const [, , minor = '', patch = ''] = floor;
-  const [, , actualMinor = '', actualPatch = ''] = actual;
-  return Number(minor) !== Number(actualMinor)
-    ? Number(minor) < Number(actualMinor)
-    : Number(patch) <= Number(actualPatch);
-};
-
 describe('npm create @leyyo', () => {
   test('[cli-t269] creates the application, or with --mono the monorepo, with leyyo new', async () => {
     const dir = vitestKit.tempFolder({}).path;
@@ -65,11 +51,10 @@ describe('npm create @leyyo', () => {
       const pkg = readPackage(file);
       const range = pkg.dependencies?.[name];
       assert.equal(typeof range, 'string', `${file} has no dependency on ${name}`);
-      assert.equal(
-        coversCaret(range ?? '', readPackage(target).version),
-        true,
-        `${name} ${String(range)}`,
-      );
+      // An exact pin, never a range (cli-700): leyyo commit moves it with every release of the
+      // target and raises this package, and npx installs a new version again; with a range it
+      // would reuse the CLI it cached for an older release.
+      assert.equal(range, readPackage(target).version, `${name} ${String(range)}`);
       assert.equal(pkg.peerDependencies?.[name], undefined);
       assert.equal(pkg.devDependencies?.[name], undefined);
     }

@@ -46,7 +46,7 @@ npm create leyyo my-api
 
 npm turns `npm create leyyo` into this package (`create-leyyo`), and `npm create @leyyo` into
 `@leyyo/create`. This package has no code of its own: its command runs `create` of
-[`@leyyo/create`](../create/README.md), a dependency of this package (so a current one, with a
+[`@leyyo/create`](../create/README.md), a dependency of this package pinned to one version (so a current one, with a
 current `@leyyo/cli`, is installed with it), so both create `my-api` the same way and take the
 same flags (`--mono`, `--scope`, `--github`, `--doc`, `--fqn`, `--author`, `--core`, `--no-git`,
 `--no-banner`).

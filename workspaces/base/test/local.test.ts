@@ -233,6 +233,27 @@ describe('versions', () => {
     assert.equal(b.peerDependencies['@leyyo/demo-a'], '^0.2.0');
     assert.equal(b.devDependencies['@leyyo/demo-a'], '*');
   });
+  test('[cli-t700] an exact pin moves to the new version and raises its package', () => {
+    const root = makeRepo('0.1.0');
+    write(path.join(root, 'workspaces/b/package.json'), {
+      name: '@leyyo/demo-b',
+      version: '0.1.0',
+      dependencies: { '@leyyo/demo-a': '0.1.0' },
+    });
+    // Every release of a leaves the pin: b pins the new version and gets its build number, so a
+    // package that pins a CLI is released with it (npm create never reuses a CLI npx cached).
+    testMatch.same(
+      bump(root, 'build', ['workspaces/a/package.json']).raised.map(
+        (r) => `${String(r.name)}@${r.to}`,
+      ),
+      ['@leyyo/demo-a@0.1.1', '@leyyo/demo-b@0.1.1'],
+    );
+    const b = JSON.parse(fs.readFileSync(path.join(root, 'workspaces/b/package.json'), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    assert.equal(b.dependencies['@leyyo/demo-a'], '0.1.1');
+  });
+
   test('[cli-t207] a pre-release is released or moved on as npm raises it', () => {
     // A step whose pre-release this is releases it; npm version gives the same.
     assert.equal(nextVersion('2.0.0-beta.3', 'major'), '2.0.0');

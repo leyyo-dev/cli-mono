@@ -267,7 +267,7 @@ const RANGE_KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as c
  * version in HEAD, `headVersions`) when it is given, else from the version in the file, so a
  * second run for the same change raises nothing: a version already at or above the one the step
  * gives is kept (`kept`), never lowered. A package of the project whose range a raised version
- * leaves gets the range `^<new>` and is raised too (the build number; a major of a peer gives a
+ * leaves gets the range `^<new>` (an exact version the new one) and is raised too (the build number; a major of a peer gives a
  * major), and so on. package-lock.json follows.
  * @throws {DeveloperError} `leyyo.cli.version.none` without a version,
  * `leyyo.cli.version.invalid` for one that is no semver, `leyyo.cli.version.lower` for a version
@@ -350,7 +350,9 @@ export function bump(
         if (ranges === undefined || range === undefined || !leaves(source.to, range)) {
           continue;
         }
-        ranges[source.name] = `^${source.to}`;
+        // An exact pin stays exact (cli-700): `@leyyo/create` pins its `@leyyo/cli`, so every
+        // release of the CLI raises create and `npm create` never reuses a CLI npx cached.
+        ranges[source.name] = parseSemver(range) === undefined ? `^${source.to}` : source.to;
         written.add(file);
         raise(file, kind === 'peerDependencies' && isMajor ? 'major' : 'build');
       }
@@ -493,11 +495,13 @@ export function reset(root: string, version: string): ResetResult {
           !name.startsWith(scope) ||
           range === '*' ||
           /^(?:workspace|file|link):/.test(range) ||
-          range === `^${version}`
+          range === `^${version}` ||
+          range === version
         ) {
           continue;
         }
-        ranges[name] = `^${version}`;
+        // An exact pin stays exact (cli-700).
+        ranges[name] = parseSemver(range) === undefined ? `^${version}` : version;
         written.add(file);
       }
     }
