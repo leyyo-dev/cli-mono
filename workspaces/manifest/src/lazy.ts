@@ -11,6 +11,7 @@ import {
 } from 'ts-morph';
 import { decoratorOf, projectOf, relativeFileOf, relativeOf, type FillProblem } from './fill.ts';
 import type { Manifest } from './manifest.ts';
+import { namespaceExpr } from './namespace-expr.ts';
 
 /**
  * Where `leyyo gen` writes the records of the lazy classes of a package, relative to the package;
@@ -798,8 +799,9 @@ function handleOf(
 
 /**
  * The FQN `@Fqn` gives a class that is no entry of the manifest (a plain class of `@Isolated()`):
- * a string as it is, `FQN` the prefix of the package and the class name, `FQN.of('X')` the prefix
- * and `X`; `undefined` without the decorator or for another argument.
+ * a string as it is, a namespace (`FQN`, `FQN.sub('billing')`, a const holding one) and the class
+ * name, `.of('X')` of one the namespace and `X`; `undefined` without the decorator or for another
+ * argument.
  */
 function fqnOfDecorator(
   decorator: Decorator | undefined,
@@ -818,12 +820,13 @@ function fqnOfDecorator(
   if (prefix === undefined) {
     return undefined;
   }
-  const text = argument.getText();
-  if (text === 'FQN') {
-    return `${prefix}.${className}`;
-  }
-  const of = /^FQN\.of\(\s*['"]([^'"]+)['"]\s*\)$/.exec(text)?.[1];
-  return of === undefined ? undefined : `${prefix}.${of}`;
+  return namespaceExpr.fqnOf(argument, className, prefix, (identifier) => {
+    if (!Node.isIdentifier(identifier)) {
+      return undefined;
+    }
+    const [declaration] = identifier.getDefinitionNodes();
+    return Node.isVariableDeclaration(declaration) ? declaration.getInitializer() : undefined;
+  });
 }
 
 /** The text of `src/leyyo.isolated.gen.ts`. */

@@ -601,6 +601,50 @@ export class TypedController {
     testMatch.same(result.file.handlers, {});
   });
 
+  test('[cli-t702] a sub-namespace names a controller: FQN.sub, a const holding one, and .of of it', () => {
+    const dir = makePackage({
+      'parts.ts': `import { FQN } from './namespace.ts';
+export const BILLING = FQN.sub('billing');
+`,
+      'billing.ts': `import { Controller, Fqn, Get } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+import { BILLING } from './parts.ts';
+const TAX = BILLING.sub('tax');
+@Controller({ path: '/a' })
+@Fqn(BILLING)
+export class InvoiceController {
+  @Get('/')
+  one(): string {
+    return 'a';
+  }
+}
+@Controller({ path: '/b' })
+@Fqn(TAX.of('Rates'))
+export class RateController {
+  @Get('/')
+  one(): string {
+    return 'b';
+  }
+}
+@Controller({ path: '/c' })
+@Fqn(FQN.sub('audit'))
+export class AuditController {
+  @Get('/')
+  one(): string {
+    return 'c';
+  }
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(Object.keys(result.file.handlers).sort(), [
+      'velo.sales.audit.AuditController.one',
+      'velo.sales.billing.InvoiceController.one',
+      'velo.sales.billing.tax.Rates.one',
+    ]);
+  });
+
   test('[cli-t322] Discriminated and DiscriminatedKeys record the union and its map by FQN', () => {
     const dir = makePackage({
       'garage.ts': `import { Fqn, Infer } from '@leyyo/core';

@@ -15,6 +15,7 @@ import {
   VariableDeclarationKind,
 } from 'ts-morph';
 import { driverDirection, type DirectionReader } from './driver-direction.ts';
+import { namespaceExpr } from './namespace-expr.ts';
 import { packageNamespace } from './package-namespace.ts';
 import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from './roles.ts';
 export { HANDLER_KINDS, VERBS } from './roles.ts';
@@ -598,21 +599,18 @@ class Extractor {
     if (text !== undefined) {
       return text;
     }
-    const raw = at?.getText();
-    if (at === undefined || raw === undefined) {
+    if (at === undefined || depth > 5) {
       return undefined;
     }
-    if (raw === 'FQN') {
-      return this._prefix === undefined ? undefined : `${this._prefix}.${name}`;
+    const resolve = (identifier: Node): Node | undefined =>
+      this._constant(identifier)?.getInitializer();
+    // A namespace (`FQN`, `FQN.sub('billing')`, a const holding one) or `.of('X')` of one.
+    const read = namespaceExpr.fqnOf(at, name, this._prefix, resolve);
+    if (read !== undefined || !Node.isIdentifier(at)) {
+      return read;
     }
-    const of = /^FQN\.of\(\s*['"]([^'"]+)['"]\s*\)$/.exec(raw)?.[1];
-    if (of !== undefined) {
-      return this._prefix === undefined ? undefined : `${this._prefix}.${of}`;
-    }
-    if (!Node.isIdentifier(at) || depth > 5) {
-      return undefined;
-    }
-    return this._fqn(this._constant(at)?.getInitializer(), name, depth + 1);
+    // A const holding a string (`const ID = 'acme.X'`).
+    return this._fqn(resolve(at), name, depth + 1);
   }
 
   /**

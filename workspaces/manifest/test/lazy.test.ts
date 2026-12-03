@@ -1102,6 +1102,35 @@ export class ${name} {
   );
 
   test(
+    '[cli-t703] the handle of a class of @Isolated() takes the FQN of a sub-namespace (cli-698)',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'parts.ts': `import { FQN } from './namespace.ts';
+export const BILLING = FQN.sub('billing');
+`,
+        'isolated/invoice.task.ts': `import { Fqn, Isolated } from '@leyyo/core';
+import { BILLING } from '../parts.ts';
+
+@Fqn(BILLING.sub('jobs'))
+@Isolated()
+export class InvoiceTask {
+  run(): string {
+    return 'invoices';
+  }
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems, []);
+      testMatch.same(
+        result.lazy.handles.map((h) => h.fqn),
+        ['velo.sales.billing.jobs.InvoiceTask'],
+      );
+    },
+  );
+
+  test(
     '[cli-t662] a class of @Isolated() without an FQN, or not exported, gets no handle and is a problem',
     { timeout: 30_000 },
     () => {
