@@ -1184,6 +1184,34 @@ export class Customer {
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(json));
     testMatch.same(generateTypes(dir, []).file.handlers, {});
   });
+
+  test('[cli-t719] an application keeps the inject() records of its packages', () => {
+    const dir = makeShop(['x-bare-app']);
+    const jobs = path.join(dir, 'node_modules/@acme/jobs');
+    fs.mkdirSync(path.join(jobs, 'dist/assets/leyyo'), { recursive: true });
+    fs.writeFileSync(
+      path.join(jobs, 'package.json'),
+      JSON.stringify({ name: '@acme/jobs', version: '1.0.0' }),
+    );
+    fs.writeFileSync(
+      path.join(jobs, 'dist/assets/leyyo/types.json'),
+      JSON.stringify({
+        version: 1,
+        package: { name: '@acme/jobs' },
+        packages: {},
+        types: {},
+        handlers: {},
+        injects: { 'velo.jobs.Runner': ['velo.jobs.Store'] },
+      }),
+    );
+    const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    json.dependencies['@acme/jobs'] = '^1.0.0';
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(json));
+    const result = generateTypes(dir, []);
+    testMatch.same(result.file.injects, { 'velo.jobs.Runner': ['velo.jobs.Store'] });
+  });
 });
 
 describe('the gaps of a first application (cli-421, cli-436)', () => {
@@ -2071,5 +2099,51 @@ export class PhotoController {
         output: 'velo.sales.Photo | undefined',
       },
     });
+  });
+
+  test('[cli-t718] records the classes a class takes with inject() while it is built; later calls, tokens and classes without an FQN are left out', () => {
+    const dir = makePackage({
+      'billing.ts': `import { Fqn, Injectable, inject } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+import { Orders } from './orders.ts';
+@Fqn(FQN)
+@Injectable()
+export class Billing {
+  private readonly orders = inject(Orders);
+  later = () => inject(Orders);
+  run(): void {
+    inject(Orders);
+  }
+}
+`,
+      'orders.ts': `import { Fqn, Injectable, inject, lazyRef, token } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+import { Billing } from './billing.ts';
+const URL = token<string>('velo.sales.Url');
+class Plain {}
+@Fqn(FQN)
+@Injectable()
+export class Orders {
+  private readonly url = inject(URL);
+  private readonly plain = inject(Plain);
+  private readonly billing: Billing;
+  constructor() {
+    this.billing = inject(lazyRef(() => Billing));
+  }
+}
+@Fqn(FQN)
+@Injectable()
+export class Quiet {}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.injects, {
+      'velo.sales.Billing': ['velo.sales.Orders'],
+      'velo.sales.Orders': ['velo.sales.Billing'],
+    });
+    const none = generateTypes(makePackage({ 'order.ts': ORDER }), []);
+    assert.equal(none.file.injects, undefined);
+    assert.ok(!typesText(none.file).includes('injects'));
   });
 });

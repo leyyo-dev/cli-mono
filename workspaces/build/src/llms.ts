@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packageReference, type Manifest, type ManifestEntry } from '@leyyo/cli-manifest';
+import { BASELINE_SINCE } from './since-ledger.ts';
 
 /** Where `llms.md` is written: next to the manifest, inside `dist`, which every package ships. */
 export const LLMS_FILE = path.join('dist', 'llms.md');
@@ -251,7 +252,12 @@ class LlmsDocImpl implements LlmsDoc {
     for (const [kind, title] of KINDS) {
       const entries = exported.filter((e) => e.kind === kind);
       if (entries.length > 0) {
-        out.push(`### ${title}`, '', ...entries.map((e) => `- ${this._entry(e)}`), '');
+        out.push(
+          `### ${title}`,
+          '',
+          ...entries.map((e) => `- ${this._entry(e)}${this._since(manifest, e)}`),
+          '',
+        );
       }
     }
     const others = exported.filter((e) => !known.has(e.kind));
@@ -266,6 +272,16 @@ class LlmsDocImpl implements LlmsDoc {
       );
     }
     return out;
+  }
+
+  /**
+   * The version that brought an entry, when it came after the baseline (common-1296): an agent
+   * then knows the lowest version of the package its code needs. The objects of the baseline
+   * (`2.0.0`) say nothing.
+   */
+  private _since(manifest: Manifest, e: ManifestEntry): string {
+    const since = e.fqn === undefined ? undefined : manifest.since?.[e.fqn];
+    return since === undefined || since === BASELINE_SINCE ? '' : ` (since ${since})`;
   }
 
   /**

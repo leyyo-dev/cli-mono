@@ -16,6 +16,13 @@ export {
   type RemovedLedgerResult,
 } from './removed-ledger.ts';
 export {
+  BASELINE_SINCE,
+  SINCE_FILE,
+  sinceLedger,
+  type SinceLedger,
+  type SinceLedgerFile,
+} from './since-ledger.ts';
+export {
   graphqlSchema,
   SCHEMA_FILE,
   type GraphqlSchema,

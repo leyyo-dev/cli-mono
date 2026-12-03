@@ -16,10 +16,12 @@ import { llmsDoc } from './llms.ts';
 import { packageCoverage } from './package-coverage.ts';
 import { removedLedger, type RemovedLedgerResult } from './removed-ledger.ts';
 import { packageSbom } from './sbom.ts';
+import { sinceLedger } from './since-ledger.ts';
 import { graphqlSchema } from './schema.ts';
 
 /**
- * Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`, its `llms.md` next
+ * Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`, with the `since` of
+ * its objects from its ledger `leyyo.since.json` (`sinceLedger`, common-1296), its `llms.md` next
  * to it (`dist/llms.md`, cli-416), updates its ledger of removed objects (`leyyo.removed.json` and
  * its copy in `dist/`, `removedLedger`) and writes the shipped `dist/assets/leyyo/types.json`
  * without indentation; answers the manifest file.
@@ -31,7 +33,12 @@ export function writeManifest(dir: string): string {
 /** `writeManifest`, answering the result of the ledger too. */
 function writeAll(dir: string): { file: string; manifest: Manifest; ledger: RemovedLedgerResult } {
   const file = path.join(dir, MANIFEST_FILE);
-  const { manifest, objects } = scanPackage(dir);
+  const scanned = scanPackage(dir);
+  const { objects } = scanned;
+  // The versions that first defined its objects (common-1296), from the committed ledger.
+  const since = sinceLedger.update(dir, scanned.manifest, objects);
+  const manifest: Manifest =
+    Object.keys(since).length === 0 ? scanned.manifest : { ...scanned.manifest, since };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
   llmsDoc.write(dir, manifest);

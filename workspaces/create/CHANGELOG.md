@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.53 (2026-12-04)
+
+build: since ledger; gen: inject() records; verify and serve hooks
+
 ## 2.0.52 (2026-12-04)
 
 Leave a TODO line above a generated controller that says nothing about its callers

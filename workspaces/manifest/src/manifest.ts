@@ -341,6 +341,12 @@ export interface Manifest {
   readonly ruleRelations?: readonly ManifestRuleRelation[];
   /** The deprecated objects of the package, sorted by FQN; missing in older manifests. */
   readonly deprecations?: readonly ManifestDeprecation[];
+  /**
+   * The version that first defined each object of `PackageObjects.fqns` (common-1296), by FQN, as
+   * `major.minor.0` (`2.0.0`, `2.1.0`), sorted by FQN. `leyyo-build manifest` fills it from the
+   * package's `leyyo.since.json`; missing in older manifests and in a package without such objects.
+   */
+  readonly since?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -354,6 +360,13 @@ export interface PackageObjects {
    * `@Alias`, a value of a literal or an enum (any value of one whose values cannot be read).
    */
   has(fqn: string): boolean;
+  /**
+   * The objects of the package that carry an FQN, sorted: every class with an FQN (of its entry
+   * or its `@Fqn`) and its public members (`acme.orders.OrderService.place`), every literal and
+   * enum with an FQN and its values (`acme.orders.OrderStatus#draft`). `leyyo-build manifest`
+   * gives each its `since` by them (common-1296).
+   */
+  readonly fqns: readonly string[];
 }
 
 /** A relation between rules: what a rule covers, or two rules that are the same. */

@@ -449,13 +449,15 @@ const middleware: Kind = {
 const HOOKS: Readonly<Record<string, readonly [string, string]>> = {
   bootstrap: ['OnBootstrap', 'start'],
   ready: ['OnReady', 'ready'],
+  verify: ['OnVerify', 'verify'],
+  serve: ['OnServe', 'serve'],
   drain: ['OnDrain', 'drain'],
   shutdown: ['OnShutdown', 'stop'],
 };
 
 /** A service: `leyyo generate service Order --hooks ready,shutdown`. */
 const service: Kind = {
-  description: 'A service (@Injectable): [--hooks bootstrap,ready,drain,shutdown]',
+  description: 'A service (@Injectable): [--hooks bootstrap,ready,verify,serve,drain,shutdown]',
   /**
    *
    */

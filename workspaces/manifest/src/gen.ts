@@ -123,6 +123,12 @@ export interface TypesFile {
   /** The signatures of the handlers, by `{class FQN}.{method}`. */
   readonly handlers: Readonly<Record<string, HandlerRecord>>;
   /**
+   * The classes each class takes with `inject()` while it is built (in a field initializer or its
+   * constructor), by class FQN, sorted; only classes that take one. The container finds a cycle
+   * of them at the start, before it builds anything (common-1714).
+   */
+  readonly injects?: Readonly<Record<string, readonly string[]>>;
+  /**
    * The file of an application: its own records and those of its packages it reaches, so it
    * reads this one file only, also in a bundle.
    */
@@ -194,6 +200,7 @@ export function generateTypes(
   const foreign: FillProblem[] = [];
   const types: Record<string, TypeRecord> = {};
   const handlers: Record<string, HandlerRecord> = {};
+  const injects: Record<string, readonly string[]> = {};
   const shapes = shapesOf(dir, project, own, problems);
   /** What took each FQN of `types`: a type's name and its file. */
   const owners = new Map<string, string>();
@@ -233,6 +240,7 @@ export function generateTypes(
   for (const file of project.getSourceFiles()) {
     for (const cls of file.getClasses()) {
       Object.assign(handlers, handlersOf(dir, file, cls, own, deps, writer, problems, foreign));
+      Object.assign(injects, injectsOf(dir, file, cls, own, writer));
       if (decoratorOf(file, cls.getDecorators(), 'Infer') === undefined) {
         continue;
       }
@@ -279,6 +287,12 @@ export function generateTypes(
         handlers[key] = handler;
       }
     }
+    // The classes of the packages are built by the application's container too.
+    for (const [key, classes] of available.injects) {
+      if (!(key in injects)) {
+        injects[key] = classes;
+      }
+    }
     Object.assign(types, reachedRecords(available.records, types, handlers));
   }
   // With a list of shapes, only the scopes the kept records name; the dropped ones named others.
@@ -307,6 +321,13 @@ export function generateTypes(
     handlers: Object.fromEntries(
       Object.entries(handlers).sort(([a], [b]) => a.localeCompare(b, 'en')),
     ),
+    ...(Object.keys(injects).length === 0
+      ? {}
+      : {
+          injects: Object.fromEntries(
+            Object.entries(injects).sort(([a], [b]) => a.localeCompare(b, 'en')),
+          ),
+        }),
   };
   const lazy = generateLazy(dir, own, project, options.isWrite === true);
   problems.push(...lazy.problems);
@@ -1235,6 +1256,74 @@ function handlersOf(
 }
 
 /**
+ * The classes a class takes with `inject()` while it is built: the calls in its field initializers
+ * and its constructor, not those inside a function there (they run later, if ever). The argument
+ * is a class or `lazyRef(() => Class)`, resolved to its FQN by the file's imports; a token, or a
+ * class without an FQN, is left out. Keyed by the FQN of the class; nothing without one.
+ */
+function injectsOf(
+  dir: string,
+  file: SourceFile,
+  cls: ClassDeclaration,
+  own: Manifest,
+  writer: TypeWriter,
+): Record<string, readonly string[]> {
+  const name = cls.getName();
+  const relative = relativeOf(dir, file);
+  const fqn = own.entries.find((e) => e.name === name && e.file === relative)?.fqn;
+  if (fqn === undefined) {
+    return {};
+  }
+  const roots: Node[] = [
+    ...cls.getProperties().flatMap((p) => {
+      const initializer = p.getInitializer();
+      return p.isStatic() || initializer === undefined ? [] : [initializer];
+    }),
+    ...cls.getConstructors().flatMap((c) => {
+      const body = c.getBody();
+      return body === undefined ? [] : [body];
+    }),
+  ];
+  const found = new Set<string>();
+  const scope: Scope = { file, params: new Set(), problems: [] };
+  for (const root of roots) {
+    const visit = (node: Node): void => {
+      if (Node.isCallExpression(node) && node.getExpression().getText() === 'inject') {
+        const target = injectedName(node.getArguments()[0]);
+        const targetFqn = target === undefined ? undefined : writer.fqnOfName(target, scope);
+        if (targetFqn !== undefined) {
+          found.add(targetFqn);
+        }
+      }
+      if (Node.isFunctionLikeDeclaration(node) || Node.isClassLikeDeclarationBase(node)) {
+        return;
+      }
+      node.forEachChild(visit);
+    };
+    visit(root);
+  }
+  return found.size === 0 ? {} : { [fqn]: [...found].sort((a, b) => a.localeCompare(b, 'en')) };
+}
+
+/** The class name an `inject()` argument names: `Class` or `lazyRef(() => Class)`. */
+function injectedName(argument: Node | undefined): string | undefined {
+  if (argument === undefined) {
+    return undefined;
+  }
+  if (Node.isIdentifier(argument)) {
+    return argument.getText();
+  }
+  if (Node.isCallExpression(argument) && argument.getExpression().getText() === 'lazyRef') {
+    const arrow = argument.getArguments()[0];
+    if (Node.isArrowFunction(arrow)) {
+      const body = arrow.getBody();
+      return Node.isIdentifier(body) ? body.getText() : undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Whether a handler needs its signature recorded: it is not an override (whose contract's record
  * serves it) and it has a typed parameter without `@Input` (`@NoInput`, `@RawInput`) or a typed
  * return without `@Output` (`@RawOutput`).
@@ -1366,6 +1455,8 @@ interface PackageFiles {
   readonly records: Map<string, TypeRecord>;
   /** The handler signatures, by `{class FQN}.{method}`. */
   readonly handlers: Map<string, HandlerRecord>;
+  /** The classes each class takes with `inject()`, by class FQN. */
+  readonly injects: Map<string, readonly string[]>;
 }
 
 /**
@@ -1375,6 +1466,7 @@ interface PackageFiles {
 function packageFilesOf(dir: string): PackageFiles {
   const records = new Map<string, TypeRecord>();
   const handlers = new Map<string, HandlerRecord>();
+  const injects = new Map<string, readonly string[]>();
   const seen = new Set<string>();
   const visit = (from: string): void => {
     const json = JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8')) as Record<
@@ -1401,6 +1493,9 @@ function packageFilesOf(dir: string): PackageFiles {
           for (const [key, handler] of Object.entries(content.handlers ?? {})) {
             handlers.set(key, handler);
           }
+          for (const [key, classes] of Object.entries(content.injects ?? {})) {
+            injects.set(key, classes);
+          }
           break;
         }
       }
@@ -1408,7 +1503,7 @@ function packageFilesOf(dir: string): PackageFiles {
     }
   };
   visit(dir);
-  return { records, handlers };
+  return { records, handlers, injects };
 }
 
 /** The types a record names: in its fields, its parents and its alias. */

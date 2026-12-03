@@ -95,6 +95,8 @@ export const HANDLER_KINDS: Readonly<Record<string, string>> = {
 export const HOOK_DECORATORS: readonly string[] = [
   'OnBootstrap',
   'OnReady',
+  'OnVerify',
+  'OnServe',
   'OnDrain',
   'OnShutdown',
 ];

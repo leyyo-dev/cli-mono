@@ -342,26 +342,35 @@ class Extractor {
    */
   objects(entries: readonly ManifestEntry[]): PackageObjects {
     const names = new Set<string>();
+    // The names that are FQNs: a class without one is named by its bare class name above.
+    const fqns = new Set<string>();
     for (const { cls, file, fqnOfClass, members } of this._classObjects) {
       const owner = this._ownerOf(entries, cls, file, fqnOfClass);
-      names.add(owner);
-      for (const member of members) {
-        names.add(`${owner}.${member}`);
+      const isNamed = owner !== cls || fqnOfClass !== undefined;
+      for (const name of [owner, ...members.map((m) => `${owner}.${m}`)]) {
+        names.add(name);
+        if (isNamed) {
+          fqns.add(name);
+        }
       }
     }
     const unread = new Set<string>();
     for (const e of entries.filter((i) => i.kind === 'literal' || i.kind === 'enum')) {
       const fqn = e.fqn ?? e.name;
-      names.add(fqn);
+      const values = (e.values ?? []).map((v) => `${fqn}#${v}`);
+      for (const name of [fqn, ...values]) {
+        names.add(name);
+        if (e.fqn !== undefined) {
+          fqns.add(name);
+        }
+      }
       if (e.values === undefined) {
         unread.add(fqn);
-      }
-      for (const value of e.values ?? []) {
-        names.add(`${fqn}#${value}`);
       }
     }
     return {
       has: (fqn) => names.has(fqn) || unread.has(fqn.replace(/#[^#]*$/, '')),
+      fqns: [...fqns].sort(),
     };
   }
 
