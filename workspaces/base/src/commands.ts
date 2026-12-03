@@ -881,7 +881,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   new: {
     description:
-      'Creates a Leyyo application <name> here that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
+      'Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
     run: (ctx, parsed) => {
       const { flags } = parsed;
       const pick = (key: string): Record<string, string> => {

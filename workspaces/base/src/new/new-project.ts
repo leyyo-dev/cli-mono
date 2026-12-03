@@ -247,7 +247,8 @@ function fill(content: string, target: string, values: Readonly<Record<string, s
  * and `.cursor/rules` pointing to it (cli-415), its namespace derived from the package name and
  * locked in package.json (common-220). With `isMono` the library monorepo `<name>-mono`: the root
  * (package.json, tsconfig, ESLint, Prettier, Vitest, knip, the commit hook) and the base
- * workspace `workspaces/base`, with the README banners. Then `git init`.
+ * workspace `workspaces/base`, with the README banners. Then `git init`. The name `.` makes it in
+ * `parent` itself, named after the folder, next to the files there (cli-697).
  * @throws {DeveloperError} `leyyo.cli.new.invalid-name` (not kebab-case), `leyyo.cli.new.exists`,
  * `leyyo.cli.new.invalid-option` (a scope, a GitHub organization or an FQN that is not valid),
  * `leyyo.core.fqn.underivable` (a scope and name that give no namespace).
@@ -258,7 +259,9 @@ export function newProject(
   options: NewProjectOptions = {},
 ): NewProjectResult {
   const isMono = options.isMono === true;
-  const trimmed = (name ?? '').trim();
+  // `.` is the folder itself (cli-697), as `npm create vite .`: its name is the project's.
+  const isHere = (name ?? '').trim() === '.';
+  const trimmed = isHere ? path.basename(path.resolve(parent)) : (name ?? '').trim();
   const base = isMono ? trimmed.replace(/-mono$/, '') : trimmed;
   if (!NAME.test(base)) {
     throw new DeveloperError(
@@ -291,8 +294,10 @@ export function newProject(
     }
   }
   const folder = isMono ? `${base}-mono` : base;
-  const dir = path.join(path.resolve(parent), folder);
-  if (fs.existsSync(dir)) {
+  const dir = isHere ? path.resolve(parent) : path.join(path.resolve(parent), folder);
+  if (isHere) {
+    checkHere(dir, isMono);
+  } else if (fs.existsSync(dir)) {
     throw new DeveloperError('leyyo.cli.new.exists', `${dir} exists already`, {
       dir,
       hint: 'leyyo new creates a fresh folder and never writes over an existing one.',
@@ -359,7 +364,8 @@ export function newProject(
   }
   // A monorepo's hook guards the versions; an application's checks the files of `leyyo gen`.
   fs.chmodSync(path.join(dir, '.githooks', 'pre-commit'), 0o755);
-  if (options.isGitInit !== false) {
+  // A folder that is a repository already keeps it.
+  if (options.isGitInit !== false && !(isHere && fs.existsSync(path.join(dir, '.git')))) {
     shell.run('git', ['init', '-b', 'main'], dir);
     shell.run('git', ['config', 'core.hooksPath', '.githooks'], dir);
   }
@@ -372,7 +378,7 @@ export function newProject(
   return {
     dir,
     files,
-    next: isMono
+    next: (isMono
       ? [
           `cd ${folder}`,
           'npm install',
@@ -380,8 +386,33 @@ export function newProject(
           `leyyo commit "${folder}: the first commit"`,
           `leyyo g fqn ${fqn} -w base (before the first leyyo g of a kind with an FQN)`,
         ]
-      : [`cd ${folder}`, 'npm install', 'npm run dev', 'curl http://localhost:3000/hello'],
+      : [`cd ${folder}`, 'npm install', 'npm run dev', 'curl http://localhost:3000/hello']
+    ).filter((step) => !(isHere && step.startsWith('cd '))),
   };
+}
+
+/**
+ * Checks that a project can be made in the folder itself (`leyyo new .`): it writes no file over
+ * one that is there, so only a folder without the template's files qualifies; other files (`docs/`,
+ * `.npmrc`, a `.git`) stay.
+ * @throws {DeveloperError} `leyyo.cli.new.exists` naming the files that are in the way.
+ */
+function checkHere(dir: string, isMono: boolean): void {
+  const templates = path.join(TEMPLATES, isMono ? 'mono' : 'app');
+  const taken = fs
+    .readdirSync(templates, { recursive: true, encoding: 'utf8' })
+    .filter((relative) => fs.statSync(path.join(templates, relative)).isFile())
+    .map(targetOf)
+    .filter((target) => fs.existsSync(path.join(dir, target)))
+    .sort();
+  if (taken.length > 0) {
+    throw new DeveloperError('leyyo.cli.new.exists', `${dir} has files of a project already`, {
+      dir,
+      files: taken.map((f) => f.split(path.sep).join('/')),
+      hint: 'leyyo new . makes the project in this folder and never writes over a file that is there.',
+      fix: 'Move these files away, or make the project in a new folder: leyyo new <name>.',
+    });
+  }
 }
 
 /**

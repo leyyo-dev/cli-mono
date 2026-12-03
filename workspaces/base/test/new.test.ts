@@ -256,6 +256,44 @@ describe('new', () => {
     assert.equal(fs.existsSync(path.join(parent, 'orders-mono', 'workspaces', 'base')), true);
   });
 
+  test('[cli-t699] new . makes the project in the folder itself, next to its files, never over them', () => {
+    const here = path.join(testKit.tempFolder({}).path, 'bikes-api');
+    fs.mkdirSync(path.join(here, 'docs'), { recursive: true });
+    fs.writeFileSync(path.join(here, 'docs', 'llms.txt'), 'kept');
+    fs.writeFileSync(path.join(here, '.npmrc'), 'registry=http://localhost:4873/');
+    const shell = new RecordingShell();
+    const result = newProject(here, '.', { shell });
+    assert.equal(result.dir, here);
+    const json = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')) as {
+      name: string;
+    };
+    assert.equal(json.name, 'bikes-api');
+    assert.equal(fs.readFileSync(path.join(here, 'docs', 'llms.txt'), 'utf8'), 'kept');
+    assert.equal(
+      fs.readFileSync(path.join(here, '.npmrc'), 'utf8'),
+      'registry=http://localhost:4873/',
+    );
+    assert.equal(
+      result.next.some((step) => step.startsWith('cd ')),
+      false,
+    );
+    assert.ok(shell.runs.includes('git init -b main'));
+    // A second time every file of the template is in the way: nothing is written over.
+    assert.throws(
+      () => newProject(here, '.', { shell }),
+      (e: DeveloperError) =>
+        e.params['$code'] === 'leyyo.cli.new.exists' &&
+        (e.params['files'] as string[]).includes('package.json'),
+    );
+    // A folder whose name is no project name fails like a wrong name.
+    const wrong = path.join(testKit.tempFolder({}).path, 'Bikes');
+    fs.mkdirSync(wrong);
+    assert.equal(
+      keyOf(() => newProject(wrong, '.', { shell })),
+      'leyyo.cli.new.invalid-name',
+    );
+  });
+
   test('[cli-t234] quotes of a description or an author stay valid JSON; a bad scope, organization or FQN fails', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'quotes', {
