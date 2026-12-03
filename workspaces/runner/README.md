@@ -104,8 +104,10 @@ nothing in it changed for a day, so one a running process writes into stays.
   @Fqn(FQN.of('Bike'))
   export class Bike {
     id!: string; // { type: 'string' }
-    @Field('object | undefined') brand?: { [K in 'id' | 'country']: string }; // 'object | undefined'
-    @Field(Brand) maker!: { [K in 'id']: string }; // 'velo.sales.Brand'
+    @Field('object | undefined')
+    brand?: { [K in 'id' | 'country']: string }; // 'object | undefined'
+    @Field(Brand)
+    maker!: { [K in 'id']: string }; // 'velo.sales.Brand'
   }
   ```
 
@@ -201,12 +203,16 @@ T[K] }` (`StoredValue<JobPause>`) is recorded as `ReplaceFields<velo.sales.JobPa
   ```ts
   @Entity(FQN.of('Order'))
   export class Order {
-    @Relation(() => Company, { role: 'parent' }) company!: CompanyRef; // many-to-one, parent
-    @Unique() @Relation(() => Invoice) invoice!: InvoiceRef; // one-to-one, peer
+    @Relation(() => Company, { role: 'parent' })
+    company!: CompanyRef; // many-to-one, parent
+    @Unique()
+    @Relation(() => Invoice)
+    invoice!: InvoiceRef; // one-to-one, peer
   }
   @Entity(FQN.of('Company'))
   export class Company {
-    @Inverse(() => Order, 'company') orders!: unknown; // one-to-many, parent, inverseOf: 'company'
+    @Inverse(() => Order, 'company')
+    orders!: unknown; // one-to-many, parent, inverseOf: 'company'
   }
   ```
 
@@ -295,15 +301,18 @@ export const orderListenerEntry: LazyEntry<OrderListener> = lazyRecords.register
 
   ```ts
   export abstract class AuditBase {
-    @OnEvent('audit.entry-written') async written(): Promise<void> {}
-    @OnEvent('audit.entry-removed') async removed(): Promise<void> {}
+    @OnEvent('audit.entry-written')
+    async written(): Promise<void> {}
+    @OnEvent('audit.entry-removed')
+    async removed(): Promise<void> {}
   }
 
   @Fqn(FQN)
   @Lazy()
   @Listener({ purpose: 'audit' })
   export class AuditListener extends AuditBase {
-    @OnEvent('audit.entry-replaced') override async removed(): Promise<void> {}
+    @OnEvent('audit.entry-replaced')
+    override async removed(): Promise<void> {}
   }
   // methods: removed -> 'audit.entry-replaced', written -> 'audit.entry-written'
   ```

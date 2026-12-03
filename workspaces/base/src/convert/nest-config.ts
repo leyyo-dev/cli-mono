@@ -410,9 +410,11 @@ export function configClassText(
     const optional = !f.isRequired && f.init === undefined;
     lines.push(
       `  /** \`${f.key}\`. */`,
-      `  @Field('${f.type}${optional ? ' | undefined' : ''}')${f.isAlias ? ` @Alias('${f.key}')` : ''} ${f.name}${
-        f.init !== undefined ? ` = ${f.init}` : optional ? '?' : '!'
-      }${f.init === undefined ? `: ${f.tsType}` : ''};`,
+      `  @Field('${f.type}${optional ? ' | undefined' : ''}')`,
+      ...(f.isAlias ? [`  @Alias('${f.key}')`] : []),
+      `  ${f.name}${f.init !== undefined ? ` = ${f.init}` : optional ? '?' : '!'}${
+        f.init === undefined ? `: ${f.tsType}` : ''
+      };`,
     );
   }
   lines.push('}', '');

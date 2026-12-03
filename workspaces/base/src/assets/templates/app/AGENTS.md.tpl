@@ -18,7 +18,7 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
 
 | NestJS                                         | Leyyo                                                                       |
 | ---------------------------------------------- | --------------------------------------------------------------------------- |
-| Constructor injection                          | `@Inject(OrderService) accessor orders!: OrderService;` or `inject(...)`    |
+| Constructor injection                          | An `@Inject(OrderService)` accessor above `orders`, or `inject(...)`        |
 | `@Module({ providers, imports, exports })`     | No modules: an imported `@Injectable()` or `@Controller()` class is known   |
 | `@Body() dto`, `@Param()`, `@Query()` as args  | One input parameter per handler; its fields say their source (`@Path`, ...) |
 | `class-validator`, `class-transformer`         | The TypeScript types (`leyyo gen`), or `@Field(...)` and the rules of Leyyo |

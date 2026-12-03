@@ -1,5 +1,6 @@
 import type { ESLint, Linter } from 'eslint';
 import { configFolder } from './rules/config-folder.ts';
+import { decoratorOwnLine } from './rules/decorator-own-line.ts';
 import { developerErrorKey } from './rules/developer-error-key.ts';
 import { developerWarningKey } from './rules/developer-warning-key.ts';
 import { fileName } from './rules/file-name.ts';
@@ -50,6 +51,7 @@ const rules = {
   'no-native-error': noNativeError,
   'no-node-assert': noNodeAssert,
   'test-only-call': testOnlyCall,
+  'decorator-own-line': decoratorOwnLine,
 };
 
 /**
@@ -58,7 +60,8 @@ const rules = {
  * `leyyo/developer-error-key`, `leyyo/developer-warning-key`, `leyyo/prefer-fqn-of`,
  * `leyyo/fqn-short-form`, `leyyo/namespace-private`, `leyyo/error-def-fqn`) and the
  * rules of errors and tests (`leyyo/no-native-error`, `leyyo/no-node-assert`,
- * `leyyo/test-only-call`, cli-33: until then every repository wrote them in its own config).
+ * `leyyo/test-only-call`, cli-33: until then every repository wrote them in its own config) and
+ * the layout rule `leyyo/decorator-own-line` (cli-672), which a project turns on in its own config.
  * `configs.recommended` turns them on with the size rules of ESLint itself: the size rules and
  * `prefer-fqn-of`, `fqn-short-form` and `error-def-fqn` `warn`, the others `error`; it leaves out the length and nesting of tests, and
  * lets tests create native errors, import node:assert and call $test methods. A

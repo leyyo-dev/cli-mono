@@ -4,6 +4,8 @@ import prettier from 'eslint-config-prettier';
 import jsdoc from 'eslint-plugin-jsdoc';
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
+// The layout rule of @leyyo/cli-eslint, read from its source: the built package may be older.
+import { decoratorOwnLine } from './workspaces/eslint/src/rules/decorator-own-line.ts';
 
 const NATIVE_ERROR =
   '/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError)$/';
@@ -153,6 +155,11 @@ export default defineConfig(
         },
       ],
     },
+  },
+  {
+    // Every decorator of a class or a member on its own line above it (cli-672).
+    plugins: { leyyo: { rules: { 'decorator-own-line': decoratorOwnLine } } },
+    rules: { 'leyyo/decorator-own-line': 'error' },
   },
   {
     // Config files work with loosely typed external libraries.

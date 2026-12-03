@@ -88,20 +88,23 @@ export function parseFields(
 /** The TypeScript types a literal initializer gives by itself. */
 const INFERRED: ReadonlySet<string> = new Set(['number', 'string', 'boolean']);
 
-/** The declaration of a field in a DTO: `@Field('leyyo.core.PlainText | undefined') note?: string;`. */
-export function fieldLine(field: FieldSpec, decorators = ''): string {
+/**
+ * The declaration of a field in a DTO, each decorator on its own line above the property
+ * (cli-672): `@Field('leyyo.core.PlainText | undefined')` and then `note?: string;`.
+ */
+export function fieldLine(field: FieldSpec, decorators: readonly string[] = []): string {
   const type = field.isOptional ? `${field.type} | undefined` : field.type;
-  const head = `@Field('${type}')${decorators === '' ? '' : ` ${decorators}`}`;
+  const head = [`@Field('${type}')`, ...decorators].map((d) => `  ${d}\n`).join('');
   if (field.initializer !== undefined) {
     // A literal of a primitive type gives the type itself; an annotation there is refused by
     // `@typescript-eslint/no-inferrable-types` of the project's lint (cli-33).
     return INFERRED.has(field.tsType)
-      ? `  ${head} ${field.name} = ${field.initializer};`
-      : `  ${head} ${field.name}: ${field.tsType} = ${field.initializer};`;
+      ? `${head}  ${field.name} = ${field.initializer};`
+      : `${head}  ${field.name}: ${field.tsType} = ${field.initializer};`;
   }
   return field.isOptional
-    ? `  ${head} ${field.name}?: ${field.tsType};`
-    : `  ${head} ${field.name}!: ${field.tsType};`;
+    ? `${head}  ${field.name}?: ${field.tsType};`
+    : `${head}  ${field.name}!: ${field.tsType};`;
 }
 
 /** A value of the type for a test: `'x'`, `1`, `true`. */

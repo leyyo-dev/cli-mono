@@ -362,7 +362,7 @@ const preset: Kind = {
       name,
       [`import { fieldsOf } from '@leyyo/core';`, `import { ${name} } from '<self>';`],
       [['puts its decorators on a field', ['assert.equal(fieldsOf(Probe).length, 1);']]],
-      ['class Probe {', `  @${name} value!: string;`, '}'],
+      ['class Probe {', `  @${name}`, '  value!: string;', '}'],
     );
   },
 };

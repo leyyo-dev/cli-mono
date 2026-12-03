@@ -293,3 +293,28 @@ export class RegistryShell implements Shell {
     }
   }
 }
+
+/**
+ * The lines of `text` where a decorator shares its line with another decorator or with what it
+ * decorates (cli-672): a line that starts with `@` and has white space outside the brackets of its
+ * decorator. A decorator over several lines (`@Field({`) is left alone.
+ */
+export function inlineDecorators(text: string): string[] {
+  return text.split('\n').filter((line) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('@')) {
+      return false;
+    }
+    let depth = 0;
+    for (const c of trimmed) {
+      if ('({['.includes(c)) {
+        depth++;
+      } else if (')}]'.includes(c)) {
+        depth--;
+      } else if (depth === 0 && /\s/.test(c)) {
+        return true;
+      }
+    }
+    return false;
+  });
+}

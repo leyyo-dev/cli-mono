@@ -299,11 +299,7 @@ class ProtoWriter {
       const isOptional = field.proto3Optional === true || field.oneofIndex !== undefined;
       const local = field.jsonName ?? camelOf(wordsOf(field.name));
       const leyyo = isOptional ? `${type.leyyo} | undefined` : type.leyyo;
-      lines.push(
-        isOptional
-          ? `  @Field('${leyyo}') ${local}?: ${type.ts};`
-          : `  @Field('${leyyo}') ${local}!: ${type.ts};`,
-      );
+      lines.push(`  @Field('${leyyo}')`, `  ${local}${isOptional ? '?' : '!'}: ${type.ts};`);
     }
     const own = (from: string): boolean => from === file;
     const content = [

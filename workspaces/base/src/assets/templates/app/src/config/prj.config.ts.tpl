@@ -5,5 +5,8 @@ import { FQN } from '../namespace.ts';
 @Config(FQN, { prefix: 'PRJ' })
 export class PrjConfig {
   /** `PRJ_PORT`, else `PORT`: the port of the HTTP server, 1 to 65535; 3000 by default. */
-  @Field('leyyo.core.Integer') @Port() @Alias('PORT') port = 3000;
+  @Field('leyyo.core.Integer')
+  @Port()
+  @Alias('PORT')
+  port = 3000;
 }

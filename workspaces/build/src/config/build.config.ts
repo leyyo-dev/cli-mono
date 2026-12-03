@@ -9,5 +9,6 @@ export class BuildConfig {
    * warn of an open `hot` item naming a package that has no `limits.md` (`limitWarnings`); a path
    * relative to the folder the command runs in. Unset: the check is skipped.
    */
-  @Field('string | undefined') todoFile?: string;
+  @Field('string | undefined')
+  todoFile?: string;
 }

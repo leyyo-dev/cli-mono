@@ -17,6 +17,7 @@ import {
   start,
   type Shell,
 } from '@leyyo/cli';
+import { inlineDecorators } from './fixture.ts';
 
 afterEach(() => {
   logger.$testReset();
@@ -375,6 +376,36 @@ describe('new', () => {
     ]);
     await cli.one(['new', 'other-api', '--no-git'], parent, new RecordingShell());
     assert.equal(fs.existsSync(path.join(parent, 'other-api', 'src', 'main.ts')), true);
+  });
+
+  test('[cli-t675] the ESLint config of an application and of a monorepo turns on leyyo/decorator-own-line, and the sources follow it', () => {
+    const parent = testKit.tempFolder({}).path;
+    const shell = new RecordingShell();
+    const app = newProject(parent, 'my-api', { shell });
+    const mono = newProject(parent, 'sales-report', { shell, isMono: true, isBanner: false });
+    for (const [result, config] of [
+      [app, 'eslint.config.js'],
+      [mono, 'eslint.config.ts'],
+    ] as const) {
+      assert.ok(
+        fs
+          .readFileSync(path.join(result.dir, config), 'utf8')
+          .includes("{ rules: { 'leyyo/decorator-own-line': 'error' } },"),
+        config,
+      );
+      for (const file of result.files.filter((f) => f.endsWith('.ts'))) {
+        testMatch.same(
+          inlineDecorators(fs.readFileSync(path.join(result.dir, file), 'utf8')),
+          [],
+          file,
+        );
+      }
+    }
+    assert.ok(
+      fs
+        .readFileSync(path.join(app.dir, 'src/config/prj.config.ts'), 'utf8')
+        .includes("  @Field('leyyo.core.Integer')\n  @Port()\n  @Alias('PORT')\n  port = 3000;"),
+    );
   });
 
   test('[cli-t560] an application checks the files of leyyo gen in its commit hook and in npm run check; npm run fix writes them', () => {

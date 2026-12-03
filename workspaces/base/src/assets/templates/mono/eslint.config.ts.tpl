@@ -32,6 +32,8 @@ export default defineConfig(
   // The size limits of Leyyo (leyyo/max-methods, leyyo/max-endpoints, max-params, complexity,
   // ...), all warn; change a limit below this line, e.g. 'leyyo/max-methods': ['warn', { max: 12 }].
   leyyo.configs.recommended,
+  // Every decorator of a class or a member on its own line above it; --fix moves the member down.
+  { rules: { 'leyyo/decorator-own-line': 'error' } },
   {
     // Public API documentation: every exported declaration of library and app sources needs JSDoc.
     files: ['workspaces/*/src/**/*.ts'],

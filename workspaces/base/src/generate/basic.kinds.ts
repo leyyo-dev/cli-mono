@@ -237,10 +237,10 @@ const config: Kind = {
     if (fields.some((f) => urls.has(f.name))) {
       names.push('Url');
     }
-    const decoratorsOf = (name: string): string =>
-      [urls.has(name) ? '@Url()' : '', secrets.has(name) ? '@Secret()' : '']
-        .filter((d) => d !== '')
-        .join(' ');
+    const decoratorsOf = (name: string): string[] =>
+      [urls.has(name) ? '@Url()' : '', secrets.has(name) ? '@Secret()' : ''].filter(
+        (d) => d !== '',
+      );
     const content = [
       `import { ${names.join(', ')} } from '@leyyo/core';`,
       fqnImport(input, file),
@@ -308,7 +308,7 @@ const validator: Kind = {
       name,
       [`import { Field, parseInput } from '@leyyo/core';`, `import { ${name} } from '<self>';`],
       [['accepts a valid value', ['assert.doesNotThrow(() => parseInput({ value: 1 }, Probe));']]],
-      ['class Probe {', `  @Field('unknown') @${call} value: unknown;`, '}'],
+      ['class Probe {', `  @Field('unknown')`, `  @${call}`, '  value: unknown;', '}'],
     );
   },
 };

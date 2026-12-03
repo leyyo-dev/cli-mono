@@ -6,6 +6,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { sourceNames } from '@leyyo/cli-manifest/names';
+import { inlineDecorators } from './fixture.ts';
 import {
   checkConvert,
   clearConvert,
@@ -931,11 +932,13 @@ describe('convert nest', () => {
         "@Fqn(FQN)\n@Tag('rentals')\n@Controller({ path: '/rentals' })\nexport class RentalsController {",
       ),
     );
-    assert.ok(out.includes('@Inject(RentalsService) private accessor rentals!: RentalsService;'));
+    assert.ok(
+      out.includes('@Inject(RentalsService)\n  private accessor rentals!: RentalsService;'),
+    );
     // A generated input DTO is a `new` note; the dropped ParseUUIDPipe a `redundant` one.
     assert.match(
       out,
-      /\/\/ leyyo-convert#\d+:new input-dto > derived: the parameters of RentalsController\.one\n@Fqn\(FQN\)\nclass RentalsOneInput \{\n {2}@Path\(\) @Field\('leyyo\.core\.PlainText'\) @IsUuid\(\) id!: string;\n\}/,
+      /\/\/ leyyo-convert#\d+:new input-dto > derived: the parameters of RentalsController\.one\n@Fqn\(FQN\)\nclass RentalsOneInput \{\n {2}@Path\(\)\n {2}@Field\('leyyo\.core\.PlainText'\)\n {2}@IsUuid\(\)\n {2}id!: string;\n\}/,
     );
     assert.match(
       out,
@@ -960,6 +963,33 @@ describe('convert nest', () => {
     assert.match(
       out,
       /leyyo-convert#\d+:contract empty-status > clients: cancel answers nothing: Leyyo answers 204 No Content, NestJS answered 200; add @Status\(200\) to keep it\n {2}\/\/ leyyo-convert#(\d+):start manual several-inputs\n[^]*cancel\(@Body\(\) dto: CreateRentalDto, @Query\(\) filter: UpdateRentalDto\): void \{[^]*leyyo-convert#\1:end/,
+    );
+  });
+
+  test('[cli-t677] the decorators the converter writes stand on their own lines, also over a one-line NestJS member (cli-672)', () => {
+    const dir = makeNest();
+    // A NestJS DTO field and a route written on one line with their decorators.
+    fs.writeFileSync(
+      path.join(dir, 'src/rentals/branch.dto.ts'),
+      "import { IsString } from 'class-validator';\n\nexport class BranchDto {\n  @IsString() code!: string;\n}\n",
+    );
+    convertNest(dir, { isWrite: true, shell: noGit });
+    const files = fs
+      .readdirSync(path.join(dir, 'src'), { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.ts'));
+    assert.ok(files.length > 5, String(files.length));
+    for (const file of files) {
+      testMatch.same(inlineDecorators(read(dir, path.join('src', file))), [], file);
+    }
+    assert.ok(
+      read(dir, 'src/rentals/branch.dto.ts').includes(
+        "  @Field('leyyo.core.PlainText')\n  code!: string;",
+      ),
+    );
+    assert.ok(
+      read(dir, 'src/rentals/branch-clock.ts').includes(
+        '  @Inject(TIME_ZONE)\n  private accessor zone!: string;\n  @InjectConfig(BranchConfig)\n  private accessor branchConfig!: BranchConfig;',
+      ),
     );
   });
 
@@ -1008,7 +1038,7 @@ describe('convert nest', () => {
     const out = read(dir, 'src/rentals/rentals.service.ts');
     assert.ok(out.includes("@Injectable({ scope: 'call' })\nexport class RentalsService {"));
     assert.ok(
-      out.includes('@Inject(lazyRef(() => BranchClock)) private accessor clock!: BranchClock;'),
+      out.includes('@Inject(lazyRef(() => BranchClock))\n  private accessor clock!: BranchClock;'),
     );
     assert.ok(out.includes('constructor() {\n    this.openedAt = this.started.now();\n  }'));
     assert.ok(out.includes('@OnBootstrap()\n  onModuleInit(): void {'));
@@ -1020,7 +1050,7 @@ describe('convert nest', () => {
     assert.ok(clock.includes("import { TIME_ZONE } from '../tokens.ts';"));
     assert.ok(
       clock.includes(
-        '  @Inject(TIME_ZONE) private accessor zone!: string;\n  @InjectConfig(BranchConfig) private accessor branchConfig!: BranchConfig;\n  @InjectConfig(AppConfig) private accessor appConfig!: AppConfig;\n',
+        '  @Inject(TIME_ZONE)\n  private accessor zone!: string;\n  @InjectConfig(BranchConfig)\n  private accessor branchConfig!: BranchConfig;\n  @InjectConfig(AppConfig)\n  private accessor appConfig!: AppConfig;\n',
       ),
     );
     assert.ok(clock.includes('    return this.branchConfig.openHour;\n'));
@@ -1038,12 +1068,12 @@ describe('convert nest', () => {
     assert.ok(branch !== undefined);
     assert.ok(
       read(dir, branch.file).endsWith(
-        "@Config(FQN, { prefix: 'BRANCH' })\nexport class BranchConfig {\n  /** `BRANCH_OPEN_HOUR`. */\n  @Field('number') openHour = 9;\n  /** `BRANCH_LABEL`. */\n  @Field('leyyo.core.PlainText') label!: string;\n}\n",
+        "@Config(FQN, { prefix: 'BRANCH' })\nexport class BranchConfig {\n  /** `BRANCH_OPEN_HOUR`. */\n  @Field('number')\n  openHour = 9;\n  /** `BRANCH_LABEL`. */\n  @Field('leyyo.core.PlainText')\n  label!: string;\n}\n",
       ),
     );
     assert.ok(
       read(dir, 'src/config/app.config.ts').includes(
-        "@Config(FQN, { prefix: '' })\nexport class AppConfig {\n  /** `PORT`. */\n  @Field('leyyo.core.PlainText | undefined') port?: string;\n}",
+        "@Config(FQN, { prefix: '' })\nexport class AppConfig {\n  /** `PORT`. */\n  @Field('leyyo.core.PlainText | undefined')\n  port?: string;\n}",
       ),
     );
     const env = itemOf(report.items, 'config', 'env-keys');
@@ -1604,7 +1634,9 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
       /@TimingInterceptor\(\)\n {2}\/\/ leyyo-convert#\d+:start manual guard\n {2}\/\/ > problem: @UseGuards\(RoleGuard\)/,
     );
     assert.ok(
-      controller.includes("@Path() @Field('leyyo.core.PlainText') @SlugPipe() slug!: string;"),
+      controller.includes(
+        "@Path()\n  @Field('leyyo.core.PlainText')\n  @SlugPipe()\n  slug!: string;",
+      ),
     );
     // Global and module-wide middleware: pipeline.use in the entry point.
     const main = read(dir, 'src/main.ts');
@@ -1673,13 +1705,13 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
     assert.equal(mail.file, 'src/config/mail.config.ts');
     assert.ok(
       read(dir, mail.file).endsWith(
-        "@Config(FQN, { prefix: 'MAIL' })\nexport class MailConfig {\n  /** `MAIL_HOST`. */\n  @Field('leyyo.core.PlainText') host = 'localhost';\n  /** `MAIL_PORT`. */\n  @Field('number') port = 25;\n  /** `MAIL_FROM`. */\n  @Field('leyyo.core.PlainText | undefined') @Alias('MAIL_FROM') sender?: string;\n}\n",
+        "@Config(FQN, { prefix: 'MAIL' })\nexport class MailConfig {\n  /** `MAIL_HOST`. */\n  @Field('leyyo.core.PlainText')\n  host = 'localhost';\n  /** `MAIL_PORT`. */\n  @Field('number')\n  port = 25;\n  /** `MAIL_FROM`. */\n  @Field('leyyo.core.PlainText | undefined')\n  @Alias('MAIL_FROM')\n  sender?: string;\n}\n",
       ),
     );
     const mailer = read(dir, 'src/mailer.ts');
     assert.ok(
       mailer.includes(
-        '  @InjectConfig(MailConfig) private accessor mail!: MailConfig;\n  @Inject(SHOP_NAME) private accessor shopName!: string;\n',
+        '  @InjectConfig(MailConfig)\n  private accessor mail!: MailConfig;\n  @Inject(SHOP_NAME)\n  private accessor shopName!: string;\n',
       ),
     );
     assert.ok(mailer.includes("import { MailConfig } from './config/mail.config.ts';"));
@@ -2067,7 +2099,7 @@ describe('convert nest: @nestjs/graphql', () => {
     assert.ok(resolver.includes('@Fqn(FQN)\n@GraphqlResolver(Bike)\nexport class BikeResolver {'));
     assert.ok(
       resolver.includes(
-        "class BikeFindArgs {\n  @Field('leyyo.core.PlainText') text!: string;\n  @Field('leyyo.core.Integer | undefined') limit?: number;\n}",
+        "class BikeFindArgs {\n  @Field('leyyo.core.PlainText')\n  text!: string;\n  @Field('leyyo.core.Integer | undefined')\n  limit?: number;\n}",
       ),
     );
     assert.ok(
@@ -2211,7 +2243,7 @@ describe('convert nest: @nestjs/graphql', () => {
     const resolver = read(dir, 'src/review.resolver.ts');
     assert.ok(
       resolver.includes(
-        "@Fqn(FQN)\nclass ReviewKey {\n  @Field('leyyo.core.PlainText | leyyo.core.Integer | undefined') id?: string;\n  @Field('leyyo.core.PlainText | undefined') bikeId?: string;\n  @Field('leyyo.core.Integer | undefined') stars?: number;\n}",
+        "@Fqn(FQN)\nclass ReviewKey {\n  @Field('leyyo.core.PlainText | leyyo.core.Integer | undefined')\n  id?: string;\n  @Field('leyyo.core.PlainText | undefined')\n  bikeId?: string;\n  @Field('leyyo.core.Integer | undefined')\n  stars?: number;\n}",
       ),
     );
     assert.ok(
@@ -2647,7 +2679,7 @@ export class RegionGuard implements CanActivate {
     assert.ok(!guard.includes('@nestjs/config') && !guard.includes('ConfigService'));
     assert.ok(
       read(dir, 'src/config/app.config.ts').includes(
-        "@Field('leyyo.core.PlainText | undefined') shopApiKey?: string;",
+        "@Field('leyyo.core.PlainText | undefined')\n  shopApiKey?: string;",
       ),
     );
     testMatch.like(itemOf(report.items, 'manual', 'config-service'), {

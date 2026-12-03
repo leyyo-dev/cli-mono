@@ -9,6 +9,7 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { cli, generate, generateKinds } from '@leyyo/cli';
 import { listOf, readManifest } from '@leyyo/cli-manifest';
+import { inlineDecorators } from './fixture.ts';
 
 afterEach(() => {
   logger.$testReset();
@@ -108,10 +109,10 @@ describe('generate', () => {
     const config = read(dir, 'src/config/orders.config.ts');
     assert.ok(config.includes("@Config(FQN, { prefix: 'ORDERS' })"));
     assert.ok(config.includes('/** `ORDERS_TIMEOUT_MS`. */'));
-    assert.ok(config.includes("@Field('leyyo.core.PlainText') @Url() baseUrl!: string;"));
-    assert.ok(config.includes("@Field('leyyo.core.Integer') timeoutMs = 3000;"));
+    assert.ok(config.includes("@Field('leyyo.core.PlainText')\n  @Url()\n  baseUrl!: string;"));
+    assert.ok(config.includes("@Field('leyyo.core.Integer')\n  timeoutMs = 3000;"));
     assert.ok(
-      config.includes("@Field('leyyo.core.PlainText | undefined') @Secret() token?: string;"),
+      config.includes("@Field('leyyo.core.PlainText | undefined')\n  @Secret()\n  token?: string;"),
     );
     const errorTest = read(dir, 'test/payment-failed.error.test.ts');
     const configTest = read(dir, 'test/orders.config.test.ts');
@@ -133,7 +134,7 @@ describe('generate', () => {
     assert.ok(
       read(dir, 'src/create-user.dto.ts').includes(
         // No annotation a literal already gives (no-inferrable-types, cli-33).
-        "@Field('leyyo.core.Integer') age = 18;",
+        "@Field('leyyo.core.Integer')\n  age = 18;",
       ),
     );
     const update = read(dir, 'src/update-user.dto.ts');
@@ -151,10 +152,51 @@ describe('generate', () => {
     const page = read(dir, 'src/page.dto.ts');
     assert.ok(page.includes("@Dto({ params: ['T'] })"));
     assert.ok(page.includes('export class PageDto<T> {'));
-    assert.ok(page.includes("@Field('T[]') items!: T[];"));
+    assert.ok(page.includes("@Field('T[]')\n  items!: T[];"));
     assert.equal(
       keyOf(testTool.errorOf(() => generate(dir, 'dto', 'X', { flags: { from: 'Missing' } }))),
       'leyyo.cli.generate.not-found',
+    );
+  });
+
+  test('[cli-t676] every decorator of a generated class or member stands on its own line (cli-672)', () => {
+    const dir = makePackage();
+    generate(dir, 'config', 'Orders', {
+      flags: {
+        fields: 'baseUrl:text,timeoutMs:integer=3000,token:text?',
+        secret: 'token',
+        url: 'baseUrl',
+      },
+    });
+    generate(dir, 'dto', 'Page', { flags: { generic: 'T', fields: 'items:T[],note:text?' } });
+    generate(dir, 'validator', 'is-even', { flags: { option: 'integer' } });
+    generate(dir, 'preset', 'Title', { flags: { parts: "Field('leyyo.core.PlainText'),Pii()" } });
+    generate(dir, 'contract', 'Order', {
+      flags: { routes: 'list,one,create,update,remove', fields: 'note:text?' },
+    });
+    generate(dir, 'controller', 'OrderController');
+    generate(dir, 'remote', 'Order', { flags: { timeout: '3000' } });
+    generate(dir, 'service', 'Price', { flags: { hooks: 'ready,shutdown' } });
+    generate(dir, 'settings', 'Worker', { flags: { fields: 'batchSize:integer=500' } });
+    generate(dir, 'listener', 'Order', {
+      flags: { events: 'orders.order-created', dto: 'OrderCreated' },
+    });
+    generate(dir, 'resolver', 'OrderResolver');
+    const files = ['src', 'test'].flatMap((folder) =>
+      fs
+        .readdirSync(path.join(dir, folder), { recursive: true, encoding: 'utf8' })
+        .filter((f) => f.endsWith('.ts'))
+        .map((f) => path.join(folder, f)),
+    );
+    assert.ok(files.length > 20, String(files.length));
+    for (const file of files) {
+      testMatch.same(inlineDecorators(read(dir, file)), [], file);
+    }
+    // The layout itself: the decorators of a path field, one per line at the member's indentation.
+    assert.ok(
+      read(dir, 'src/order.api.ts').includes(
+        "  @Path()\n  @Field('leyyo.core.PlainText')\n  orderId!: string;",
+      ),
     );
   });
 
@@ -168,7 +210,9 @@ describe('generate', () => {
       'velo.sales.error': { IsEven: 'Must be even' },
     });
     assert.ok(
-      read(dir, 'test/is-even.test.ts').includes("@Field('unknown') @IsEven(1) value: unknown;"),
+      read(dir, 'test/is-even.test.ts').includes(
+        "@Field('unknown')\n  @IsEven(1)\n  value: unknown;",
+      ),
     );
   });
 
@@ -207,7 +251,7 @@ describe('generate', () => {
     assert.ok(api.includes('/** Removes an order. */'));
     assert.ok(!api.includes('NewOrderDto'));
     assert.ok(
-      read(dir, 'src/order.dto.ts').includes("@Field('leyyo.core.PlainText') id!: string;"),
+      read(dir, 'src/order.dto.ts').includes("@Field('leyyo.core.PlainText')\n  id!: string;"),
     );
     assert.ok(
       read(dir, 'src/index.ts').includes(
@@ -1217,17 +1261,17 @@ describe('generate', () => {
     assert.ok(api.includes("  @Rpc({ stream: 'server' })"));
     assert.ok(api.includes('  watchLines(input: GetOrderRequestDto): AsyncIterable<LineDto> {'));
     const order = read(dir, 'src/shop/order.dto.ts');
-    assert.ok(order.includes("@Field('leyyo.core.Integer') id!: number;"));
-    assert.ok(order.includes("@Field('velo.sales.OrderStatus') status!: OrderStatus;"));
-    assert.ok(order.includes("@Field('List<velo.sales.LineDto>') lines!: LineDto[];"));
+    assert.ok(order.includes("@Field('leyyo.core.Integer')\n  id!: number;"));
+    assert.ok(order.includes("@Field('velo.sales.OrderStatus')\n  status!: OrderStatus;"));
+    assert.ok(order.includes("@Field('List<velo.sales.LineDto>')\n  lines!: LineDto[];"));
     assert.ok(
       order.includes(
-        "@Field('Map<leyyo.core.PlainText, leyyo.core.PlainText>') labels!: Record<string, string>;",
+        "@Field('Map<leyyo.core.PlainText, leyyo.core.PlainText>')\n  labels!: Record<string, string>;",
       ),
     );
-    assert.ok(order.includes("@Field('date') createdAt!: Date;"));
-    assert.ok(order.includes("@Field('leyyo.core.PlainText | undefined') card?: string;"));
-    assert.ok(order.includes("@Field('leyyo.core.PlainText | undefined') note?: string;"));
+    assert.ok(order.includes("@Field('date')\n  createdAt!: Date;"));
+    assert.ok(order.includes("@Field('leyyo.core.PlainText | undefined')\n  card?: string;"));
+    assert.ok(order.includes("@Field('leyyo.core.PlainText | undefined')\n  note?: string;"));
     assert.ok(order.includes("import type { OrderStatus } from './order-status.ts';"));
     assert.ok(
       read(dir, 'src/shop/order-status.ts').includes("const ITEMS = ['open', 'on-hold'] as const;"),
@@ -1432,10 +1476,10 @@ describe('generate', () => {
       '/** A bike of the Velo catalog. */',
       "@GraphqlName('Bike')",
       'export class BikeDto extends ProductDto {',
-      "@Field('velo.catalog.BikeCategory') category!: BikeCategory;",
-      "@Field('number | undefined') weightKg?: number;",
+      "@Field('velo.catalog.BikeCategory')\n  category!: BikeCategory;",
+      "@Field('number | undefined')\n  weightKg?: number;",
       '// TODO(leyyo-sdl): scalar Money has no format',
-      "@Field('unknown | undefined') price?: unknown;",
+      "@Field('unknown | undefined')\n  price?: unknown;",
     ]) {
       assert.ok(bike.includes(line), line);
     }
@@ -1445,7 +1489,7 @@ describe('generate', () => {
     assert.ok(read(dir, 'src/catalog/product.dto.ts').includes('@GraphqlInterface()'));
     assert.ok(
       read(dir, 'src/catalog/stock-line.dto.ts').includes(
-        "@Field('leyyo.core.Integer') @Integer({ min: -2147483648, max: 2147483647 }) count!: number;",
+        "@Field('leyyo.core.Integer')\n  @Integer({ min: -2147483648, max: 2147483647 })\n  count!: number;",
       ),
     );
     assert.ok(read(dir, 'src/catalog/stock-line.dto.ts').includes('@GraphqlShareable()'));

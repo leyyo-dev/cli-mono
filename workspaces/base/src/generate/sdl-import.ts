@@ -392,17 +392,17 @@ class SdlWriter {
         : isOptional
           ? `${f.name}?: ${value.ts};`
           : `${f.name}!: ${value.ts};`;
+    const decorators = [
+      `@Field('${leyyo}')`,
+      ...value.decorators,
+      ...this._federationOf(f.directives, imports, `${owner.name}.${f.name}`, 'field'),
+    ];
     return [
       ...(f.description === undefined ? [] : [this._jsdoc(f.description, '  ')]),
       ...(value.todo === undefined ? [] : [`  // TODO(leyyo-sdl): ${value.todo}`]),
-      `  @Field('${leyyo}')${value.decorators.map((d) => ` ${d}`).join('')}${this._federationOf(
-        f.directives,
-        imports,
-        `${owner.name}.${f.name}`,
-        'field',
-      )
-        .map((d) => ` ${d}`)
-        .join('')} ${property}`,
+      // Each decorator on its own line above the property (cli-672).
+      ...decorators.map((d) => `  ${d}`),
+      `  ${property}`,
     ];
   }
 

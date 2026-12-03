@@ -1718,7 +1718,9 @@ export class NestFile {
       const inner = this._withThis(body.getStart() + 1, body.getEnd() - 1, renames);
       bodyText = `\n\n${indent}constructor() {${inner}}`;
     }
-    this._edits.replace(ctor.getStart(), ctor.getEnd(), `${fields.join(`\n${indent}`)}${bodyText}`);
+    // Each accessor is its decorator and, on the next line, the member (cli-672).
+    const fieldText = fields.join('\n').replaceAll('\n', `\n${indent}`);
+    this._edits.replace(ctor.getStart(), ctor.getEnd(), `${fieldText}${bodyText}`);
     this._done(
       ctor.getStart(),
       `constructor injection of ${cls.getName() ?? 'default'} → ${String(fields.length)} @Inject accessor(s)`,
@@ -1806,7 +1808,7 @@ export class NestFile {
       if (file !== undefined) {
         this._needLocal(file, c);
       }
-      return `@InjectConfig(${c}) ${scope} accessor ${a}!: ${c};`;
+      return `@InjectConfig(${c})\n${scope} accessor ${a}!: ${c};`;
     });
   }
 
@@ -1855,7 +1857,7 @@ export class NestFile {
             this._needLocal(file, registered);
           }
           this._need(LEYYO.core, 'InjectConfig');
-          return `@InjectConfig(${registered}) ${p.getScope() ?? 'private'} accessor ${name}!: ${registered};`;
+          return `@InjectConfig(${registered})\n${p.getScope() ?? 'private'} accessor ${name}!: ${registered};`;
         }
         if (Node.isCallExpression(arg) && arg.getExpression().getText() === 'forwardRef') {
           const fn = arg.getArguments()[0]?.getText() ?? '';
@@ -1910,7 +1912,7 @@ export class NestFile {
     }
     const scope = p.getScope() ?? 'private';
     this._need(LEYYO.core, 'Inject');
-    return `@Inject(${key}) ${scope} accessor ${name}!: ${type ?? 'unknown'};`;
+    return `@Inject(${key})\n${scope} accessor ${name}!: ${type ?? 'unknown'};`;
   }
 
   private _method(cls: ClassDeclaration, method: MethodDeclaration, isController: boolean): void {
@@ -2625,7 +2627,8 @@ export class NestFile {
               ? 'string'
               : 'number';
       lines.push(
-        `  ${decorators.join(' ')} ${part.key ?? part.local}${part.isOptional ? '?' : '!'}: ${tsType};`,
+        ...decorators.map((d) => `  ${d}`),
+        `  ${part.key ?? part.local}${part.isOptional ? '?' : '!'}: ${tsType};`,
       );
     }
     lines.push('}', '', '');
@@ -3326,14 +3329,14 @@ export class NestFile {
         }),
         `@Fqn(${this._fqnArg(input, true)})`,
         `class ${input}${whole === undefined ? '' : ` extends ${whole.type}`} {`,
-        ...parts.map(
-          (p) =>
-            `  @Field('${p.type.leyyo}${p.isOptional && !p.type.leyyo.endsWith('| undefined') ? ' | undefined' : ''}') ${p.key}${
-              p.init !== undefined
-                ? `: ${p.type.ts} = ${p.init}`
-                : `${p.isOptional ? '?' : '!'}: ${p.type.ts}`
-            };`,
-        ),
+        ...parts.flatMap((p) => [
+          `  @Field('${p.type.leyyo}${p.isOptional && !p.type.leyyo.endsWith('| undefined') ? ' | undefined' : ''}')`,
+          `  ${p.key}${
+            p.init !== undefined
+              ? `: ${p.type.ts} = ${p.init}`
+              : `${p.isOptional ? '?' : '!'}: ${p.type.ts}`
+          };`,
+        ]),
         '}',
         '',
         '',
@@ -3618,10 +3621,10 @@ export class NestFile {
       }),
       `@Fqn(${this._fqnArg(input, true)})`,
       `class ${input} {`,
-      ...fields.map(
-        (f) =>
-          `  @Field('${f.type.leyyo}${f.isOptional && !f.type.leyyo.endsWith('| undefined') ? ' | undefined' : ''}') ${f.key}${f.isOptional ? '?' : '!'}: ${f.type.ts};`,
-      ),
+      ...fields.flatMap((f) => [
+        `  @Field('${f.type.leyyo}${f.isOptional && !f.type.leyyo.endsWith('| undefined') ? ' | undefined' : ''}')`,
+        `  ${f.key}${f.isOptional ? '?' : '!'}: ${f.type.ts};`,
+      ]),
       '}',
       '',
       '',
