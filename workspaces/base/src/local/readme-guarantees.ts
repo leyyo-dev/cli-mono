@@ -79,7 +79,19 @@ const NO_PROMISE_NEVER = [
   /\b(?:numbers|ids)\s+never\s+change\b/gi,
   /\bnever\s+(?:published|idle)\b/gi,
   /\bnever\s+an?\s+\w+\s+row\s+against\b/gi,
+  // A state, not a behavior: `a store never opened finds ...`, `uploads never completed, ...`.
+  /\bnever\s+\w+ed(?:\s+(?:nor|or)\s+\w+ed)?\b(?=\s*[,.;:)]|\s+(?:\w+s|is|are|has|have)\b)/gi,
+  /\b\w+s\s+that\s+never\b/gi,
+  /\b(?:would|could|might)\s+never\b/gi,
 ];
+/**
+ * What another system does, up to the end of its clause: Node.js, a standard, an SDK or a
+ * library (`Node.js ends a process ...`, `JSON Schema has ... never ...`); no promise of the package.
+ */
+const THIRD_PARTY =
+  /\b(?:Node(?:\.js|'s)|JSON Schema|the SDK|(?:the|its) library|KafkaJS|TypeORM|BullMQ|librdkafka|Stripe|Vonage)\b[^.;:]*?\b(?:never|always)\b/gi;
+/** A signed request (SigV4 and the like): the protocol keeps the secret, not the package. */
+const SIGNED_REQUEST = /\bsigned\b[^.;:]*?\bsecret(?: key)? never travels\b/gi;
 /** The rule of the `request` scope for `native`: how the reader holds it, no promise. */
 const REQUEST_SCOPE_RULE =
   /\bbelongs to the request that reads it and is never kept in a field or across requests\b/gi;
@@ -142,7 +154,9 @@ class ReadmeGuaranteesImpl implements ReadmeGuarantees {
     let text = prose
       .replace(DEVELOPER_ERROR_DEFINITION, '')
       .replace(TEST_PACKAGE_DEFINITION, '')
-      .replace(REQUEST_SCOPE_RULE, '');
+      .replace(REQUEST_SCOPE_RULE, '')
+      .replace(SIGNED_REQUEST, '')
+      .replace(THIRD_PARTY, (phrase) => phrase.replace(/\b(?:never|always)$/i, ''));
     for (const pattern of NO_PROMISE_NEVER) {
       text = text.replace(pattern, '');
     }

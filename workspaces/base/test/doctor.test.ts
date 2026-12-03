@@ -1040,6 +1040,33 @@ export class OrdersResolver {
     }
   });
 
+  test('[cli-t704] never as a state, a would-never and what another system does are no promises (cli-678)', () => {
+    const negatives = [
+      'Call `open()` at bootstrap; a store never opened finds its entity store at the first use.',
+      'An upload never completed nor aborted keeps its parts.',
+      'Two settings close the door to connections that never authenticate.',
+      'Without a listener a consumer would never commit its offset.',
+      'Node.js ends a process at once on `SIGTERM` when nothing listens to it, so it never cleans up.',
+      'JSON Schema has `deprecated` only for a whole schema, never for one of its values.',
+      'Requests are signed (SigV4), so the secret key never travels; the messages would.',
+    ];
+    for (const sentence of negatives) {
+      testMatch.same(readmeGuarantees.find(sentence), [], sentence);
+    }
+    const positives = [
+      'A query never runs on after its caller gave up.',
+      'The store never keeps a value after its key expired.',
+      'A seed never adds a second copy.',
+    ];
+    for (const sentence of positives) {
+      testMatch.same(
+        readmeGuarantees.find(sentence).map((g) => g.sentence),
+        [sentence],
+        sentence,
+      );
+    }
+  });
+
   test('[cli-t683] imperative advice, Relied on lines, the request-scope rule, once as "as soon as" and at once are no promises', () => {
     const negatives = [
       "Use a Redis that keeps its data, never the cache's Redis.",
