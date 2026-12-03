@@ -264,12 +264,18 @@ const controller: Kind = {
     const isPublic = input.options['public'] === 'true';
     const publicImport = isPublic ? [`import { Public } from '@leyyo/security';`] : [];
     const publicLine = isPublic ? ['@Public()'] : [];
+    // The note of the command is gone once it ends; this line stays in the file until someone
+    // decides (nvl-t513).
+    const todoLine = isPublic
+      ? []
+      : ['// TODO(leyyo): say who may call these routes: @Public() or a security rule'];
     let content: string;
     if (ownPath !== undefined) {
       content = withFqn(input, file, [
         ...publicImport,
         `import { Controller } from '@leyyo/server';`,
         '',
+        ...todoLine,
         `/** The endpoints of \`${ownPath}\`. */`,
         `@Controller({ path: '${ownPath}' })`,
         ...publicLine,
@@ -309,6 +315,7 @@ const controller: Kind = {
         `import { ${api.cls} } from '${input.workspace.specifier(file, api.file)}';`,
         ...imports.filter((i) => i.includes("from '.")),
         '',
+        ...todoLine,
         `/** Serves \`${api.cls}\`. */`,
         '@Controller()',
         ...publicLine,

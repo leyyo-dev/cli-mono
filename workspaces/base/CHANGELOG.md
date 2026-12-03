@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.112 (2026-12-04)
+
+Leave a TODO line above a generated controller that says nothing about its callers
+
 ## 2.0.111 (2026-12-03)
 
 generate writes the type records; project path in the entry note

@@ -377,11 +377,24 @@ describe('generate', () => {
     const closed = generate(dir, 'resource', 'Bike', {
       flags: { routes: 'list', 'no-remote': 'true' },
     });
-    assert.ok(!read(dir, 'src/bike.controller.ts').includes('@Public'));
+    assert.ok(!read(dir, 'src/bike.controller.ts').includes('\n@Public()\n'));
     assert.ok(
       closed.notes.some((n) => n.includes('BikeController are closed in production')),
       closed.notes.join('\n'),
     );
+  });
+
+  test('[cli-t714] a controller without --public keeps a TODO line above its class; --public writes none', () => {
+    const dir = makePackage(['x-bare-app']);
+    const todo = '// TODO(leyyo): say who may call these routes: @Public() or a security rule\n';
+    generate(dir, 'controller', 'Health', { flags: { path: '/health' } });
+    const closed = read(dir, 'src/health.controller.ts');
+    assert.ok(closed.includes(`${todo}/** The endpoints of \`/health\`. */\n`), closed);
+    generate(dir, 'resource', 'Bike', { flags: { routes: 'list', 'no-remote': 'true' } });
+    const served = read(dir, 'src/bike.controller.ts');
+    assert.ok(served.includes(`${todo}/** Serves \`BikeApi\`. */\n`), served);
+    generate(dir, 'controller', 'Status', { flags: { path: '/status', public: 'true' } });
+    assert.ok(!read(dir, 'src/status.controller.ts').includes('TODO(leyyo)'));
   });
 
   test('[cli-t168] wrong input fails with its key', () => {
