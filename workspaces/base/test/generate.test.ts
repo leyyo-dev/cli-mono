@@ -434,6 +434,15 @@ describe('generate', () => {
     assert.equal(fs.existsSync(path.join(dir, 'src/namespace.ts')), true);
   });
 
+  test('[cli-t713] leyyo g writes the type records of the new classes, so the check needs no leyyo gen', async () => {
+    const dir = makePackage();
+    await cli.one(['g', 'dto', 'Order', '--fields', 'total:integer'], dir);
+    assert.ok(fs.existsSync(path.join(dir, 'src/order.dto.ts')));
+    // What `npm run check` runs: nothing is out of date after the generate.
+    await cli.one(['gen', '--check'], dir);
+    assert.ok(fs.existsSync(path.join(dir, 'src/assets/leyyo/types.json')));
+  });
+
   test('[cli-t170] leyyo g reads the flags of the command line', async () => {
     const dir = makePackage();
     await cli.one(['g', 'error', 'Locked', '--parent', 'locked', '--params=id:integer'], dir);

@@ -341,7 +341,7 @@ const controller: Kind = {
     input.workspace.addExport(input.draft, file, [cls]);
     if (!input.workspace.isPublished && !input.workspace.addEntryImport(input.draft, file)) {
       input.notes.push(
-        `import ${file} where the application starts; a controller whose module is not imported is never served`,
+        `import ${path.relative(input.workspace.dir, file)} where the application starts; a controller whose module is not imported is never served`,
       );
     }
     addTest(

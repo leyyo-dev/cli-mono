@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.111 (2026-12-03)
+
+generate writes the type records; project path in the entry note
+
 ## 2.0.110 (2026-12-03)
 
 Generate: --public opens a controller; a note says its routes are closed otherwise

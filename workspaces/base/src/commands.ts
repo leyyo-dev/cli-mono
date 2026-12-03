@@ -934,6 +934,23 @@ const ONE: Readonly<Record<string, Command>> = {
       for (const note of result.notes) {
         log.warn(note);
       }
+      if (!parsed.isDryRun && result.files.length > 0) {
+        // The type records follow the new classes at once, so `npm run check` passes without a
+        // `leyyo gen` or a running `npm run dev` (nvl-t509).
+        try {
+          const dir = Workspace.find(ctx.pwd, parsed.flags['workspace']).dir;
+          const typed = generateTypes(dir, dependencyManifests(dir), { isWrite: true });
+          if (typed.problems.length > 0) {
+            log.warn('some types cannot be written yet; run leyyo gen to see them', {
+              problems: typed.problems.length,
+            });
+          }
+        } catch (e) {
+          log.warn('the type records were not written; run leyyo gen', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
     },
   },
   minify: {
