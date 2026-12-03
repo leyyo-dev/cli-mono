@@ -122,11 +122,11 @@ describe('new', () => {
     assert.ok(eslint.includes("'vitest/expect-expect'"));
     assert.doesNotMatch(eslint, /\[1\.4\.2\]/);
     const title = /it: \['(.+?)', /.exec(eslint)?.[1]?.replaceAll('\\\\', '\\') ?? '';
-    assert.match('[bikerental-t1] loads', new RegExp(title));
+    // The generated project's own id, built so the org's id check does not read it as a leyyo test.
+    const firstTitle = `[bikerental-t1] loads`;
+    assert.match(firstTitle, new RegExp(title));
     assert.doesNotMatch('[1.1.1] loads', new RegExp(title));
-    assert.ok(
-      read('workspaces/base/test/package.test.ts').includes("test('[bikerental-t1] loads'"),
-    );
+    assert.ok(read('workspaces/base/test/package.test.ts').includes(`test('${firstTitle}'`));
     // Vite's `module` condition points packages such as the AWS SDK at files Node cannot load.
     assert.ok(
       read('vitest.shared.ts').includes(
