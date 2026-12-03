@@ -1073,6 +1073,37 @@ export class OrdersResolver {
     }
   });
 
+  test('[cli-t696] never as a frequency, a past event, a condition or a rule of the method is no promise', () => {
+    const negatives = [
+      'Twenty areas, some every minute, some once a week, some never.',
+      'The other eight never.',
+      'It waited for the load to fall; it never did.',
+      '**Why the week never fell.** The isolated rows end higher.',
+      'The command now runs such a run once more and logs it.',
+      'A process that never goes idle may keep the memory until it does.',
+      'The rows fail the generation, although the rows never run in one process.',
+      'The scenarios keep their ids; numbers never change.',
+      'An internal workspace, never published.',
+      'The process is never idle for the 10 s after which the reducer runs.',
+      'Eager against eager, never a lazy row against an eager one.',
+    ];
+    for (const sentence of negatives) {
+      testMatch.same(readmeGuarantees.find(sentence), [], sentence);
+    }
+    const positives = [
+      'The driver, which never retries a write, reports the error.',
+      'A loop of the core that never keeps the process alive.',
+      'The pool never opens a second connection.',
+    ];
+    for (const sentence of positives) {
+      testMatch.same(
+        readmeGuarantees.find(sentence).map((g) => g.sentence),
+        [sentence],
+        sentence,
+      );
+    }
+  });
+
   test('[cli-t630] doctor warns once per library README with promises without a test id, and never fails for it', () => {
     const root = healthy();
     const readme = path.join(root, 'workspaces/base/README.md');
@@ -1096,6 +1127,22 @@ export class OrdersResolver {
       },
     ]);
   });
+  test('[cli-t695] the README of the monorepo root and of an application are checked too', () => {
+    const root = healthy();
+    fs.appendFileSync(path.join(root, 'README.md'), '\nA message is never lost.\n');
+    const base = path.join(root, 'workspaces/base');
+    const json = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    write(path.join(base, 'package.json'), { ...json, keywords: ['typescript', 'x-bare-app'] });
+    fs.appendFileSync(path.join(base, 'README.md'), '\nIt always answers.\n');
+    const files = doctor(root)
+      .problems.filter((p) => p.rule === 'leyyo.cli.guarantees')
+      .map((p) => p.file.replace(/:\d+$/, ''));
+    testMatch.same(files.sort(), ['README.md', 'workspaces/base/README.md']);
+  });
+
   test('[cli-t680] lists the transport exceptions of the env files, the config files and the code, never failing (common-1660)', () => {
     const root = app();
     doctor(root, { isFix: true });

@@ -40,6 +40,12 @@ export interface ReadmeGuarantee {
  * - the rule of the `request` scope for `native` (`belongs to the request that reads it and is
  *   never kept in a field or across requests`), which tells the reader how to hold it.
  *
+ * - `never` as a frequency or an answer, at the end of a clause (`some once a week, some never`,
+ *   `or never`), a past event told (`it never did`, `the week never fell`), `never` in a condition
+ *   or a relative clause (`a process that never goes idle`, `although the rows never run`), and the
+ *   rules of a repository's own method (`numbers never change`, `never published`);
+ * - `once more`, which counts nothing.
+ *
  * `e.g.` and `i.e.` never end a sentence, so the subject before them stays with the clause.
  */
 export interface ReadmeGuarantees {
@@ -51,7 +57,7 @@ export interface ReadmeGuarantees {
 
 /** A promise in a sentence: `never`, `always`, or something done once. */
 const PROMISE =
-  /\b(?:never|always)\b|\b(?:exactly|at most|at least|only|runs?|ran|delivers?|delivered|handles?|handled)\s+once\b(?!\s+(?:the|its|their|this|that|a|an|it|they)\b)|(?<!\bat\s)\bonce\s+(?:per|across|within)\b/i;
+  /\b(?:never|always)\b|\b(?:exactly|at most|at least|only|runs?|ran|delivers?|delivered|handles?|handled)\s+once\b(?!\s+(?:the|its|their|this|that|a|an|it|they|more)\b)|(?<!\bat\s)\bonce\s+(?:per|across|within)\b/i;
 /** An instruction to the reader, not a promise of the package: `Never ...`, `Fix: ...`. */
 const INSTRUCTION =
   /^(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:(?:never|always)\b|fix\b(?:\*\*)?:|relied on\b)/i;
@@ -61,6 +67,19 @@ const INSTRUCTION =
  */
 const IMPERATIVE =
   /^(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:use|run|keep|give|pass|register|close|put|call|install|import|read)\s+(?:it|them|both|a|an|the|one|its|your|keys|their|this|\uE001)/i;
+/**
+ * `never` that promises nothing of the package: a frequency or an answer at the end of a clause, a
+ * past event, a condition or a relative clause, and the rules of a repository's own method.
+ */
+const NO_PROMISE_NEVER = [
+  /\bnever(?=\s*(?:[,.;:)]|$))/gi,
+  /\bnever\s+(?:did|was|were|had|fell|happened|came|went|got|showed|ran)\b/gi,
+  /\b(?:although|though|if|when|whenever|unless|until|while|why)\s+(?:[\w\uE001'-]+\s+){0,3}?never\b/gi,
+  /\b(?:a|an|any)\s+(?:\S+\s+){1,2}?that\s+(?:is\s+|are\s+)?never\b/gi,
+  /\b(?:numbers|ids)\s+never\s+change\b/gi,
+  /\bnever\s+(?:published|idle)\b/gi,
+  /\bnever\s+an?\s+\w+\s+row\s+against\b/gi,
+];
 /** The rule of the `request` scope for `native`: how the reader holds it, no promise. */
 const REQUEST_SCOPE_RULE =
   /\bbelongs to the request that reads it and is never kept in a field or across requests\b/gi;
@@ -124,6 +143,9 @@ class ReadmeGuaranteesImpl implements ReadmeGuarantees {
       .replace(DEVELOPER_ERROR_DEFINITION, '')
       .replace(TEST_PACKAGE_DEFINITION, '')
       .replace(REQUEST_SCOPE_RULE, '');
+    for (const pattern of NO_PROMISE_NEVER) {
+      text = text.replace(pattern, '');
+    }
     if (TEST_MENTION.test(sentence)) {
       text = text.replace(TEST_RUN_ALWAYS, '');
     }

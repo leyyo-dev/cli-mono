@@ -306,12 +306,14 @@ function checkPackage(
 }
 
 /**
- * The guarantee sentences of a library's README without a test id (common-1598): one warning per
- * README, with the lines, never failing `doctor`. A promise that a test proves names it; a known
- * defect that breaks one goes to `limits.md` instead.
+ * The guarantee sentences of a README without a test id (common-1598): one warning per README, with
+ * the lines, never failing `doctor`. Every package is read, a library, an application and the root
+ * of a monorepo alike, since every README is read by people and coding agents; only a site (Astro
+ * pages, no leyyo code) is left out. A promise that a test proves names it; a known defect that
+ * breaks one goes to `limits.md` instead.
  */
 function guaranteeFindings(dir: string, folder: string, type: string | undefined): Finding[] {
-  if (type === undefined || ![...COMPONENTS, 'x-ng-component'].includes(type)) {
+  if (type === SITE) {
     return [];
   }
   const found = readmeGuarantees.findIn(dir);
