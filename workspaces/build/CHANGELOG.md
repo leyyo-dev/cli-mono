@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.59 (2026-12-04)
+
+commit: write and stage the since ledger; Node 24 in .nvmrc
+
 ## 2.0.58 (2026-12-04)
 
 build: since ledger; gen: inject() records; verify and serve hooks

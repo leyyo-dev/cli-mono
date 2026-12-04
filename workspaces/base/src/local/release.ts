@@ -13,6 +13,7 @@ import {
   resetFileOf,
   tryGit,
 } from './git.ts';
+import { scanPackage, SINCE_FILE, sinceLedger } from '@leyyo/cli-manifest';
 import { changelog, CHANGELOG_FILE } from './changelog.ts';
 import { floorCheck } from './floors.ts';
 import { minify } from './minify.ts';
@@ -145,10 +146,65 @@ export function commit(shell: Shell, root: string, message: string): CommitResul
       shell.run('git', ['add', '--', ...result.files], root);
       log.info('version raised', { raised });
     }
+    writeSinceLedgers(shell, root, headOf, remember);
     writeChangelogs(shell, root, message, headOf, remember);
     shell.run('git', ['commit', '-m', message], root);
   });
   return { raised, left: changedOf(shell, root) };
+}
+
+/**
+ * Updates `leyyo.since.json` (`sinceLedger` of `@leyyo/cli-manifest`, common-1296) of every package
+ * whose version this commit raises and whose build writes a manifest (`leyyo-build manifest`), with
+ * the version it is raised to, and stages it: the ledger is committed with the change that adds the
+ * objects, so the build of `leyyo publish` finds it up to date and leaves the tree clean (the user,
+ * 2026-12-04). Each file is handed to `remember` before it is written, so a failed commit puts it
+ * back.
+ * @throws {DeveloperError} `leyyo.cli.commit.unstaged` when a ledger has a change that is not
+ * staged.
+ */
+function writeSinceLedgers(
+  shell: Shell,
+  root: string,
+  headOf: (file: string) => string | undefined,
+  remember: (file: string) => void,
+): void {
+  const dirs = versionFiles(root).flatMap((file) => {
+    const json = readPackage(path.join(root, file)) as
+      | { readonly version?: unknown; readonly scripts?: Readonly<Record<string, unknown>> }
+      | undefined;
+    const build = json?.scripts?.['build'];
+    if (
+      json === undefined ||
+      typeof json.version !== 'string' ||
+      json.version === headOf(file) ||
+      typeof build !== 'string' ||
+      !build.includes('leyyo-build manifest')
+    ) {
+      return [];
+    }
+    return [path.posix.dirname(file)];
+  });
+  const ledgers = dirs.map((dir) => path.posix.join(dir, SINCE_FILE));
+  assertStaged(
+    shell,
+    root,
+    ledgers.filter((f) => fs.existsSync(path.join(root, f))),
+  );
+  const written: string[] = [];
+  for (const [index, dir] of dirs.entries()) {
+    const ledger = ledgers[index] ?? SINCE_FILE;
+    remember(ledger);
+    const absolute = path.join(root, dir);
+    const { manifest, objects } = scanPackage(absolute);
+    sinceLedger.update(absolute, manifest, objects);
+    if (fs.existsSync(path.join(root, ledger))) {
+      written.push(ledger);
+    }
+  }
+  if (written.length > 0) {
+    shell.run('git', ['add', '--', ...written], root);
+  }
 }
 
 /**

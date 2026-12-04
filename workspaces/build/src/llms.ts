@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packageReference, type Manifest, type ManifestEntry } from '@leyyo/cli-manifest';
-import { BASELINE_SINCE } from './since-ledger.ts';
+import { BASELINE_SINCE } from '@leyyo/cli-manifest';
 
 /** Where `llms.md` is written: next to the manifest, inside `dist`, which every package ships. */
 export const LLMS_FILE = path.join('dist', 'llms.md');

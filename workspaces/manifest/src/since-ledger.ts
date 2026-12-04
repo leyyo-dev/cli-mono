@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Manifest, PackageObjects } from '@leyyo/cli-manifest';
+import type { Manifest, PackageObjects } from './manifest.ts';
 
 /** The ledger of a package, at its root next to its package.json; committed. */
 export const SINCE_FILE = 'leyyo.since.json';
@@ -17,8 +17,9 @@ export type SinceLedgerFile = Readonly<Record<string, string>>;
 /**
  * The ledger of the versions that first defined the objects of a package (common-1296, decided by
  * the user 2026-11-24 and 2026-12-04): `leyyo.since.json` at the root of the package, committed,
- * since `dist/` is cleaned on every build. `leyyo-build manifest` fills it at every build, instead
- * of a hand-written `@since` that can be forgotten or mistyped:
+ * since `dist/` is cleaned on every build. `leyyo commit` fills it for every package it raises and
+ * stages it (the user, 2026-12-04), and `leyyo-build manifest` at every build, which then finds it
+ * up to date; instead of a hand-written `@since` that can be forgotten or mistyped:
  * - an object of `PackageObjects.fqns` already in the ledger keeps its `since`;
  * - a new one takes the `major.minor.0` of the version being built (`2.1.7` gives `2.1.0`), never
  *   below `BASELINE_SINCE`; the minor is raised when the work of a minor starts (`leyyo commit` at

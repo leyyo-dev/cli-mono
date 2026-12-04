@@ -80,3 +80,10 @@ export type {
   ManifestRoute,
   PackageObjects,
 } from './manifest.ts';
+export {
+  BASELINE_SINCE,
+  SINCE_FILE,
+  sinceLedger,
+  type SinceLedger,
+  type SinceLedgerFile,
+} from './since-ledger.ts';

@@ -1,6 +1,6 @@
 {
   "name": "create-leyyo",
-  "version": "2.0.49",
+  "version": "2.0.50",
   "description": "npm create leyyo <name>: the same as npm create @leyyo <name>, a new Leyyo application (or monorepo)",
   "keywords": [
     "leyyo",
@@ -64,7 +64,7 @@
     "@leyyo/core": "^2.0.144"
   },
   "dependencies": {
-    "@leyyo/create": "2.0.53"
+    "@leyyo/create": "2.0.54"
   },
   "bin": {
     "create-leyyo": "bin/create.js"

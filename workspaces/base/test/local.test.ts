@@ -8,6 +8,7 @@ import type { BaseError, DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
+import { SINCE_FILE } from '@leyyo/cli-manifest';
 import {
   bannerOf,
   changelog,
@@ -1144,6 +1145,36 @@ describe('changelog', () => {
     assert.equal(changelog.addToFiles(dir), false);
     write(path.join(dir, 'package.json'), { name: 'a', version: '1.0.1' });
     assert.equal(changelog.addToFiles(dir), false);
+  });
+
+  test('[cli-t721] leyyo commit writes and stages the since ledger of a raised package whose build writes a manifest', () => {
+    const root = makeRepo();
+    write(path.join(root, 'workspaces/a/package.json'), {
+      name: '@leyyo/demo-a',
+      version: '2.1.3',
+      keywords: ['x-be-component', 'x-mr-child'],
+      files: ['dist'],
+      scripts: { build: 'tsc && leyyo-build manifest' },
+    });
+    write(
+      path.join(root, 'workspaces/a/src/namespace.ts'),
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('demo.a');\n",
+    );
+    write(
+      path.join(root, 'workspaces/a/src/order.ts'),
+      "import { Fqn } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\n@Fqn(FQN)\nexport class Order {}\n",
+    );
+    write(path.join(root, 'workspaces/b/new.txt'), 'b');
+    git(root, 'add', 'workspaces');
+    // demo-a moved to 2.1.3 by hand, demo-b is raised by its build number.
+    testMatch.same(commit(nodeShell, root, 'add an order').raised, ['@leyyo/demo-b@1.2.4']);
+    assert.equal(
+      git(root, 'show', `HEAD:workspaces/a/${SINCE_FILE}`),
+      JSON.stringify({ 'demo.a.Order': '2.1.0' }, null, 2),
+    );
+    // A package whose build writes no manifest gets no ledger; nothing is left behind.
+    assert.equal(fs.existsSync(path.join(root, 'workspaces/b', SINCE_FILE)), false);
+    assert.equal(git(root, 'status', '--porcelain'), '');
   });
 
   test('[cli-t556] leyyo commit writes the changelog of every published package it raises', () => {

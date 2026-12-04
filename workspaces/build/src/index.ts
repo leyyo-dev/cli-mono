@@ -21,7 +21,7 @@ export {
   sinceLedger,
   type SinceLedger,
   type SinceLedgerFile,
-} from './since-ledger.ts';
+} from '@leyyo/cli-manifest';
 export {
   graphqlSchema,
   SCHEMA_FILE,
