@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.55 (2026-12-04)
+
+build, cli: raise the cli-manifest floor
+
 ## 2.0.54 (2026-12-04)
 
 commit: write and stage the since ledger; Node 24 in .nvmrc
