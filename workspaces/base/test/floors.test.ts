@@ -7,7 +7,8 @@ import { logger } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { cli } from '@leyyo/cli';
-import { floorCheck } from '../src/local/floors.ts';
+import { CliCommandError } from '../src/cli-command.error.ts';
+import { floorCheck, isNotFound } from '../src/local/floors.ts';
 import { dryShellOf, publish } from '../src/local/release.ts';
 import { FakeShell, makeCluster } from './fixture.ts';
 
@@ -60,7 +61,11 @@ class RegistryTarShell extends FakeShell {
     const [first, label = ''] = args;
     if (command === 'npm' && first === 'view' && args.includes('versions')) {
       if (label !== '@leyyo/core') {
-        throw new RangeError('npm error code E404 Not Found');
+        // As the shell of the process throws it: npm's answer is in the cause, not the message.
+        const npm = Object.assign(new RangeError('Command failed'), {
+          stderr: Buffer.from('npm error code E404\nnpm error 404 Not Found'),
+        });
+        throw CliCommandError.from(npm, { command: `npm view ${label}`, project: cwd });
       }
       return JSON.stringify(Object.keys(this._versions));
     }
@@ -187,6 +192,20 @@ describe('floors of the ranges (common-1595)', () => {
       '@leyyo/core': ['C', 'G', 'a', 'default'],
       '@leyyo/core/testing': ['d'],
     });
+  });
+
+  test('[cli-t723] the 404 of npm counts as no versions also when the shell wraps it in a CliCommandError', () => {
+    const npm = Object.assign(new RangeError('Command failed'), {
+      stderr: Buffer.from('npm error code E404\nnpm error 404 Not Found - GET /@leyyo%2frecord'),
+    });
+    const wrapped = CliCommandError.from(npm, { command: 'npm view @leyyo/record', project: '.' });
+    assert.equal(isNotFound(wrapped), true);
+    assert.equal(
+      isNotFound(
+        CliCommandError.from(new RangeError('ETIMEDOUT'), { command: 'npm view x', project: '.' }),
+      ),
+      false,
+    );
   });
 
   test('[cli-t620] a raised floor passes; a package released in the same run is not read', () => {

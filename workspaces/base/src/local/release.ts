@@ -15,7 +15,7 @@ import {
 } from './git.ts';
 import { scanPackage, SINCE_FILE, sinceLedger } from '@leyyo/cli-manifest';
 import { changelog, CHANGELOG_FILE } from './changelog.ts';
-import { floorCheck } from './floors.ts';
+import { floorCheck, isNotFound } from './floors.ts';
 import { minify } from './minify.ts';
 import {
   bump,
@@ -933,18 +933,4 @@ export function isPublished(
     }
     throw e;
   }
-}
-
-/** Whether a failed `npm view` says the registry has no such package or version (`E404`). */
-function isNotFound(e: unknown): boolean {
-  const all = [e, ...((e as { $causes?: readonly unknown[] }).$causes ?? [])];
-  // The error of the child process carries npm's stderr as a Buffer; ours carry a message.
-  const textOf = (v: unknown): string =>
-    typeof v === 'string' ? v : Buffer.isBuffer(v) ? v.toString('utf8') : '';
-  return all.some((c) => {
-    const { stderr, message } = c as { stderr?: unknown; message?: unknown };
-    return /\bE404\b|404 Not Found|is not in this registry/i.test(
-      `${textOf(stderr)} ${textOf(message)}`,
-    );
-  });
 }

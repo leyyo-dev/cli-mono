@@ -436,8 +436,7 @@ class FloorCheckImpl implements FloorCheck {
         REGISTRY_TIMEOUT_MS,
       );
     } catch (e) {
-      const text = e instanceof Error ? e.message : String(e);
-      if (/\bE404\b|404 Not Found|is not in this registry/i.test(text)) {
+      if (isNotFound(e)) {
         return [];
       }
       throw e;
@@ -470,3 +469,17 @@ class FloorCheckImpl implements FloorCheck {
 
 /** The release check of the floors of ranges. */
 export const floorCheck: FloorCheck = new FloorCheckImpl();
+
+/** Whether a failed `npm view` says the registry has no such package or version (`E404`). */
+export function isNotFound(e: unknown): boolean {
+  const all = [e, ...((e as { $causes?: readonly unknown[] }).$causes ?? [])];
+  // The error of the child process carries npm's stderr as a Buffer; ours carry a message.
+  const textOf = (v: unknown): string =>
+    typeof v === 'string' ? v : Buffer.isBuffer(v) ? v.toString('utf8') : '';
+  return all.some((c) => {
+    const { stderr, message } = c as { stderr?: unknown; message?: unknown };
+    return /\bE404\b|404 Not Found|is not in this registry/i.test(
+      `${textOf(stderr)} ${textOf(message)}`,
+    );
+  });
+}

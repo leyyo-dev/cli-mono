@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.116 (2026-12-07)
+
+release: npm's 404 counts as no versions also inside a CliCommandError cause (cli-t723)
+
 ## 2.0.115 (2026-12-04)
 
 build, cli: raise the cli-manifest floor
