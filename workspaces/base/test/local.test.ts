@@ -917,6 +917,54 @@ describe('publish', () => {
     );
   });
 
+  test('[cli-t725] tests with coverage and writes the coverage of each package after the last build', async () => {
+    const setup = (isBuildInstalled: boolean): { root: string; bin: string } => {
+      const { pwd } = makeCluster({ 'demo-mono': [{ name: 'demo', version: '2.0.0' }] });
+      const root = pwd('demo-mono');
+      const file = path.join(root, 'package.json');
+      const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+      fs.writeFileSync(file, JSON.stringify({ ...json, scripts: { test: 'vitest run' } }));
+      const bin = path.join(root, 'node_modules', '.bin', 'leyyo-build');
+      if (isBuildInstalled) {
+        fs.mkdirSync(path.dirname(bin), { recursive: true });
+        fs.writeFileSync(bin, '');
+      }
+      fs.mkdirSync(path.join(root, 'coverage'));
+      fs.writeFileSync(path.join(root, 'coverage', 'coverage-summary.json'), '{}');
+      return { root, bin };
+    };
+    const first = setup(true);
+    const shell = new FakeShell();
+    await publish(shell, first.root, { message: 'release' });
+    testMatch.same(shell.runs.slice(-4), [
+      'demo-mono: npm test -- --coverage --coverage.reporter=json-summary --coverage.reporter=text-summary',
+      'demo-mono: npm run build',
+      `demo: ${first.bin} coverage`,
+      'demo-mono: npm publish ./workspaces/demo --registry http://localhost:4873',
+    ]);
+    // A failed write leaves the package without the file; it is published all the same.
+    const second = setup(true);
+    class NoSummary extends FakeShell {
+      override run(command: string, args: readonly string[], cwd: string): void {
+        super.run(command, args, cwd);
+        if (command === second.bin) {
+          throw new RangeError('coverage not written: no file of the package');
+        }
+      }
+    }
+    const done = await publish(new NoSummary(), second.root, { message: 'release' });
+    testMatch.same(
+      done.map((p) => p.label),
+      ['@leyyo/demo@2.0.0'],
+    );
+    // Without @leyyo/build nothing is written; the test still runs with coverage.
+    const third = setup(false);
+    const plain = new FakeShell();
+    await publish(plain, third.root, { message: 'release' });
+    assert.equal(plain.runs.filter((r) => r.endsWith(' coverage')).length, 0);
+    assert.ok(plain.runs.some((r) => r.includes('npm test -- --coverage')));
+  });
+
   test('[cli-t473] a registry that gives no clear answer stops the publish; a refused version the registry has is skipped', async () => {
     const { pwd } = makeCluster({
       'demo-mono': [

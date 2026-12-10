@@ -666,10 +666,57 @@ export function publishTargets(root: string): {
     : rootPackage.workspaces.flatMap((w) => of(path.join(root, w)));
 }
 
+/** The Vitest options a release adds to `npm test`: the summary `leyyo-build coverage` reads. */
+const COVERAGE_ARGS = [
+  '--',
+  '--coverage',
+  '--coverage.reporter=json-summary',
+  '--coverage.reporter=text-summary',
+];
+
+/**
+ * The arguments of the release's `npm test`: with coverage when the test script ends in
+ * `vitest run` (the options go to its last command), so the coverage of the release is measured
+ * on the commit it publishes; a script of another runner is run as it is.
+ */
+function testArgs(root: string): string[] {
+  const script = readPackage(path.join(root, 'package.json'))?.scripts?.['test'];
+  return typeof script === 'string' && /\bvitest run\b[^&|;]*$/.test(script)
+    ? ['test', ...COVERAGE_ARGS]
+    : ['test'];
+}
+
+/**
+ * Writes the coverage every package to publish ships (`dist/leyyo.coverage.json`, site-32) with
+ * `leyyo-build coverage` of the project's `@leyyo/build`, after the last build and the minifying:
+ * a build empties `dist`, so a file written before it never reached the registry. A project
+ * without `@leyyo/build` or without a coverage summary publishes without the file; a package the
+ * summary has no file of (an Angular build output) is warned about and published all the same.
+ */
+function writeCoverage(shell: Shell, root: string, pending: readonly PublishTarget[]): void {
+  const bin = path.join(root, 'node_modules', '.bin', 'leyyo-build');
+  if (!fs.existsSync(bin)) {
+    log.info('coverage not written, no @leyyo/build', { project: path.basename(root) });
+    return;
+  }
+  if (!fs.existsSync(path.join(root, 'coverage', 'coverage-summary.json'))) {
+    log.info('coverage not written, no coverage summary', { project: path.basename(root) });
+    return;
+  }
+  for (const p of pending) {
+    try {
+      shell.run(bin, ['coverage'], p.dir);
+    } catch (e) {
+      log.warn('coverage not written', { package: p.label, error: e });
+    }
+  }
+}
+
 /**
  * Publishes a project: commits its changes first (with `message`, else stops), pushes, checks
- * that the tree matches the pushed commit, then runs `npm test` and `npm run build`, minifies
- * when asked, checks that every package loads from its build (`loadCheck`) and publishes every
+ * that the tree matches the pushed commit, then runs `npm test` (with coverage, `testArgs`) and
+ * `npm run build`, minifies when asked, checks that every package loads from its build
+ * (`loadCheck`), writes the coverage each package ships (`writeCoverage`) and publishes every
  * component whose version is not in the registry yet, in the order of the workspaces. Private
  * packages are skipped. Answers what it published.
  * @throws {DeveloperError} `leyyo.cli.publish.changes` for changes without a message,
@@ -749,12 +796,13 @@ export async function publish(
     log.info('nothing to publish', { registry: key });
     return [];
   }
-  shell.run('npm', ['test'], root);
+  shell.run('npm', testArgs(root), root);
   shell.run('npm', ['run', 'build'], root);
   if (options.isMinified === true) {
     await minify(root);
   }
   loadCheck(shell, pending);
+  writeCoverage(shell, root, pending);
   for (const p of pending) {
     const rel = path.relative(root, p.dir);
     try {

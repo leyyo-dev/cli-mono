@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.61 (2026-12-10)
+
+CLI: leyyo publish ships the coverage of each package; the leyyo/one-namespace rule
+
 ## 2.0.60 (2026-12-04)
 
 build, cli: raise the cli-manifest floor

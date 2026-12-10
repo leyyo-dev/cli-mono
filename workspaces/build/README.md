@@ -378,9 +378,13 @@ npx leyyo-build coverage  # in each package (or workspace) that is published
 npm publish               # a publish that does not build again
 ```
 
+`leyyo publish` follows this order by itself: its `npm test` runs with coverage
+(`--coverage --coverage.reporter=json-summary`, when the test script ends in `vitest run`), and
+after its last build (and the minifying) it runs `leyyo-build coverage` in every package it
+publishes; a package the summary has no file of is published without the file, with a warning.
 A publish that builds again before it publishes (`x:prepublish` of `publish:npm` and
-`publish:verdaccio`, `commands/mono-publish.cjs`, `leyyo publish`) empties `dist` after the step,
-so the file does not reach a package published that way.
+`publish:verdaccio`, `commands/mono-publish.cjs`) empties `dist` after the step, so the file does
+not reach a package published that way.
 
 ## The SBOM a package ships
 

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { defineNamespace, DeveloperError } from '@leyyo/core';
+import { DeveloperError, Namespace } from '@leyyo/core';
 import { fieldLine, parseFields, sampleOf } from './fields.ts';
 import {
   addTest,
@@ -47,7 +47,7 @@ const fqn: Kind = {
    */
   run: (input) => {
     // Fails with leyyo.core.fqn.invalid before anything is written.
-    defineNamespace(input.name);
+    new Namespace(input.name);
     input.draft.create(
       input.workspace.src('namespace.ts'),
       [

@@ -144,6 +144,7 @@ export interface PackageFile {
   readonly exports?: unknown;
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
+  readonly scripts?: Readonly<Record<string, unknown>>;
 }
 
 /** A package.json, `undefined` when it is missing or broken. */

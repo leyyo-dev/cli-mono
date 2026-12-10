@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineNamespace, DeveloperError, namespaceTool } from '@leyyo/core';
+import { DeveloperError, Namespace, namespaceTool } from '@leyyo/core';
 import { packageNamespace } from '@leyyo/cli-manifest';
 import { writeBanners } from '../local/files.ts';
 import { packageStability } from '../local/stability.ts';
@@ -278,7 +278,8 @@ export function newProject(
   checkOption('github', options.github, GITHUB);
   if (options.fqn !== undefined) {
     try {
-      defineNamespace(options.fqn);
+      // Only checks the prefix (leyyo.core.fqn.invalid); the project defines its namespace itself.
+      new Namespace(options.fqn);
     } catch (e) {
       throw new DeveloperError(
         'leyyo.cli.new.invalid-option',

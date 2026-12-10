@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.53 (2026-12-10)
+
+CLI: leyyo publish ships the coverage of each package; the leyyo/one-namespace rule
+
 ## 2.0.52 (2026-12-07)
 
 release: npm's 404 counts as no versions also inside a CliCommandError cause (cli-t723)

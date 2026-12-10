@@ -12,6 +12,7 @@ import { noNodeAssert } from './rules/no-node-assert.ts';
 import { preferFqnOf } from './rules/prefer-fqn-of.ts';
 import { fqnShortForm } from './rules/fqn-short-form.ts';
 import { namespacePrivate } from './rules/namespace-private.ts';
+import { oneNamespace } from './rules/one-namespace.ts';
 import { errorDefFqn } from './rules/error-def-fqn.ts';
 import { testOnlyCall } from './rules/test-only-call.ts';
 import { topicName } from './rules/topic-name.ts';
@@ -47,6 +48,7 @@ const rules = {
   'prefer-fqn-of': preferFqnOf,
   'fqn-short-form': fqnShortForm,
   'namespace-private': namespacePrivate,
+  'one-namespace': oneNamespace,
   'error-def-fqn': errorDefFqn,
   'no-native-error': noNativeError,
   'no-node-assert': noNodeAssert,
@@ -58,7 +60,7 @@ const rules = {
  * The plugin: the size rules (`leyyo/max-methods`, `leyyo/max-endpoints`) and the naming rules of
  * single files (`leyyo/file-name`, `leyyo/config-folder`, `leyyo/hook-import`, `leyyo/topic-name`,
  * `leyyo/developer-error-key`, `leyyo/developer-warning-key`, `leyyo/prefer-fqn-of`,
- * `leyyo/fqn-short-form`, `leyyo/namespace-private`, `leyyo/error-def-fqn`) and the
+ * `leyyo/fqn-short-form`, `leyyo/namespace-private`, `leyyo/one-namespace`, `leyyo/error-def-fqn`) and the
  * rules of errors and tests (`leyyo/no-native-error`, `leyyo/no-node-assert`,
  * `leyyo/test-only-call`, cli-33: until then every repository wrote them in its own config) and
  * the layout rule `leyyo/decorator-own-line` (cli-672), which a project turns on in its own config.
@@ -89,6 +91,7 @@ plugin.configs.recommended.push(
       'leyyo/prefer-fqn-of': 'warn',
       'leyyo/fqn-short-form': 'warn',
       'leyyo/namespace-private': 'error',
+      'leyyo/one-namespace': 'error',
       'leyyo/error-def-fqn': 'warn',
       'leyyo/no-native-error': 'error',
       'leyyo/no-node-assert': 'error',

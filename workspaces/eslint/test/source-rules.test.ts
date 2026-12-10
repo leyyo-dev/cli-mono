@@ -444,6 +444,48 @@ describe('leyyo/namespace-private', () => {
   });
 });
 
+describe('leyyo/one-namespace', () => {
+  const root = testKit.tempFolder({}).path;
+  const file = (name: string): string => path.join(root, name);
+  const define =
+    "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');";
+  tester.run('leyyo/one-namespace', ruleOf('one-namespace'), {
+    valid: [
+      { code: define, filename: file('src/namespace.ts') },
+      {
+        code: "import { FQN } from './namespace.ts';\nexport const ORDERS = FQN.sub('orders');",
+        filename: file('src/orders/namespace.ts'),
+      },
+      // A text that only mentions the call is not a call.
+      {
+        code: 'export const TEMPLATE = "defineNamespace(\'acme.x\')";',
+        filename: file('src/new.ts'),
+      },
+      // Tests and the /testing sources define their own namespaces.
+      { code: define, filename: file('src/orders/order.test.ts') },
+      { code: define, filename: file('src/testing/fixture.ts') },
+      { code: define, filename: file('test/fixture.ts') },
+    ],
+    invalid: [
+      {
+        code: define,
+        filename: file('src/orders/namespace.ts'),
+        errors: [{ messageId: 'elsewhere' }],
+      },
+      {
+        code: "import * as core from '@leyyo/core';\nexport const SHOP = core.defineNamespace('velo.shop');",
+        filename: file('src/shop.ts'),
+        errors: [{ messageId: 'elsewhere' }],
+      },
+      {
+        code: `${define}\nexport const OTHER = defineNamespace('velo.other');`,
+        filename: file('src/namespace.ts'),
+        errors: [{ messageId: 'twice' }],
+      },
+    ],
+  });
+});
+
 describe('leyyo/error-def-fqn', () => {
   tester.run('leyyo/error-def-fqn', ruleOf('error-def-fqn'), {
     valid: [
@@ -496,6 +538,7 @@ describe('recommended config', () => {
         'leyyo/prefer-fqn-of': 'warn',
         'leyyo/fqn-short-form': 'warn',
         'leyyo/namespace-private': 'error',
+        'leyyo/one-namespace': 'error',
         'leyyo/error-def-fqn': 'warn',
         'leyyo/no-native-error': 'error',
         'leyyo/no-node-assert': 'error',

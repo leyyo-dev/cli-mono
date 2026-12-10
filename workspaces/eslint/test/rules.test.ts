@@ -133,6 +133,7 @@ describe('recommended config', () => {
       'leyyo/prefer-fqn-of': 'warn',
       'leyyo/fqn-short-form': 'warn',
       'leyyo/namespace-private': 'error',
+      'leyyo/one-namespace': 'error',
       'leyyo/error-def-fqn': 'warn',
       'leyyo/no-native-error': 'error',
       'leyyo/no-node-assert': 'error',
