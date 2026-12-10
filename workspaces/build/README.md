@@ -379,7 +379,8 @@ npm publish               # a publish that does not build again
 ```
 
 `leyyo publish` follows this order by itself: its `npm test` runs with coverage
-(`--coverage --coverage.reporter=json-summary`, when the test script ends in `vitest run`), and
+(`--coverage --coverage.reporter=json-summary`, when the test script ends in `vitest run`; the
+project's coverage thresholds are set to 0 there, since a release only measures), and
 after its last build (and the minifying) it runs `leyyo-build coverage` in every package it
 publishes; a package the summary has no file of is published without the file, with a warning.
 A publish that builds again before it publishes (`x:prepublish` of `publish:npm` and

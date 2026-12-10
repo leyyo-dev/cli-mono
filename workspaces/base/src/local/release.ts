@@ -666,12 +666,17 @@ export function publishTargets(root: string): {
     : rootPackage.workspaces.flatMap((w) => of(path.join(root, w)));
 }
 
-/** The Vitest options a release adds to `npm test`: the summary `leyyo-build coverage` reads. */
+/**
+ * The Vitest options a release adds to `npm test`: the summary `leyyo-build coverage` reads. The
+ * release only measures: the project's coverage thresholds are its `test:coverage` gate, not a
+ * condition of `npm test`, so they are set to 0 here.
+ */
 const COVERAGE_ARGS = [
   '--',
   '--coverage',
   '--coverage.reporter=json-summary',
   '--coverage.reporter=text-summary',
+  ...['lines', 'functions', 'branches', 'statements'].map((k) => `--coverage.thresholds.${k}=0`),
 ];
 
 /**

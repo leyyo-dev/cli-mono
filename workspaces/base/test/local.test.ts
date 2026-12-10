@@ -937,7 +937,7 @@ describe('publish', () => {
     const shell = new FakeShell();
     await publish(shell, first.root, { message: 'release' });
     testMatch.same(shell.runs.slice(-4), [
-      'demo-mono: npm test -- --coverage --coverage.reporter=json-summary --coverage.reporter=text-summary',
+      'demo-mono: npm test -- --coverage --coverage.reporter=json-summary --coverage.reporter=text-summary --coverage.thresholds.lines=0 --coverage.thresholds.functions=0 --coverage.thresholds.branches=0 --coverage.thresholds.statements=0',
       'demo-mono: npm run build',
       `demo: ${first.bin} coverage`,
       'demo-mono: npm publish ./workspaces/demo --registry http://localhost:4873',

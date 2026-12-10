@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.58 (2026-12-10)
+
+CLI: the release measures coverage without the project's thresholds
+
 ## 2.0.57 (2026-12-10)
 
 CLI: leyyo publish ships the coverage of each package; the leyyo/one-namespace rule
