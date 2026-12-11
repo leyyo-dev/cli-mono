@@ -160,6 +160,45 @@ package      kind     message              handler                      permissi
 @acme/sales  event    (unknown)            wsLive (src/main.ts:12)  (unknown)      (unknown)
 ```
 
+### Context fields (cli-727)
+
+Every field of a `defineAslRules` set carries its rule in the manifest: its type (a string as
+written; a class as its FQN, whose properties stay in the class's own entry, maybe in another
+package's manifest), the flags `isPropagated`, `isPii`, `isSecret`, `isRendered`, `isSetOnce`, `attribute` and
+`kinds`, and `limits` (`maxLength`, `maxItems`, which hold at every level outside a DTO). A field
+marked `propagate` adds `propagation`: the `baggage` header, its key (the field's FQN,
+`velo.sales.Ctx.locale`), the encoding (`percent-encoded-json`) and when an incoming value is
+taken, as a suggestion a local set replaces: from a call with a machine token (`@RequireM2m` of
+`@leyyo/security`), or from a call whose kind `PROPAGATION_TRUSTED_KINDS` trusts. The fields of a
+DTO record their `limits` by scope too: `@MaxLength(64)`, `@MaxItems(5)`, `@MaxLength.items(10)`
+(`.keys`, `.values`) and the `max` of `PlainText<{ max: 64 }>`, the lower of two winning.
+
+`baggageCount` counts the worst case of each propagated field from the manifests as
+`baggageBudget` of `@leyyo/core` does at start (header bytes of percent-encoded JSON: 6 for the
+quotes of a text and 9 per UTF-16 unit, brackets, commas and the entry's key, `=` and `,`), and
+`baggageCount.problems(manifest, deps, maxBytes)` gives the warnings `leyyo doctor` shows: a field
+both `pii` and `propagate`, a propagated field without a bound (with the part, `$[]`,
+`$.street`), and the sum of the package's and its dependencies' propagated fields past
+`PROPAGATION_MAX_BYTES` (the package's `.env`, else the environment, else 4096). A type whose
+size only the running code knows (a format of another package) has no bound here.
+
+`leyyo list asl` lists one row per field with its type, flags, limits and rule set;
+`--propagated` only the fields that go into `baggage`, with their key, their worst case in bytes
+and where an incoming value is taken from; `--expand` opens a DTO type into rows of its fields,
+read from the manifests of the package and its dependencies:
+
+```text
+package      baggage key            type                         limits        max bytes  taken from
+-----------  ---------------------  ---------------------------  ------------  ---------  -----------------------------------------
+@acme/sales  velo.sales.Ctx.locale  leyyo.core.PlainText         maxLength=35  344        machine token, PROPAGATION_TRUSTED_KINDS
+@acme/sales  velo.sales.Ctx.tenant  leyyo.core.PlainText                       unbounded  machine token, PROPAGATION_TRUSTED_KINDS
+```
+
+`leyyo doctor` also warns about a call log level rule of `@leyyo/log-levels` (log-69) in
+`LOG_LEVELS_CALL` of the `.env` or in the `when` of a `setCallLevels([...])` call that names a
+context field which is not propagated (`leyyo.log.call-rule-local`: it holds only where the call
+enters) or is `secret` (`leyyo.log.call-rule-secret`: the rule is left out).
+
 `manifestProblems(dir, manifest)` finds missing English texts (`txt.1.5`), a check across the
 files of a package; `leyyo doctor` reports them.
 

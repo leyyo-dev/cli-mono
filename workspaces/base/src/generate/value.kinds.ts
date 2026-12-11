@@ -201,6 +201,10 @@ const asl: Kind = {
         `type: '${f.type}'`,
         ...(f.initializer === undefined ? [] : [`default: ${f.initializer}`]),
         ...flags.filter(([, names]) => names.has(f.name)).map(([flag]) => `${flag}: true`),
+        // A propagated field needs a bound, so the baggage of the process fits
+        // PROPAGATION_MAX_BYTES (the core checks it at start); the developer narrows it.
+        ...(flags[2][1].has(f.name) && f.type.includes('PlainText') ? ['maxLength: 64'] : []),
+        ...(flags[2][1].has(f.name) && f.type.endsWith('[]') ? ['maxItems: 16'] : []),
       ];
       return parts.length === 1
         ? `  ${f.name}: '${f.type}',`

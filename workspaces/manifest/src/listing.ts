@@ -1,4 +1,5 @@
-import type { Manifest, ManifestEntry } from './manifest.ts';
+import { baggageCount } from './baggage.ts';
+import type { Manifest, ManifestEntry, ManifestField, ManifestLimits } from './manifest.ts';
 
 /**
  * The direction of an event handler in `leyyo list events`: brokers listen and publish, pub/sub
@@ -139,6 +140,122 @@ function liveRows(e: ManifestEntry, pkg: string): string[][] {
     : rows;
 }
 
+/** How `listOf` lists: `leyyo list asl --expand --propagated`. */
+export interface ListOptions {
+  /** Opens the DTO type of a context field into rows of its fields, from the manifests. */
+  readonly isExpanded?: boolean;
+  /** Lists only the context fields that go into the `baggage` header, with their worst case. */
+  readonly isPropagatedOnly?: boolean;
+  /**
+   * More manifests the types are read from but not listed (the dependencies, for `--expand`
+   * without `--deps`).
+   */
+  readonly lookup?: readonly Manifest[];
+}
+
+/** The bounds of a field as `maxLength=64, items.maxItems=5`. */
+function limitsText(limits: ManifestLimits | undefined, prefix = ''): string {
+  if (limits === undefined) {
+    return '';
+  }
+  const parts = [
+    ...(limits.maxLength === undefined ? [] : [`${prefix}maxLength=${String(limits.maxLength)}`]),
+    ...(limits.maxItems === undefined ? [] : [`${prefix}maxItems=${String(limits.maxItems)}`]),
+    ...(['items', 'keys', 'values'] as const).flatMap((part) => {
+      const text = limitsText(limits[part], `${prefix}${part}.`);
+      return text === '' ? [] : [text];
+    }),
+  ];
+  return parts.join(', ');
+}
+
+/** The flags of a context field: `propagate, set-once, attribute=http.route, kinds=http|event`. */
+function flagsText(f: ManifestField): string {
+  return [
+    ...(f.isPropagated === true ? ['propagate'] : []),
+    ...(f.isPii === true ? ['pii'] : []),
+    ...(f.isRendered === true ? ['render'] : []),
+    ...(f.isSetOnce === true ? ['set-once'] : []),
+    ...(f.attribute === undefined ? [] : [`attribute=${f.attribute}`]),
+    ...(f.kinds === undefined ? [] : [`kinds=${f.kinds.join('|')}`]),
+  ].join(', ');
+}
+
+/** The DTO a type names in the manifests: by its FQN, else by its name. */
+function dtoOf(type: string | undefined, lookup: readonly Manifest[]): ManifestEntry | undefined {
+  const name = type?.replace(/\s*\|\s*undefined$/, '').trim();
+  if (name === undefined || !/^[\w.]+$/.test(name)) {
+    return undefined;
+  }
+  const entries = lookup.flatMap((m) => m.entries);
+  const found =
+    entries.find((e) => e.fqn === name && e.fields !== undefined) ??
+    entries.find((e) => e.name === name && e.fields !== undefined && e.kind !== 'asl');
+  return found !== undefined && ['dto', 'entity', 'settings'].includes(found.kind)
+    ? found
+    : undefined;
+}
+
+/** The rows of the fields of a DTO under a context field (`--expand`), nested DTOs too. */
+function expandedRows(
+  pkg: string,
+  key: string,
+  type: string | undefined,
+  lookup: readonly Manifest[],
+  seen: ReadonlySet<string>,
+  width: number,
+): string[][] {
+  const dto = dtoOf(type, lookup);
+  if (dto === undefined || seen.has(dto.name)) {
+    return [];
+  }
+  const inner = new Set([...seen, dto.name]);
+  return (dto.fields ?? []).flatMap((f) => [
+    [
+      pkg,
+      `${key}.${f.name}`,
+      f.type ?? '',
+      ...(width === 6
+        ? ['', limitsText(f.limits), dto.fqn ?? dto.name]
+        : [limitsText(f.limits), '', '']),
+    ],
+    ...expandedRows(pkg, `${key}.${f.name}`, f.type, lookup, inner, width),
+  ]);
+}
+
+/** The rows of a `defineAslRules` set: one per field, with its flags, bounds and travel. */
+function aslRows(
+  e: ManifestEntry,
+  m: Manifest,
+  options: ListOptions,
+  lookup: readonly Manifest[],
+): string[][] {
+  const pkg = m.package.name;
+  const set = e.fqn ?? e.name;
+  return (e.fields ?? [])
+    .filter((f) => options.isPropagatedOnly !== true || f.isPropagated === true)
+    .flatMap((f) => {
+      const key = f.propagation?.key ?? `${set}.${f.name}`;
+      const row =
+        options.isPropagatedOnly === true
+          ? [
+              pkg,
+              key,
+              f.type ?? '',
+              limitsText(f.limits),
+              String(baggageCount.sizeOf(f, pkg, key, lookup).bytes ?? 'unbounded'),
+              'machine token, PROPAGATION_TRUSTED_KINDS',
+            ]
+          : [pkg, key, f.type ?? '', flagsText(f), limitsText(f.limits), set];
+      return [
+        row,
+        ...(options.isExpanded === true
+          ? expandedRows(pkg, key, f.type, lookup, new Set(), row.length)
+          : []),
+      ];
+    });
+}
+
 /** The rows of one entry in the listing of `word`. */
 function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
   switch (word) {
@@ -265,24 +382,39 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   validators: ['package', 'validator', 'message', 'fqn'],
   services: ['package', 'service', 'hooks', 'file'],
   entities: ['package', 'entity', 'path', 'lookup', 'ref', 'search', 'fqn'],
+  asl: ['package', 'field', 'type', 'flags', 'limits', 'rule set'],
 };
+
+/** The columns of `leyyo list asl --propagated`. */
+const PROPAGATED_COLUMNS = ['package', 'baggage key', 'type', 'limits', 'max bytes', 'taken from'];
 
 /**
  * The listing of `word` (`errors`, `config`, `routes`... see `LIST_WORDS`) over the manifests
  * of one or more packages. Routes come from the contracts and the controllers with their own path.
  */
-export function listOf(word: string, manifests: readonly Manifest[]): Listing | undefined {
+export function listOf(
+  word: string,
+  manifests: readonly Manifest[],
+  options: ListOptions = {},
+): Listing | undefined {
   const kinds = WORDS[word];
   if (kinds === undefined) {
     return undefined;
   }
+  const lookup = [...manifests, ...(options.lookup ?? [])];
   const rows = manifests.flatMap((m) =>
     m.entries
       .filter((e) => kinds.length === 0 || kinds.includes(e.kind))
       .filter((e) => word !== 'routes' || e.kind === 'contract' || e.path !== undefined)
-      .flatMap((e) => rowsOf(word, e, m.package.name)),
+      .flatMap((e) =>
+        word === 'asl' ? aslRows(e, m, options, lookup) : rowsOf(word, e, m.package.name),
+      ),
   );
-  return { columns: COLUMNS[word] ?? ['package', 'kind', 'name', 'fqn', 'file'], rows };
+  const columns =
+    word === 'asl' && options.isPropagatedOnly === true
+      ? PROPAGATED_COLUMNS
+      : (COLUMNS[word] ?? ['package', 'kind', 'name', 'fqn', 'file']);
+  return { columns, rows };
 }
 
 /** Writes a listing as text. */

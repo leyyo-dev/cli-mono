@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  baggageCount,
   crossProblems,
   decoratorProblems,
   dependencyManifests,
@@ -12,12 +13,14 @@ import {
   MODELS_FILE,
   type Manifest,
   manifestProblems,
+  PROPAGATION_DEFAULT_MAX_BYTES,
   readManifest,
   TYPES_FILE,
 } from '@leyyo/cli-manifest';
 import { checkConvert } from '../convert/convert-check.ts';
 import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
 import { writeBanner } from './files.ts';
+import { injectCycles } from './inject-cycles.ts';
 import { jsonFile } from './json-file.ts';
 import { readmeGuarantees } from './readme-guarantees.ts';
 import { packageStability } from './stability.ts';
@@ -523,6 +526,119 @@ function isolatedFindings(dir: string, folder: string): Finding[] {
   }));
 }
 
+/**
+ * `PROPAGATION_MAX_BYTES` of the package: its `.env`, else the environment of `doctor`, else the
+ * default of `@leyyo/core` (4096).
+ */
+function propagationMaxBytes(dir: string): number {
+  const file = path.join(dir, '.env');
+  const fromFile = fs.existsSync(file)
+    ? /^\s*PROPAGATION_MAX_BYTES\s*=\s*(\d+)\s*$/m.exec(fs.readFileSync(file, 'utf8'))?.[1]
+    : undefined;
+  const value = Number(fromFile ?? process.env['PROPAGATION_MAX_BYTES'] ?? Number.NaN);
+  return Number.isSafeInteger(value) && value > 0 ? value : PROPAGATION_DEFAULT_MAX_BYTES;
+}
+
+/**
+ * The warnings on the context fields (cli-727): a field both `pii` and `propagate`, a propagated
+ * field without a bound, and the sum of the propagated fields past `PROPAGATION_MAX_BYTES`,
+ * counted from the manifests as `baggageBudget` of `@leyyo/core` counts at start.
+ */
+function propagationFindings(
+  dir: string,
+  folder: string,
+  manifest: Manifest,
+  deps: readonly Manifest[],
+): Finding[] {
+  return baggageCount.problems(manifest, deps, propagationMaxBytes(dir)).map((p) => ({
+    rule: p.rule,
+    file: path.join(folder, p.file),
+    message: p.message,
+    isFixable: false,
+    isWarning: true,
+  }));
+}
+
+/**
+ * The field names the call log level rules of a package name (log-69): of `LOG_LEVELS_CALL` in its
+ * `.env` (`tenant:42=debug`) and of the `when` of its `setCallLevels([...])` calls, each with the
+ * file it is written in. A dotted path counts by its first part, the field (`user.id` -> `user`).
+ */
+function callRuleFields(dir: string, folder: string): { name: string; file: string }[] {
+  const found: { name: string; file: string }[] = [];
+  const env = path.join(dir, '.env');
+  const text = fs.existsSync(env)
+    ? /^\s*LOG_LEVELS_CALL\s*=\s*(.*)$/m.exec(fs.readFileSync(env, 'utf8'))?.[1]
+    : undefined;
+  for (const rule of (text ?? '').replace(/^['"]|['"]$/g, '').split(';')) {
+    const at = rule.lastIndexOf('=');
+    for (const condition of at > 0 ? rule.slice(0, at).split(',') : []) {
+      const name = condition.slice(0, condition.indexOf(':')).trim().split('.')[0] ?? '';
+      if (name !== '') {
+        found.push({ name, file: path.join(folder, '.env') });
+      }
+    }
+  }
+  for (const file of sourceFiles(path.join(dir, 'src'))) {
+    const code = fs.readFileSync(file, 'utf8');
+    for (const call of code.matchAll(/setCallLevels\(\s*\[([\s\S]*?)\]\s*[,)]/g)) {
+      for (const when of (call[1] ?? '').matchAll(/when\s*:\s*\{([^}]*)\}/g)) {
+        for (const key of (when[1] ?? '').matchAll(/['"]?([\w$.]+)['"]?\s*:/g)) {
+          found.push({
+            name: (key[1] ?? '').split('.')[0] ?? '',
+            file: path.join(folder, path.relative(dir, file)),
+          });
+        }
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The warnings on the call log level rules (log-69): a rule on a context field that is not
+ * propagated holds only in the service that sets it, where the call enters; one on a `secret`
+ * field is left out by `@leyyo/log-levels`. Read from the `isPropagated` and `isSecret` flags of
+ * the context fields in the manifests (cli-727); a name no manifest knows is not judged.
+ */
+function callRuleFindings(
+  manifest: Manifest,
+  deps: readonly Manifest[],
+  dir: string,
+  folder: string,
+): Finding[] {
+  const fields = [manifest, ...deps].flatMap((m) =>
+    m.entries.filter((e) => e.kind === 'asl').flatMap((e) => e.fields ?? []),
+  );
+  const found: Finding[] = [];
+  const seen = new Set<string>();
+  for (const { name, file } of callRuleFields(dir, folder)) {
+    const named = fields.filter((f) => f.name === name);
+    if (named.length === 0 || seen.has(`${file} ${name}`)) {
+      continue;
+    }
+    seen.add(`${file} ${name}`);
+    if (named.some((f) => f.isSecret)) {
+      found.push({
+        rule: 'leyyo.log.call-rule-secret',
+        file,
+        message: `a call log level rule names ${name}, a secret field: @leyyo/log-levels leaves the rule out`,
+        isFixable: false,
+        isWarning: true,
+      });
+    } else if (!named.some((f) => f.isPropagated === true)) {
+      found.push({
+        rule: 'leyyo.log.call-rule-local',
+        file,
+        message: `a call log level rule names ${name}, which is not propagated: the rule holds only in the service that sets it, where the call enters, not in the services the call goes on to; propagate the field (with maxLength) or rely on a propagated one`,
+        isFixable: false,
+        isWarning: true,
+      });
+    }
+  }
+  return found;
+}
+
 /** The checks of the sources of a package: `src/assets` and its guard. */
 function checkSources(
   root: string,
@@ -550,12 +666,24 @@ function checkSources(
     isFixable: false,
   }));
   found.push(...fillFindings(dir, folder, deps));
+  found.push(...propagationFindings(dir, folder, manifest, deps));
+  found.push(...callRuleFindings(manifest, deps, dir, folder));
   if (isApp) {
     found.push(...graphqlHostFindings(dir, folder, json, manifest));
   } else {
     // An application has them from leyyo gen (`typesFindings`); a package is checked here.
     found.push(...isolatedFindings(dir, folder));
   }
+  // An eager @Inject inside an import cycle (common-1715): Node stops the import before the core.
+  found.push(
+    ...injectCycles.find(dir, sourceFiles(src)).map((c) => ({
+      rule: 'leyyo.cli.inject-cycle',
+      file: path.join(folder, c.file),
+      message: c.message,
+      isFixable: false,
+      isWarning: true as const,
+    })),
+  );
   found.push(...registrationProblems(root, folder, textOf(json['name']) ?? ''));
   const assets = path.join(src, 'assets');
   if (!fs.existsSync(assets)) {

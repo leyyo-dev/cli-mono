@@ -17,11 +17,26 @@ export interface PackageNamespace {
    * `leyyo.fqn` of package.json of a types-only package; `undefined` without one.
    */
   of(dir: string): NamespaceLock | undefined;
+  /**
+   * The file that defines the namespace of the package in `dir`, relative to it:
+   * `src/namespace.ts`, else the one `namespace.ts` below `src` that calls `defineNamespace` (`src/shop/namespace.ts`,
+   * common-1778); `undefined` when there is none, or several and none at the root (`filesOf` names
+   * them).
+   */
+  fileOf(dir: string): string | undefined;
+  /**
+   * Every `namespace.ts` below `src` of the package in `dir` that calls `defineNamespace`,
+   * relative to it and sorted; `src/assets` is skipped.
+   */
+  filesOf(dir: string): readonly string[];
   /** The lock kept in the package.json of `dir`, or `undefined` without one. */
   lockOf(dir: string): NamespaceLock | undefined;
   /** Writes the lock into the package.json of `dir`, keeping its other fields. */
   writeLock(dir: string, lock: NamespaceLock): void;
 }
+
+/** Where a package defines its namespace (the leyyo rule of `CONTRIBUTING.md`). */
+const ROOT_FILE = 'src/namespace.ts';
 
 interface PackageJson {
   name?: unknown;
@@ -31,9 +46,9 @@ interface PackageJson {
 class PackageNamespaceImpl implements PackageNamespace {
   of(dir: string): NamespaceLock | undefined {
     const json = this._json(dir);
-    const file = path.join(dir, 'src', 'namespace.ts');
-    if (fs.existsSync(file)) {
-      const text = fs.readFileSync(file, 'utf8');
+    const relative = this.fileOf(dir);
+    if (relative !== undefined) {
+      const text = fs.readFileSync(path.join(dir, relative), 'utf8');
       const name = typeof json.name === 'string' ? json.name : path.basename(dir);
       const prefix = sourceNames.fqnPrefixOf(text, name);
       if (prefix === undefined) {
@@ -43,6 +58,33 @@ class PackageNamespaceImpl implements PackageNamespace {
     }
     // A types-only package has no core and no src/namespace.ts; its package.json names the prefix.
     return typeof json.leyyo?.fqn === 'string' ? { prefix: json.leyyo.fqn } : undefined;
+  }
+
+  fileOf(dir: string): string | undefined {
+    if (fs.existsSync(path.join(dir, ROOT_FILE))) {
+      return ROOT_FILE;
+    }
+    const files = this.filesOf(dir);
+    return files.length === 1 ? files[0] : undefined;
+  }
+
+  filesOf(dir: string): readonly string[] {
+    const src = path.join(dir, 'src');
+    if (!fs.existsSync(src)) {
+      return [];
+    }
+    return fs
+      .readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .map((p) => p.split(path.sep).join('/'))
+      .filter(
+        (p) =>
+          path.posix.basename(p) === 'namespace.ts' &&
+          !p.startsWith('assets/') &&
+          !p.split('/').includes('node_modules'),
+      )
+      .map((p) => `src/${p}`)
+      .filter((p) => fs.readFileSync(path.join(dir, p), 'utf8').includes('defineNamespace('))
+      .sort((a, b) => a.localeCompare(b, 'en'));
   }
 
   lockOf(dir: string): NamespaceLock | undefined {

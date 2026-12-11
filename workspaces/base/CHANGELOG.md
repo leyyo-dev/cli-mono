@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.119 (2026-12-11)
+
+cli: generate bounds, doctor checks for inject cycles and call rules
+
 ## 2.0.118 (2026-12-10)
 
 CLI: the release measures coverage without the project's thresholds

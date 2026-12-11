@@ -8,7 +8,7 @@ export interface ManifestField {
   /** The initializer as written, e.g. `3000`, `'tr'`. */
   readonly initial: string | undefined;
   readonly isOptional: boolean;
-  /** Marked `@Secret()`. */
+  /** Marked `@Secret()`; of a context field (`defineAslRules`): its rule `secret`. */
   readonly isSecret: boolean;
   /** Where an HTTP input field comes from: `path`, `query`, `header`, `cookie`, `body`, `upload`. */
   readonly source?: string;
@@ -16,6 +16,61 @@ export interface ManifestField {
   readonly sourceName?: string;
   /** The environment key of a config field: `<PREFIX>_<FIELD>` (`env.3.3`). */
   readonly env?: string;
+  /**
+   * The bounds of the value (cli-727). Of a context field (`defineAslRules`): its `maxLength` and
+   * `maxItems`, which hold at every level outside a DTO. Of a DTO's field: its rules, by scope
+   * (`@MaxLength(64)`, `@MaxItems.items(5)`, `PlainText<{ max: 64 }>`), as `baggageBudget` of
+   * `@leyyo/core` reads them from their JSON Schema. Missing without any.
+   */
+  readonly limits?: ManifestLimits;
+  /** A context field carried to remote calls in the `baggage` header (`propagate`). */
+  readonly isPropagated?: true;
+  /** A context field that is personal data (`pii`): masked wherever context values leave. */
+  readonly isPii?: true;
+  /** A context field templates may show (`render`). */
+  readonly isRendered?: true;
+  /** A context field set once per context (`setOnce`). */
+  readonly isSetOnce?: true;
+  /** The OpenTelemetry attribute a context field is written to (`attribute`). */
+  readonly attribute?: string;
+  /** The context kinds a context field may be set in (`kinds`); every kind when missing. */
+  readonly kinds?: readonly string[];
+  /** How a context field marked `propagate` travels; missing on the others. */
+  readonly propagation?: ManifestPropagation;
+}
+
+/** The most a value takes: of a text, of a list or map, and of the parts of a collection. */
+export interface ManifestLimits {
+  /** The most UTF-16 units of a text. */
+  readonly maxLength?: number;
+  /** The most items of a list, set, map or record. */
+  readonly maxItems?: number;
+  /** The bounds of the items of a list (`@MaxLength.items(10)`). */
+  readonly items?: ManifestLimits;
+  /** The bounds of the keys of a map. */
+  readonly keys?: ManifestLimits;
+  /** The bounds of the values of a map. */
+  readonly values?: ManifestLimits;
+}
+
+/**
+ * How a propagated context field travels between services (`propagation` of `@leyyo/core`): one
+ * entry of the W3C `baggage` header, its FQN as the key and its value as percent-encoded JSON.
+ */
+export interface ManifestPropagation {
+  /** The header: `baggage`. */
+  readonly header: 'baggage';
+  /** The key of its entry: the field's FQN (`leyyo.core.Call.locale`). */
+  readonly key: string;
+  /** How the value is written: JSON, then percent-encoded. */
+  readonly encoding: 'percent-encoded-json';
+  /**
+   * When an incoming value is taken, as a suggestion a local set replaces: from a call that
+   * carries a machine token (`@RequireM2m` of `@leyyo/security`, `propagation.trustCaller`), or
+   * from a call whose kind `PROPAGATION_TRUSTED_KINDS` trusts (its network is inside the
+   * platform). Otherwise it is dropped.
+   */
+  readonly inbound: readonly ['machine-token', 'trusted-kinds'];
 }
 
 /** A route of an HTTP contract. */

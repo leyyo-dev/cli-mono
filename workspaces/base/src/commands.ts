@@ -399,7 +399,7 @@ const ONE: Readonly<Record<string, Command>> = {
     },
   },
   list: {
-    description: `Lists what the packages define, read from their sources: list <${LIST_WORDS.join('|')}> [--deps] [--json|--md] [-w <workspace>]`,
+    description: `Lists what the packages define, read from their sources: list <${LIST_WORDS.join('|')}> [--deps] [--json|--md] [-w <workspace>]; list asl [--expand] [--propagated]`,
     run: (ctx, parsed) => {
       printListing(ctx, parsed, parsed.words[0]);
     },
@@ -1330,8 +1330,19 @@ function printListing(ctx: Context, parsed: Parsed, word: string | undefined): v
   const { flags } = parsed;
   const format: ListingFormat =
     flags['json'] === 'true' ? 'json' : flags['md'] === 'true' ? 'md' : 'table';
-  const manifests = manifestsOf(packageDirsOf(ctx, parsed), flags['deps'] === 'true');
-  const listing = word === undefined ? undefined : listOf(word, manifests);
+  const dirs = packageDirsOf(ctx, parsed);
+  const manifests = manifestsOf(dirs, flags['deps'] === 'true');
+  const isExpanded = flags['expand'] === 'true';
+  // `--expand` opens the types of the dependencies too, without listing what they define.
+  const lookup = isExpanded ? dirs.flatMap((d) => dependencyManifests(d)) : [];
+  const listing =
+    word === undefined
+      ? undefined
+      : listOf(word, manifests, {
+          isExpanded,
+          isPropagatedOnly: flags['propagated'] === 'true',
+          lookup,
+        });
   if (listing === undefined) {
     throw new DeveloperError('leyyo.cli.list.unknown', `List one of: ${LIST_WORDS.join(', ')}`, {
       word,

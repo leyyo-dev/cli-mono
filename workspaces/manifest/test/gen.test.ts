@@ -2101,7 +2101,7 @@ export class PhotoController {
     });
   });
 
-  test('[cli-t718] records the classes a class takes with inject() while it is built; later calls, tokens and classes without an FQN are left out', () => {
+  test('[cli-t718] records the classes a class takes with inject() while it is built; later calls and tokens are left out, a class without an FQN is named by #', () => {
     const dir = makePackage({
       'billing.ts': `import { Fqn, Injectable, inject } from '@leyyo/core';
 import { FQN } from './namespace.ts';
@@ -2140,10 +2140,93 @@ export class Quiet {}
     testMatch.same(result.problems, []);
     testMatch.same(result.file.injects, {
       'velo.sales.Billing': ['velo.sales.Orders'],
-      'velo.sales.Orders': ['velo.sales.Billing'],
+      'velo.sales.Orders': ['#Plain', 'velo.sales.Billing'],
     });
     const none = generateTypes(makePackage({ 'order.ts': ORDER }), []);
     assert.equal(none.file.injects, undefined);
     assert.ok(!typesText(none.file).includes('injects'));
+  });
+
+  test('[cli-t728] an @Injectable() without an FQN is recorded by # and its class name, as owner and as target, with the line of each inject()', () => {
+    const dir = makePackage({
+      'payments.service.ts': `import { Injectable, inject } from '@leyyo/core';
+import { OrdersService as Orders } from './orders.service.ts';
+@Injectable()
+export class PaymentsService {
+  private readonly orders = inject(Orders);
+}
+`,
+      'orders.service.ts': `import { Injectable, inject } from '@leyyo/core';
+import { PaymentsService } from './payments.service.ts';
+@Injectable()
+export class OrdersService {
+  private readonly payments = inject(PaymentsService);
+  private readonly again = inject(PaymentsService);
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.injects, {
+      '#OrdersService': ['#PaymentsService'],
+      '#PaymentsService': ['#OrdersService'],
+    });
+    // The first call of each target names the place.
+    testMatch.same(result.file.injectSites, {
+      '#OrdersService': { '#PaymentsService': 'src/orders.service.ts:5' },
+      '#PaymentsService': { '#OrdersService': 'src/payments.service.ts:5' },
+    });
+  });
+
+  test('[cli-t729] a namespace below src is read, with a warning to move it; several namespace files are a problem that names them', () => {
+    const shop = `import { Fqn, Injectable, inject } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+@Fqn(FQN)
+@Injectable()
+export class Orders {
+  private readonly self = inject(Stock);
+}
+@Fqn(FQN)
+@Injectable()
+export class Stock {
+  private readonly orders = inject(Orders);
+}
+`;
+    const namespace =
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.shop');\n";
+    const nested = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/shop', version: '1.0.0' }),
+      'src/shop/namespace.ts': namespace,
+      'src/shop/orders.ts': shop,
+    }).path;
+    const result = generateTypes(nested, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.injects, {
+      'velo.shop.Orders': ['velo.shop.Stock'],
+      'velo.shop.Stock': ['velo.shop.Orders'],
+    });
+    testMatch.same(
+      result.warnings.filter((w) => w.class === '(namespace)').map((w) => [w.file, w.message]),
+      [
+        [
+          'src/shop/namespace.ts',
+          'the namespace is read from src/shop/namespace.ts; move it to src/namespace.ts, where leyyo generate imports FQN from',
+        ],
+      ],
+    );
+    const twice = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/shop', version: '1.0.0' }),
+      'src/shop/namespace.ts': namespace,
+      'src/stock/namespace.ts': namespace,
+      'src/shop/orders.ts': shop,
+    }).path;
+    testMatch.same(
+      generateTypes(twice, [])
+        .problems.filter((p) => p.class === '(namespace)')
+        .map((p) => p.message),
+      [
+        'the package defines its namespace in several files (src/shop/namespace.ts, src/stock/namespace.ts), so none is taken; keep one, in src/namespace.ts',
+      ],
+    );
   });
 });

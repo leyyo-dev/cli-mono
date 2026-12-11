@@ -125,9 +125,19 @@ export interface TypesFile {
   /**
    * The classes each class takes with `inject()` while it is built (in a field initializer or its
    * constructor), by class FQN, sorted; only classes that take one. The container finds a cycle
-   * of them at the start, before it builds anything (common-1714).
+   * of them at the start, before it builds anything (common-1714). A class without an FQN (an
+   * `@Injectable()` alone, as `leyyo generate service` writes it) is named `#` and its class name
+   * (`#OrdersService`), as owner and as target (common-1778); the core matches it to the one
+   * `@Injectable` class without an FQN of that name.
    */
   readonly injects?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Where each of those `inject()` calls is, by the owner and the target of `injects`:
+   * `src/orders.service.ts:7`, relative to the package (with the package name in front for a
+   * package's class in an application's file). The core gives it as `where` of the cycle error of
+   * the start (common-1778).
+   */
+  readonly injectSites?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
    * The file of an application: its own records and those of its packages it reaches, so it
    * reads this one file only, also in a bundle.
@@ -201,6 +211,9 @@ export function generateTypes(
   const types: Record<string, TypeRecord> = {};
   const handlers: Record<string, HandlerRecord> = {};
   const injects: Record<string, readonly string[]> = {};
+  const injectSites: Record<string, Readonly<Record<string, string>>> = {};
+  problems.push(...namespaceFileProblems(dir));
+  warnings.push(...namespaceFileWarnings(dir));
   const shapes = shapesOf(dir, project, own, problems);
   /** What took each FQN of `types`: a type's name and its file. */
   const owners = new Map<string, string>();
@@ -240,7 +253,11 @@ export function generateTypes(
   for (const file of project.getSourceFiles()) {
     for (const cls of file.getClasses()) {
       Object.assign(handlers, handlersOf(dir, file, cls, own, deps, writer, problems, foreign));
-      Object.assign(injects, injectsOf(dir, file, cls, own, writer));
+      const injected = injectsOf(dir, file, cls, own, writer);
+      if (injected !== undefined) {
+        injects[injected.owner] = injected.targets;
+        injectSites[injected.owner] = injected.sites;
+      }
       if (decoratorOf(file, cls.getDecorators(), 'Infer') === undefined) {
         continue;
       }
@@ -291,6 +308,10 @@ export function generateTypes(
     for (const [key, classes] of available.injects) {
       if (!(key in injects)) {
         injects[key] = classes;
+        const sites = available.injectSites.get(key);
+        if (sites !== undefined) {
+          injectSites[key] = sites;
+        }
       }
     }
     Object.assign(types, reachedRecords(available.records, types, handlers));
@@ -326,6 +347,20 @@ export function generateTypes(
       : {
           injects: Object.fromEntries(
             Object.entries(injects).sort(([a], [b]) => a.localeCompare(b, 'en')),
+          ),
+        }),
+    ...(Object.keys(injectSites).length === 0
+      ? {}
+      : {
+          injectSites: Object.fromEntries(
+            Object.entries(injectSites)
+              .sort(([a], [b]) => a.localeCompare(b, 'en'))
+              .map(([owner, sites]) => [
+                owner,
+                Object.fromEntries(
+                  Object.entries(sites).sort(([a], [b]) => a.localeCompare(b, 'en')),
+                ),
+              ]),
           ),
         }),
   };
@@ -1255,11 +1290,22 @@ function handlersOf(
   return out;
 }
 
+/** What one class takes with `inject()` while it is built (`injectsOf`). */
+interface InjectedBy {
+  /** The FQN of the class, or `#` and its name without one. */
+  readonly owner: string;
+  /** The targets, sorted: FQNs, or `#` and the class name for a class without one. */
+  readonly targets: readonly string[];
+  /** The place of the first `inject()` of each target: `src/orders.service.ts:7`. */
+  readonly sites: Readonly<Record<string, string>>;
+}
+
 /**
  * The classes a class takes with `inject()` while it is built: the calls in its field initializers
  * and its constructor, not those inside a function there (they run later, if ever). The argument
- * is a class or `lazyRef(() => Class)`, resolved to its FQN by the file's imports; a token, or a
- * class without an FQN, is left out. Keyed by the FQN of the class; nothing without one.
+ * is a class or `lazyRef(() => Class)`, resolved to its FQN by the file's imports; a class without
+ * an FQN (an `@Injectable()` alone) is named `#` and its class name, as the owner is (common-1778).
+ * A token is left out (todo common-1776). `undefined` for a class that takes none.
  */
 function injectsOf(
   dir: string,
@@ -1267,12 +1313,13 @@ function injectsOf(
   cls: ClassDeclaration,
   own: Manifest,
   writer: TypeWriter,
-): Record<string, readonly string[]> {
+): InjectedBy | undefined {
   const name = cls.getName();
   const relative = relativeOf(dir, file);
   const fqn = own.entries.find((e) => e.name === name && e.file === relative)?.fqn;
-  if (fqn === undefined) {
-    return {};
+  const owner = fqn ?? (name === undefined ? undefined : `#${name}`);
+  if (owner === undefined) {
+    return undefined;
   }
   const roots: Node[] = [
     ...cls.getProperties().flatMap((p) => {
@@ -1284,15 +1331,18 @@ function injectsOf(
       return body === undefined ? [] : [body];
     }),
   ];
-  const found = new Set<string>();
+  const sites = new Map<string, string>();
   const scope: Scope = { file, params: new Set(), problems: [] };
   for (const root of roots) {
     const visit = (node: Node): void => {
       if (Node.isCallExpression(node) && node.getExpression().getText() === 'inject') {
-        const target = injectedName(node.getArguments()[0]);
-        const targetFqn = target === undefined ? undefined : writer.fqnOfName(target, scope);
-        if (targetFqn !== undefined) {
-          found.add(targetFqn);
+        const target = injectedIdentifier(node.getArguments()[0]);
+        const targetFqn =
+          target === undefined ? undefined : writer.fqnOfName(target.getText(), scope);
+        const className = target === undefined ? undefined : classNameOf(target);
+        const id = targetFqn ?? (className === undefined ? undefined : `#${className}`);
+        if (id !== undefined && !sites.has(id)) {
+          sites.set(id, `${relative}:${String(node.getStartLineNumber())}`);
         }
       }
       if (Node.isFunctionLikeDeclaration(node) || Node.isClassLikeDeclarationBase(node)) {
@@ -1302,25 +1352,84 @@ function injectsOf(
     };
     visit(root);
   }
-  return found.size === 0 ? {} : { [fqn]: [...found].sort((a, b) => a.localeCompare(b, 'en')) };
+  if (sites.size === 0) {
+    return undefined;
+  }
+  const targets = [...sites.keys()].sort((a, b) => a.localeCompare(b, 'en'));
+  return { owner, targets, sites: Object.fromEntries(sites) };
 }
 
-/** The class name an `inject()` argument names: `Class` or `lazyRef(() => Class)`. */
-function injectedName(argument: Node | undefined): string | undefined {
+/** The identifier of the class an `inject()` argument names: `Class` or `lazyRef(() => Class)`. */
+function injectedIdentifier(argument: Node | undefined): Node | undefined {
   if (argument === undefined) {
     return undefined;
   }
   if (Node.isIdentifier(argument)) {
-    return argument.getText();
+    return argument;
   }
   if (Node.isCallExpression(argument) && argument.getExpression().getText() === 'lazyRef') {
     const arrow = argument.getArguments()[0];
     if (Node.isArrowFunction(arrow)) {
       const body = arrow.getBody();
-      return Node.isIdentifier(body) ? body.getText() : undefined;
+      return Node.isIdentifier(body) ? body : undefined;
     }
   }
   return undefined;
+}
+
+/**
+ * The name of the class an identifier stands for, through an import (`import { Orders as O }`
+ * names `Orders`); `undefined` for anything else (a token, a variable).
+ */
+function classNameOf(identifier: Node): string | undefined {
+  const symbol = identifier.getSymbol();
+  const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
+  for (const declaration of target?.getDeclarations() ?? []) {
+    if (Node.isClassDeclaration(declaration)) {
+      return declaration.getName();
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Several `namespace.ts` files below `src` and none at its root: the package has one namespace,
+ * so none of them is taken and no `@Fqn(FQN)` gets an FQN (common-1778).
+ */
+function namespaceFileProblems(dir: string): FillProblem[] {
+  const files = packageNamespace.filesOf(dir);
+  if (packageNamespace.fileOf(dir) !== undefined || files.length < 2) {
+    return [];
+  }
+  return [
+    {
+      file: files[0] ?? 'src',
+      line: 1,
+      class: '(namespace)',
+      member: undefined,
+      message: `the package defines its namespace in several files (${files.join(', ')}), so none is taken; keep one, in src/namespace.ts`,
+    },
+  ];
+}
+
+/**
+ * The namespace read from a `namespace.ts` below `src` (`src/shop/namespace.ts`): taken, with a
+ * warning, as `leyyo generate` imports `FQN` from `src/namespace.ts` (common-1778).
+ */
+function namespaceFileWarnings(dir: string): FillProblem[] {
+  const file = packageNamespace.fileOf(dir);
+  if (file === undefined || file === 'src/namespace.ts') {
+    return [];
+  }
+  return [
+    {
+      file,
+      line: 1,
+      class: '(namespace)',
+      member: undefined,
+      message: `the namespace is read from ${file}; move it to src/namespace.ts, where leyyo generate imports FQN from`,
+    },
+  ];
 }
 
 /**
@@ -1455,8 +1564,10 @@ interface PackageFiles {
   readonly records: Map<string, TypeRecord>;
   /** The handler signatures, by `{class FQN}.{method}`. */
   readonly handlers: Map<string, HandlerRecord>;
-  /** The classes each class takes with `inject()`, by class FQN. */
+  /** The classes each class takes with `inject()`, by class FQN (`#Name` without one). */
   readonly injects: Map<string, readonly string[]>;
+  /** Where those calls are, by owner and target, with the package name in front. */
+  readonly injectSites: Map<string, Readonly<Record<string, string>>>;
 }
 
 /**
@@ -1467,6 +1578,7 @@ function packageFilesOf(dir: string): PackageFiles {
   const records = new Map<string, TypeRecord>();
   const handlers = new Map<string, HandlerRecord>();
   const injects = new Map<string, readonly string[]>();
+  const injectSites = new Map<string, Readonly<Record<string, string>>>();
   const seen = new Set<string>();
   const visit = (from: string): void => {
     const json = JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8')) as Record<
@@ -1496,6 +1608,14 @@ function packageFilesOf(dir: string): PackageFiles {
           for (const [key, classes] of Object.entries(content.injects ?? {})) {
             injects.set(key, classes);
           }
+          for (const [key, sites] of Object.entries(content.injectSites ?? {})) {
+            injectSites.set(
+              key,
+              Object.fromEntries(
+                Object.entries(sites).map(([target, site]) => [target, `${name}/${site}`]),
+              ),
+            );
+          }
           break;
         }
       }
@@ -1503,7 +1623,7 @@ function packageFilesOf(dir: string): PackageFiles {
     }
   };
   visit(dir);
-  return { records, handlers, injects };
+  return { records, handlers, injects, injectSites };
 }
 
 /** The types a record names: in its fields, its parents and its alias. */

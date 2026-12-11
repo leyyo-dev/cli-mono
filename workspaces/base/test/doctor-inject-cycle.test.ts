@@ -1,0 +1,102 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
+import { logger } from '@leyyo/core';
+import { testKit } from '@leyyo/test';
+import { doctor, newProject, type Shell } from '@leyyo/cli';
+
+afterEach(() => {
+  logger.$testReset();
+});
+
+/** Runs nothing; every question fails, as outside a git repository. */
+const quiet: Shell = {
+  capture: () => {
+    throw new RangeError('not a git repository');
+  },
+  run: () => undefined,
+};
+
+/** A fresh project of `leyyo new` and its base package. */
+function healthy(): string {
+  const parent = testKit.tempFolder({}).path;
+  const root = newProject(parent, 'sales', {
+    shell: quiet,
+    isMono: true,
+    scope: '@leyyo',
+    github: 'leyyo-dev',
+    isGitInit: false,
+    core: '^4.1.44',
+  }).dir;
+  return root;
+}
+
+/** A service in `src/<file>.ts` that injects `other` from `from`, eagerly or through lazyRef. */
+function service(name: string, other: string, from: string, isLazy: boolean): string {
+  const ref = isLazy ? `lazyRef(() => ${other})` : other;
+  return [
+    `import { Inject, Injectable${isLazy ? ', lazyRef' : ''} } from '@leyyo/core';`,
+    `import { ${other} } from '${from}';`,
+    '',
+    '@Injectable()',
+    `export class ${name} {`,
+    `  @Inject(${ref}) accessor other!: ${other};`,
+    '}',
+    '',
+  ].join('\n');
+}
+
+describe('doctor on @Inject in an import cycle (common-1715)', { timeout: 30_000 }, () => {
+  test('[cli-t736] warns about each eager @Inject whose module imports its file back, rings too; lazyRef and import type are quiet', () => {
+    const root = healthy();
+    const src = path.join(root, 'workspaces/base/src');
+    const write = (file: string, text: string): void => {
+      fs.writeFileSync(path.join(src, file), text);
+    };
+    // Two files that import each other, one side lazy.
+    write('orders.ts', service('Orders', 'Payments', './payments.ts', false));
+    write('payments.ts', service('Payments', 'Orders', './orders.ts', true));
+    // A ring of three.
+    write('ring-a.ts', service('RingA', 'RingB', './ring-b.ts', false));
+    write('ring-b.ts', service('RingB', 'RingC', './ring-c.ts', false));
+    write('ring-c.ts', service('RingC', 'RingA', './ring-a.ts', false));
+    // A cycle of types only loads nothing.
+    write(
+      'audit.ts',
+      [
+        "import { Inject, Injectable } from '@leyyo/core';",
+        "import { Clock } from './clock.ts';",
+        '',
+        '@Injectable()',
+        'export class Audit {',
+        '  @Inject(Clock) accessor clock!: Clock;',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    write(
+      'clock.ts',
+      [
+        "import type { Audit } from './audit.ts';",
+        '',
+        'export class Clock {',
+        '  audit: Audit | undefined;',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const found = doctor(root).problems.filter((p) => p.rule === 'leyyo.cli.inject-cycle');
+    testMatch.same(found.map((p) => p.file).sort(), [
+      'workspaces/base/src/orders.ts:6',
+      'workspaces/base/src/ring-a.ts:6',
+      'workspaces/base/src/ring-b.ts:6',
+      'workspaces/base/src/ring-c.ts:6',
+    ]);
+    assert.ok(found.every((p) => p.isWarning === true && !p.isFixable));
+    const orders = found.find((p) => p.file.endsWith('orders.ts:6'));
+    assert.match(orders?.message ?? '', /src\/orders\.ts -> src\/payments\.ts -> src\/orders\.ts/);
+    assert.match(orders?.message ?? '', /@Inject\(lazyRef\(\(\) => Payments\)\)/);
+  });
+});

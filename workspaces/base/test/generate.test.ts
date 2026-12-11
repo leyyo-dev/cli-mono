@@ -620,7 +620,9 @@ describe('generate', () => {
       code.includes("  userId: { type: 'leyyo.core.PlainText', setOnce: true, pii: true },"),
     );
     assert.ok(
-      code.includes("  locale: { type: 'leyyo.core.PlainText', default: 'tr', propagate: true },"),
+      code.includes(
+        "  locale: { type: 'leyyo.core.PlainText', default: 'tr', propagate: true, maxLength: 64 },",
+      ),
     );
     assert.ok(code.includes("  roles: 'leyyo.core.PlainText[]',"));
     assert.ok(

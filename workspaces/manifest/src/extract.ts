@@ -7,6 +7,7 @@ import {
   type Decorator,
   Node,
   Project,
+  type PropertyAssignment,
   type PropertyDeclaration,
   type SourceFile,
   type VariableDeclaration,
@@ -25,6 +26,7 @@ import type {
   ManifestEntry,
   ManifestEnumField,
   ManifestField,
+  ManifestLimits,
   ManifestLive,
   ManifestLiveTopic,
   ManifestModel,
@@ -106,6 +108,130 @@ function coverOf(node: Node | undefined): {
     ...(rules === undefined ? {} : { rules }),
     ...(Object.keys(options).length === 0 ? {} : { options }),
   };
+}
+
+/** A whole number of 0 or more written as a literal (`64`); `undefined` otherwise. */
+function countOf(node: Node | undefined): number | undefined {
+  if (node === undefined || !Node.isNumericLiteral(node)) {
+    return undefined;
+  }
+  const value = Number(node.getLiteralText());
+  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+/** Whether an option is written as `true`. */
+function isTrue(node: Node | undefined): boolean {
+  return node !== undefined && Node.isTrueLiteral(node);
+}
+
+/**
+ * A field of a `defineAslRules` set with its rule (cli-727): its type (a string as written, a
+ * class by its name until `scanPackage` gives it its FQN), its flags, its bounds and, when it is
+ * propagated, how it travels.
+ */
+function aslFieldOf(p: PropertyAssignment, setFqn: string): ManifestField {
+  const init = p.getInitializer();
+  const isRule = init !== undefined && Node.isObjectLiteralExpression(init);
+  const typeNode = isRule ? propOf(init, 'type') : init;
+  const type =
+    stringOf(typeNode) ??
+    (typeNode !== undefined && Node.isIdentifier(typeNode) ? typeNode.getText() : undefined);
+  const maxLength = isRule ? countOf(propOf(init, 'maxLength')) : undefined;
+  const maxItems = isRule ? countOf(propOf(init, 'maxItems')) : undefined;
+  const attribute = isRule ? stringOf(propOf(init, 'attribute')) : undefined;
+  const kinds = isRule ? stringsOf(propOf(init, 'kinds')) : undefined;
+  const isPropagated = isRule && isTrue(propOf(init, 'propagate'));
+  const name = p.getName().replace(/^['"]|['"]$/g, '');
+  return {
+    name,
+    type,
+    initial: isRule ? propOf(init, 'default')?.getText() : undefined,
+    isOptional: false,
+    isSecret: isRule && isTrue(propOf(init, 'secret')),
+    ...(maxLength === undefined && maxItems === undefined
+      ? {}
+      : {
+          limits: {
+            ...(maxLength === undefined ? {} : { maxLength }),
+            ...(maxItems === undefined ? {} : { maxItems }),
+          },
+        }),
+    ...(isPropagated ? { isPropagated: true as const } : {}),
+    ...(isRule && isTrue(propOf(init, 'pii')) ? { isPii: true as const } : {}),
+    ...(isRule && isTrue(propOf(init, 'render')) ? { isRendered: true as const } : {}),
+    ...(isRule && isTrue(propOf(init, 'setOnce')) ? { isSetOnce: true as const } : {}),
+    ...(attribute === undefined ? {} : { attribute }),
+    ...(kinds === undefined ? {} : { kinds }),
+    ...(isPropagated
+      ? {
+          propagation: {
+            header: 'baggage' as const,
+            key: `${setFqn}.${name}`,
+            encoding: 'percent-encoded-json' as const,
+            inbound: ['machine-token', 'trusted-kinds'] as const,
+          },
+        }
+      : {}),
+  };
+}
+
+/** The scopes of a rule written as `@MaxLength.items(5)`, by the word after the dot. */
+const SCOPES: Readonly<Record<string, 'items' | 'keys' | 'values'>> = {
+  items: 'items',
+  keys: 'keys',
+  values: 'values',
+};
+
+/** The bound a rule decorator gives: `@MaxLength(64)` or `@MaxLength({ max: 64 })`. */
+function boundOf(decorator: Decorator): number | undefined {
+  const [first] = decorator.getArguments();
+  return countOf(first) ?? countOf(propOf(first, 'max'));
+}
+
+/**
+ * The bounds of a DTO's field (cli-727): `@MaxLength` and `@MaxItems`, with their scopes
+ * (`.items`, `.keys`, `.values`), and the `max` of a text format's options in its type
+ * (`PlainText<{ max: 64 }>`); the lower one wins when two bound the same part.
+ */
+function limitsOf(p: PropertyDeclaration, type: string | undefined): { limits?: ManifestLimits } {
+  const self: { maxLength?: number; maxItems?: number } = {};
+  const scoped: Partial<
+    Record<'items' | 'keys' | 'values', { maxLength?: number; maxItems?: number }>
+  > = {};
+  const lower = (
+    at: { maxLength?: number; maxItems?: number },
+    key: 'maxLength' | 'maxItems',
+    value: number | undefined,
+  ): void => {
+    if (value !== undefined) {
+      const found = at[key];
+      at[key] = found === undefined ? value : Math.min(found, value);
+    }
+  };
+  const max = /^[\w.]+<\s*\{[^}]*\bmax\s*:\s*(\d+)[^}]*\}\s*>$/.exec(type?.trim() ?? '');
+  lower(self, 'maxLength', max?.[1] === undefined ? undefined : Number(max[1]));
+  for (const decorator of p.getDecorators()) {
+    const [base, scope] = (decorator.getCallExpression()?.getExpression().getText() ?? '').split(
+      '.',
+    );
+    const key = base === 'MaxLength' ? 'maxLength' : base === 'MaxItems' ? 'maxItems' : undefined;
+    if (key === undefined) {
+      continue;
+    }
+    const part = scope === undefined ? undefined : SCOPES[scope];
+    if (scope !== undefined && part === undefined) {
+      continue;
+    }
+    const at = part === undefined ? self : (scoped[part] ??= {});
+    lower(at, key, boundOf(decorator));
+  }
+  const limits: ManifestLimits = {
+    ...self,
+    ...Object.fromEntries(
+      Object.entries(scoped).filter(([, bounds]) => Object.keys(bounds).length > 0),
+    ),
+  };
+  return Object.keys(limits).length === 0 ? {} : { limits };
 }
 
 /** A property of an object literal, by name. */
@@ -778,6 +904,7 @@ class Extractor {
           initial: p.getInitializer()?.getText(),
           isOptional: p.hasQuestionToken() || /\|\s*undefined\b/.test(stringOf(first) ?? ''),
           isSecret: p.getDecorator('Secret') !== undefined,
+          ...limitsOf(p, stringOf(first)),
           ...sourceOf(p),
           // A section without a prefix reads the field's own key (`NODE_ENV`), as the config
           // engine of @leyyo/core does; never `_NODE_ENV`.
@@ -1814,28 +1941,19 @@ class Extractor {
       case 'defineAslRules':
         if (name !== undefined) {
           const kind = callee === 'defineRule' ? 'rule' : callee === 'defineUnit' ? 'unit' : 'asl';
+          const fqn = this._fqn(first, name);
           const fields =
             callee === 'defineAslRules' &&
             second !== undefined &&
             Node.isObjectLiteralExpression(second)
-              ? second.getProperties().flatMap((p) =>
-                  Node.isPropertyAssignment(p)
-                    ? [
-                        {
-                          name: p.getName(),
-                          type:
-                            stringOf(p.getInitializer()) ??
-                            stringOf(propOf(p.getInitializer(), 'type')),
-                          initial: propOf(p.getInitializer(), 'default')?.getText(),
-                          isOptional: false,
-                          isSecret: false,
-                        },
-                      ]
-                    : [],
-                )
+              ? second
+                  .getProperties()
+                  .flatMap((p) =>
+                    Node.isPropertyAssignment(p) ? [aslFieldOf(p, fqn ?? name)] : [],
+                  )
               : undefined;
           add(kind, name, {
-            fqn: this._fqn(first, name),
+            fqn,
             ...(fields === undefined ? {} : { fields }),
           });
         }
@@ -1868,6 +1986,27 @@ class Extractor {
 }
 
 /**
+ * The entries with the type of a context field given as a class (`type: OrderDto`) written as the
+ * FQN of the package's entry of that name (cli-727); a class of another package keeps its name.
+ */
+function aslTypesByFqn(entries: ManifestEntry[]): ManifestEntry[] {
+  const fqnOf = new Map(
+    entries.flatMap((e) => (e.fqn === undefined || e.kind === 'asl' ? [] : [[e.name, e.fqn]])),
+  );
+  return entries.map((e) =>
+    e.kind !== 'asl' || e.fields === undefined
+      ? e
+      : {
+          ...e,
+          fields: e.fields.map((f) => {
+            const fqn = f.type === undefined ? undefined : fqnOf.get(f.type);
+            return fqn === undefined ? f : { ...f, type: fqn };
+          }),
+        },
+  );
+}
+
+/**
  * The manifest of the package in `dir`, read from its `src` without running it: its classes with
  * a role (errors, DTOs, config, contracts, controllers, remotes, services, providers...) and its
  * definitions (literals, enums, types, validators, pipes, decorators, middleware, rules, units,
@@ -1891,7 +2030,7 @@ export function scanPackage(dir: string): { manifest: Manifest; objects: Package
   const fqnPrefix = namespace?.prefix;
   const extractor = new Extractor(dir, fqnPrefix);
   const project = readProject(dir);
-  const entries = extractor.run();
+  const entries = aslTypesByFqn(extractor.run());
   const deprecations = extractor.deprecations(entries);
   const manifest: Manifest = {
     version: 1,

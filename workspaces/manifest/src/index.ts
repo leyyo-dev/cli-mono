@@ -1,6 +1,12 @@
 // The guard comes first: a second copy of the package fails before any of its code runs.
 import './guard.ts';
 
+export {
+  baggageCount,
+  PROPAGATION_DEFAULT_MAX_BYTES,
+  type BaggageCount,
+  type BaggageFieldCount,
+} from './baggage.ts';
 export { manifestProblems, type ManifestProblem } from './checks.ts';
 export { decoratorProblems } from './decorators.ts';
 export { crossProblems, dependencyManifests, installedDir, MANIFEST_FILE } from './deps.ts';
@@ -63,6 +69,7 @@ export {
   LIST_WORDS,
   listOf,
   renderListing,
+  type ListOptions,
   type Listing,
   type ListingFormat,
 } from './listing.ts';
@@ -73,9 +80,11 @@ export type {
   ManifestEntry,
   ManifestEnumField,
   ManifestField,
+  ManifestLimits,
   ManifestLive,
   ManifestLiveTopic,
   ManifestModel,
+  ManifestPropagation,
   ManifestRelation,
   ManifestRoute,
   PackageObjects,
