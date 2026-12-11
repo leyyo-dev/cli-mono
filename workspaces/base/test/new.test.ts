@@ -256,6 +256,24 @@ describe('new', () => {
     assert.equal(fs.existsSync(path.join(parent, 'orders-mono', 'workspaces', 'base')), true);
   });
 
+  test('[cli-t740] an application gets a .env that marks the machine local (text logs), kept when the folder has one', () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'bike-shop', {
+      shell: new RecordingShell(),
+      isBanner: false,
+      isGitInit: false,
+    });
+    assert.ok(result.files.includes('.env'));
+    const env = fs.readFileSync(path.join(result.dir, '.env'), 'utf8');
+    assert.match(env, /^IS_LOCAL=true$/m);
+    assert.match(fs.readFileSync(path.join(result.dir, '.gitignore'), 'utf8'), /^\.env$/m);
+    const here = path.join(testKit.tempFolder({}).path, 'bike-depot');
+    fs.mkdirSync(here);
+    fs.writeFileSync(path.join(here, '.env'), 'DATABASE_URL=mine\n');
+    newProject(here, '.', { shell: new RecordingShell(), isBanner: false, isGitInit: false });
+    assert.equal(fs.readFileSync(path.join(here, '.env'), 'utf8'), 'DATABASE_URL=mine\n');
+  });
+
   test('[cli-t699] new . makes the project in the folder itself, next to its files, never over them', () => {
     const here = path.join(testKit.tempFolder({}).path, 'bikes-api');
     fs.mkdirSync(path.join(here, 'docs'), { recursive: true });

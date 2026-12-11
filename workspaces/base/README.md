@@ -98,6 +98,9 @@ registry:
   fields are left out, without `--scope` the package has none. `leyyo new` and `@leyyo/create`
   run it. The monorepo templates follow the roots of leyyo/lock-mono and leyyo/delayed-mono;
   change them when the root files of the leyyo monorepos change.
+  An application gets a `.env` (ignored by git) with `IS_LOCAL=true`, so its first `npm run dev`
+  writes text log lines and Node says nothing of a missing `.env`; `leyyo new .` keeps a `.env`
+  the folder has (cli-t740).
 - `dependencyInfo(shell, root, { scope, registry })` lists the dependencies of a scope (`@leyyo`
   by default): where they are named and with which ranges, their copies in every `node_modules`
   (links counted once) and the registry's version; `updateDependencies(shell, root, options)`

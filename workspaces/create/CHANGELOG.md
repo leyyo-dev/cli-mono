@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.61 (2026-12-11)
+
+cli: leyyo new gives an application a .env with IS_LOCAL=true; new . keeps a .env (common-1292)
+
 ## 2.0.60 (2026-12-11)
 
 cli-mono: raise the floors the publish asked for

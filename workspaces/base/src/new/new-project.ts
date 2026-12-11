@@ -345,6 +345,9 @@ export function newProject(
       continue;
     }
     const target = targetOf(relative);
+    if (KEPT_IF_THERE.has(target) && fs.existsSync(path.join(dir, target))) {
+      continue;
+    }
     const content = fill(fs.readFileSync(source, 'utf8'), target, values);
     fs.mkdirSync(path.dirname(path.join(dir, target)), { recursive: true });
     fs.writeFileSync(path.join(dir, target), content);
@@ -393,6 +396,12 @@ export function newProject(
 }
 
 /**
+ * Files of the template that a folder may have already (`leyyo new .`): the one there is kept,
+ * neither in the way nor written over. `.env` holds the settings of the machine.
+ */
+const KEPT_IF_THERE: ReadonlySet<string> = new Set(['.env']);
+
+/**
  * Checks that a project can be made in the folder itself (`leyyo new .`): it writes no file over
  * one that is there, so only a folder without the template's files qualifies; other files (`docs/`,
  * `.npmrc`, a `.git`) stay.
@@ -404,7 +413,7 @@ function checkHere(dir: string, isMono: boolean): void {
     .readdirSync(templates, { recursive: true, encoding: 'utf8' })
     .filter((relative) => fs.statSync(path.join(templates, relative)).isFile())
     .map(targetOf)
-    .filter((target) => fs.existsSync(path.join(dir, target)))
+    .filter((target) => !KEPT_IF_THERE.has(target) && fs.existsSync(path.join(dir, target)))
     .sort();
   if (taken.length > 0) {
     throw new DeveloperError('leyyo.cli.new.exists', `${dir} has files of a project already`, {
