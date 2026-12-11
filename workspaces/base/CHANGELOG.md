@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.120 (2026-12-11)
+
+cli-mono: raise the floors the publish asked for
+
 ## 2.0.119 (2026-12-11)
 
 cli: generate bounds, doctor checks for inject cycles and call rules
