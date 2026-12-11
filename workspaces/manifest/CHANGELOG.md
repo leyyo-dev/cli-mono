@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.83 (2026-12-11)
+
+gen: two types of one FQN say that one FQN is one type in a package, also across its entry points (cli-739)
+
 ## 2.0.82 (2026-12-11)
 
 manifest: leyyo gen records no inject() reads for a name two classes without an FQN share, and warns

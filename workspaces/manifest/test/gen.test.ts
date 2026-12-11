@@ -1821,11 +1821,11 @@ export class OldBike {
       [
         [
           'BikeRefDto',
-          'velo.sales.BikeRef is the FQN of BikeRef (src/ref.ts) too; give one of them another FQN',
+          'velo.sales.BikeRef is the FQN of BikeRef (src/ref.ts) too; one FQN is one type in a package, also across its entry points: give one of them another FQN, or keep the type in one file the entry points share',
         ],
         [
           'OldBike',
-          'velo.sales.Bike is the FQN of Bike (src/bike.ts) too; give one of them another FQN',
+          'velo.sales.Bike is the FQN of Bike (src/bike.ts) too; one FQN is one type in a package, also across its entry points: give one of them another FQN, or keep the type in one file the entry points share',
         ],
       ],
     );

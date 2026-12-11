@@ -286,7 +286,7 @@ export function generateTypes(
           line: cls.getStartLineNumber(),
           class: cls.getName() ?? '(anonymous)',
           member: undefined,
-          message: `${record.fqn} is the FQN of ${taken} too; give one of them another FQN`,
+          message: `${record.fqn} is the FQN of ${taken} too; one FQN is one type in a package, also across its entry points: give one of them another FQN, or keep the type in one file the entry points share`,
         });
         continue;
       }
