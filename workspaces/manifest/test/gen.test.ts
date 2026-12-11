@@ -2147,6 +2147,42 @@ export class Quiet {}
     assert.ok(!typesText(none.file).includes('injects'));
   });
 
+  test('[cli-t738] a name two classes without an FQN share is not recorded, with a warning; the other records stay', () => {
+    const service = (other: string): string => `import { Injectable, inject } from '@leyyo/core';
+import { ${other} } from './${other === 'PaymentsService' ? 'payments' : 'orders'}.service.ts';
+@Injectable()
+export class ${other === 'PaymentsService' ? 'OrdersService' : 'PaymentsService'} {
+  private readonly other = inject(${other});
+}
+`;
+    const dir = makePackage({
+      'a/orders.service.ts': service('PaymentsService'),
+      'a/payments.service.ts': service('OrdersService'),
+      'b/orders.service.ts': `import { Injectable } from '@leyyo/core';
+@Injectable()
+export class OrdersService {}
+`,
+      'audit.ts': `import { Injectable, inject } from '@leyyo/core';
+import { Clock } from './clock.ts';
+@Injectable()
+export class Audit {
+  private readonly clock = inject(Clock);
+}
+`,
+      'clock.ts': `import { Injectable } from '@leyyo/core';
+@Injectable()
+export class Clock {}
+`,
+    });
+    const result = generateTypes(dir, []);
+    // `#PaymentsService` took only `#OrdersService`: nothing of it is left.
+    testMatch.same(result.file.injects, { '#Audit': ['#Clock'] });
+    const warning = result.warnings.find((w) => w.class === 'OrdersService');
+    assert.ok(warning !== undefined);
+    assert.match(warning.message, /2 classes without an FQN are named OrdersService/);
+    assert.match(warning.message, /give each an @Fqn/);
+  });
+
   test('[cli-t728] an @Injectable() without an FQN is recorded by # and its class name, as owner and as target, with the line of each inject()', () => {
     const dir = makePackage({
       'payments.service.ts': `import { Injectable, inject } from '@leyyo/core';

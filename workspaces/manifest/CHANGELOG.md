@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.82 (2026-12-11)
+
+manifest: leyyo gen records no inject() reads for a name two classes without an FQN share, and warns
+
 ## 2.0.81 (2026-12-11)
 
 cli: generate bounds, doctor checks for inject cycles and call rules

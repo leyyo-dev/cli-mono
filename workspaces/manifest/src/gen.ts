@@ -210,8 +210,8 @@ export function generateTypes(
   const foreign: FillProblem[] = [];
   const types: Record<string, TypeRecord> = {};
   const handlers: Record<string, HandlerRecord> = {};
-  const injects: Record<string, readonly string[]> = {};
-  const injectSites: Record<string, Readonly<Record<string, string>>> = {};
+  let injects: Record<string, readonly string[]> = {};
+  let injectSites: Record<string, Readonly<Record<string, string>>> = {};
   problems.push(...namespaceFileProblems(dir));
   warnings.push(...namespaceFileWarnings(dir));
   const shapes = shapesOf(dir, project, own, problems);
@@ -250,9 +250,22 @@ export function generateTypes(
       `${shape.name} (${declaration === undefined ? '?' : relativeOf(dir, declaration.getSourceFile())})`,
     );
   }
+  /** The classes without an FQN by their name: a `#Name` two of them share names neither. */
+  const unnamed = new Map<string, { file: string; line: number }[]>();
   for (const file of project.getSourceFiles()) {
     for (const cls of file.getClasses()) {
       Object.assign(handlers, handlersOf(dir, file, cls, own, deps, writer, problems, foreign));
+      const name = cls.getName();
+      const relative = relativeOf(dir, file);
+      const hasFqn = own.entries.some(
+        (e) => e.name === name && e.file === relative && e.fqn !== undefined,
+      );
+      if (name !== undefined && !hasFqn) {
+        unnamed.set(name, [
+          ...(unnamed.get(name) ?? []),
+          { file: relative, line: cls.getStartLineNumber() },
+        ]);
+      }
       const injected = injectsOf(dir, file, cls, own, writer);
       if (injected !== undefined) {
         injects[injected.owner] = injected.targets;
@@ -284,6 +297,10 @@ export function generateTypes(
   if (listed !== undefined) {
     keepListedShapes(listed, shapes, byShape, types, handlers, { problems, warnings, foreign });
   }
+  const unambiguous = ambiguousInjects(unnamed, injects, injectSites);
+  warnings.push(...unambiguous.warnings);
+  injects = unambiguous.injects;
+  injectSites = unambiguous.injectSites;
   warnings.push(...unmatchedWarnings(writer));
   // The unions are resolved as the core resolves them at the start, with the rules of the source.
   const names = new Map<string, string>([
@@ -1288,6 +1305,65 @@ function handlersOf(
     }
   }
   return out;
+}
+
+/**
+ * Drops the `inject()` records of a name that several classes without an FQN share in the package
+ * (`OrdersService` in two folders): `#OrdersService` would name the one the last file wrote, and
+ * the start would apply it to whichever class of that name is loaded, finding a cycle the loaded
+ * classes do not have (vs-nestjs, 2026-12-11). A warning per name asks for an `@Fqn`; without the
+ * records a real cycle among them is found by the first call that creates them.
+ */
+function ambiguousInjects(
+  unnamed: ReadonlyMap<string, readonly { file: string; line: number }[]>,
+  injects: Readonly<Record<string, readonly string[]>>,
+  injectSites: Readonly<Record<string, Readonly<Record<string, string>>>>,
+): {
+  warnings: FillProblem[];
+  injects: Record<string, readonly string[]>;
+  injectSites: Record<string, Readonly<Record<string, string>>>;
+} {
+  const shared = new Map([...unnamed].filter(([, places]) => places.length > 1));
+  const ids = new Set([...shared.keys()].map((name) => `#${name}`));
+  const recorded = new Set<string>();
+  const keptInjects: Record<string, readonly string[]> = {};
+  const keptSites: Record<string, Readonly<Record<string, string>>> = {};
+  for (const [owner, targets] of Object.entries(injects)) {
+    if (ids.has(owner)) {
+      recorded.add(owner);
+      continue;
+    }
+    const left = targets.filter((t) => {
+      if (ids.has(t)) {
+        recorded.add(t);
+        return false;
+      }
+      return true;
+    });
+    if (left.length === 0) {
+      continue;
+    }
+    keptInjects[owner] = left;
+    const sites = injectSites[owner];
+    if (sites !== undefined) {
+      keptSites[owner] = Object.fromEntries(Object.entries(sites).filter(([t]) => !ids.has(t)));
+    }
+  }
+  const warnings: FillProblem[] = [];
+  for (const [name, places] of shared) {
+    if (!recorded.has(`#${name}`)) {
+      continue;
+    }
+    const [first] = places;
+    warnings.push({
+      file: first?.file ?? '',
+      line: first?.line ?? 0,
+      class: name,
+      member: undefined,
+      message: `${String(places.length)} classes without an FQN are named ${name} (${places.map((p) => `${p.file}:${String(p.line)}`).join(', ')}); their inject() reads are not recorded, so the start cannot check them for a cycle: give each an @Fqn`,
+    });
+  }
+  return { warnings, injects: keptInjects, injectSites: keptSites };
 }
 
 /** What one class takes with `inject()` while it is built (`injectsOf`). */
