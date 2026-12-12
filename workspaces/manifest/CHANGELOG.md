@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.85 (2026-12-12)
+
+manifest: leyyo gen and fill read leyyo.Namespace for an interface's FQN
+
 ## 2.0.84 (2026-12-12)
 
 manifest: leyyo gen records inject(TOKEN) by the token's FQN (common-1776)

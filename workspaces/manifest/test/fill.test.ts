@@ -526,6 +526,23 @@ defineShape<Account>({ password: [Exclude()] });
     assert.ok(read(dir, 'account.ts').includes("defineShape<Account>('velo.sales.Account', {"));
   });
 
+  test('[cli-t742] fill writes the FQN of defineShape from the namespace of leyyo.Namespace', () => {
+    const dir = makePackage({
+      'account.ts': `import { defineShape } from '@leyyo/core';
+import type { leyyo } from '@leyyo/rule-types';
+export interface Account extends leyyo.Namespace<'velo.Sales'> {
+  name: string;
+}
+defineShape<Account>({});
+`,
+    });
+    const result = fillTypes(dir, [], { isWrite: true });
+    testMatch.same(
+      result.changes.map((c) => c.after),
+      ['velo.Sales.Account'],
+    );
+  });
+
   test('[cli-t308] a written FQN that is not the one of its type is a mismatch', () => {
     const dir = makePackage({
       'account.ts': `import { defineShape } from '@leyyo/core';

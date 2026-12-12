@@ -446,6 +446,44 @@ export type Id = string;
     assert.ok(result.warnings.some((w) => w.member === 'notify'));
   });
 
+  test('[cli-t741] leyyo.Namespace puts an interface into its namespace; a wrong one is a problem', () => {
+    const dir = makePackage({
+      'shapes.ts': `import type { leyyo } from '@leyyo/rule-types';
+export interface Abc extends leyyo.Namespace<'velo.Sales'>, leyyo.Strict {
+  id: string;
+}
+export interface Order {
+  abc: Abc;
+}
+export interface Wrong extends leyyo.Namespace<string> {
+  id: string;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const tags = path.join(dir, 'node_modules', '@leyyo', 'rule-types', 'dist', 'tags.d.ts');
+    fs.appendFileSync(
+      tags,
+      [
+        "export interface Strict { readonly [ruleTag]?: { readonly fqn: 'leyyo.core.Strict' } }",
+        'export interface Namespace<N extends string> { readonly namespace?: N }',
+        '',
+      ].join('\n'),
+    );
+    const result = generateTypes(dir, []);
+    const types = result.file.types;
+    testMatch.same(Object.keys(types).sort(), ['velo.Sales.Abc', 'velo.sales.Order']);
+    testMatch.same(types['velo.Sales.Abc'], {
+      extra: 'reject',
+      fields: { id: { type: 'string' } },
+    });
+    testMatch.same(types['velo.sales.Order'], { fields: { abc: { type: 'velo.Sales.Abc' } } });
+    testMatch.same(
+      result.problems.map((p) => p.class),
+      ['Wrong'],
+    );
+  });
+
   test('[cli-t319] a union alias is recorded as its union; members that cannot be told apart are a problem', () => {
     const dir = makePackage({
       'payment.ts': `export interface Card {

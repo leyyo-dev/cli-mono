@@ -267,7 +267,10 @@ another package gets none (with a warning while its `display` values have no han
 `@leyyo/cli-runner` ("Lookup and ref types") shows the module.
 
 `generateTypes(dir, deps, options)` writes the records of `types.json` (`leyyo gen`): an explicit
-`@Field(...)` on an `@Infer` field wins over its TypeScript type; a second type under an FQN taken
+`@Field(...)` on an `@Infer` field wins over its TypeScript type; an exported interface is
+recorded under the package's prefix and its name, or under the namespace of
+`extends leyyo.Namespace<'velo.Sales'>` (`velo.Sales.Abc`; a namespace not written as a string is a
+problem); a second type under an FQN taken
 already (an interface or alias of the same name in another file, an `@Infer` class on the FQN of a
 shape or of another class) is a problem and is left out; a field of a shape that may hold a
 function, and a platform global that is not imported (`AbortSignal`), are left out with a warning;

@@ -1861,6 +1861,62 @@ function mappedFormOf(node: MappedTypeNode, params: readonly string[]): MappedFo
   return undefined;
 }
 
+/** The parts of a namespace: names joined with dots, as the core's FQN check reads them. */
+const NAMESPACE_PATTERN = /^[A-Za-z_$][\w$-]*(?:\.[A-Za-z_$][\w$-]*)*$/;
+
+/**
+ * Whether a parent of an interface is the namespace marker `leyyo.Namespace<...>`, with `leyyo`
+ * imported from `@leyyo/rule-types` (under any local name).
+ */
+export function isNamespaceMarker(heritage: ExpressionWithTypeArguments): boolean {
+  const expression = heritage.getExpression();
+  if (!Node.isPropertyAccessExpression(expression) || expression.getName() !== 'Namespace') {
+    return false;
+  }
+  const space = expression.getExpression().getText();
+  return heritage
+    .getSourceFile()
+    .getImportDeclarations()
+    .some(
+      (d) =>
+        d.getModuleSpecifierValue() === '@leyyo/rule-types' &&
+        d
+          .getNamedImports()
+          .some(
+            (n) => n.getName() === 'leyyo' && (n.getAliasNode()?.getText() ?? 'leyyo') === space,
+          ),
+    );
+}
+
+/**
+ * The namespace an interface is put in with `extends leyyo.Namespace<'velo.Sales'>` (its FQN is
+ * then `velo.Sales.{name}`, not the package's prefix and its name), a problem when the marker is
+ * written wrong, or `undefined` without the marker.
+ */
+export function namespaceMarkerOf(
+  declaration: InterfaceDeclaration,
+): { readonly namespace: string } | { readonly problem: string } | undefined {
+  const markers = declaration.getExtends().filter((h) => isNamespaceMarker(h));
+  const [marker] = markers;
+  if (marker === undefined) {
+    return undefined;
+  }
+  const [argument] = marker.getTypeArguments();
+  const literal =
+    argument !== undefined && Node.isLiteralTypeNode(argument) ? argument.getLiteral() : undefined;
+  const value =
+    literal !== undefined &&
+    (Node.isStringLiteral(literal) || Node.isNoSubstitutionTemplateLiteral(literal))
+      ? literal.getLiteralValue()
+      : undefined;
+  if (markers.length > 1 || value === undefined || !NAMESPACE_PATTERN.test(value)) {
+    return {
+      problem: `${declaration.getName()} needs one namespace written as a string, its names joined with dots: extends leyyo.Namespace<'velo.Sales'>`,
+    };
+  }
+  return { namespace: value };
+}
+
 /**
  * The FQN a tag carries: an interface with the member (`readonly [ruleTag]?: { readonly fqn:
  * 'leyyo.rule.Trim' }`), or a project's own tag made with `RuleTag` of `@leyyo/rule-types`, an
@@ -2808,15 +2864,20 @@ export function isDiscriminatedRef(node: TsTypeNode): boolean {
 /** The FQNs of the shapes of a package by their names: exported interfaces and shape aliases. */
 function shapeNamesOf(project: Project, prefix: string | undefined): Map<string, string> {
   const names = new Map<string, string>();
-  if (prefix === undefined) {
-    return names;
-  }
   for (const file of project.getSourceFiles()) {
     for (const declaration of [
       ...file.getInterfaces().filter((i) => i.isExported()),
       ...file.getTypeAliases().filter((a) => a.isExported() && isShapeAlias(a)),
     ]) {
-      names.set(declaration.getName(), `${prefix}.${declaration.getName()}`);
+      const name = declaration.getName();
+      const marker = Node.isInterfaceDeclaration(declaration)
+        ? namespaceMarkerOf(declaration)
+        : undefined;
+      if (marker !== undefined && 'namespace' in marker) {
+        names.set(name, `${marker.namespace}.${name}`);
+      } else if (marker === undefined && prefix !== undefined && !names.has(name)) {
+        names.set(name, `${prefix}.${name}`);
+      }
     }
   }
   return names;

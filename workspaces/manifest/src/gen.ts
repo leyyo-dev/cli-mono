@@ -29,6 +29,8 @@ import {
   isShapeAlias,
   libGlobals,
   packageFolderOf,
+  isNamespaceMarker,
+  namespaceMarkerOf,
   tagFqnOf,
   unmatchedWarnings,
   type FieldReading,
@@ -601,7 +603,9 @@ function shapesOf(
     const aliases = file
       .getTypeAliases()
       .filter((a) => a.isExported() && (isShapeAlias(a) || isUtilityAlias(a)));
-    if ((interfaces.length > 0 || aliases.length > 0) && prefix === undefined) {
+    // An interface with `leyyo.Namespace<...>` names its own namespace and needs no prefix.
+    const unmarked = [...interfaces.filter((i) => namespaceMarkerOf(i) === undefined), ...aliases];
+    if (unmarked.length > 0 && prefix === undefined) {
       problems.push({
         file: relativeOf(dir, file),
         line: 1,
@@ -614,8 +618,25 @@ function shapesOf(
     }
     for (const declaration of [...interfaces, ...aliases]) {
       const name = declaration.getName();
-      const fqn = `${String(prefix)}.${name}`;
       const known = shapes.get(name);
+      const marker = Node.isInterfaceDeclaration(declaration)
+        ? namespaceMarkerOf(declaration)
+        : undefined;
+      if (marker !== undefined && 'problem' in marker) {
+        problems.push({
+          file: relativeOf(dir, file),
+          line: declaration.getStartLineNumber(),
+          class: name,
+          member: undefined,
+          message: marker.problem,
+        });
+        continue;
+      }
+      // Of an interface merged from several declarations, the one with the marker names it.
+      const fqn =
+        marker !== undefined
+          ? `${marker.namespace}.${name}`
+          : (known?.fqn ?? `${String(prefix)}.${name}`);
       const knownFile = (known?.interfaces[0] ?? known?.alias)?.getSourceFile();
       // The declarations of one interface in one file merge; a module never merges with another
       // one, so the same name in two files is two types under one FQN (cli-503).
@@ -730,6 +751,10 @@ function shapeRecordOf(
   // An interface: its parents (tags as rules and markers, other types as parents) and members.
   for (const iface of shape.interfaces) {
     for (const heritage of iface.getExtends()) {
+      // `leyyo.Namespace<...>` names the namespace of the shape (`shapesOf`): no parent, no rule.
+      if (isNamespaceMarker(heritage)) {
+        continue;
+      }
       const scope = scopeOf();
       const tag = writer.heritageTag(heritage, scope);
       if (tag?.fqn === 'leyyo.core.Strict') {
