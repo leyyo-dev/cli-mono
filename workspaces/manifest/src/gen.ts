@@ -1381,7 +1381,9 @@ interface InjectedBy {
  * and its constructor, not those inside a function there (they run later, if ever). The argument
  * is a class or `lazyRef(() => Class)`, resolved to its FQN by the file's imports; a class without
  * an FQN (an `@Injectable()` alone) is named `#` and its class name, as the owner is (common-1778).
- * A token is left out (todo common-1776). `undefined` for a class that takes none.
+ * A token (`inject(MAILER)` of `const MAILER = token<Mailer>('velo.sales.Mailer')`) is named by its
+ * FQN, so the start follows the factory that provides it (common-1776). `undefined` for a class that
+ * takes none.
  */
 function injectsOf(
   dir: string,
@@ -1416,7 +1418,10 @@ function injectsOf(
         const targetFqn =
           target === undefined ? undefined : writer.fqnOfName(target.getText(), scope);
         const className = target === undefined ? undefined : classNameOf(target);
-        const id = targetFqn ?? (className === undefined ? undefined : `#${className}`);
+        const id =
+          targetFqn ??
+          (className === undefined ? undefined : `#${className}`) ??
+          (target === undefined ? undefined : tokenFqnOf(target));
         if (id !== undefined && !sites.has(id)) {
           sites.set(id, `${relative}:${String(node.getStartLineNumber())}`);
         }
@@ -1448,6 +1453,28 @@ function injectedIdentifier(argument: Node | undefined): Node | undefined {
     if (Node.isArrowFunction(arrow)) {
       const body = arrow.getBody();
       return Node.isIdentifier(body) ? body : undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The FQN of the token an identifier stands for, through an import: the text given to `token(...)`
+ * or `new Token(...)` where it is declared; `undefined` for anything else.
+ */
+function tokenFqnOf(identifier: Node): string | undefined {
+  const symbol = identifier.getSymbol();
+  const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
+  for (const declaration of target?.getDeclarations() ?? []) {
+    const initializer = Node.isVariableDeclaration(declaration)
+      ? declaration.getInitializer()
+      : undefined;
+    const isToken =
+      (Node.isCallExpression(initializer) && initializer.getExpression().getText() === 'token') ||
+      (Node.isNewExpression(initializer) && initializer.getExpression().getText() === 'Token');
+    const [fqn] = isToken ? initializer.getArguments() : [];
+    if (Node.isStringLiteral(fqn) || Node.isNoSubstitutionTemplateLiteral(fqn)) {
+      return fqn.getLiteralValue();
     }
   }
   return undefined;

@@ -2101,20 +2101,25 @@ export class PhotoController {
     });
   });
 
-  test('[cli-t718] records the classes a class takes with inject() while it is built; later calls and tokens are left out, a class without an FQN is named by #', () => {
+  test('[cli-t718] records the classes and tokens a class takes with inject() while it is built; later calls are left out, a class without an FQN is named by #, a token by its FQN', () => {
     const dir = makePackage({
       'billing.ts': `import { Fqn, Injectable, inject } from '@leyyo/core';
 import { FQN } from './namespace.ts';
 import { Orders } from './orders.ts';
+import { MAILER as Mail } from './mailer.ts';
 @Fqn(FQN)
 @Injectable()
 export class Billing {
   private readonly orders = inject(Orders);
+  private readonly mailer = inject(Mail);
   later = () => inject(Orders);
   run(): void {
     inject(Orders);
   }
 }
+`,
+      'mailer.ts': `import { Token } from '@leyyo/core';
+export const MAILER = new Token<string>('velo.sales.Mailer');
 `,
       'orders.ts': `import { Fqn, Injectable, inject, lazyRef, token } from '@leyyo/core';
 import { FQN } from './namespace.ts';
@@ -2139,8 +2144,8 @@ export class Quiet {}
     const result = generateTypes(dir, []);
     testMatch.same(result.problems, []);
     testMatch.same(result.file.injects, {
-      'velo.sales.Billing': ['velo.sales.Orders'],
-      'velo.sales.Orders': ['#Plain', 'velo.sales.Billing'],
+      'velo.sales.Billing': ['velo.sales.Mailer', 'velo.sales.Orders'],
+      'velo.sales.Orders': ['#Plain', 'velo.sales.Billing', 'velo.sales.Url'],
     });
     const none = generateTypes(makePackage({ 'order.ts': ORDER }), []);
     assert.equal(none.file.injects, undefined);

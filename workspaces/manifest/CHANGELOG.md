@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.84 (2026-12-12)
+
+manifest: leyyo gen records inject(TOKEN) by the token's FQN (common-1776)
+
 ## 2.0.83 (2026-12-11)
 
 gen: two types of one FQN say that one FQN is one type in a package, also across its entry points (cli-739)
