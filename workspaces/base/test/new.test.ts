@@ -255,6 +255,20 @@ describe('new', () => {
     assert.equal(fs.existsSync(path.join(parent, 'orders-mono', 'workspaces', 'base')), true);
   });
 
+  test('[cli-t748] an application ignores what leyyo doctor asks for: the runtime notes of IS_LOCAL too', () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'bike-rental', {
+      shell: new RecordingShell(),
+      isBanner: false,
+      isGitInit: false,
+    });
+    const lines = fs.readFileSync(path.join(result.dir, '.gitignore'), 'utf8').split('\n');
+    // The entries of GITIGNORE in src/local/doctor.ts; Prettier skips .TODO.md through them.
+    for (const entry of ['.claude/', '.TODO.md', '/_backup/', 'coverage/']) {
+      assert.ok(lines.includes(entry), entry);
+    }
+  });
+
   test('[cli-t740] an application gets a .env that marks the machine local (text logs), kept when the folder has one', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'bike-shop', {

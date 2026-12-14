@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.61 (2026-12-14)
+
+Ignore .TODO.md, .claude/ and /_backup/ in a new application, so its check passes once it writes runtime notes
+
 ## 2.0.60 (2026-12-14)
 
 Name the external standards the code follows with @see tags (common-155)
