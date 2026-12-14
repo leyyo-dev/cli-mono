@@ -198,6 +198,10 @@ package      baggage key            type                         limits        m
 `LOG_LEVELS_CALL` of the `.env` or in the `when` of a `setCallLevels([...])` call that names a
 context field which is not propagated (`leyyo.log.call-rule-local`: it holds only where the call
 enters) or is `secret` (`leyyo.log.call-rule-secret`: the rule is left out).
+It warns in the same way about a dimension of the text variations (`variations` of
+`textClient.configure` in `@leyyo/i18n-client`, i18n-141) that names a context field which is not
+propagated (`leyyo.i18n.variation-local`): only the service where the call enters reads its texts
+with that dimension; the services the call goes on to read them without it.
 
 `manifestProblems(dir, manifest)` finds missing English texts (`txt.1.5`), a check across the
 files of a package; `leyyo doctor` reports them.

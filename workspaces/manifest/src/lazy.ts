@@ -304,6 +304,18 @@ function methodsOf(
   let methods: LazyGenMethod[] = [];
   // From the farthest base down to the class, as the registry walks the chain.
   for (const owner of [...chain].reverse()) {
+    // A `@ClearProto` of the level drops what it inherits before its own are added (cli-652);
+    // one it cannot read matters only when there is something inherited to clear.
+    const cleared = methods.length === 0 ? false : clearedBy(owner, method);
+    if (cleared === 'unknown') {
+      problem(
+        `@ClearProto on ${owner.getName() ?? '(anonymous)'} clears by tags or by decorators that are not written inline; leyyo gen cannot tell whether it clears the inherited @${method} methods. Name the decorators inline (@ClearProto({ decorators: [${method}] })), or clear all`,
+      );
+      return undefined;
+    }
+    if (cleared) {
+      methods = [];
+    }
     const own: LazyGenMethod[] = [];
     for (const member of owner.getMethods()) {
       if (member.isStatic()) {
@@ -333,6 +345,70 @@ function methodsOf(
   }
   const keyOf = (m: LazyGenMethod): string => `${m.member}\u0000${JSON.stringify(m.args)}`;
   return methods.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
+}
+
+/**
+ * Whether the `@ClearProto` decorators of `owner` clear the inherited methods of the decorator
+ * `method`, as the registry applies them (`clears` of `@leyyo/core`): one without options clears
+ * every inherited decorator, one with `decorators` those it names. `'unknown'` when one clears by
+ * `tags` (the source does not say a decorator's tags) or its options are not written inline.
+ */
+function clearedBy(owner: ClassDeclaration, method: string): boolean | 'unknown' {
+  const file = owner.getSourceFile();
+  let isCleared = false;
+  for (const decorator of owner.getDecorators()) {
+    if (decoratorOf(file, [decorator], 'ClearProto') === undefined) {
+      continue;
+    }
+    const [options] = decorator.getArguments();
+    if (options === undefined) {
+      isCleared = true;
+      continue;
+    }
+    if (!Node.isObjectLiteralExpression(options)) {
+      return 'unknown';
+    }
+    for (const property of options.getProperties()) {
+      if (!Node.isPropertyAssignment(property)) {
+        return 'unknown';
+      }
+      const value = property.getInitializer();
+      if (property.getName() === 'tags') {
+        const isEmpty = Node.isArrayLiteralExpression(value) && value.getElements().length === 0;
+        if (!isEmpty) {
+          return 'unknown';
+        }
+        continue;
+      }
+      if (property.getName() !== 'decorators') {
+        continue;
+      }
+      if (!Node.isArrayLiteralExpression(value)) {
+        return 'unknown';
+      }
+      for (const element of value.getElements()) {
+        if (!Node.isIdentifier(element)) {
+          return 'unknown';
+        }
+        if (importedName(file, element.getText()) === method) {
+          isCleared = true;
+        }
+      }
+    }
+  }
+  return isCleared;
+}
+
+/** The name a local identifier of `file` is imported by (`On as OnMessage` -> `On`), or itself. */
+function importedName(file: SourceFile, local: string): string {
+  for (const declaration of file.getImportDeclarations()) {
+    for (const named of declaration.getNamedImports()) {
+      if ((named.getAliasNode()?.getText() ?? named.getName()) === local) {
+        return named.getName();
+      }
+    }
+  }
+  return local;
 }
 
 /** Joins path parts as the server does (`joinPath` of `@leyyo/common-http`): `/orders/:id`. */

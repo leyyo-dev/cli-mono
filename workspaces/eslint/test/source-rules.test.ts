@@ -543,6 +543,7 @@ describe('recommended config', () => {
         'leyyo/no-native-error': 'error',
         'leyyo/no-node-assert': 'error',
         'leyyo/test-only-call': 'error',
+        'leyyo/decorator-target': 'error',
       },
     );
   });

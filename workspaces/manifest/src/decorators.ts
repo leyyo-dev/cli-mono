@@ -1,28 +1,6 @@
 import type { ManifestProblem } from './checks.ts';
 import type { Manifest, ManifestEntry, ManifestUsage } from './manifest.ts';
-
-/** The kinds of entries that are decorators. */
-const DECORATOR_KINDS = new Set([
-  'decorator',
-  'validator',
-  'pipe',
-  'enricher',
-  'check',
-  'interceptor',
-]);
-
-/** The targets of a definition, with the defaults of its definer. */
-function targetsOf(entry: ManifestEntry): readonly string[] | undefined {
-  if (entry.targets !== undefined) {
-    return entry.targets;
-  }
-  if (entry.kind === 'validator' || entry.kind === 'pipe') {
-    return ['field'];
-  }
-  return ['enricher', 'check', 'interceptor'].includes(entry.kind)
-    ? ['class', 'method']
-    : undefined;
-}
+import { DECORATOR_KINDS, decoratorTargets } from './roles.ts';
 
 /** The package name of an import: `@leyyo/server/testing` → `@leyyo/server`. */
 function packageOf(from: string): string {
@@ -79,7 +57,7 @@ export function decoratorProblems(
     }
     const key = `${usage.file}#${usage.class}#${usage.member ?? ''}#${usage.target}`;
     groups.set(key, [...(groups.get(key) ?? []), { usage, found }]);
-    const targets = targetsOf(found.entry);
+    const targets = decoratorTargets(found.entry);
     if (targets !== undefined && !targets.includes(usage.target)) {
       problems.push({
         rule: 'leyyo.core.decorator.invalid-target',

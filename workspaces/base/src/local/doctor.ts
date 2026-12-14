@@ -639,6 +639,67 @@ function callRuleFindings(
   return found;
 }
 
+/**
+ * The context fields the text variations of a package name (i18n-141): the values of the
+ * `variations: { tenant: 'tenant', device: 'client.device' }` object given to
+ * `textClient.configure`, each with the file it is written in. A dotted path counts by its first
+ * part, the field (`client.device` -> `client`); a function given instead is not read.
+ */
+function variationFields(dir: string, folder: string): { name: string; file: string }[] {
+  const found: { name: string; file: string }[] = [];
+  for (const file of sourceFiles(path.join(dir, 'src'))) {
+    const code = fs.readFileSync(file, 'utf8');
+    if (!code.includes('.configure(')) {
+      continue;
+    }
+    for (const given of code.matchAll(/\bvariations\s*:\s*\{([^}]*)\}/g)) {
+      for (const value of (given[1] ?? '').matchAll(/:\s*['"`]([\w$.]+)['"`]/g)) {
+        found.push({
+          name: (value[1] ?? '').split('.')[0] ?? '',
+          file: path.join(folder, path.relative(dir, file)),
+        });
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The warnings on the text variations (i18n-141): a dimension on a context field that is not
+ * propagated gives its texts only in the service where the call enters, while the services the
+ * call goes on to read without it. Read from the `isPropagated` flags of the context fields in
+ * the manifests (cli-727); a name no manifest knows is not judged (`configure` fails on it).
+ */
+function variationFindings(
+  manifest: Manifest,
+  deps: readonly Manifest[],
+  dir: string,
+  folder: string,
+): Finding[] {
+  const fields = [manifest, ...deps].flatMap((m) =>
+    m.entries.filter((e) => e.kind === 'asl').flatMap((e) => e.fields ?? []),
+  );
+  const found: Finding[] = [];
+  const seen = new Set<string>();
+  for (const { name, file } of variationFields(dir, folder)) {
+    const named = fields.filter((f) => f.name === name);
+    if (named.length === 0 || seen.has(`${file} ${name}`)) {
+      continue;
+    }
+    seen.add(`${file} ${name}`);
+    if (!named.some((f) => f.isPropagated === true)) {
+      found.push({
+        rule: 'leyyo.i18n.variation-local',
+        file,
+        message: `a text variation reads ${name}, which is not propagated: only the service where the call enters reads its texts with it, the services the call goes on to read them without it; propagate the field (with maxLength) or name a propagated one`,
+        isFixable: false,
+        isWarning: true,
+      });
+    }
+  }
+  return found;
+}
+
 /** The checks of the sources of a package: `src/assets` and its guard. */
 function checkSources(
   root: string,
@@ -668,6 +729,7 @@ function checkSources(
   found.push(...fillFindings(dir, folder, deps));
   found.push(...propagationFindings(dir, folder, manifest, deps));
   found.push(...callRuleFindings(manifest, deps, dir, folder));
+  found.push(...variationFindings(manifest, deps, dir, folder));
   if (isApp) {
     found.push(...graphqlHostFindings(dir, folder, json, manifest));
   } else {

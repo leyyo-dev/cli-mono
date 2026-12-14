@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { testKit } from '@leyyo/test';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { defineEndpoint, defineHost, lazyRecords } from '@leyyo/core';
+import { ClearProto, defineEndpoint, defineHost, lazyRecords } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { generateTypes, ISOLATED_FILE, isolatedProblems, LAZY_FILE } from '@leyyo/cli-manifest';
 
@@ -1285,6 +1285,128 @@ export class RemoteListener extends EventsBase {
         fs.readFileSync(base, 'utf8').replace("'audit.entry-written'", "'audit.entry-saved'"),
       );
       assert.equal(generateTypes(dir, []).lazy.isStale, true);
+    },
+  );
+
+  test(
+    '[cli-t746] a @ClearProto in the chain of a lazy listener drops the inherited @OnEvent methods as the core does; one by tags it cannot read is a problem',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'listeners/root.base.ts': `import { OnEvent } from '@leyyo/broker';
+
+export abstract class RootBase {
+  @OnEvent('audit.entry-written')
+  async written(): Promise<void> {}
+}
+`,
+        'listeners/mid.base.ts': `import { ClearProto } from '@leyyo/core';
+import { OnEvent as On } from '@leyyo/broker';
+import { RootBase } from './root.base.ts';
+
+@ClearProto({ decorators: [On] })
+export abstract class MidBase extends RootBase {
+  @On('audit.entry-kept')
+  async kept(): Promise<void> {}
+}
+`,
+        'listeners/audit.listener.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { Listener, OnEvent } from '@leyyo/broker';
+import { FQN } from '../namespace.ts';
+import { MidBase } from './mid.base.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Listener()
+export class AuditListener extends MidBase {
+  @OnEvent('audit.entry-read')
+  async read(): Promise<void> {}
+}
+`,
+        'listeners/tagged.listener.ts': `import { ClearProto, Fqn, Lazy } from '@leyyo/core';
+import { Listener, OnEvent } from '@leyyo/broker';
+import { FQN } from '../namespace.ts';
+import { RootBase } from './root.base.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Listener()
+@ClearProto({ tags: ['audit'] })
+export class TaggedListener extends RootBase {
+  @OnEvent('audit.entry-read')
+  async read(): Promise<void> {}
+}
+`,
+        'listeners/fresh.listener.ts': `import { ClearProto, Fqn, Lazy } from '@leyyo/core';
+import { Listener, OnEvent } from '@leyyo/broker';
+import { FQN } from '../namespace.ts';
+import { RootBase } from './root.base.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Listener()
+@ClearProto()
+export class FreshListener extends RootBase {
+  @OnEvent('fresh.entry-read')
+  async read(): Promise<void> {}
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(
+        result.lazy.problems.map((p) => p.class),
+        ['TaggedListener'],
+      );
+      assert.match(result.lazy.problems[0]?.message ?? '', /clears by tags/);
+      const byClass = new Map(result.lazy.records.map((r) => [r.className, r.data]));
+      testMatch.same(byClass.get('FreshListener'), {
+        options: {},
+        methods: [{ member: 'read', args: ['fresh.entry-read'] }],
+      });
+      const record = byClass.get('AuditListener');
+      testMatch.same(record, {
+        options: {},
+        methods: [
+          { member: 'kept', args: ['audit.entry-kept'] },
+          { member: 'read', args: ['audit.entry-read'] },
+        ],
+      });
+
+      // The same chain loaded: the registry drops the cleared method too.
+      const hostDef = defineHost({
+        fqn: 'unit-test.cli-clear.Listener',
+        context: 'event',
+      });
+      const onDef = defineEndpoint<readonly string[]>({
+        fqn: 'unit-test.cli-clear.OnEvent',
+        context: 'event',
+      });
+      const Listener = hostDef.factory(() => hostDef.decorate(undefined));
+      const OnEvent = onDef.factory((topic: string) => onDef.decorate([topic]));
+      abstract class RootBase {
+        @OnEvent('audit.entry-written')
+        written(): string {
+          return 'written';
+        }
+      }
+      @ClearProto({ decorators: [OnEvent] })
+      abstract class MidBase extends RootBase {
+        @OnEvent('audit.entry-kept')
+        kept(): string {
+          return 'kept';
+        }
+      }
+      @Listener()
+      class AuditListener extends MidBase {
+        @OnEvent('audit.entry-read')
+        read(): string {
+          return 'read';
+        }
+      }
+      testMatch.same(
+        lazyRecords.hostDataOf(AuditListener, { host: Listener, method: OnEvent }),
+        record,
+      );
     },
   );
 

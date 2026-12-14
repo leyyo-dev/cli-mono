@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.86 (2026-12-14)
+
+Warn on text variations over unpropagated fields, check decorator targets in ESLint, apply @ClearProto in lazy records (i18n-141, cli-705, cli-652)
+
 ## 2.0.85 (2026-12-12)
 
 manifest: leyyo gen and fill read leyyo.Namespace for an interface's FQN

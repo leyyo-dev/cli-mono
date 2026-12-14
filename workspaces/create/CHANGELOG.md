@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.62 (2026-12-14)
+
+Warn on text variations over unpropagated fields, check decorator targets in ESLint, apply @ClearProto in lazy records (i18n-141, cli-705, cli-652)
+
 ## 2.0.61 (2026-12-11)
 
 cli: leyyo new gives an application a .env with IS_LOCAL=true; new . keeps a .env (common-1292)

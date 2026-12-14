@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.55 (2026-12-14)
+
+Warn on text variations over unpropagated fields, check decorator targets in ESLint, apply @ClearProto in lazy records (i18n-141, cli-705, cli-652)
+
 ## 2.0.54 (2026-12-10)
 
 CLI: leyyo publish ships the coverage of each package; the leyyo/one-namespace rule

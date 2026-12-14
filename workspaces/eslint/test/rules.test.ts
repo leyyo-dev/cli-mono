@@ -138,6 +138,7 @@ describe('recommended config', () => {
       'leyyo/no-native-error': 'error',
       'leyyo/no-node-assert': 'error',
       'leyyo/test-only-call': 'error',
+      'leyyo/decorator-target': 'error',
       'max-params': ['warn', 4],
       'max-lines-per-function': ['warn', { max: 60, skipBlankLines: true, skipComments: true }],
       complexity: ['warn', 15],

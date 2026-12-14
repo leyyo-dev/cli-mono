@@ -100,4 +100,36 @@ describe('doctor on context fields (cli-727)', { timeout: 30_000 }, () => {
       'leyyo.log.call-rule-secret workspaces/base/src/levels.ts true',
     ]);
   });
+
+  test('[cli-t743] warns on a text variation over a field that is not propagated', () => {
+    const root = healthy();
+    const base = path.join(root, 'workspaces/base');
+    fs.writeFileSync(
+      path.join(base, 'src/sales.ctx.ts'),
+      [
+        "import { defineAslRules } from '@leyyo/core';",
+        "import { FQN } from './namespace.ts';",
+        '',
+        "export const salesCtx = defineAslRules<{ tenant: string; client: { device: string } }>(FQN.of('Ctx'), {",
+        "  tenant: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 36 },",
+        "  client: { type: 'leyyo.core.PlainText' },",
+        '});',
+        '',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(base, 'src/texts.ts'),
+      [
+        'declare const textClient: { configure(options: unknown): void };',
+        "textClient.configure({ variations: { tenant: 'tenant', device: 'client.device', region: 'nowhere' } });",
+        '',
+      ].join('\n'),
+    );
+    const warnings = doctor(root)
+      .problems.filter((p) => p.rule.startsWith('leyyo.i18n.'))
+      .map((p) => `${p.rule} ${p.file} ${String(p.isWarning)} ${p.message.split(',')[0] ?? ''}`);
+    testMatch.same(warnings, [
+      'leyyo.i18n.variation-local workspaces/base/src/texts.ts true a text variation reads client',
+    ]);
+  });
 });

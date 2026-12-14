@@ -212,3 +212,34 @@ class ClassRolesImpl implements ClassRoles {
 
 /** Tells the roles of classes from the names of their decorators. */
 export const classRoles: ClassRoles = new ClassRolesImpl();
+
+/** The kinds of manifest entries that are decorators. */
+export const DECORATOR_KINDS: ReadonlySet<string> = new Set([
+  'decorator',
+  'validator',
+  'pipe',
+  'enricher',
+  'check',
+  'interceptor',
+]);
+
+/**
+ * The targets a decorator definition of a manifest allows (`class`, `method`, `getter`, `setter`,
+ * `field`, `accessor`), with the defaults of its definer: a validator or a pipe is for fields, an
+ * enricher, a check or an interceptor for classes and methods. `undefined` when it does not say.
+ * Shared by `leyyo doctor` and `leyyo/decorator-target` (cli-705).
+ */
+export function decoratorTargets(entry: {
+  readonly kind: string;
+  readonly targets?: readonly string[];
+}): readonly string[] | undefined {
+  if (entry.targets !== undefined) {
+    return entry.targets;
+  }
+  if (entry.kind === 'validator' || entry.kind === 'pipe') {
+    return ['field'];
+  }
+  return ['enricher', 'check', 'interceptor'].includes(entry.kind)
+    ? ['class', 'method']
+    : undefined;
+}
