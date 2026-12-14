@@ -580,7 +580,7 @@ imports but the workspace does not depend on is reported with its `npm i` line. 
 
 Fields are `name:type`, `name:type?` (optional) or `name:type=default`; the type is a `@Field`
 expression (`text`, `integer`, `number`, `boolean`, `T[]`...). `--dir <folder in src>` puts the
-file elsewhere, `--doc "<leyyo.core.PlainText>"` sets its JSDoc. `leyyo generate help` lists the kinds.
+file elsewhere in `src` (a path out of it, also through a symbolic link, is refused: cli-t752), `--doc "<leyyo.core.PlainText>"` sets its JSDoc. `leyyo generate help` lists the kinds.
 
 ## Convert NestJS
 

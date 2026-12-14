@@ -46,6 +46,26 @@ describe('generate', () => {
     );
   });
 
+  test('[cli-t752] --dir stays inside src: .., an absolute path and a symbolic link out of it are refused', () => {
+    const dir = makePackage();
+    const ok = generate(dir, 'error', 'order-locked', { flags: { dir: 'orders/errors' } });
+    assert.ok(
+      ok.files.some((f) => f.file === path.join(dir, 'src/orders/errors/order-locked.error.ts')),
+    );
+    const outside = testKit.tempFolder({}).path;
+    fs.symlinkSync(outside, path.join(dir, 'src/out'));
+    for (const target of ['../../x', outside, 'out', 'out/deeper']) {
+      assert.equal(
+        keyOf(
+          testTool.errorOf(() => generate(dir, 'error', 'order-gone', { flags: { dir: target } })),
+        ),
+        'leyyo.cli.generate.dir-outside',
+        target,
+      );
+    }
+    assert.equal(fs.readdirSync(outside).length, 0);
+  });
+
   test('[cli-t161] error: the class with its params, export, text and test', () => {
     const dir = makePackage();
     const result = generate(dir, 'error', 'order-locked', {

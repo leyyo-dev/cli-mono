@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { DeveloperError } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 import type { Draft } from './draft.ts';
 import { sentenceOf } from './names.ts';
@@ -29,10 +31,48 @@ export interface Kind {
   run(input: KindInput): void;
 }
 
-/** The folder a file goes to: `--dir <folder in src>`, otherwise `fallback` inside `src`. */
+/**
+ * The folder a file goes to: `--dir <folder in src>`, otherwise `fallback` inside `src`.
+ * @throws {DeveloperError} `leyyo.cli.generate.dir-outside` when `--dir` leads out of `src`, by
+ * `..`, an absolute path or a symbolic link of a folder that exists.
+ */
 export function folderOf(input: KindInput, ...fallback: string[]): string {
   const dir = input.options['dir'];
-  return dir === undefined ? input.workspace.src(...fallback) : input.workspace.src(dir);
+  if (dir === undefined) {
+    return input.workspace.src(...fallback);
+  }
+  const src = input.workspace.src();
+  const folder = path.resolve(src, dir);
+  if (!isInside(src, folder) || !isInside(realPathOf(src), realPathOf(folder))) {
+    throw new DeveloperError('leyyo.cli.generate.dir-outside', `--dir ${dir} is outside src`, {
+      dir,
+      src,
+      hint: 'Generated files go into the src folder of the workspace; a --dir that climbs out of it (.., an absolute path, a symbolic link) would write them anywhere.',
+      fix: 'Give a folder relative to src: --dir orders/errors.',
+    });
+  }
+  return folder;
+}
+
+/** Whether `child` is `parent` or a path below it. */
+function isInside(parent: string, child: string): boolean {
+  const relative = path.relative(parent, child);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+/** The real path of `file`: of its deepest folder that exists, with the rest joined on. */
+function realPathOf(file: string): string {
+  const missing: string[] = [];
+  let current = file;
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return file;
+    }
+    missing.unshift(path.basename(current));
+    current = parent;
+  }
+  return path.join(fs.realpathSync(current), ...missing);
 }
 
 /** Notes a package the generated code imports when the workspace does not depend on it. */
