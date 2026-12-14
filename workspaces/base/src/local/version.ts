@@ -16,7 +16,10 @@ const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/;
  */
 export type BumpStep = string;
 
-/** The parts of a semver version; `undefined` when it is not one. */
+/**
+ * The parts of a semver version; `undefined` when it is not one.
+ * @see Semantic Versioning 2.0 2
+ */
 export function parseSemver(version: string): Parsed | undefined {
   const match = SEMVER.exec(version);
   if (match === null) {
@@ -28,7 +31,10 @@ export function parseSemver(version: string): Parsed | undefined {
   };
 }
 
-/** Semver precedence: above 0 when `a` is greater, the same as the commit guard. */
+/**
+ * Semver precedence: above 0 when `a` is greater, the same as the commit guard.
+ * @see Semantic Versioning 2.0 11
+ */
 export function compareSemver(a: string, b: string): number {
   const [x, y] = [parseSemver(a), parseSemver(b)];
   if (x === undefined || y === undefined) {
