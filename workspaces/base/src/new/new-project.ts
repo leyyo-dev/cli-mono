@@ -59,7 +59,7 @@ const VERSIONED: Readonly<Record<string, readonly [string, string]>> = {
   __V_CORE__: ['@leyyo/core', '^2.0.0'],
   __V_COMMON_HTTP__: ['@leyyo/common-http', '^2.0.0'],
   __V_SECURITY__: ['@leyyo/security', '^2.0.0'],
-  __V_SERVER__: ['@leyyo/server', '^2.0.0'],
+  __V_SERVER__: ['@leyyo/server', '^2.0.112'],
   __V_SERVER_NODE__: ['@leyyo/server-node', '^2.0.0'],
   __V_BUILD__: ['@leyyo/build', '^2.0.0'],
   __V_CLI_ESLINT__: ['@leyyo/cli-eslint', '^2.0.21'],
@@ -242,7 +242,7 @@ function fill(content: string, target: string, values: Readonly<Record<string, s
 
 /**
  * Creates a Leyyo project in `parent` from the templates of the CLI. By default one application
- * `<name>` (cli-413): `src/main.ts` serving `GET /hello` of `src/hello.controller.ts` on port 3000,
+ * `<name>` (cli-413): `src/main.ts` serving `GET /hello` of `src/hello.controller.ts` on port 8040,
  * a test on the test kit, `npm run dev`, `npm start` and `npm test`, `AGENTS.md` with `CLAUDE.md`
  * and `.cursor/rules` pointing to it (cli-415), its namespace derived from the package name and
  * locked in package.json (common-220). With `isMono` the library monorepo `<name>-mono`: the root
@@ -390,7 +390,7 @@ export function newProject(
           `leyyo commit "${folder}: the first commit"`,
           `leyyo g fqn ${fqn} -w base (before the first leyyo g of a kind with an FQN)`,
         ]
-      : [`cd ${folder}`, 'npm install', 'npm run dev', 'curl http://localhost:3000/hello']
+      : [`cd ${folder}`, 'npm install', 'npm run dev', 'curl http://localhost:8040/hello']
     ).filter((step) => !(isHere && step.startsWith('cd '))),
   };
 }

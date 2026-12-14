@@ -197,12 +197,12 @@ function envValuesOf(text: string): Record<string, string> {
 }
 
 /**
- * The ports of the application: `appPorts` of the overrides and `PRJ_PORT` / `PORT` /
+ * The ports of the application: `appPorts` of the overrides and `PORT` /
  * `SERVER_PORT` of its `.env`; 8040, the default of `@leyyo/server`, when none is set.
  */
 function appPortsOf(catalog: DevCatalog, envText: string): number[] {
   const env = envValuesOf(envText);
-  const fromEnv = ['PRJ_PORT', 'PORT', 'SERVER_PORT']
+  const fromEnv = ['PORT', 'SERVER_PORT']
     .map((k) => Number(env[k]))
     .filter((p) => Number.isInteger(p) && p > 0);
   const ports = [...new Set([...catalog.appPorts, ...fromEnv])];

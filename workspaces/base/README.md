@@ -72,9 +72,9 @@ registry:
   kinds are described in the README of `@leyyo/cli-runner`.
 - `newProject(parent, name, options)` creates the application `<name>` from the templates in
   `src/assets/templates/app`: `src/main.ts` serving `GET /hello`, `src/app-setup.service.ts`
-  attaching the HTTP server on bootstrap on the port of `PrjConfig` (`src/config/prj.config.ts`:
-  `PRJ_PORT`, else `PORT`, 1 to 65535, 3000 by default; a bad value fails the start with
-  `ConfigLoadError` naming `PRJ_PORT`), a test on the test kit, `npm run dev`
+  attaching the HTTP server on bootstrap on the port the server reads itself (`SERVER_PORT`, else
+  `PORT`, 1 to 65535, 8040 by default; a bad value fails the start with `ConfigLoadError` naming
+  `SERVER_PORT`), a test on the test kit, `npm run dev`
   (`leyyo gen --watch --run`; the server ends with npm however npm is stopped, also by `SIGKILL`),
   `npm start`, `npm test` (its `vitest.config.ts` sets
   `LEYYO_LAZY=off`, so the `@Lazy()` classes load before the start in tests),
@@ -264,7 +264,7 @@ project starts the service with what it needs, in one command:
 
 1. **The servers.** The driver packages among the application's dependencies name their servers
    (the table below); `add` and `remove` of the overrides change the list. Before anything runs,
-   a port of the application (`PRJ_PORT`, `PORT` or `SERVER_PORT` of its `.env`, `appPorts` of
+   a port of the application (`PORT` or `SERVER_PORT` of its `.env`, `appPorts` of
    the overrides, else 8040, the default of `@leyyo/server`) that is a host port of the catalog
    fails with `leyyo.cli.dev.port-taken`, as does a host port two of its servers share.
 2. **The containers** run through docker compose, in the compose project `leyyo-resources` of

@@ -8,7 +8,7 @@ npm run dev
 ```
 
 ```bash
-curl http://localhost:3000/hello
+curl http://localhost:8040/hello
 ```
 
 | Script          | What it does                                                                         |

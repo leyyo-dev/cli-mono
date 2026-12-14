@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.123 (2026-12-14)
+
+leyyo new: drop PrjConfig, the server reads PORT itself; leyyo dev no longer reads PRJ_PORT
+
 ## 2.0.122 (2026-12-14)
 
 Warn on text variations over unpropagated fields, check decorator targets in ESLint, apply @ClearProto in lazy records (i18n-141, cli-705, cli-652)

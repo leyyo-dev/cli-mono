@@ -39,9 +39,9 @@ npm run dev
 
 creates the application `my-api` in the current folder: `src/main.ts` serving `GET /hello` of
 `src/hello.controller.ts`, a test on the test kit (`npm test`), `npm start`, the HTTP server
-attached by `src/app-setup.service.ts` on the port of `PrjConfig` (`src/config/prj.config.ts`:
-`PRJ_PORT`, else `PORT`, 1 to 65535, 3000 by default; a bad value such as `PORT=abc` fails the
-start at the config load with `ConfigLoadError` naming `PRJ_PORT`),
+attached by `src/app-setup.service.ts` on the port the server reads itself (`SERVER_PORT`, else
+`PORT`, 1 to 65535, 8040 by default; a bad value such as `PORT=abc` fails the start at the config
+load with `ConfigLoadError` naming `SERVER_PORT`),
 `AGENTS.md` for coding agents (with `CLAUDE.md` and `.cursor/rules` pointing to it), its namespace
 derived from the package name and locked in package.json; then `git init`. With `--mono` it
 creates `my-api-mono` instead, a library monorepo for platform and library authors: the root

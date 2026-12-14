@@ -5,8 +5,8 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
 
 ## Run it
 
-- `npm run dev`: starts `src/main.ts` on port 3000 (`PRJ_PORT` or `PORT`, read by `PrjConfig` of
-  `src/config/prj.config.ts`), restarts on every change, and keeps `src/assets/leyyo/types.json` up
+- `npm run dev`: starts `src/main.ts` on port 8040 (`SERVER_PORT` or `PORT`, read by the server),
+  restarts on every change, and keeps `src/assets/leyyo/types.json` up
   to date (`leyyo gen`).
 - `npm test`: the tests in `test/`, on the test kit of `@leyyo/test`, without a server.
 - `npm run build`, then `npm start`: the built application from `dist/`.
