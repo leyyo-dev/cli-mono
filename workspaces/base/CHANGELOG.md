@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.126 (2026-12-14)
+
+Check the node-only keyword and the runtime line of Node.js-only packages in leyyo doctor (key.1.8)
+
 ## 2.0.125 (2026-12-14)
 
 Ignore .TODO.md, .claude/ and /_backup/ in a new application, so its check passes once it writes runtime notes

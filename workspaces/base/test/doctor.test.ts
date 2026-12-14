@@ -52,6 +52,34 @@ describe('doctor', { timeout: 30_000 }, () => {
     testMatch.same(doctor(healthy()), { problems: [], fixed: [] });
   });
 
+  test('[cli-t751] marks a Node.js-only package: the keyword and the README line, fixed by --fix', () => {
+    const root = healthy();
+    const folder = path.join(root, 'workspaces/base');
+    const file = path.join(folder, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    write(file, { ...json, dependencies: { ioredis: '^5.0.0' } });
+    const runtime = (problems: readonly DoctorProblem[]): string[] =>
+      problems
+        .filter((p) => p.rule === 'key.1.8')
+        .map((p) => `${p.file} ${p.isFixable ? 'fixable' : 'by hand'}`)
+        .sort();
+    testMatch.same(runtime(doctor(root).problems), [
+      'workspaces/base/README.md fixable',
+      'workspaces/base/package.json fixable',
+    ]);
+    testMatch.same(runtime(doctor(root, { isFix: true }).problems), []);
+    const fixed = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    assert.ok((fixed['keywords'] as string[]).includes('node-only'));
+    const readme = fs.readFileSync(path.join(folder, 'README.md'), 'utf8');
+    assert.ok(
+      readme.includes(
+        'Stability: stable — follows semantic versioning from 1.0.\n\nRuntime: Node.js only (ioredis).\n\n# @leyyo/sales',
+      ),
+      readme,
+    );
+    testMatch.same(doctor(root), { problems: [], fixed: [] });
+  });
+
   test('[cli-t141] finds broken package.json files, root files and sources', () => {
     const root = healthy();
     const base = path.join(root, 'workspaces/base');
@@ -882,6 +910,8 @@ export class OrdersResolver {
     testMatch.same(keywordsOf('testing'), [
       'leyyo',
       'stable',
+      // Test tooling runs on Node.js only (key.1.8).
+      'node-only',
       'typescript',
       'x-be-component',
       'x-mr-child',

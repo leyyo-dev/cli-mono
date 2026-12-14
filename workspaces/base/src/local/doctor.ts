@@ -23,6 +23,7 @@ import { writeBanner } from './files.ts';
 import { injectCycles } from './inject-cycles.ts';
 import { jsonFile } from './json-file.ts';
 import { readmeGuarantees } from './readme-guarantees.ts';
+import { packageRuntime } from './runtime.ts';
 import { packageStability } from './stability.ts';
 import { transportExceptions, type TransportExceptionEntry } from './transport-exceptions.ts';
 
@@ -304,6 +305,7 @@ function checkPackage(
     });
   }
   found.push(...stabilityFindings(root, folder, json, change));
+  found.push(...runtimeFindings(root, folder, json, change));
   found.push(...guaranteeFindings(dir, folder, type));
   return found;
 }
@@ -403,6 +405,64 @@ function stabilityFindings(
     });
   }
   return found;
+}
+
+/**
+ * The runtime of a published leyyo package (`key.1.8`): a package whose dependencies or role tie
+ * it to Node.js carries the keyword `node-only` and one README line `Runtime: Node.js only
+ * (<reason>).`; a keyword set by hand is kept and needs the line too. `--fix` writes both when the
+ * reason is known.
+ */
+function runtimeFindings(
+  root: string,
+  folder: string,
+  json: Json,
+  change: (rule: string, message: string, apply: (j: Json) => void) => void,
+): Finding[] {
+  if (!packageStability.isRequired(json)) {
+    return [];
+  }
+  const dir = path.join(root, folder);
+  // A leyyo package it builds on, as installed: its keyword says whether it runs on Node.js only.
+  const reason = packageRuntime.reasonOf(json, (name) => {
+    const installed = jsonFile.read(path.join(root, 'node_modules', name, 'package.json'));
+    return installed !== undefined && packageRuntime.isMarked(installed);
+  });
+  const isMarked = packageRuntime.isMarked(json);
+  if (reason !== undefined && !isMarked) {
+    change(
+      'key.1.8',
+      `the package runs on Node.js only (${reason}) and carries the keyword ${packageRuntime.keyword}`,
+      (j) => {
+        const own = (j['keywords'] ?? []) as string[];
+        // After the plain keywords, before the language and the types (rdm.2.2 groups them so).
+        const at = own.findIndex((k) => LANGUAGES.includes(k) || k.startsWith('x-'));
+        own.splice(at === -1 ? own.length : at, 0, packageRuntime.keyword);
+        j['keywords'] = own;
+      },
+    );
+  }
+  if (reason === undefined && !isMarked) {
+    return [];
+  }
+  const stated = packageRuntime.readmeOf(dir);
+  if (stated.length === 1) {
+    return [];
+  }
+  const message = `a Node.js-only package says it in one README line under the stability line: "${packageRuntime.lineOf(reason ?? '<reason>')}"; found: ${String(stated.length)}`;
+  return [
+    reason === undefined
+      ? { rule: 'key.1.8', file: path.join(folder, 'README.md'), message, isFixable: false }
+      : {
+          rule: 'key.1.8',
+          file: path.join(folder, 'README.md'),
+          message,
+          isFixable: true,
+          fix: () => {
+            packageRuntime.writeReadme(dir, reason);
+          },
+        },
+  ];
 }
 
 /** The `.ts` files of a folder, deep, without tests and without generated code (`lit.1.6`). */
