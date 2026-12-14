@@ -52,7 +52,7 @@ export class Brand {
 import { Field } from '@leyyo/core';
 import { Entity } from '@leyyo/entity';
 import { FQN } from '../namespace.ts';
-@Entity(FQN.of('Color'), { lookup: { bgColor: (d) => d.hex } })
+@Entity(FQN.of('Color'), { lookup: { bgColor: { from: ['hex'], compute: (d) => d.hex } } })
 export class Color {
   @Field('integer') id!: number;
   @Field('leyyo.core.PlainText') name!: string;

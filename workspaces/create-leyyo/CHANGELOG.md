@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.65 (2026-12-14)
+
+Test fixtures write computed lookup keys with their from fields (entity-604)
+
 ## 2.0.64 (2026-12-14)
 
 Keep leyyo generate --dir inside src, also through a symbolic link

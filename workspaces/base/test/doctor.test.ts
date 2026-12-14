@@ -708,7 +708,7 @@ export class Order {
       // A color source moves the lookup to DisplayLookup: the module is stale again.
       fs.writeFileSync(
         path.join(root, 'src/entities/order.ts'),
-        entity(", { lookup: { color: () => 'red' } }"),
+        entity(", { lookup: { color: { from: ['id'], compute: () => 'red' } } }"),
       );
       testMatch.same(stale(), ['leyyo.cli.gen true true']);
     },

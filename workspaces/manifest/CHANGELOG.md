@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.90 (2026-12-14)
+
+Test fixtures write computed lookup keys with their from fields (entity-604)
+
 ## 2.0.89 (2026-12-14)
 
 Record the GraphQL resolver decorators of a lazy class (common-1665)

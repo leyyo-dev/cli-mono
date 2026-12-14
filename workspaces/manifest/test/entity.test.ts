@@ -43,7 +43,9 @@ import { Field } from '@leyyo/core';
 import { Entity, InLookup } from '@leyyo/entity';
 import { FQN } from '../namespace.ts';
 import { Named } from './named.ts';
-@Entity(FQN.of('Brand'), { lookup: { color: (d) => (d.isActive ? 'green' : 'red') } })
+@Entity(FQN.of('Brand'), {
+  lookup: { color: { from: ['isActive'], compute: (d) => (d.isActive ? 'green' : 'red') } },
+})
 export class Brand extends Named {
   @Field('leyyo.core.PlainText | undefined') @InLookup('icon') logo?: string;
 }
