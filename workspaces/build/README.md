@@ -253,6 +253,41 @@ It copies the `dist/assets` of every package the application runs on (its `depen
 `leyyo/types.json`) into `dist/bundle/assets`. `bundleAssets.copy(appDir, outDir)` does the same
 from code.
 
+### Lazy controllers in a bundle
+
+Bundle an application with `@Lazy()` controllers or units with esbuild's `splitting`. One file
+holds every lazy controller and its packages, so Node.js parses all of them at start and the
+first request waits for what `@Lazy()` saves. With `splitting`, each `import()` of the generated
+lazy records becomes a chunk loaded on its first call:
+
+```js
+esbuild.build({
+  entryPoints: { main: 'dist/main.js' },
+  outdir: 'dist/bundle',
+  splitting: true,
+  outExtension: { '.js': '.mjs' },
+  chunkNames: '[name]-[hash]',
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  keepNames: true,
+  banner: {
+    js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);",
+  },
+});
+```
+
+- Keep the chunks beside the entry (`chunkNames` without a folder): a package that reads files
+  beside its own code (pdfkit's fonts) finds them beside its chunk, as it finds them beside the
+  one file.
+- `keepNames` stays on: a lazy class is found by the FQN of its class name.
+- Measured 2026-12-14 (Node 26, Apple silicon, the twenty areas of nest-vs-leyyo-mono
+  first-minute, 15 fresh processes each, median), from the start to the first answer: `/ping`
+  168 ms in one file, 98 ms split, 125 ms unbundled; `/rentals` 182, 115 and 142 ms. NestJS's
+  `LazyModuleLoader` row gains as much split (179 -> 111 ms on `/ping`), but only with
+  `reflect-metadata` injected first (`inject`): split as it is, its decorators run before the
+  polyfill and it does not start.
+
 ## An edge bundle
 
 A runtime without a file system (Cloudflare Workers, Vercel Edge) has no folder to copy into. There

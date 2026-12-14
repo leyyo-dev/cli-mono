@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.63 (2026-12-14)
+
+build: lazy controllers in a bundle, with esbuild splitting (server-537)
+
 ## 2.0.62 (2026-12-10)
 
 CLI: the release measures coverage without the project's thresholds
