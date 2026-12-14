@@ -235,7 +235,8 @@ before; `path`, `text`, `isStale` and `isWritten` of the result sum the modules 
 module holds its FQN, its area
 (`scheduler` for `@Scheduler`, `listener` for `@Listener` with its `@OnEvent` methods, its own
 and those of the classes of the package it extends, as the core reads the loaded class; likewise
-`worker`, `subscriber`, `mqtt-subscriber` and `controller`), the literal
+`worker`, `subscriber`, `mqtt-subscriber`, `controller` and `ws-controller` for `@WsController`
+with its `@OnMessage` methods), the literal
 arguments of the decorators and their hash (`lazyRecords.hashOf` of `@leyyo/core`), the import of
 its file with the URL of that file, and `isolated: true` for a class of `@Isolated()` of any lazy
 area (`@Scheduler`, `@Listener`, `@Worker`, `@Subscriber`, `@MqttSubscriber`, `@Controller`;

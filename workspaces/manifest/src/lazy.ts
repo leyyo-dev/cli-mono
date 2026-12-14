@@ -63,6 +63,7 @@ const LAZY_KINDS: Readonly<Record<string, LazyArea>> = {
   Subscriber: { kind: 'subscriber', method: 'OnChannel', isIsolable: true },
   MqttSubscriber: { kind: 'mqtt-subscriber', method: 'OnTopic', isIsolable: true },
   Controller: { kind: 'controller', hasRoutes: true, isIsolable: true },
+  WsController: { kind: 'ws-controller', method: 'OnMessage' },
 };
 
 /** The route decorators of `@leyyo/common-http` and their methods. */

@@ -313,7 +313,7 @@ ${methods}
   );
 
   test(
-    '[cli-t519] records lazy workers, subscribers and MQTT subscribers with the arguments of their method decorators as written',
+    '[cli-t519] records lazy workers, subscribers, MQTT subscribers and WebSocket controllers with the arguments of their method decorators as written',
     { timeout: 30_000 },
     () => {
       const dir = makePackage({
@@ -344,6 +344,18 @@ export class CacheSubscriber {
   async changed(): Promise<void> {}
 }
 `,
+        'report.socket.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { OnMessage, WsController } from '@leyyo/websocket';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@WsController()
+export class ReportSocket {
+  @OnMessage('reports.build')
+  async build(): Promise<void> {}
+}
+`,
         'telemetry.subscriber.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';
 import { FQN } from './namespace.ts';
@@ -370,6 +382,10 @@ export class TelemetrySubscriber {
           { member: 'send', args: ['reports.send-report'] },
         ],
       };
+      const socket = {
+        options: {},
+        methods: [{ member: 'build', args: ['reports.build'] }],
+      };
       const subscriber = {
         options: {},
         methods: [{ member: 'changed', args: ['caches.entry-changed', 'caches.entry-removed'] }],
@@ -392,6 +408,12 @@ export class TelemetrySubscriber {
             'subscriber',
             subscriber,
             lazyRecords.hashOf('subscriber', subscriber),
+          ],
+          [
+            'velo.sales.ReportSocket',
+            'ws-controller',
+            socket,
+            lazyRecords.hashOf('ws-controller', socket),
           ],
           ['velo.sales.ReportWorker', 'worker', worker, lazyRecords.hashOf('worker', worker)],
           [
