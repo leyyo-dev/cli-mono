@@ -46,7 +46,11 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   from the class and from the classes of the package it extends, as the registry of the core reads
   the loaded class (`lazyRecords.hostDataOf`): a decorated method hides the base's decorator on the
   same member (`inherit: 'override'`), an override without the decorator keeps it; a base outside
-  the package is a problem (its decorators cannot be read from the source).
+  the package is a problem (its decorators cannot be read from the source). An area that needs
+  several method decorators names them all (`GraphqlResolver`: its operations and their `@Input` /
+  `@Output`, for the schema `@leyyo/graphql` builds at start); each method of its record then
+  names its decorator too, `{ member, decorator, args }`, sorted by member, decorator and
+  arguments, and the area compares a loaded class with the record in its own terms.
   `Controller` (`hasRoutes`) records `options` and `routes`, each route with `member`, `method`,
   `path`, `version` and, when set, `isEventStream` and `uploadStorage`, read from the controller
   and the classes of the package it extends (its contract), sorted by member, method, path and

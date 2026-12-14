@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.89 (2026-12-14)
+
+Record the GraphQL resolver decorators of a lazy class (common-1665)
+
 ## 2.0.88 (2026-12-14)
 
 Record @Lazy() WebSocket controllers in leyyo gen (common-1665)

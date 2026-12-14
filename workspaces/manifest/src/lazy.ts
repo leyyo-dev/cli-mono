@@ -34,9 +34,10 @@ interface LazyArea {
    * The decorator of the methods the area needs at start (`OnEvent` of a listener). Without one
    * the record's `data` is the first argument of the class decorator (a job's options); with one
    * it is `{ options, methods }`: that argument and, per method decorator, the member and the
-   * decorator's arguments (`LazyGenMethod`).
+   * decorator's arguments (`LazyGenMethod`). With several (the operations of a GraphQL resolver
+   * and their `@Input` / `@Output`), each method of the record names its decorator too.
    */
-  readonly method?: string;
+  readonly method?: string | readonly string[];
   /**
    * The record holds the routes of an HTTP controller (`LazyGenControllerData`): the area mounts
    * every route at start from it, without importing the class.
@@ -49,6 +50,20 @@ interface LazyArea {
    */
   readonly isIsolable?: true;
 }
+
+/**
+ * The method decorators of a lazy GraphQL resolver its record keeps: the schema is built at start
+ * from its operations and their types, without the class (`@GraphqlField` only for the error of
+ * `@leyyo/graphql`, a lazy resolver resolves root fields only).
+ */
+const GRAPHQL_METHODS: readonly string[] = [
+  'GraphqlQuery',
+  'GraphqlMutation',
+  'GraphqlSubscription',
+  'GraphqlField',
+  'Input',
+  'Output',
+];
 
 /**
  * The decorators whose classes may be lazy, by name, with their area. A new area adds its
@@ -64,6 +79,7 @@ const LAZY_KINDS: Readonly<Record<string, LazyArea>> = {
   MqttSubscriber: { kind: 'mqtt-subscriber', method: 'OnTopic', isIsolable: true },
   Controller: { kind: 'controller', hasRoutes: true, isIsolable: true },
   WsController: { kind: 'ws-controller', method: 'OnMessage' },
+  GraphqlResolver: { kind: 'resolver', method: GRAPHQL_METHODS },
 };
 
 /** The route decorators of `@leyyo/common-http` and their methods. */
@@ -137,6 +153,8 @@ export interface LazyGenControllerData {
  */
 export interface LazyGenMethod {
   readonly member: string;
+  /** The decorator, for an area with several method decorators (`LazyArea.method`). */
+  readonly decorator?: string;
   readonly args: readonly unknown[];
 }
 
@@ -345,6 +363,32 @@ function methodsOf(
     methods = [...methods.filter((m) => !members.has(m.member)), ...own];
   }
   const keyOf = (m: LazyGenMethod): string => `${m.member}\u0000${JSON.stringify(m.args)}`;
+  return methods.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
+}
+
+/**
+ * The methods of the area's method decorators: one decorator's as `methodsOf` gives them; with
+ * several, each with its decorator (`LazyGenMethod.decorator`), sorted by member, decorator and
+ * arguments. `undefined`, with a problem, when an argument is not literal.
+ */
+function areaMethodsOf(
+  chain: readonly ClassDeclaration[],
+  method: string | readonly string[],
+  problem: (message: string) => void,
+): LazyGenMethod[] | undefined {
+  if (typeof method === 'string') {
+    return methodsOf(chain, method, problem);
+  }
+  const methods: LazyGenMethod[] = [];
+  for (const decorator of method) {
+    const found = methodsOf(chain, decorator, problem);
+    if (found === undefined) {
+      return undefined;
+    }
+    methods.push(...found.map((m) => ({ member: m.member, decorator, args: m.args })));
+  }
+  const keyOf = (m: LazyGenMethod): string =>
+    `${m.member}\u0000${m.decorator ?? ''}\u0000${JSON.stringify(m.args)}`;
   return methods.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
 }
 
@@ -1087,18 +1131,21 @@ export function generateLazy(
       const declared = read.value as Record<string, unknown>;
       let data: Record<string, unknown> = declared;
       if (method !== undefined) {
+        const methodNames = (typeof method === 'string' ? [method] : method)
+          .map((m) => `@${m}`)
+          .join(', ');
         const chain = chainOf(
           cls,
-          `the start subscribes a lazy @${name} from the @${method} methods of its record`,
+          `the start subscribes a lazy @${name} from the ${methodNames} methods of its record`,
           problem,
         );
-        const methods = chain === undefined ? undefined : methodsOf(chain, method, problem);
+        const methods = chain === undefined ? undefined : areaMethodsOf(chain, method, problem);
         if (methods === undefined) {
           continue;
         }
         if (methods.length === 0) {
           problem(
-            `@Lazy() ${className} has no @${method} method; a @${name} class without one would never run`,
+            `@Lazy() ${className} has no ${methodNames} method; a @${name} class without one would never run`,
           );
           continue;
         }

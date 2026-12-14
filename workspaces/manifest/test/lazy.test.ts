@@ -313,7 +313,7 @@ ${methods}
   );
 
   test(
-    '[cli-t519] records lazy workers, subscribers, MQTT subscribers and WebSocket controllers with the arguments of their method decorators as written',
+    '[cli-t519] records lazy workers, subscribers, MQTT subscribers, WebSocket controllers and GraphQL resolvers with the arguments of their method decorators as written',
     { timeout: 30_000 },
     () => {
       const dir = makePackage({
@@ -356,6 +356,27 @@ export class ReportSocket {
   async build(): Promise<void> {}
 }
 `,
+        'report.resolver.ts': `import { Fqn, Input, Lazy, Output } from '@leyyo/core';
+import { GraphqlMutation, GraphqlQuery, GraphqlResolver } from '@leyyo/graphql';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@GraphqlResolver()
+export class ReportResolver {
+  @GraphqlQuery('reports')
+  @Input('velo.sales.ReportFilterDto')
+  @Output('velo.sales.ReportDto[]')
+  async list(): Promise<unknown[]> {
+    return [];
+  }
+
+  @GraphqlMutation()
+  async drop(): Promise<void> {}
+
+  helper(): void {}
+}
+`,
         'telemetry.subscriber.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';
 import { FQN } from './namespace.ts';
@@ -386,6 +407,16 @@ export class TelemetrySubscriber {
         options: {},
         methods: [{ member: 'build', args: ['reports.build'] }],
       };
+      // Several method decorators: each method names its own.
+      const resolver = {
+        options: {},
+        methods: [
+          { member: 'drop', decorator: 'GraphqlMutation', args: [] },
+          { member: 'list', decorator: 'GraphqlQuery', args: ['reports'] },
+          { member: 'list', decorator: 'Input', args: ['velo.sales.ReportFilterDto'] },
+          { member: 'list', decorator: 'Output', args: ['velo.sales.ReportDto[]'] },
+        ],
+      };
       const subscriber = {
         options: {},
         methods: [{ member: 'changed', args: ['caches.entry-changed', 'caches.entry-removed'] }],
@@ -408,6 +439,12 @@ export class TelemetrySubscriber {
             'subscriber',
             subscriber,
             lazyRecords.hashOf('subscriber', subscriber),
+          ],
+          [
+            'velo.sales.ReportResolver',
+            'resolver',
+            resolver,
+            lazyRecords.hashOf('resolver', resolver),
           ],
           [
             'velo.sales.ReportSocket',
