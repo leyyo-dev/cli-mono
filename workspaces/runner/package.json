@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/cli-runner",
-  "version": "2.0.78",
+  "version": "2.0.79",
   "description": "The leyyo and leyyo-all commands of the leyyo command line",
   "keywords": [
     "leyyo",
     "cli",
     "bin",
     "stable",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"

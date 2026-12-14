@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.63 (2026-12-14)
+
+Mark the Node.js-only packages: the node-only keyword and the runtime line of the README (key.1.8)
+
 ## 2.0.62 (2026-12-14)
 
 Check the node-only keyword and the runtime line of Node.js-only packages in leyyo doctor (key.1.8)

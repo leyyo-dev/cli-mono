@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/create",
-  "version": "2.0.66",
+  "version": "2.0.67",
   "description": "npm create @leyyo <name>: a new Leyyo application (or monorepo) from the templates of the leyyo command line",
   "keywords": [
     "leyyo",
@@ -8,6 +8,7 @@
     "scaffold",
     "monorepo",
     "stable",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
@@ -68,7 +69,7 @@
     "vitest": "^5.0.5"
   },
   "dependencies": {
-    "@leyyo/cli": "2.0.126"
+    "@leyyo/cli": "2.0.127"
   },
   "bin": {
     "leyyo-create": "bin/create.js"

@@ -16,6 +16,7 @@
 🟩 cli
 🟩 bin
 🟩 stable
+🟩 node-only
 
 🟦 typescript
 
@@ -23,6 +24,8 @@
 🟥 x-mr-child
 
 Stability: stable — follows semantic versioning from 1.0.
+
+Runtime: Node.js only (@leyyo/cli).
 
 # @leyyo/cli-runner
 

@@ -16,6 +16,7 @@
 🟩 typescript-plugin
 🟩 language-service
 🟩 stable
+🟩 node-only
 
 🟦 typescript
 
@@ -23,6 +24,8 @@
 🟥 x-mr-child
 
 Stability: stable — follows semantic versioning from 1.0.
+
+Runtime: Node.js only (@leyyo/cli-manifest).
 
 # @leyyo/cli-ts
 
