@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.66 (2026-12-14)
+
+Contribution entries get the request file as their first argument (template-3)
+
 ## 2.0.65 (2026-12-14)
 
 Test fixtures write computed lookup keys with their from fields (entity-604)

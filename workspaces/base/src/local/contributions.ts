@@ -125,8 +125,10 @@ export interface ContributionRun {
  * Runs the entry of a contribution in a process of its own in the project's folder, so the
  * project's own packages (one `@leyyo/core`) run it. It gets the command, its arguments, the
  * definitions read from the sources and the project's name, version and description in a JSON
- * file named by `LEYYO_CLI_REQUEST` (`apiDocCli.request()` of `@leyyo/doc` reads it), in the
- * project's `node_modules/.cache/leyyo/`.
+ * file in the project's `node_modules/.cache/leyyo/`, named by its first argument
+ * (`apiDocCli.request()` of `@leyyo/doc` reads it), so the entry reads no environment variable
+ * (the leyyo rule env.1.2). `LEYYO_CLI_REQUEST` names it too, for entries of packages installed
+ * before 2026-12-14.
  */
 export function runContribution(
   shell: Shell,
@@ -154,7 +156,7 @@ export function runContribution(
     // A contributed command (a doc server, a watcher) runs as long as it needs.
     shell.run(
       process.execPath,
-      [contribution.entry],
+      [contribution.entry, file],
       run.root,
       { ...process.env, LEYYO_CLI_REQUEST: file },
       NO_TIMEOUT,

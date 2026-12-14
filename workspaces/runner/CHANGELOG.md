@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.81 (2026-12-14)
+
+Contribution entries get the request file as their first argument (template-3)
+
 ## 2.0.80 (2026-12-14)
 
 Keep leyyo generate --dir inside src, also through a symbolic link

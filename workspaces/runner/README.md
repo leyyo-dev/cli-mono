@@ -497,7 +497,7 @@ its package.json:
 The CLI finds them among the dependencies of the project (`leyyo <command> --help` shows them)
 and runs the entry in a process of its own in the project's folder, so the project's own packages
 run it; the request (the command, its arguments, the definitions read from the sources, the
-project's name, version and description) is a JSON file named by `LEYYO_CLI_REQUEST`, in the project's `node_modules/.cache/leyyo/` (removed after the run; one a run cut short left is removed a day later). `--build`
+project's name, version and description) is a JSON file named by the first argument of the entry (and by `LEYYO_CLI_REQUEST`, for entries of packages installed before 2026-12-14), in the project's `node_modules/.cache/leyyo/` (removed after the run; one a run cut short left is removed a day later). `--build`
 builds the project first.
 
 | Command    | Package               | What it does                                                                                                                                                   |

@@ -147,7 +147,7 @@ describe('listings', () => {
     });
     write(
       path.join(pkg, 'cli.mjs'),
-      "import fs from 'node:fs';\nfs.copyFileSync(process.env.LEYYO_CLI_REQUEST, 'request.json');\n",
+      "import fs from 'node:fs';\nfs.copyFileSync(process.argv[2], 'request.json');\n",
     );
     write(path.join(root, 'workspaces/orders/package.json'), {
       name: '@acme/orders',
