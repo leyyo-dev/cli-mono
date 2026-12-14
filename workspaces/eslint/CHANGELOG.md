@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.56 (2026-12-14)
+
+Raise the @leyyo/cli-manifest floor of @leyyo/cli-eslint for decoratorTargets (cli-705)
+
 ## 2.0.55 (2026-12-14)
 
 Warn on text variations over unpropagated fields, check decorator targets in ESLint, apply @ClearProto in lazy records (i18n-141, cli-705, cli-652)
