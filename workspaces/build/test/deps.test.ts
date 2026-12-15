@@ -210,6 +210,23 @@ describe('the namespace lock', () => {
     ) as Manifest;
     assert.deepEqual(manifest.namespace, { prefix: 'acme.sales' });
   });
+
+  test('[cli-t754] a prefix written over a derived one removes its lock, the other leyyo fields stay', () => {
+    const dir = makeDerived();
+    assert.equal(runBuild(['manifest'], dir, sink().out), 0);
+    assert.notEqual(lockOf(dir), undefined);
+    const file = path.join(dir, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as { leyyo: Record<string, unknown> };
+    fs.writeFileSync(file, JSON.stringify({ ...json, leyyo: { ...json.leyyo, fqn: 'kept' } }));
+    fs.writeFileSync(
+      path.join(dir, 'src/namespace.ts'),
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.sales');\n",
+    );
+    fs.rmSync(path.join(dir, 'dist'), { recursive: true });
+    assert.equal(runBuild(['manifest'], dir, sink().out), 0);
+    const after = JSON.parse(fs.readFileSync(file, 'utf8')) as { leyyo?: Record<string, unknown> };
+    assert.deepEqual(after.leyyo, { fqn: 'kept' });
+  });
 });
 
 describe('llms.md', () => {

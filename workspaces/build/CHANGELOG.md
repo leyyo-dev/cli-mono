@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.65 (2026-12-16)
+
+A prefix written over a derived one removes the stale namespace lock (cli-464)
+
 ## 2.0.64 (2026-12-14)
 
 Mark the Node.js-only packages: the node-only keyword and the runtime line of the README (key.1.8)

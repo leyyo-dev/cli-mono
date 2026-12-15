@@ -77,11 +77,15 @@ function compactTypes(dir: string): void {
  * Checks the derived namespace of the package in `dir` against the lock of its package.json
  * (common-220) and writes the lock when it is missing, or when `isRename` confirms a new one.
  * Answers the lines to report when the derivation left the lock; nothing then is written.
- * A prefix written in `src/namespace.ts` always wins and is not locked.
+ * A prefix written in `src/namespace.ts` always wins and is not locked: the lock of a derived one
+ * it replaced is removed (cli-464), so package.json never keeps the old prefix.
  */
 export function checkNamespace(dir: string, isRename: boolean): readonly string[] {
   const current = packageNamespace.of(dir);
   if (current?.derivedFrom === undefined) {
+    if (current !== undefined) {
+      packageNamespace.dropLock(dir);
+    }
     return [];
   }
   const lock = packageNamespace.lockOf(dir);

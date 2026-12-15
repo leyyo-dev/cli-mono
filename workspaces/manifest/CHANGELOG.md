@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.91 (2026-12-16)
+
+A prefix written over a derived one removes the stale namespace lock (cli-464)
+
 ## 2.0.90 (2026-12-14)
 
 Test fixtures write computed lookup keys with their from fields (entity-604)

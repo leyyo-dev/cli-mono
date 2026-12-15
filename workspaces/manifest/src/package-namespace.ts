@@ -33,6 +33,11 @@ export interface PackageNamespace {
   lockOf(dir: string): NamespaceLock | undefined;
   /** Writes the lock into the package.json of `dir`, keeping its other fields. */
   writeLock(dir: string, lock: NamespaceLock): void;
+  /**
+   * Removes the lock from the package.json of `dir`, keeping its other fields; answers whether
+   * there was one.
+   */
+  dropLock(dir: string): boolean;
 }
 
 /** Where a package defines its namespace (the leyyo rule of `CONTRIBUTING.md`). */
@@ -103,6 +108,21 @@ class PackageNamespaceImpl implements PackageNamespace {
     const leyyo = (json['leyyo'] ?? {}) as Record<string, unknown>;
     json['leyyo'] = { ...leyyo, namespace: lock };
     fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+  }
+
+  dropLock(dir: string): boolean {
+    const file = path.join(dir, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const leyyo = json['leyyo'] as Record<string, unknown> | undefined;
+    if (leyyo?.['namespace'] === undefined) {
+      return false;
+    }
+    Reflect.deleteProperty(leyyo, 'namespace');
+    if (Object.keys(leyyo).length === 0) {
+      Reflect.deleteProperty(json, 'leyyo');
+    }
+    fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+    return true;
   }
 
   private _json(dir: string): PackageJson {
