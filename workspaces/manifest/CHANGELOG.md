@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.92 (2026-12-16)
+
+leyyo gen records a generic parent with its type arguments (cli-671)
+
 ## 2.0.91 (2026-12-16)
 
 A prefix written over a derived one removes the stale namespace lock (cli-464)

@@ -765,8 +765,8 @@ function shapeRecordOf(
         rules.push(tag);
       } else {
         const parent = parentOf(
-          heritage.getText(),
-          heritage.getTypeArguments().length,
+          heritage.getExpression().getText(),
+          heritage.getTypeArguments(),
           writer,
           scope,
         );
@@ -843,12 +843,7 @@ function shapeRecordOf(
       members.push(...part.getMembers());
     } else if (Node.isTypeReference(part)) {
       const scope = scopeOf();
-      const parent = parentOf(
-        part.getTypeName().getText(),
-        part.getTypeArguments().length,
-        writer,
-        scope,
-      );
+      const parent = parentOf(part.getTypeName().getText(), part.getTypeArguments(), writer, scope);
       if (parent === undefined) {
         settle(scope, place, problems, foreign);
       } else {
@@ -949,20 +944,25 @@ function isFunctionLike(node: TsTypeNode): boolean {
   return Node.isUnionTypeNode(node) && node.getTypeNodes().some((n) => isFunctionLike(n));
 }
 
-/** The FQN of a parent named by `text`; a generic parent is not recorded yet. */
+/**
+ * The FQN of a parent named by `text`, with its type arguments when it is generic
+ * (`com.x.Page<com.x.Order>`, cli-671): the core binds the parent's type parameters to them.
+ */
 function parentOf(
   text: string,
-  argCount: number,
+  args: readonly TsTypeNode[],
   writer: TypeWriter,
   scope: Scope,
 ): string | undefined {
-  if (argCount > 0) {
-    scope.problems.push(
-      `${text}: a parent with type arguments is not recorded yet; repeat its fields or drop the arguments`,
-    );
-    return undefined;
+  const fqn = writer.fqnOfName(text, scope);
+  if (fqn === undefined || args.length === 0) {
+    return fqn;
   }
-  return writer.fqnOfName(text, scope);
+  const converted = args.flatMap((a) => {
+    const node = writer.convert(a, scope);
+    return node === undefined ? [] : [formatType(node)];
+  });
+  return converted.length === args.length ? `${fqn}<${converted.join(', ')}>` : undefined;
 }
 
 /**
@@ -1758,7 +1758,7 @@ function packageFilesOf(dir: string): PackageFiles {
 function namesOfRecord(record: TypeRecord): string[] {
   return [
     ...Object.values(record.fields ?? {}).flatMap((f) => namesOf(f.type)),
-    ...(record.extends ?? []),
+    ...(record.extends ?? []).flatMap((parent) => namesOf(parent)),
     ...(record.alias === undefined ? [] : namesOf(record.alias)),
   ];
 }

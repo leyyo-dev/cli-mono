@@ -279,7 +279,8 @@ function fieldsOfRecord(
   const fields = new Map<string, VariantField>();
   if (depth < 16) {
     for (const parent of record.extends ?? []) {
-      const parentRecord = available.get(parent);
+      // A generic parent (`com.x.Box<T>`) is found by its name; its fields keep the parameters.
+      const parentRecord = available.get(parent.replace(/<[\s\S]*$/, ''));
       if (parentRecord !== undefined) {
         for (const [name, field] of fieldsOfRecord(parentRecord, available, depth + 1)) {
           fields.set(name, field);

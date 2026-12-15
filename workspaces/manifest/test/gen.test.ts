@@ -446,6 +446,41 @@ export type Id = string;
     assert.ok(result.warnings.some((w) => w.member === 'notify'));
   });
 
+  test('[cli-t756] a generic parent is recorded with its type arguments, in an interface and an alias (cli-671)', () => {
+    const dir = makePackage({
+      'pages.ts': `export interface Order {
+  id: string;
+}
+export interface Page<T> {
+  items: T[];
+  total: number;
+}
+export interface OrderPage extends Page<Order> {
+  query: string;
+}
+export type Orders = Page<Order[]> & { cursor: string };
+export interface Nested<T> extends Page<T> {
+  depth: number;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    const types = result.file.types;
+    testMatch.same(types['velo.sales.Page'], {
+      params: ['T'],
+      fields: { items: { type: 'T[]' }, total: { type: 'number' } },
+    });
+    testMatch.same(types['velo.sales.OrderPage'], {
+      extends: ['velo.sales.Page<velo.sales.Order>'],
+      fields: { query: { type: 'string' } },
+    });
+    testMatch.like(types['velo.sales.Orders'], {
+      extends: ['velo.sales.Page<velo.sales.Order[]>'],
+    });
+    testMatch.like(types['velo.sales.Nested'], { params: ['T'], extends: ['velo.sales.Page<T>'] });
+  });
+
   test('[cli-t741] leyyo.Namespace puts an interface into its namespace; a wrong one is a problem', () => {
     const dir = makePackage({
       'shapes.ts': `import type { leyyo } from '@leyyo/rule-types';
