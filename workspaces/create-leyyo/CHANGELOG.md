@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.67 (2026-12-16)
+
+g fqn on a project with its prefix names it and how to change it (cli-462)
+
 ## 2.0.66 (2026-12-14)
 
 Contribution entries get the request file as their first argument (template-3)

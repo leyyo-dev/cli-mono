@@ -321,6 +321,20 @@ describe('generate', () => {
     assert.equal(fs.existsSync(path.join(dir, 'src/order.dto.ts')), false);
   });
 
+  test('[cli-t753] g fqn on a project with its prefix names that prefix and how to change it', () => {
+    const dir = makePackage();
+    const before = read(dir, 'src/namespace.ts');
+    const error = testTool.errorOf(() => generate(dir, 'fqn', 'velo.fleet'));
+    assert.equal(keyOf(error), 'leyyo.cli.generate.exists');
+    testMatch.like(error, {
+      params: {
+        hint: testMatch.text(/has its FQN prefix already \([a-z.]+\), in src\/namespace.ts/),
+        fix: testMatch.text(/defineNamespace\('velo\.fleet'\)/),
+      },
+    });
+    assert.equal(read(dir, 'src/namespace.ts'), before);
+  });
+
   test('[cli-t693] test ids come from the docs/ids.json of the org, which a dry run never moves', () => {
     // The counter in a repository of the org, one level down, so no other package of this file
     // finds it.

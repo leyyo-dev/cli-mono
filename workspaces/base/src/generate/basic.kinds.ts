@@ -39,6 +39,15 @@ const PARENTS = new Set([
   'GatewayTimeoutError',
 ]);
 
+/** The FQN prefix in `src/namespace.ts`, or `undefined` when it cannot be read. */
+function currentPrefix(input: Parameters<Kind['run']>[0]): string | undefined {
+  try {
+    return input.workspace.fqnPrefix(input.draft);
+  } catch {
+    return undefined;
+  }
+}
+
 /** `src/namespace.ts`: `leyyo generate fqn velo.sales`. */
 const fqn: Kind = {
   description: 'src/namespace.ts with the FQN prefix of the project: fqn <prefix>',
@@ -57,6 +66,13 @@ const fqn: Kind = {
         `export const FQN = defineNamespace('${input.name}');`,
         '',
       ].join('\n'),
+      () => {
+        const current = currentPrefix(input);
+        return {
+          hint: `The project has its FQN prefix already${current === undefined ? '' : ` (${current})`}, in src/namespace.ts: leyyo new writes it, and a project has one.`,
+          fix: `Change it in src/namespace.ts by hand: export const FQN = defineNamespace('${input.name}'); and leyyo.namespace.prefix of package.json with it when it is set. Errors, events and other names written with the old prefix keep it until they are changed too.`,
+        };
+      },
     );
   },
 };

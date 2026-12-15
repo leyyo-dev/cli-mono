@@ -34,15 +34,22 @@ export class Draft {
   }
 
   /**
-   * Adds a new file.
+   * Adds a new file. `whenExists` gives the hint and the fix of a kind whose file has one place
+   * only (`src/namespace.ts`), where another name is no way out.
    * @throws {DeveloperError} `leyyo.cli.generate.exists` when it exists already.
    */
-  create(file: string, content: string): void {
+  create(
+    file: string,
+    content: string,
+    whenExists?: () => { readonly hint: string; readonly fix: string },
+  ): void {
     if (this.exists(file)) {
       throw new DeveloperError('leyyo.cli.generate.exists', `${file} exists already`, {
         file,
-        hint: 'leyyo generate only creates new files; it never overwrites one that exists.',
-        fix: 'Pick another name, or delete or rename the existing file first.',
+        ...(whenExists?.() ?? {
+          hint: 'leyyo generate only creates new files; it never overwrites one that exists.',
+          fix: 'Pick another name, or delete or rename the existing file first.',
+        }),
       });
     }
     this._files.set(file, { file, content, isNew: true });
