@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.68 (2026-12-16)
+
+doctor flags the access line of g controller once the file says who may call (cli-720)
+
 ## 2.0.67 (2026-12-16)
 
 g fqn on a project with its prefix names it and how to change it (cli-462)

@@ -100,3 +100,34 @@ describe('doctor on @Inject in an import cycle (common-1715)', { timeout: 30_000
     assert.match(orders?.message ?? '', /@Inject\(lazyRef\(\(\) => Payments\)\)/);
   });
 });
+
+describe('doctor on the access line of leyyo g controller (cli-720)', { timeout: 30_000 }, () => {
+  test('[cli-t755] warns about the line once the file imports @leyyo/security; --fix removes it, a file without it is quiet', () => {
+    const root = healthy();
+    const src = path.join(root, 'workspaces/base/src');
+    const line = '// TODO(leyyo): say who may call these routes: @Public() or a security rule';
+    const controller = (name: string, isPublic: boolean): string =>
+      [
+        ...(isPublic ? ["import { Public } from '@leyyo/security';"] : []),
+        "import { Controller } from '@leyyo/server';",
+        '',
+        line,
+        `@Controller({ path: '/${name}' })`,
+        ...(isPublic ? ['@Public()'] : []),
+        `export class ${name}Controller {}`,
+        '',
+      ].join('\n');
+    fs.writeFileSync(path.join(src, 'health.controller.ts'), controller('health', true));
+    fs.writeFileSync(path.join(src, 'orders.controller.ts'), controller('orders', false));
+    const found = doctor(root).problems.filter((p) => p.rule === 'leyyo.cli.access-todo');
+    testMatch.like(found, [
+      { file: 'workspaces/base/src/health.controller.ts', isWarning: true, isFixable: true },
+    ]);
+    doctor(root, { isFix: true });
+    const fixed = fs.readFileSync(path.join(src, 'health.controller.ts'), 'utf8');
+    assert.equal(fixed.includes(line), false);
+    assert.ok(fixed.includes('@Public()'));
+    // The other one has not said it yet: its line stays.
+    assert.ok(fs.readFileSync(path.join(src, 'orders.controller.ts'), 'utf8').includes(line));
+  });
+});

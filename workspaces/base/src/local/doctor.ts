@@ -465,6 +465,37 @@ function runtimeFindings(
   ];
 }
 
+/** The line `leyyo g controller` writes above a controller without `--public` (nvl-t513). */
+const ACCESS_TODO = '// TODO(leyyo): say who may call these routes: @Public() or a security rule';
+
+/**
+ * The line of `leyyo g controller` that asks who may call its routes, left in a file that says it
+ * already: it imports from `@leyyo/security` (`@Public()`, `@Authorize`, `@RequireScope`, ...)
+ * (cli-720). A warning; `--fix` removes the line.
+ */
+function accessTodoFindings(src: string, folder: string): Finding[] {
+  return sourceFiles(src).flatMap((file) => {
+    const text = fs.readFileSync(file, 'utf8');
+    if (!text.includes(ACCESS_TODO) || !/from '@leyyo\/security[^']*'/.test(text)) {
+      return [];
+    }
+    const relative = path.relative(path.dirname(src), file);
+    return [
+      {
+        rule: 'leyyo.cli.access-todo',
+        file: path.join(folder, relative),
+        message: `${relative} says who may call its routes (it imports @leyyo/security), but keeps the line of leyyo g controller that asks for it`,
+        isFixable: true,
+        isWarning: true as const,
+        fix: () => {
+          const lines = fs.readFileSync(file, 'utf8').split('\n');
+          fs.writeFileSync(file, lines.filter((l) => l.trim() !== ACCESS_TODO).join('\n'));
+        },
+      },
+    ];
+  });
+}
+
 /** The `.ts` files of a folder, deep, without tests and without generated code (`lit.1.6`). */
 function sourceFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) {
@@ -796,6 +827,7 @@ function checkSources(
     // An application has them from leyyo gen (`typesFindings`); a package is checked here.
     found.push(...isolatedFindings(dir, folder));
   }
+  found.push(...accessTodoFindings(src, folder));
   // An eager @Inject inside an import cycle (common-1715): Node stops the import before the core.
   found.push(
     ...injectCycles.find(dir, sourceFiles(src)).map((c) => ({
