@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.85 (2026-12-16)
+
+leyyo gen records only the reached shapes in an application by default; "shapes": "all" for every one (cli-707, cli-t768)
+
 ## 2.0.84 (2026-12-16)
 
 leyyo generate migration and seed: the next step file of a connection (migrate-27, cli-t767)

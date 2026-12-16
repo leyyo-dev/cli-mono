@@ -1772,17 +1772,20 @@ interface ShapeOutput {
 /**
  * The shapes `"leyyo": { "gen": { "shapes": [...] } }` of package.json names: a package whose
  * exported interfaces are mostly no data (a framework's options, providers and hosts) records only
- * these and what they reach (cli-421: `PublicError` of `@leyyo/core`); `undefined` without it, when
- * every exported interface and type alias is a shape.
+ * these and what they reach (cli-421: `PublicError` of `@leyyo/core`). Without it a library
+ * records every exported interface and type alias (`undefined`), and an application (`x-bare-app`,
+ * `x-nest-app`) only what its handlers and `@Infer` classes reach (an empty list, cli-707): its
+ * other interfaces are no DTOs. `"shapes": "all"` records every one in an application too.
  */
 function listedShapesOf(dir: string): readonly string[] | undefined {
   const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
     leyyo?: { gen?: { shapes?: unknown } };
   };
   const shapes = json.leyyo?.gen?.shapes;
-  return Array.isArray(shapes)
-    ? shapes.filter((s): s is string => typeof s === 'string')
-    : undefined;
+  if (Array.isArray(shapes)) {
+    return shapes.filter((s): s is string => typeof s === 'string');
+  }
+  return isApplication(dir) && shapes !== 'all' ? [] : undefined;
 }
 
 /**

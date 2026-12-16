@@ -2045,6 +2045,28 @@ export interface ServerOptions {
     testMatch.same(result.warnings, []);
   });
 
+  test('[cli-t768] an application records only the reached shapes by default; "shapes": "all" records every one', () => {
+    const app = (gen?: { shapes: string }): string =>
+      testKit.tempFolder({
+        'package.json': JSON.stringify({
+          name: '@acme/sales',
+          version: '1.2.3',
+          keywords: ['x-bare-app'],
+          ...(gen === undefined ? {} : { leyyo: { gen } }),
+        }),
+        'src/namespace.ts':
+          "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+        'src/notes.ts': `export interface PriceTable {
+  readonly rows: number[];
+}
+`,
+      }).path;
+    testMatch.same(Object.keys(generateTypes(app(), []).file.types), []);
+    testMatch.same(Object.keys(generateTypes(app({ shapes: 'all' }), []).file.types), [
+      'velo.sales.PriceTable',
+    ]);
+  });
+
   test('[cli-t596] a type alias of a utility type left out for a warning is a problem, never silent', () => {
     const dir = makePackage({
       'signals.ts': `export type Signals = Record<string, AbortSignal>;
