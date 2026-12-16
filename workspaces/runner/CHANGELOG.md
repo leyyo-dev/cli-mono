@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.84 (2026-12-16)
+
+leyyo generate migration and seed: the next step file of a connection (migrate-27, cli-t767)
+
 ## 2.0.83 (2026-12-16)
 
 An empty leyyo.gen.shapes list records only what handlers and @Infer classes reach (cli-707, cli-t766)

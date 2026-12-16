@@ -8,6 +8,7 @@ import { Draft, type GeneratedFile } from './draft.ts';
 import { graphqlKinds } from './graphql.kinds.ts';
 import { httpKinds } from './http.kinds.ts';
 import { projectKinds } from './project.kinds.ts';
+import { migrateKinds } from './migrate.kinds.ts';
 import { securityKinds } from './security.kinds.ts';
 import { transportKinds } from './transport.kinds.ts';
 import type { Kind } from './kind.ts';
@@ -22,6 +23,7 @@ const KINDS: Readonly<Record<string, Kind>> = {
   ...transportKinds,
   ...graphqlKinds,
   ...securityKinds,
+  ...migrateKinds,
   ...projectKinds,
 };
 
@@ -121,7 +123,14 @@ function format(dir: string, files: readonly GeneratedFile[], shell: Shell | und
     if (fs.existsSync(path.join(at, 'node_modules', '.bin', 'prettier'))) {
       shell.run(
         'npx',
-        ['prettier', '--write', '--log-level=warn', ...files.map((f) => f.file)],
+        // A step file (`.sql`) has no parser of Prettier: it is left as it was written.
+        [
+          'prettier',
+          '--write',
+          '--ignore-unknown',
+          '--log-level=warn',
+          ...files.map((f) => f.file),
+        ],
         at,
       );
       return;

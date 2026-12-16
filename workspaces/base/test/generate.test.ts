@@ -540,6 +540,8 @@ describe('generate', () => {
       'graphql',
       'policy',
       'security-provider',
+      'migration',
+      'seed',
       'test',
       'workspace',
     ]);
@@ -942,6 +944,36 @@ describe('generate', () => {
     assert.equal(
       keyOf(testTool.errorOf(() => generate(dir, 'policy', 'x', { flags: { record: 'NoDto' } }))),
       'leyyo.cli.generate.not-found',
+    );
+  });
+
+  test('[cli-t767] migration, seed: the next step file of a connection, by the files already there', () => {
+    const dir = makePackage();
+    const first = generate(dir, 'migration', 'create-orders', { flags: { tech: 'postgres' } });
+    const created = read(dir, 'src/assets/migrations/postgres/main/V001__create_orders.sql');
+    assert.ok(created.startsWith('-- create orders: the migration 1 of this connection.\n'));
+    assert.ok(first.notes[0]?.includes('must not have the version 1'));
+    generate(dir, 'migration', 'AddTotalsMigration', { flags: { tech: 'postgres' } });
+    read(dir, 'src/assets/migrations/postgres/main/V002__add_totals.sql');
+    // Another connection and another extension count on their own.
+    generate(dir, 'migration', 'events', {
+      flags: { tech: 'cassandra', connection: 'audit', ext: 'cql' },
+    });
+    read(dir, 'src/assets/migrations/cassandra/audit/V001__events.cql');
+    generate(dir, 'seed', 'demo-customers', { flags: { tech: 'postgres' } });
+    const seeded = read(dir, 'src/assets/seeds/postgres/main/development/S001__demo_customers.sql');
+    assert.ok(seeded.includes('the seed 1 of this connection'));
+    assert.equal(
+      keyOf(testTool.errorOf(() => generate(dir, 'migration', 'x'))),
+      'leyyo.cli.generate.no-tech',
+    );
+    assert.equal(
+      keyOf(
+        testTool.errorOf(() =>
+          generate(dir, 'seed', 'x', { flags: { tech: 'postgres', environment: 'prod' } }),
+        ),
+      ),
+      'leyyo.cli.generate.invalid-environment',
     );
   });
 

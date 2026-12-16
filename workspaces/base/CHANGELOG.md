@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.139 (2026-12-16)
+
+leyyo generate migration and seed: the next step file of a connection (migrate-27, cli-t767)
+
 ## 2.0.138 (2026-12-16)
 
 leyyo generate policy and security-provider (cli-470)
