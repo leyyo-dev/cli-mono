@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.97 (2026-12-16)
+
+Record the modes of a pipe in the manifest and update the port use case
+
 ## 2.0.96 (2026-12-16)
 
 Write en.json only with i18n, warn of member-only classes in doctor

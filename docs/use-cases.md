@@ -183,7 +183,7 @@ planned (cli-1); more templates (`--template crud`, `events`, ..., cli-420).
 
 **cli-u59** cli-t261, cli-t269, cli-t427, cli-t428, cli-t508
 
-## A new application reads its port through a config class
+## A new application leaves its port to the server
 
 **Situation.** A service is started with `PORT=abc`, or a port out of range. The value reaches the
 server only when it listens, and the start fails late with a socket error that names no setting.
@@ -193,20 +193,21 @@ server only when it listens, and the start fails late with a socket error that n
 only when the server listens (`ERR_SOCKET_BAD_PORT`), and Node.js takes a value that is not a number
 as the path of a pipe.
 
-**What Leyyo offers.** `leyyo new` (and `npm create leyyo`) writes `src/config/prj.config.ts`: a
-`@Config` class `PrjConfig` with the prefix `PRJ` and one field, `port` (`@Port()`, alias `PORT`,
-3000 by default). `src/app-setup.service.ts` attaches the HTTP server in `@OnBootstrap` with
-`config.get(PrjConfig).port`; no generated file reads `process.env`. The config loads at the start,
-so `PORT=abc` or `PRJ_PORT=70000` fails there with `ConfigLoadError`, its item naming `PRJ_PORT`.
-`AGENTS.md` tells a coding agent to read every setting through such a class. `leyyo dev` reads
-`PRJ_PORT` of the `.env` too when it checks the ports against the docker catalog.
+**What Leyyo offers.** `leyyo new` (and `npm create leyyo`) writes no config class for the port and
+no code that reads it: `src/app-setup.service.ts` only attaches the HTTP server
+(`NodeHttpProvider.create().attach()`). The server reads the port itself through `ServerConfig` of
+`@leyyo/server`: `SERVER_PORT`, else `PORT` (the key Kubernetes, Cloud Run and most platforms set),
+checked by `@Port()` (1 to 65535) when the config loads at the start, so `PORT=abc` or
+`SERVER_PORT=70000` fails there with `ConfigLoadError`, its item naming the key. No generated file
+reads `process.env`; `AGENTS.md` tells a coding agent to read every other setting through a
+`@Config` class.
 
 **What it brings.**
 
 - A wrong port fails at the start, naming the key, not later as a socket error.
-- The first service already shows where settings live, so the next one is added the same way.
+- A new service has no port code to keep: the platforms' `PORT` works as it is.
 
-**cli-u512** cli-t509
+**cli-u512** cli-t747
 
 ## The types of a running application stay current (2026-11-22)
 

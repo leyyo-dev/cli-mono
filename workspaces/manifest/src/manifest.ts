@@ -275,6 +275,8 @@ export interface ManifestEntry {
   readonly contexts?: readonly string[];
   /** The mode of a pipe. */
   readonly mode?: string;
+  /** The modes of a pipe that runs in several (`definePipe({ modes })`), in their written order. */
+  readonly modes?: readonly string[];
   /** The area of a provider. */
   readonly area?: string;
   /**

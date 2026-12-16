@@ -35,6 +35,10 @@ const shownDef = registry.define({ fqn: 'velo.lib.Shown', targets: ['field'] });
 export const Shown = shownDef.factory(() => shownDef.decorate());
 hiddenDef.conflicts(shownDef);
 export const NotEmpty = defineValidator({ fqn: 'velo.lib.NotEmpty', message: 'x', check: () => undefined });
+const TEXT_MODES = ['beforeValidate', 'response'] as const;
+export const Squeeze = definePipe({ fqn: 'velo.lib.Squeeze', modes: TEXT_MODES, transform: (v: unknown) => v });
+export const Shout = definePipe({ fqn: 'velo.lib.Shout', modes: ['response'], transform: (v: unknown) => v });
+export const Stamp = definePipe({ fqn: 'velo.lib.Stamp', mode: 'response', transform: (v: unknown) => v });
 `,
 });
 
@@ -51,6 +55,17 @@ describe('decorators', () => {
     testMatch.same(byName['OnReady']?.requiresClass, ['injectableDef']);
     testMatch.same(byName['Hidden']?.conflicts, ['shownDef']);
     assert.equal(byName['Tag']?.repeat, 'multiple');
+  });
+
+  test('[cli-t775] a pipe of several modes records them, also from a const of its file', () => {
+    const lib = readManifest(LIBRARY);
+    const byName = Object.fromEntries(lib.entries.map((e) => [e.name, e]));
+    testMatch.same(byName['Squeeze']?.modes, ['beforeValidate', 'response']);
+    testMatch.same(byName['Shout']?.modes, ['response']);
+    const stamp = byName['Stamp'];
+    assert.ok(stamp !== undefined);
+    assert.equal(stamp.mode, 'response');
+    assert.equal(stamp.modes, undefined);
   });
 
   test('[cli-t280] finds wrong targets, repeats, missing class decorators and conflicts', () => {

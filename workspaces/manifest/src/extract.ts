@@ -261,6 +261,18 @@ function stringsOf(node: Node | undefined): string[] | undefined {
   });
 }
 
+/**
+ * The strings of an array literal, also when it is a `const` of the same file
+ * (`modes: TEXT_MODES` with `const TEXT_MODES = ['beforeValidate', 'response'] as const`).
+ */
+function constStringsOf(node: Node | undefined): string[] | undefined {
+  if (node !== undefined && Node.isIdentifier(node)) {
+    const declaration = node.getSourceFile().getVariableDeclaration(node.getText());
+    return stringsOf(declaration?.getInitializer());
+  }
+  return stringsOf(node);
+}
+
 const SOURCES = ['Path', 'Query', 'Header', 'Cookie', 'Body', 'Upload'];
 
 /** Where an HTTP input field comes from, by its source decorator (`@Path()` → `path`). */
@@ -1920,6 +1932,7 @@ class Extractor {
     if (specKind !== undefined && name !== undefined) {
       const message = stringOf(propOf(first, 'message'));
       const mode = stringOf(propOf(first, 'mode'));
+      const modes = constStringsOf(propOf(first, 'modes'));
       const targets = stringsOf(propOf(first, 'targets')) ?? DEFAULT_TARGETS[callee];
       const contexts = stringsOf(propOf(first, 'contexts'));
       const repeat = stringOf(propOf(first, 'repeat'));
@@ -1937,6 +1950,7 @@ class Extractor {
           ? {}
           : { message, params: [...message.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1] ?? '') }),
         ...(mode === undefined ? {} : { mode }),
+        ...(modes === undefined ? {} : { modes }),
         ...(targets === undefined ? {} : { targets }),
         ...(contexts === undefined ? {} : { contexts }),
         ...(repeat === undefined ? {} : { repeat }),
