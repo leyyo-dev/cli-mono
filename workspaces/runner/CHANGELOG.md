@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.82 (2026-12-16)
+
+leyyo generate policy and security-provider (cli-470)
+
 ## 2.0.81 (2026-12-14)
 
 Contribution entries get the request file as their first argument (template-3)

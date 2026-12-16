@@ -538,6 +538,8 @@ describe('generate', () => {
       'grpc-api',
       'resolver',
       'graphql',
+      'policy',
+      'security-provider',
       'test',
       'workspace',
     ]);
@@ -915,6 +917,77 @@ describe('generate', () => {
       'leyyo.cli.generate.no-monorepo',
     );
   });
+  test('[cli-t764] policy: a policy of a record class that denies until its rule is written', () => {
+    const dir = makePackage();
+    generate(dir, 'dto', 'Invoice');
+    const made = generate(dir, 'policy', 'InvoicePolicy', {
+      flags: { record: 'InvoiceDto', actions: 'read, update' },
+    });
+    testMatch.same(made.notes, ['add the dependency @leyyo/security: npm i @leyyo/security']);
+    const policy = read(dir, 'src/invoice.policy.ts');
+    assert.ok(policy.includes("import { InvoiceDto } from './invoice.dto.ts';"));
+    assert.ok(policy.includes('@Policy(InvoiceDto)\n@Fqn(FQN)\nexport class InvoicePolicy {'));
+    assert.ok(policy.includes("  @Allow('read', 'update')\n"));
+    assert.ok(policy.includes('allowed(_invoice: InvoiceDto, _subject: PolicySubject): boolean {'));
+    assert.ok(policy.includes('    return false;'));
+    assert.ok(
+      read(dir, 'test/invoice.policy.test.ts').includes(
+        "assert.equal(stereotypes.of(InvoicePolicy)?.kind, 'policy');",
+      ),
+    );
+    assert.equal(
+      keyOf(testTool.errorOf(() => generate(dir, 'policy', 'Order'))),
+      'leyyo.cli.generate.no-record',
+    );
+    assert.equal(
+      keyOf(testTool.errorOf(() => generate(dir, 'policy', 'x', { flags: { record: 'NoDto' } }))),
+      'leyyo.cli.generate.not-found',
+    );
+  });
+
+  test('[cli-t765] security-provider: a named subclass of the JWT or the plain provider that loads the permissions', () => {
+    const dir = makePackage();
+    const made = generate(dir, 'security-provider', 'Acme');
+    testMatch.same(made.notes, [
+      'add the dependency @leyyo/security: npm i @leyyo/security',
+      'add the dependency @leyyo/security-jwt: npm i @leyyo/security-jwt',
+    ]);
+    const jwt = read(dir, 'src/acme-security.provider.ts');
+    assert.ok(
+      jwt.includes("import { JwtSecurityProvider, JwtSecuritySetup } from '@leyyo/security-jwt';"),
+    );
+    assert.ok(
+      jwt.includes('@Fqn(FQN)\nexport class AcmeSecurityProvider extends JwtSecurityProvider {'),
+    );
+    assert.ok(
+      jwt.includes(
+        'static override create(name?: string): JwtSecuritySetup<AcmeSecurityProvider> {',
+      ),
+    );
+    assert.ok(jwt.includes("new AcmeSecurityProvider(given, options, 'acme')"));
+    assert.ok(jwt.includes('override loadPermissions(_ctx: HandlerContext): CallerGrants {'));
+    assert.ok(
+      read(dir, 'src/index.ts').includes(
+        "export { AcmeSecurityProvider } from './acme-security.provider.ts';",
+      ),
+    );
+
+    generate(dir, 'security-provider', 'BackOfficeSecurityProvider', { flags: { base: 'plain' } });
+    const plain = read(dir, 'src/back-office-security.provider.ts');
+    assert.ok(
+      plain.includes('export class BackOfficeSecurityProvider extends PlainSecurityProvider {'),
+    );
+    assert.ok(plain.includes('new BackOfficeSecurityProvider(given, options.security)'));
+    assert.equal(
+      keyOf(
+        testTool.errorOf(() =>
+          generate(dir, 'security-provider', 'x', { flags: { base: 'oidc' } }),
+        ),
+      ),
+      'leyyo.cli.generate.invalid-base',
+    );
+  });
+
   test('[cli-t182] resolver: one query, with the type of its fields when given', () => {
     const dir = makePackage();
     const plain = generate(dir, 'resolver', 'OrderResolver');

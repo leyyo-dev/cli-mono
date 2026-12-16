@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.74 (2026-12-16)
+
+leyyo generate policy and security-provider (cli-470)
+
 ## 2.0.73 (2026-12-16)
 
 Doctor warns about a controller the entry never loads (cli-709)
