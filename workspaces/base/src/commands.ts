@@ -24,6 +24,7 @@ import { doctorLint } from './local/doctor-lint.ts';
 import { editorFiles } from './local/editor.ts';
 import { cacheTool } from './local/cache.ts';
 import { idCounter } from './local/ids.ts';
+import { hubSigner } from './local/hub-sign.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
 import { newProject } from './new/new-project.ts';
@@ -141,6 +142,7 @@ const VALUE_FLAGS = new Set([
   'author',
   'core',
   'root',
+  'key-file',
 ]);
 
 /** Where a command runs: the folder, the shell, and the cluster and project when it needs them. */
@@ -209,7 +211,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `id`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `editor`, `fill`, `gen`, `codemod`, `convert`, `start`, `dev`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `editor`, `fill`, `gen`, `codemod`, `hub`, `convert`, `start`, `dev`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -1031,6 +1033,32 @@ const ONE: Readonly<Record<string, Command>> = {
       const [project = '', count = '1'] = parsed.words;
       const ids = idCounter.take(file, project, Number(count), parsed.flags['kind'] ?? '');
       process.stdout.write(`${ids.join('\n')}\n`);
+    },
+  },
+  hub: {
+    description:
+      "Signs a hub message by hand and prints it as one line of JSON: hub sign <channel> '<json>' [--key-file <file>]; the key of HUB_SIGNING_KEY without --key-file",
+    run: async (ctx, parsed) => {
+      const [action = '', channel = '', json = ''] = parsed.words;
+      if (action !== 'sign') {
+        throw new DeveloperError(
+          'leyyo.cli.hub.unknown-action',
+          `leyyo hub has no ${action || 'empty'} action`,
+          {
+            action,
+            hint: 'leyyo hub signs a downstream message of the hub for an operator who sends it by hand.',
+            fix: "Use: leyyo hub sign <channel> '<json>' [--key-file <file>].",
+          },
+        );
+      }
+      const line = await hubSigner.sign({
+        channel,
+        json,
+        keyFile: parsed.flags['key-file'],
+        env: process.env,
+        pwd: ctx.pwd,
+      });
+      process.stdout.write(`${line}\n`);
     },
   },
   caches: {

@@ -261,6 +261,14 @@ clear`) removes the notes and, once nothing is open, the record.
 - `dev(shell, root, { workspace, isDashboard, isEnv, isDryRun, isStop, isMigrate, isSeed, home, probe })`
   is `leyyo dev`, the local development environment of one service (see below); `mergeEnv(text,
 blocks)` is its `.env` merge and `loadDevCatalog(project, home)` its catalog with the overrides.
+- `leyyo hub sign <channel> '<json>' [--key-file <file>]` signs a downstream message of the hub by
+  hand, for an operator who sends it without the central application (a level change through the
+  Kafka console producer): `hubSigning.sign` of `@leyyo/core` with the key of the file (an Ed25519
+  private key as PEM, or the shared HMAC key), else of `HUB_SIGNING_KEY`, printed as one line of
+  JSON with its `$signature`. The services open it on that channel only, within
+  `HUB_SIGNATURE_MAX_AGE_MS` of the signing. No key, a key file that cannot be read, a message that
+  is no JSON object and an empty channel are `leyyo.cli.hub.no-key`, `leyyo.cli.hub.key-file`,
+  `leyyo.cli.hub.bad-json` and `leyyo.cli.hub.no-channel` (cli-t757, cli-t758; cli-538).
 
 ## `leyyo dev`
 
