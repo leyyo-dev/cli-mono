@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.81 (2026-12-16)
+
+Raise the peer floors to the versions that export what the packages import
+
 ## 2.0.80 (2026-12-16)
 
 Write en.json only with i18n, warn of member-only classes in doctor
