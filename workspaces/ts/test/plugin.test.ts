@@ -280,6 +280,24 @@ describe('FQNs', () => {
     );
     // Nothing is written: the editor applies the change.
     assert.equal(fs.existsSync(service.file('src/namespace.ts')), false);
+    // [cli-t761] Besides, defineNamespace() without a prefix, derived from the package name (cli-435).
+    const fixes = service.ls.getCodeFixesAtPosition(
+      file,
+      start,
+      start,
+      [LEYYO_DIAGNOSTIC_CODE],
+      {},
+      {},
+    );
+    const derived = fixes.find((f) => f.fixName === 'leyyo-add-fqn-derived');
+    assert.equal(
+      derived?.description,
+      'Add FQN: src/namespace.ts with defineNamespace(), the prefix of the package name (velo.orders)',
+    );
+    assert.match(
+      derived.changes[0]?.textChanges[0]?.newText ?? '',
+      /export const FQN = defineNamespace\(\);/,
+    );
     // TypeScript's own error on the import of ./namespace.ts gets the same fix.
     const importAt = dto.indexOf("'./namespace.ts'");
     const onImport = service.ls.getCodeFixesAtPosition(

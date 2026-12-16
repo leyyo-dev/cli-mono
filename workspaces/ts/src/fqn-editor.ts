@@ -140,8 +140,7 @@ class FqnEditorImpl implements EditorEntry {
           this._overlaps(d, span),
         )) ||
       (codes.includes(MISSING_MODULE_CODE) && this._importsMissingFqn(context, span));
-    const add = isScope ? this._addFqn(context, pkg) : undefined;
-    return add === undefined ? fixes : [...fixes, add];
+    return isScope ? [...fixes, ...this._addFqn(context, pkg)] : fixes;
   }
 
   /** The FQN of a site named after its class, when a class decorator gives it another name. */
@@ -250,12 +249,16 @@ class FqnEditorImpl implements EditorEntry {
     });
   }
 
-  /** "Add FQN": the files of `leyyo generate fqn <prefix>`, when `src/namespace.ts` does not exist. */
-  private _addFqn(context: EditorContext, pkg: EditorPackage): EditorFix | undefined {
+  /**
+   * "Add FQN": the files of `leyyo generate fqn <prefix>`, when `src/namespace.ts` does not exist;
+   * besides, the same file with `defineNamespace()`, which derives the prefix from the package name
+   * (common-220), so a renamed package needs no edit (cli-435).
+   */
+  private _addFqn(context: EditorContext, pkg: EditorPackage): readonly EditorFix[] {
     const file = `${pkg.dir}/src/namespace.ts`;
     const engine = this._engine();
     if (engine === undefined || context.program.getSourceFile(file) !== undefined) {
-      return undefined;
+      return [];
     }
     const prefix = engine.defaultPrefix(pkg.name);
     let files: readonly GeneratedFile[];
@@ -264,11 +267,44 @@ class FqnEditorImpl implements EditorEntry {
     } catch (e) {
       // src/namespace.ts exists on disk (outside the program) or the prefix is refused.
       context.log(`leyyo generate fqn ${prefix} in ${pkg.dir}: ${String(e)}`);
-      return undefined;
+      return [];
     }
+    const given = `defineNamespace('${prefix}')`;
+    const derived = files.map((f) => ({
+      ...f,
+      content: f.content.replace(given, 'defineNamespace()'),
+    }));
+    const fixes = [
+      this._fixOf(
+        context,
+        'leyyo-add-fqn',
+        `Add FQN: src/namespace.ts with ${given} (leyyo generate fqn)`,
+        files,
+      ),
+    ];
+    if (derived.some((f, index) => f.content !== files[index]?.content)) {
+      fixes.push(
+        this._fixOf(
+          context,
+          'leyyo-add-fqn-derived',
+          `Add FQN: src/namespace.ts with defineNamespace(), the prefix of the package name (${prefix})`,
+          derived,
+        ),
+      );
+    }
+    return fixes;
+  }
+
+  /** A fix that writes `files` as they are. */
+  private _fixOf(
+    context: EditorContext,
+    name: string,
+    description: string,
+    files: readonly GeneratedFile[],
+  ): EditorFix {
     return {
-      name: 'leyyo-add-fqn',
-      description: `Add FQN: src/namespace.ts with defineNamespace('${prefix}') (leyyo generate fqn)`,
+      name,
+      description,
       changes: files.map((f) => ({
         file: f.file,
         ...(f.isNew ? { isNew: true } : {}),
