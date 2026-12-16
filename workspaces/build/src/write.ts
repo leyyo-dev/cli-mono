@@ -128,7 +128,7 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * or `.ts`) of `BundledAssetSource` for an edge bundle (`bundleAssets.generate`).
  * `leyyo-build schema [dir]` writes the GraphQL SDL of the package in `dir` to
  * `dist/schema.graphql` from its built entry (`graphqlSchema`); it fails when it cannot.
- * `leyyo-build coverage [dir] [--summary <file>]` writes `dist/leyyo.coverage.json` of the package
+ * `leyyo-build coverage [dir] [--summary <file>]` writes `coverage/leyyo.coverage.json` of the package
  * in `dir` from Vitest's `coverage-summary.json` (`packageCoverage`); it fails when it cannot.
  * `leyyo-build sbom [dir]` writes the CycloneDX SBOM of the package in `dir` to
  * `dist/leyyo.sbom.json` from its lockfile or installed tree (`packageSbom`); it fails when it

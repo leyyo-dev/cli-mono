@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.87 (2026-12-16)
+
+Keep the coverage of a package in its coverage folder and write it for every package at publish
+
 ## 2.0.86 (2026-12-16)
 
 Write en.json only with i18n, warn of member-only classes in doctor

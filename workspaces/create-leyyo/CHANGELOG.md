@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.78 (2026-12-16)
+
+Keep the coverage of a package in its coverage folder and write it for every package at publish
+
 ## 2.0.77 (2026-12-16)
 
 Raise the peer floors to the versions that export what the packages import

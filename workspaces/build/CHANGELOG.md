@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.66 (2026-12-16)
+
+Keep the coverage of a package in its coverage folder and write it for every package at publish
+
 ## 2.0.65 (2026-12-16)
 
 A prefix written over a derived one removes the stale namespace lock (cli-464)

@@ -692,13 +692,14 @@ function testArgs(root: string): string[] {
 }
 
 /**
- * Writes the coverage every package to publish ships (`dist/leyyo.coverage.json`, site-32) with
- * `leyyo-build coverage` of the project's `@leyyo/build`, after the last build and the minifying:
- * a build empties `dist`, so a file written before it never reached the registry. A project
- * without `@leyyo/build` or without a coverage summary publishes without the file; a package the
- * summary has no file of (an Angular build output) is warned about and published all the same.
+ * Writes the coverage of every package of the project (`coverage/leyyo.coverage.json`, site-32),
+ * published in this run or not, with `leyyo-build coverage` of the project's `@leyyo/build`, from
+ * the coverage of the release's `npm test`: a package published earlier gets the numbers of the
+ * same run. A project without `@leyyo/build` or without a coverage summary goes on without the
+ * file; a package the summary has no file of (an Angular build output) is warned about and
+ * published all the same.
  */
-function writeCoverage(shell: Shell, root: string, pending: readonly PublishTarget[]): void {
+function writeCoverage(shell: Shell, root: string, targets: readonly PublishTarget[]): void {
   const bin = path.join(root, 'node_modules', '.bin', 'leyyo-build');
   if (!fs.existsSync(bin)) {
     log.info('coverage not written, no @leyyo/build', { project: path.basename(root) });
@@ -708,7 +709,7 @@ function writeCoverage(shell: Shell, root: string, pending: readonly PublishTarg
     log.info('coverage not written, no coverage summary', { project: path.basename(root) });
     return;
   }
-  for (const p of pending) {
+  for (const p of targets) {
     try {
       shell.run(bin, ['coverage'], p.dir);
     } catch (e) {
@@ -721,7 +722,7 @@ function writeCoverage(shell: Shell, root: string, pending: readonly PublishTarg
  * Publishes a project: commits its changes first (with `message`, else stops), pushes, checks
  * that the tree matches the pushed commit, then runs `npm test` (with coverage, `testArgs`) and
  * `npm run build`, minifies when asked, checks that every package loads from its build
- * (`loadCheck`), writes the coverage each package ships (`writeCoverage`) and publishes every
+ * (`loadCheck`), writes the coverage of every package (`writeCoverage`) and publishes every
  * component whose version is not in the registry yet, in the order of the workspaces. Private
  * packages are skipped. Answers what it published.
  * @throws {DeveloperError} `leyyo.cli.publish.changes` for changes without a message,
@@ -807,7 +808,11 @@ export async function publish(
     await minify(root);
   }
   loadCheck(shell, pending);
-  writeCoverage(shell, root, pending);
+  writeCoverage(
+    shell,
+    root,
+    publishTargets(root).map((t) => ({ label: `${t.name}@${t.version}`, dir: t.dir })),
+  );
   for (const p of pending) {
     const rel = path.relative(root, p.dir);
     try {

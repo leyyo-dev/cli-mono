@@ -38,7 +38,7 @@ empty (`leyyo fill`).
 | `leyyo-build assets <out> [dir]`                  | the assets of the application and its packages next to a bundle ("Next to a bundle") |
 | `leyyo-build assets <file> [dir] --module`        | the same files as one module for a runtime without a file system ("An edge bundle")  |
 | `leyyo-build schema [dir]`                        | `dist/schema.graphql` ("The GraphQL schema as a file")                               |
-| `leyyo-build coverage [dir] [--summary <file>]`   | `dist/leyyo.coverage.json` ("The coverage a package ships")                          |
+| `leyyo-build coverage [dir] [--summary <file>]`   | `coverage/leyyo.coverage.json` ("The coverage of a package")                         |
 | `leyyo-build sbom [dir]`                          | `dist/leyyo.sbom.json` ("The SBOM a package ships")                                  |
 
 The static manifest itself (ts-morph: `readManifest`, `unfilledFields`, `MANIFEST_FILE`) is read
@@ -375,11 +375,13 @@ hold the step.
   smaller schema than the file shows.
 - `graphqlSchema.write(dir)` does the same from code.
 
-## The coverage a package ships
+## The coverage of a package
 
-`leyyo-build coverage [dir]` writes `dist/leyyo.coverage.json` of the package in `dir` (the
-current folder by default), so the coverage travels with the published package (the package
-status of the leyyo site reads it):
+`leyyo-build coverage [dir]` writes `coverage/leyyo.coverage.json` of the package in `dir` (the
+current folder by default): the coverage of the last test run on this machine, which the package
+status of the leyyo site reads. The file lives in the package's own `coverage/` folder, which git
+ignores (`coverage/` in `.gitignore`), so `clean` and a build never remove it, it is never
+committed and it never ships in the npm package:
 
 ```json
 {
@@ -406,24 +408,20 @@ status of the leyyo site reads it):
   (`coverage not written: <reason>`).
 - `packageCoverage.write(dir, summary?)` does the same from code; `COVERAGE_FILE` is the path.
 
-The release order follows from where the file lives: `npm run build` empties `dist`, so the file is
-written after the last build, and the publish takes it with `dist`:
+Since the file is not in `dist`, the order of the steps does not matter; run it after any test
+run with coverage:
 
 ```bash
 npm run test:coverage     # vitest run --coverage, with the json-summary reporter
-npm run build             # rimraf dist, tsc, leyyo-build manifest, ...
-npx leyyo-build coverage  # in each package (or workspace) that is published
-npm publish               # a publish that does not build again
+npx leyyo-build coverage  # in each package (or workspace)
 ```
 
-`leyyo publish` follows this order by itself: its `npm test` runs with coverage
+`leyyo publish` does it by itself: its `npm test` runs with coverage
 (`--coverage --coverage.reporter=json-summary`, when the test script ends in `vitest run`; the
-project's coverage thresholds are set to 0 there, since a release only measures), and
-after its last build (and the minifying) it runs `leyyo-build coverage` in every package it
-publishes; a package the summary has no file of is published without the file, with a warning.
-A publish that builds again before it publishes (`x:prepublish` of `publish:npm` and
-`publish:verdaccio`, `commands/mono-publish.cjs`) empties `dist` after the step, so the file does
-not reach a package published that way.
+project's coverage thresholds are set to 0 there, since a release only measures), and then it runs
+`leyyo-build coverage` in every package of the project, published in this run or not, so a package
+published earlier gets the numbers of the same run (cli-t774). A package the summary has no file
+of (an Angular build output) gets no file, with a warning.
 
 ## The SBOM a package ships
 

@@ -929,7 +929,7 @@ describe('publish', () => {
     );
   });
 
-  test('[cli-t725] tests with coverage and writes the coverage of each package after the last build', async () => {
+  test('[cli-t725] tests with coverage and writes the coverage of each package', async () => {
     const setup = (isBuildInstalled: boolean): { root: string; bin: string } => {
       const { pwd } = makeCluster({ 'demo-mono': [{ name: 'demo', version: '2.0.0' }] });
       const root = pwd('demo-mono');
@@ -975,6 +975,35 @@ describe('publish', () => {
     await publish(plain, third.root, { message: 'release' });
     assert.equal(plain.runs.filter((r) => r.endsWith(' coverage')).length, 0);
     assert.ok(plain.runs.some((r) => r.includes('npm test -- --coverage')));
+  });
+
+  test('[cli-t774] writes the coverage of every package, also of one published earlier', async () => {
+    const { pwd } = makeCluster({
+      'demo-mono': [
+        { name: 'demo', version: '2.0.0' },
+        { name: 'demo-two', version: '1.0.0' },
+      ],
+    });
+    const root = pwd('demo-mono');
+    const file = path.join(root, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    fs.writeFileSync(file, JSON.stringify({ ...json, scripts: { test: 'vitest run' } }));
+    const bin = path.join(root, 'node_modules', '.bin', 'leyyo-build');
+    fs.mkdirSync(path.dirname(bin), { recursive: true });
+    fs.writeFileSync(bin, '');
+    fs.mkdirSync(path.join(root, 'coverage'));
+    fs.writeFileSync(path.join(root, 'coverage', 'coverage-summary.json'), '{}');
+    const shell = new FakeShell();
+    shell.published['@leyyo/demo-two@1.0.0'] = '1.0.0';
+    const done = await publish(shell, root, { message: 'release' });
+    testMatch.same(
+      done.map((p) => p.label),
+      ['@leyyo/demo@2.0.0'],
+    );
+    testMatch.same(
+      shell.runs.filter((r) => r.endsWith(' coverage')),
+      [`demo: ${bin} coverage`, `demo-two: ${bin} coverage`],
+    );
   });
 
   test('[cli-t473] a registry that gives no clear answer stops the publish; a refused version the registry has is skipped', async () => {

@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** The file a package ships its coverage in, below its folder. */
-export const COVERAGE_FILE = 'dist/leyyo.coverage.json';
+/**
+ * The file a package keeps its coverage in, below its folder: in its own `coverage/` folder, which
+ * git ignores, so neither `clean` nor a build removes it and it never ships in the package.
+ */
+export const COVERAGE_FILE = 'coverage/leyyo.coverage.json';
 
 /** The summary Vitest writes with the `json-summary` reporter, below the folder it ran in. */
 const SUMMARY_FILE = path.join('coverage', 'coverage-summary.json');
@@ -19,7 +22,7 @@ export interface CoverageCount {
   readonly pct: number;
 }
 
-/** The content of `dist/leyyo.coverage.json`: no date in it, so the file stays stable. */
+/** The content of `coverage/leyyo.coverage.json`: no date in it, so the file stays stable. */
 export interface PackageCoverageFile {
   /** The `version` of the package's package.json. */
   readonly version: string;
@@ -33,14 +36,14 @@ export type PackageCoverageResult =
   | { readonly isWritten: false; readonly reason: string };
 
 /**
- * The coverage a package ships (`dist/leyyo.coverage.json`, site-32), which the site reads for its
- * package status: the `total` block of Vitest's `coverage-summary.json`, counted over the files
+ * The coverage of a package's last test run on this machine (`coverage/leyyo.coverage.json`,
+ * site-32), which the site reads for its package status: the `total` block of Vitest's `coverage-summary.json`, counted over the files
  * of the package only, so a monorepo whose coverage runs at its root gives each workspace its
  * own numbers.
  */
 export interface PackageCoverage {
   /**
-   * Writes `dist/leyyo.coverage.json` of the package in `dir` from `summary` (a
+   * Writes `coverage/leyyo.coverage.json` of the package in `dir` from `summary` (a
    * `coverage-summary.json`), else from `coverage/coverage-summary.json` of `dir` or of the
    * nearest folder above it that has one. Not written when there is no summary, when it is not
    * one, or when it has no file of the package.
@@ -156,5 +159,5 @@ class PackageCoverageImpl implements PackageCoverage {
   }
 }
 
-/** Writes the coverage a package ships. */
+/** Writes the coverage of a package. */
 export const packageCoverage: PackageCoverage = new PackageCoverageImpl();
