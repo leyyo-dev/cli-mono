@@ -184,6 +184,14 @@ production code`). A known defect that breaks a promise goes to the package's `l
   one written by hand or moved that nothing imports is served nowhere while the checks pass. An
   import in `src/main.ts`, through a barrel or another file, or a lazy `import('./x.ts')` serves
   it; a type import does not.
+- `leyyo doctor` hints at a class whose leyyo decorators are all on its instance members (a DTO of
+  `@Field`s, a plain class with a `@Deprecated()` method; `leyyo.cli.member-only-class`, a warning,
+  cli-t771 to cli-t773): the core links such a class when its first instance is made
+  (common-1728), so the start never checks it (variants, deprecations). A class decorator
+  (`@Fqn(FQN)`, `@Dto()`) or a leyyo decorator on a static member links it at its definition. Only
+  the names a file imports as values from a `@leyyo/*` package count (`Field as F`, `core.Field` of
+  `import * as core`); a name alone, a local function or a type import does not. Read from the
+  source with the TypeScript parser, never by loading the code.
 - `editorFiles.write(root, { isIdea, isVscode })` is `leyyo editor`: VS Code tasks and IntelliJ
   run configurations for the repository commands, and the mappings of the schemas of
   `@leyyo/cli-schemas` installed in the project (plus `node_modules/.cache/leyyo/settings.schema.json`,

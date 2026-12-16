@@ -22,6 +22,7 @@ import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
 import { writeBanner } from './files.ts';
 import { injectCycles } from './inject-cycles.ts';
 import { unservedControllers } from './unserved-controllers.ts';
+import { memberOnlyClasses } from './member-only-classes.ts';
 import { jsonFile } from './json-file.ts';
 import { readmeGuarantees } from './readme-guarantees.ts';
 import { packageRuntime } from './runtime.ts';
@@ -843,6 +844,17 @@ function checkSources(
   found.push(
     ...unservedControllers.find(dir, sourceFiles(src), path.join(src, 'main.ts')).map((c) => ({
       rule: 'leyyo.cli.controller-unserved',
+      file: path.join(folder, c.file),
+      message: c.message,
+      isFixable: false,
+      isWarning: true as const,
+    })),
+  );
+  // A class with leyyo decorators on its members only is linked at its first instance (common-1728):
+  // the start never checks it.
+  found.push(
+    ...memberOnlyClasses.find(dir, sourceFiles(src)).map((c) => ({
+      rule: 'leyyo.cli.member-only-class',
       file: path.join(folder, c.file),
       message: c.message,
       isFixable: false,

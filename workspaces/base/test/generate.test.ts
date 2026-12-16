@@ -17,12 +17,19 @@ afterEach(() => {
 
 const keyOf = (e: unknown): unknown => (e as DeveloperError).params['$code'];
 
-/** A package with `src/index.ts` and, when `hasFqn`, `src/namespace.ts` of `velo.sales`. */
-function makePackage(keywords: readonly string[] = ['x-be-component'], hasFqn = true): string {
+/**
+ * A package with `src/index.ts` and, when `hasFqn`, `src/namespace.ts` of `velo.sales`; `deps`
+ * are the other fields of its package.json (`dependencies`, ...).
+ */
+function makePackage(
+  keywords: readonly string[] = ['x-be-component'],
+  hasFqn = true,
+  deps: Readonly<Record<string, Record<string, string>>> = {},
+): string {
   const dir = testKit.tempFolder({}).path;
   fs.writeFileSync(
     path.join(dir, 'package.json'),
-    JSON.stringify({ name: '@acme/sales', version: '1.0.0', keywords, dependencies: {} }),
+    JSON.stringify({ name: '@acme/sales', version: '1.0.0', keywords, dependencies: {}, ...deps }),
   );
   fs.mkdirSync(path.join(dir, 'src'));
   fs.writeFileSync(path.join(dir, 'src/index.ts'), "import './guard.ts';\n");
@@ -372,6 +379,42 @@ describe('generate', () => {
         "import { GoneError } from '../src/errors/gone.error.ts';",
       ),
     );
+  });
+
+  test('[cli-t769] error and validator texts go to en.json only in a component or an app that uses the i18n packages', () => {
+    const textsOf = (dir: string): unknown => {
+      const file = path.join(dir, 'src/assets/i18n/en.json');
+      return fs.existsSync(file) ? JSON.parse(read(dir, 'src/assets/i18n/en.json')) : undefined;
+    };
+    const written = {
+      'velo.sales.error': { GoneError: 'Gone', IsEven: 'Must be even' },
+    };
+    const cases: readonly [Readonly<Record<string, Record<string, string>>>, unknown][] = [
+      [{}, undefined],
+      // A development dependency is not there when the service runs.
+      [{ devDependencies: { '@leyyo/common-i18n': '^2.0.0' } }, undefined],
+      [{ dependencies: { '@leyyo/i18nx': '^2.0.0' } }, undefined],
+      [{ dependencies: { '@leyyo/common-i18n': '^2.0.0' } }, written],
+      [{ peerDependencies: { '@leyyo/i18n-client': '^2.0.0' } }, written],
+    ];
+    for (const [deps, texts] of cases) {
+      const dir = makePackage(['x-bare-app'], true, deps);
+      const error = generate(dir, 'error', 'Gone');
+      const validator = generate(dir, 'validator', 'is-even');
+      testMatch.same(textsOf(dir), texts, JSON.stringify(deps));
+      // The message stays in the code either way.
+      assert.ok(
+        read(dir, 'src/errors/gone.error.ts').includes("@ErrorDef(FQN, { message: 'Gone' })"),
+      );
+      const notes = [...error.notes, ...validator.notes].filter((n) =>
+        n.includes('stays in the code'),
+      );
+      assert.equal(notes.length, texts === undefined ? 2 : 0, JSON.stringify(deps));
+    }
+    // A component keeps them without the i18n packages: the applications that use it read them.
+    const component = makePackage(['x-js-component']);
+    generate(component, 'error', 'Gone');
+    testMatch.same(textsOf(component), { 'velo.sales.error': { GoneError: 'Gone' } });
   });
 
   test('[cli-t708] an app imports a generated controller in its entry, so it is served; without one a note says so', () => {

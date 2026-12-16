@@ -522,7 +522,12 @@ current folder (at a monorepo root, `-w <workspace>` names one). The name may be
 
 - the export to `src/index.ts` (published components only), in the order of the paths;
 - the English text to `src/assets/i18n/en.json`: under `<prefix>.error` (errors, validators), or
-  one per value under the literal's FQN;
+  one per value under the literal's FQN. The message of an error or a validator always stays in
+  its code (`@ErrorDef`, `defineValidator`); its copy in `en.json` is written only where the file
+  is read: in a component (`x-be-component`, `x-nj-component`, `x-js-component`, `x-ng-component`),
+  whose applications may read it, or in a package whose `dependencies` or `peerDependencies` name
+  `@leyyo/common-i18n` or a `@leyyo/i18n*` package (cli-461, cli-t769). Elsewhere a note says so,
+  and `leyyo doctor` asks no text of its errors and validators either (cli-t770);
 - a test, `test/<file>.test.ts`: a `describe` titled without an id and each case titled
   `[<id>-t<n>] <name>`, the form the ESLint config of `leyyo new` asks for. `<id>` is the
   project of the repository's test ids (the one its tests use, else the root package name

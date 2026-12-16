@@ -14,13 +14,16 @@ import {
 } from '@leyyo/cli-manifest';
 
 /** A package with the given files under `src`. */
-function makePackage(files: Readonly<Record<string, string>>): string {
+function makePackage(
+  files: Readonly<Record<string, string>>,
+  json: Readonly<Record<string, unknown>> = {},
+): string {
   const sources = Object.entries(files).map(([file, content]): [string, string] => [
     `src/${file}`,
     content,
   ]);
   return testKit.tempFolder({
-    'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3' }),
+    'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3', ...json }),
     ...Object.fromEntries(sources),
   }).path;
 }
@@ -356,30 +359,50 @@ describe('listings', () => {
 });
 
 describe('checks', () => {
-  test('[cli-t343] missing texts; file names are rules of @leyyo/cli-eslint', () => {
-    const dir = makePackage({
-      ...FILES,
-      // An error next to the main class of its file stays there (fil.1.4).
-      'container.ts':
-        "export class Container {}\n@ErrorDef({ fqn: FQN.of('ProviderError') })\nexport class ProviderError extends BaseError {}\n",
-      'orders-config.ts':
-        "@Config('velo.sales.MoreConfig', { prefix: 'MORE' })\nexport class MoreConfig {}\n",
-      'assets/i18n/en.json': JSON.stringify({
-        'velo.sales.error': { OrderLockedError: 'Order {{orderId}} is locked' },
-        'velo.sales.OrderStatus': { draft: 'Draft' },
-      }),
-    });
+  const TEXT_FILES: Readonly<Record<string, string>> = {
+    ...FILES,
+    // An error next to the main class of its file stays there (fil.1.4).
+    'container.ts':
+      "export class Container {}\n@ErrorDef({ fqn: FQN.of('ProviderError') })\nexport class ProviderError extends BaseError {}\n",
+    'orders-config.ts':
+      "@Config('velo.sales.MoreConfig', { prefix: 'MORE' })\nexport class MoreConfig {}\n",
+    'assets/i18n/en.json': JSON.stringify({
+      'velo.sales.error': { OrderLockedError: 'Order {{orderId}} is locked' },
+      'velo.sales.OrderStatus': { draft: 'Draft' },
+    }),
+  };
+  const problemsOf = (dir: string): string[] =>
+    manifestProblems(dir, readManifest(dir))
+      .map((p) => `${p.rule} ${p.file} ${p.message}`)
+      .sort();
+  const LITERAL_PROBLEMS = [
+    'txt.1.5 src/assets/i18n/en.json no text for OrderStatus values in-progress under "velo.sales.OrderStatus"',
+    'txt.1.5 src/assets/i18n/en.json no text for PaymentMethod values card, bank under "velo.sales.PaymentMethod"',
+  ];
+  const ERROR_PROBLEMS = [
+    'txt.1.5 src/assets/i18n/en.json no text for validator IsEven under "velo.sales.error"',
+    'txt.1.5 src/assets/i18n/en.json no text for error ProviderError under "velo.sales.error"',
+  ];
+
+  test('[cli-t770] an app without the i18n packages needs no texts of its errors and validators; one with them does', () => {
     testMatch.same(
-      manifestProblems(dir, readManifest(dir))
-        .map((p) => `${p.rule} ${p.file} ${p.message}`)
-        .sort(),
-      [
-        'txt.1.5 src/assets/i18n/en.json no text for validator IsEven under "velo.sales.error"',
-        'txt.1.5 src/assets/i18n/en.json no text for error ProviderError under "velo.sales.error"',
-        'txt.1.5 src/assets/i18n/en.json no text for OrderStatus values in-progress under "velo.sales.OrderStatus"',
-        'txt.1.5 src/assets/i18n/en.json no text for PaymentMethod values card, bank under "velo.sales.PaymentMethod"',
-      ].sort(),
+      problemsOf(makePackage(TEXT_FILES, { keywords: ['x-bare-app'] })),
+      [...LITERAL_PROBLEMS].sort(),
     );
+    testMatch.same(
+      problemsOf(
+        makePackage(TEXT_FILES, {
+          keywords: ['x-bare-app'],
+          dependencies: { '@leyyo/common-i18n': '^2.0.0' },
+        }),
+      ),
+      [...LITERAL_PROBLEMS, ...ERROR_PROBLEMS].sort(),
+    );
+  });
+
+  test('[cli-t343] missing texts; file names are rules of @leyyo/cli-eslint', () => {
+    const dir = makePackage(TEXT_FILES, { keywords: ['x-be-component'] });
+    testMatch.same(problemsOf(dir), [...ERROR_PROBLEMS, ...LITERAL_PROBLEMS].sort());
   });
 });
 

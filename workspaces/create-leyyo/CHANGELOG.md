@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.76 (2026-12-16)
+
+Write en.json only with i18n, warn of member-only classes in doctor
+
 ## 2.0.75 (2026-12-16)
 
 leyyo generate migration and seed: the next step file of a connection (migrate-27, cli-t767)

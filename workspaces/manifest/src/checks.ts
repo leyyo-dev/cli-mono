@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { errorTexts } from './error-texts.ts';
 import type { Manifest } from './manifest.ts';
 
 /** A rule the sources of a package break, found in its manifest. */
@@ -27,9 +28,14 @@ function errorRootOf(fqn: string): string {
   return `${fqn.split('.').slice(0, -1).join('.')}.error`;
 }
 
-/** Every exported error, validator, literal and enum has its English texts (`txt.1.5`). */
+/**
+ * Every exported error, validator, literal and enum has its English texts (`txt.1.5`); the errors
+ * and validators only in a package that keeps their texts (`errorTexts`, cli-461).
+ */
 function checkTexts(dir: string, manifest: Manifest): ManifestProblem[] {
   const texts = textsOf(dir);
+  // An application without the i18n packages keeps the messages of its errors in the code only.
+  const hasErrorTexts = errorTexts.isKeptIn(dir);
   const file = 'src/assets/i18n/en.json';
   const problems: ManifestProblem[] = [];
   for (const e of manifest.entries) {
@@ -39,6 +45,9 @@ function checkTexts(dir: string, manifest: Manifest): ManifestProblem[] {
     // Developer errors have no texts (txt.1.5).
     const isDeveloper = e.parent === 'DeveloperError' || e.parent === 'LateSetupError';
     if ((e.kind === 'error' && !isDeveloper) || e.kind === 'validator') {
+      if (!hasErrorTexts) {
+        continue;
+      }
       const root = errorRootOf(e.fqn);
       if (texts?.[root]?.[e.name] === undefined) {
         problems.push({

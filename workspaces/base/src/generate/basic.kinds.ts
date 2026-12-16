@@ -77,6 +77,21 @@ const fqn: Kind = {
   },
 };
 
+/**
+ * The text of an error or a validator in `en.json`, only where the language file is read
+ * (`hasErrorTexts`, cli-461): elsewhere the message in the code is the answer, and a copy in the
+ * file would only drift from it.
+ */
+function addErrorText(input: KindInput, name: string, message: string): void {
+  if (input.workspace.hasErrorTexts) {
+    input.workspace.addText(input.draft, errorRoot(input), name, message);
+  } else {
+    input.notes.push(
+      `the message of ${name} stays in the code only: ${input.workspace.name} does not use @leyyo/common-i18n, so no text was written to src/assets/i18n/en.json`,
+    );
+  }
+}
+
 /** An error class: `leyyo generate error OrderLocked --parent conflict --params orderId:integer`. */
 const error: Kind = {
   description:
@@ -139,7 +154,7 @@ const error: Kind = {
       ].join('\n'),
     );
     input.workspace.addExport(input.draft, file, [cls]);
-    input.workspace.addText(input.draft, errorRoot(input), cls, message);
+    addErrorText(input, cls, message);
     const args = params.map((p) => sampleOf(p)).join(', ');
     addTest(
       input,
@@ -316,7 +331,7 @@ const validator: Kind = {
     ];
     input.draft.create(file, content.join('\n'));
     input.workspace.addExport(input.draft, file, [name]);
-    input.workspace.addText(input.draft, errorRoot(input), name, message);
+    addErrorText(input, name, message);
     const call = optionSpec === undefined ? `${name}()` : `${name}(${sampleOf(optionSpec)})`;
     addTest(
       input,

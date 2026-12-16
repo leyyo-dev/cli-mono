@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.86 (2026-12-16)
+
+Write en.json only with i18n, warn of member-only classes in doctor
+
 ## 2.0.85 (2026-12-16)
 
 leyyo gen records only the reached shapes in an application by default; "shapes": "all" for every one (cli-707, cli-t768)

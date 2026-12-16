@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
+import { errorTexts } from '@leyyo/cli-manifest';
 import { sourceNames } from '@leyyo/cli-manifest/names';
 import type { Draft } from './draft.ts';
 import { ENTRY_FILE, entryImports } from '../local/entry-imports.ts';
@@ -36,6 +37,12 @@ export class Workspace {
   readonly name: string;
   /** Whether it is a published component, so new code is exported from `src/index.ts`. */
   readonly isPublished: boolean;
+  /**
+   * Whether the texts of its errors and validators go to `src/assets/i18n/en.json` too, beside
+   * the message in the code: a component, or a package that uses the i18n packages
+   * (`errorTexts` of `@leyyo/cli-manifest`, cli-461).
+   */
+  readonly hasErrorTexts: boolean;
   private readonly _json: WorkspaceJson;
 
   constructor(dir: string, json: WorkspaceJson) {
@@ -44,6 +51,7 @@ export class Workspace {
     this.name = json.name ?? path.basename(dir);
     const keywords = json.keywords ?? [];
     this.isPublished = json.private !== true && keywords.some((k) => COMPONENTS.includes(k));
+    this.hasErrorTexts = errorTexts.isKept(json);
   }
 
   /**
