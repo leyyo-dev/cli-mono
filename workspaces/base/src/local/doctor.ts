@@ -21,6 +21,7 @@ import { checkConvert } from '../convert/convert-check.ts';
 import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
 import { writeBanner } from './files.ts';
 import { injectCycles } from './inject-cycles.ts';
+import { unservedControllers } from './unserved-controllers.ts';
 import { jsonFile } from './json-file.ts';
 import { readmeGuarantees } from './readme-guarantees.ts';
 import { packageRuntime } from './runtime.ts';
@@ -832,6 +833,16 @@ function checkSources(
   found.push(
     ...injectCycles.find(dir, sourceFiles(src)).map((c) => ({
       rule: 'leyyo.cli.inject-cycle',
+      file: path.join(folder, c.file),
+      message: c.message,
+      isFixable: false,
+      isWarning: true as const,
+    })),
+  );
+  // A controller the entry of an application never loads (cli-709): its routes are served nowhere.
+  found.push(
+    ...unservedControllers.find(dir, sourceFiles(src), path.join(src, 'main.ts')).map((c) => ({
+      rule: 'leyyo.cli.controller-unserved',
       file: path.join(folder, c.file),
       message: c.message,
       isFixable: false,

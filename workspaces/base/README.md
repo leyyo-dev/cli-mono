@@ -179,6 +179,11 @@ production code`). A known defect that breaks a promise goes to the package's `l
   recommendation; with `isFix` the fixes of the rules are written. A config without the plugin
   gets the rules at their recommended levels and a warning; a project without the plugin one
   warning that says to install it.
+- `leyyo doctor` warns about a `@Controller` of an application that `src/main.ts` never loads
+  (`leyyo.cli.controller-unserved`, cli-t763): a controller is mounted once its file is loaded, so
+  one written by hand or moved that nothing imports is served nowhere while the checks pass. An
+  import in `src/main.ts`, through a barrel or another file, or a lazy `import('./x.ts')` serves
+  it; a type import does not.
 - `editorFiles.write(root, { isIdea, isVscode })` is `leyyo editor`: VS Code tasks and IntelliJ
   run configurations for the repository commands, and the mappings of the schemas of
   `@leyyo/cli-schemas` installed in the project (plus `node_modules/.cache/leyyo/settings.schema.json`,

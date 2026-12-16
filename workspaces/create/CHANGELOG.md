@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.77 (2026-12-16)
+
+Doctor warns about a controller the entry never loads (cli-709)
+
 ## 2.0.76 (2026-12-16)
 
 bump reads the lock before writing; npx --no-install buf (cli-11)
