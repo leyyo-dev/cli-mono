@@ -365,29 +365,30 @@ export function bump(
       }
     }
   }
+  // The lock is read before any file is written, so a broken lock leaves nothing half written.
+  const lock = written.size === 0 ? undefined : readLock(root);
   for (const file of written) {
     writeJson(path.join(root, file), jsons.get(file));
   }
-  return { raised, kept, files: syncLock(root, [...written], jsons) };
+  return { raised, kept, files: syncLock(root, lock, [...written], jsons) };
+}
+
+/** The lock of package-lock.json, when it exists. */
+interface Lock {
+  packages?: Record<string, Record<string, unknown>>;
 }
 
 /**
- * Writes the versions and ranges of the given package.json files into the entries of
- * package-lock.json, when it exists; answers the files with package-lock.json added.
+ * package-lock.json of a project, `undefined` without one.
  * @throws {DeveloperError} `leyyo.cli.version.broken-lock` for a lock that is no JSON.
  */
-function syncLock(
-  root: string,
-  files: readonly string[],
-  jsons: ReadonlyMap<string, Record<string, unknown>>,
-): string[] {
+function readLock(root: string): Lock | undefined {
   const lockFile = path.join(root, 'package-lock.json');
-  if (files.length === 0 || !fs.existsSync(lockFile)) {
-    return [...files];
+  if (!fs.existsSync(lockFile)) {
+    return undefined;
   }
-  let lock: { packages?: Record<string, Record<string, unknown>> };
   try {
-    lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as typeof lock;
+    return JSON.parse(fs.readFileSync(lockFile, 'utf8')) as Lock;
   } catch (e) {
     throw new DeveloperError(
       'leyyo.cli.version.broken-lock',
@@ -398,6 +399,22 @@ function syncLock(
         fix: 'Resolve the conflict of package-lock.json or write it again (npm install --package-lock-only), then run the command again.',
       },
     );
+  }
+}
+
+/**
+ * Writes the versions and ranges of the given package.json files into the entries of the lock
+ * read before (`readLock`), when there is one; answers the files with package-lock.json added.
+ */
+function syncLock(
+  root: string,
+  lock: Lock | undefined,
+  files: readonly string[],
+  jsons: ReadonlyMap<string, Record<string, unknown>>,
+): string[] {
+  const lockFile = path.join(root, 'package-lock.json');
+  if (files.length === 0 || lock === undefined) {
+    return [...files];
   }
   for (const file of files) {
     const dir = path.posix.dirname(file);
@@ -513,10 +530,11 @@ export function reset(root: string, version: string): ResetResult {
       }
     }
   }
+  const lock = written.size === 0 ? undefined : readLock(root);
   for (const file of written) {
     writeJson(path.join(root, file), jsons.get(file));
   }
-  return { moved, files: syncLock(root, [...written], jsons) };
+  return { moved, files: syncLock(root, lock, [...written], jsons) };
 }
 
 /** A comparator of a range: an operator and a full version. */

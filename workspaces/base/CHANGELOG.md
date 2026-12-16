@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.136 (2026-12-16)
+
+bump reads the lock before writing; npx --no-install buf (cli-11)
+
 ## 2.0.135 (2026-12-16)
 
 which-app names an application by its package when folders share a name (cli-712)

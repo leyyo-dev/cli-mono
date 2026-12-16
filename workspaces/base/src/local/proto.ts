@@ -93,10 +93,10 @@ class ProtoToolImpl implements ProtoTool {
       });
     }
     if (!fs.existsSync(path.join(dir, 'buf.lock'))) {
-      shell.run('npx', ['buf', 'dep', 'update'], dir);
+      shell.run('npx', ['--no-install', 'buf', 'dep', 'update'], dir);
     }
-    shell.run('npx', ['buf', 'generate'], dir);
-    shell.run('npx', ['buf', 'lint'], dir);
+    shell.run('npx', ['--no-install', 'buf', 'generate'], dir);
+    shell.run('npx', ['--no-install', 'buf', 'lint'], dir);
   }
 
   /** Whether a package is installed for `dir`: in its node_modules or one above (a monorepo). */

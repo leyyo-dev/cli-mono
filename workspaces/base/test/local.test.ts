@@ -177,6 +177,18 @@ describe('versions', () => {
     );
   });
 
+  test('[cli-t762] bump with a lock that is no JSON writes no package.json', () => {
+    const root = makeRepo();
+    const aFile = path.join(root, 'workspaces/a/package.json');
+    const before = fs.readFileSync(aFile, 'utf8');
+    fs.writeFileSync(path.join(root, 'package-lock.json'), '<<<<<<< HEAD\n{}\n');
+    assert.equal(
+      (testTool.errorOf(() => bump(root)) as DeveloperError).code,
+      'leyyo.cli.version.broken-lock',
+    );
+    assert.equal(fs.readFileSync(aFile, 'utf8'), before);
+  });
+
   test('[cli-t205] a range holds a version as npm reads it', () => {
     assert.equal(satisfies('4.1.9', '^4.1.2'), true);
     assert.equal(satisfies('5.0.0', '^4.1.2'), false);

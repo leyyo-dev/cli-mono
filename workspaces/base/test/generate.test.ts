@@ -1255,7 +1255,11 @@ describe('generate', () => {
     assert.ok(read(dir, 'buf.gen.yaml').includes('buf.build/community/pseudomuto-doc'));
     assert.equal(fs.existsSync(path.join(dir, 'proto')), true);
     await cli.one(['proto'], dir, shell);
-    testMatch.same(runs, ['npx buf dep update', 'npx buf generate', 'npx buf lint']);
+    testMatch.same(runs, [
+      'npx --no-install buf dep update',
+      'npx --no-install buf generate',
+      'npx --no-install buf lint',
+    ]);
   });
 
   test('[cli-t190] grpc-api --from-proto: DTOs, literals and a contract bound to the generated service', () => {
