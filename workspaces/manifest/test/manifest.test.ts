@@ -696,6 +696,55 @@ export class OrderService {
 });
 
 describe('driver directions', () => {
+  test('[cli-t760] a controller made by rules lists the routes of each rule below its path (cli-706)', () => {
+    const dir = makePackage({
+      'crud.rule.ts': `
+import { defineRule, Input, Output } from '@leyyo/core';
+import { Delete, Get, Post } from '@leyyo/common-http';
+export const Crud = defineRule('velo.sales.Crud', (o: { dto: unknown }, Base) => {
+  class CrudApi extends Base {
+    @Get() @Output('unknown') list(): unknown[] { return []; }
+    @Post() @Input(o.dto) create(input: object): object { return input; }
+    @Delete('/:id') remove(): void {}
+  }
+  return CrudApi;
+});
+`,
+      'counted.rule.ts': `
+import { defineRule } from '@leyyo/core';
+import { Get } from '@leyyo/common-http';
+export const Counted = defineRule('velo.sales.Counted', (_o: object, Base) =>
+  class extends Base {
+    @Get('/count') count(): number { return 0; }
+  },
+);
+`,
+      'bikes.controller.ts': `
+import { rules } from '@leyyo/core';
+import { Controller } from '@leyyo/server';
+import { Get } from '@leyyo/common-http';
+import { Crud } from './crud.rule.ts';
+import { Counted } from './counted.rule.ts';
+@Controller({ path: '/bikes' })
+export class BikesController extends rules(Crud({ dto: 'x' }), Counted({})) {
+  @Get('/all') list(): unknown[] { return []; }
+  remove(): void {}
+}
+`,
+    });
+    const bikes = readManifest(dir).entries.find((e) => e.name === 'BikesController');
+    testMatch.same(
+      bikes?.routes?.map((r) => `${r.verb} ${r.path} ${r.member} ${r.input ?? '-'}`),
+      [
+        // The rules' routes, without the two the class replaces: its own list, and remove as plain
+        // TypeScript (no route).
+        'POST /bikes create o.dto',
+        'GET /bikes/count count -',
+        'GET /bikes/all list -',
+      ],
+    );
+  });
+
   test('[cli-t663] a driver carries the inbound, outbound or mixed of its static direction or of its base; a class without one gets none', () => {
     const manifest = readManifest(
       makePackage({

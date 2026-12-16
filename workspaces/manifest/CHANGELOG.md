@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.93 (2026-12-16)
+
+The manifest lists the routes of the rules a controller extends (cli-706)
+
 ## 2.0.92 (2026-12-16)
 
 leyyo gen records a generic parent with its type arguments (cli-671)

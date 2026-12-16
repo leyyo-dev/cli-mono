@@ -4,6 +4,7 @@ import { readProject } from '@leyyo/core';
 import {
   type CallExpression,
   type ClassDeclaration,
+  type ClassExpression,
   type Decorator,
   Node,
   Project,
@@ -953,7 +954,55 @@ class Extractor {
     return imports;
   }
 
-  private _routes(cls: ClassDeclaration, base: string): ManifestRoute[] {
+  /**
+   * The routes of a class and of the rules it extends (cli-706): `extends Crud({ ... })` or
+   * `extends rules(Crud(...), Counted(...))` take the routes of the class each `defineRule` makes,
+   * below the path of this class. A method of the class itself with the name of a rule's route
+   * replaces that route: with a verb of its own it is its own route, without one the route is gone
+   * (as the server has it).
+   */
+  private _routesWithRules(cls: ClassDeclaration, base: string): ManifestRoute[] {
+    const own = new Set(cls.getMethods().map((m) => m.getName()));
+    const fromRules = this._ruleClassesOf(cls)
+      .flatMap((c) => this._routes(c, base))
+      .filter((r) => !own.has(r.member));
+    return [...fromRules, ...this._routes(cls, base)];
+  }
+
+  /** The classes the rules a class extends make, found by the `defineRule` of each. */
+  private _ruleClassesOf(cls: ClassDeclaration): (ClassDeclaration | ClassExpression)[] {
+    const expr = cls.getExtends()?.getExpression();
+    if (!Node.isCallExpression(expr)) {
+      return [];
+    }
+    // `rules(Crud(...), Counted(...))` lists several; `Crud(...)` is one.
+    const calls =
+      expr.getExpression().getText() === 'rules'
+        ? expr.getArguments().filter((a) => Node.isCallExpression(a))
+        : [expr];
+    return calls.flatMap((call) => {
+      const callee = call.getExpression();
+      const symbol = Node.isIdentifier(callee) ? callee.getSymbol() : undefined;
+      const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
+      return (target?.getDeclarations() ?? []).flatMap((d) => {
+        const init = Node.isVariableDeclaration(d) ? d.getInitializer() : undefined;
+        const make = Node.isCallExpression(init) ? init.getArguments()[1] : undefined;
+        if (
+          !Node.isCallExpression(init) ||
+          init.getExpression().getText() !== 'defineRule' ||
+          make === undefined
+        ) {
+          return [];
+        }
+        return [
+          ...make.getDescendantsOfKind(SyntaxKind.ClassDeclaration),
+          ...make.getDescendantsOfKind(SyntaxKind.ClassExpression),
+        ];
+      });
+    });
+  }
+
+  private _routes(cls: ClassDeclaration | ClassExpression, base: string): ManifestRoute[] {
     return cls.getMethods().flatMap((m) => {
       const verb = m.getDecorators().find((d) => VERBS[d.getName()] !== undefined);
       if (verb === undefined) {
@@ -1118,7 +1167,7 @@ class Extractor {
       }
       case 'contract': {
         const base = stringOf(decorator('HttpApi')?.getArguments()[0]) ?? '';
-        entry = { ...entry, path: base, routes: this._routes(cls, base) };
+        entry = { ...entry, path: base, routes: this._routesWithRules(cls, base) };
         break;
       }
       case 'controller': {
@@ -1127,7 +1176,7 @@ class Extractor {
           ...entry,
           ...(parent === undefined ? {} : { contract: parent }),
           ...(own === undefined ? {} : { path: own }),
-          routes: this._routes(cls, own ?? ''),
+          routes: this._routesWithRules(cls, own ?? ''),
         };
         break;
       }
