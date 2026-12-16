@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.73 (2026-12-16)
+
+leyyo new adds WebHost of @leyyo/app-web to the application (cli-529)
+
 ## 2.0.72 (2026-12-16)
 
 doctor flags the access line of g controller once the file says who may call (cli-720)

@@ -57,6 +57,7 @@ const GITHUB = /^(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
  */
 const VERSIONED: Readonly<Record<string, readonly [string, string]>> = {
   __V_CORE__: ['@leyyo/core', '^2.0.0'],
+  __V_APP_WEB__: ['@leyyo/app-web', '^2.0.9'],
   __V_COMMON_HTTP__: ['@leyyo/common-http', '^2.0.0'],
   __V_SECURITY__: ['@leyyo/security', '^2.0.0'],
   __V_SERVER__: ['@leyyo/server', '^2.0.112'],

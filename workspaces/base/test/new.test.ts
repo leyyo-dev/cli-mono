@@ -428,9 +428,12 @@ describe('new', () => {
     testMatch.like(json['dependencies'], {
       '@leyyo/core': '^4.1.50',
       '@leyyo/server-node': '^4.1.50',
+      // The files asked for at the root of the host (cli-529).
+      '@leyyo/app-web': '^4.1.50',
     });
     assert.ok(read('src/namespace.ts').includes('defineNamespace();'));
     assert.ok(read('src/main.ts').includes('await lifecycle.start();'));
+    assert.ok(read('src/main.ts').includes("import '@leyyo/app-web';"));
     assert.ok(read('src/hello.controller.ts').includes("@Get('/hello')"));
     assert.ok(read('CLAUDE.md').includes('@AGENTS.md'));
     assert.ok(read('.cursor/rules/leyyo.mdc').includes('AGENTS.md'));

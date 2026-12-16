@@ -37,6 +37,7 @@
     "prepare": "leyyo gen && git config core.hooksPath .githooks || exit 0"
   },
   "dependencies": {
+    "@leyyo/app-web": "__V_APP_WEB__",
     "@leyyo/common-http": "__V_COMMON_HTTP__",
     "@leyyo/core": "__V_CORE__",
     "@leyyo/security": "__V_SECURITY__",

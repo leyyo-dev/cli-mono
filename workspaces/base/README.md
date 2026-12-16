@@ -74,7 +74,9 @@ registry:
   files of a run are drafted first, so a run that would overwrite a file writes nothing. The
   kinds are described in the README of `@leyyo/cli-runner`.
 - `newProject(parent, name, options)` creates the application `<name>` from the templates in
-  `src/assets/templates/app`: `src/main.ts` serving `GET /hello`, `src/app-setup.service.ts`
+  `src/assets/templates/app`: `src/main.ts` serving `GET /hello` and, through `WebHost` of
+  `@leyyo/app-web`, the files asked for at the root of the host (`/favicon.ico`, `/robots.txt`,
+  `/llms.txt`, `security.txt`, the API catalog; cli-529), `src/app-setup.service.ts`
   attaching the HTTP server on bootstrap on the port the server reads itself (`SERVER_PORT`, else
   `PORT`, 1 to 65535, 8040 by default; a bad value fails the start with `ConfigLoadError` naming
   `SERVER_PORT`), a test on the test kit, `npm run dev`
