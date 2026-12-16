@@ -2020,6 +2020,31 @@ export interface ServerOptions {
     testMatch.same(result.warnings, []);
   });
 
+  test('[cli-t766] an empty "shapes" list records only what the handlers and the @Infer classes reach (cli-707)', () => {
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/sales',
+        version: '1.2.3',
+        leyyo: { gen: { shapes: [] } },
+      }),
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'src/notes.ts': `export interface PriceTable {
+  readonly rows: number[];
+}
+export interface ServerOptions {
+  readonly host: Unknown;
+  readonly onClose: () => void;
+}
+`,
+    }).path;
+    const result = generateTypes(dir, []);
+    // No handler and no @Infer class reaches them: neither is recorded, and their problems go.
+    testMatch.same(Object.keys(result.file.types), []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.warnings, []);
+  });
+
   test('[cli-t596] a type alias of a utility type left out for a warning is a problem, never silent', () => {
     const dir = makePackage({
       'signals.ts': `export type Signals = Record<string, AbortSignal>;

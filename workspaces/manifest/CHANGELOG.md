@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.94 (2026-12-16)
+
+An empty leyyo.gen.shapes list records only what handlers and @Infer classes reach (cli-707, cli-t766)
+
 ## 2.0.93 (2026-12-16)
 
 The manifest lists the routes of the rules a controller extends (cli-706)

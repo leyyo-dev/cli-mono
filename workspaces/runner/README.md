@@ -189,7 +189,9 @@ T[K] }` (`StoredValue<JobPause>`) is recorded as `ReplaceFields<velo.sales.JobPa
   those, the records of its `@Infer` classes and its handler signatures, and every shape they
   reach; the others are left out with their problems and warnings. A listed name that is no shape
   of the package is a problem. `@leyyo/core` lists `PublicError` and `ErrorResponse`,
-  `@leyyo/http` `HookPollResponse` and `HookAckRequest`.
+  `@leyyo/http` `HookPollResponse` and `HookAckRequest`. An empty list (`"shapes": []`) records
+  only what the handlers and the `@Infer` classes reach (cli-t766): for an application whose exported
+  interfaces are mostly no DTOs.
 - **`PropertyKey` is `string`.** The keys of data are texts (`Record<PropertyKey, unknown>` is
   `Record<string, unknown>`). A type alias of a utility type that a warning leaves without a type
   is a problem, never left out silently (cli-t596).

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.83 (2026-12-16)
+
+An empty leyyo.gen.shapes list records only what handlers and @Infer classes reach (cli-707, cli-t766)
+
 ## 2.0.82 (2026-12-16)
 
 leyyo generate policy and security-provider (cli-470)
