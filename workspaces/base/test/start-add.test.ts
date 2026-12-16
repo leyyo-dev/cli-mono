@@ -84,6 +84,42 @@ describe('start', () => {
       'leyyo.cli.start.no-app',
     );
   });
+  test('[cli-t759] applications whose folders share a name are named by their packages in which-app (cli-712)', () => {
+    const root = testKit.tempFolder({}).path;
+    const folders = ['workspaces/migration/leyyo', 'workspaces/runtime/leyyo', 'workspaces/api'];
+    write(path.join(root, 'package.json'), {
+      name: 'acme-mono',
+      private: true,
+      workspaces: folders,
+    });
+    for (const folder of folders) {
+      write(path.join(root, folder, 'package.json'), {
+        name: `@acme/${folder.split('/').slice(1).join('-')}`,
+        keywords: ['x-bare-app', 'x-mr-child'],
+        scripts: { dev: 'x' },
+      });
+    }
+    const shell = new RegistryShell();
+    let caught: DeveloperError | undefined;
+    try {
+      start(shell, root);
+    } catch (e) {
+      caught = e as DeveloperError;
+    }
+    assert.equal(caught?.code, 'leyyo.cli.start.which-app');
+    assert.equal(
+      caught.message,
+      'Several applications; pick one with -w: @acme/migration-leyyo, @acme/runtime-leyyo, api',
+    );
+    assert.match(String(caught.params['fix']), /-w @acme\/migration-leyyo\./);
+    // The shared folder name picks none of them; the package name picks one.
+    assert.equal(
+      keyOf(() => start(shell, root, { workspace: 'leyyo' })),
+      'leyyo.cli.start.which-app',
+    );
+    assert.equal(start(shell, root, { workspace: '@acme/runtime-leyyo' }), '@acme/runtime-leyyo');
+  });
+
   test('[cli-t239] the app runs without a time limit; only its build has one', () => {
     const root = makeRepo({ api: { dev: 'tsx watch src/main.ts', build: 'tsc', start: 'node .' } });
     const shell = new RegistryShell();

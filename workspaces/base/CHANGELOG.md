@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.135 (2026-12-16)
+
+which-app names an application by its package when folders share a name (cli-712)
+
 ## 2.0.134 (2026-12-16)
 
 leyyo hub sign signs a hub message by hand (cli-538)

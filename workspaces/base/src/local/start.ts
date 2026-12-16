@@ -56,13 +56,21 @@ export function pickApp(
   }
   const [app] = picked;
   if (app === undefined || picked.length > 1) {
+    // A folder name several of them share picks none of them: those go by their package name
+    // (cli-712).
+    const folders = picked.map((a) => path.basename(a.dir));
+    const labels = picked.map((a, index) => {
+      const folder = folders[index] ?? '';
+      const isShared = folders.filter((f) => f === folder).length > 1;
+      return isShared && a.json.name !== undefined ? a.json.name : folder;
+    });
     throw new DeveloperError(
       'leyyo.cli.start.which-app',
-      `Several applications; pick one with -w: ${picked.map((a) => path.basename(a.dir)).join(', ')}`,
+      `Several applications; pick one with -w: ${labels.join(', ')}`,
       {
         apps: picked.map((a) => a.json.name),
-        hint: `leyyo ${command} runs one application; with several it does not guess which.`,
-        fix: `Name one with -w: leyyo ${command} -w ${path.basename(app?.dir ?? picked[0]?.dir ?? '<workspace>')}.`,
+        hint: `leyyo ${command} runs one application; with several it does not guess which. -w takes a folder name or a package name; a folder name several applications share picks none of them.`,
+        fix: `Name one with -w: leyyo ${command} -w ${labels[0] ?? '<workspace>'}.`,
       },
     );
   }
