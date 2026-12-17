@@ -127,7 +127,7 @@ function addRuleTypes(dir: string): void {
     'dist/index.d.ts': [
       "export type * as leyyo from './tags.ts';",
       "export type * from './formats.ts';",
-      "export type { Secret, ServerSet } from './markers.ts';",
+      "export type { InCookie, InHeader, Secret, ServerSet } from './markers.ts';",
       '',
     ].join('\n'),
     'dist/symbols.d.ts': 'export declare const ruleTag: unique symbol;\n',
@@ -149,6 +149,8 @@ function addRuleTypes(dir: string): void {
     'dist/markers.d.ts': [
       'export type ServerSet<T> = T & { s?: true };',
       'export type Secret<T> = T & { x?: true };',
+      'export type InHeader<T, N extends string = never> = T & { h?: N };',
+      'export type InCookie<T, N extends string = never> = T & { c?: N };',
       '',
     ].join('\n'),
   };
@@ -256,6 +258,50 @@ export class Account {
     testMatch.same(
       result.warnings.filter((w) => w.message.includes('marks nothing')).map((w) => w.member),
       ['nested'],
+    );
+  });
+
+  test('[cli-t776] InHeader and InCookie record where an HTTP input reads the field, by name or by the field (server-330)', () => {
+    const dir = makePackage({
+      'orders.ts': `import type { InCookie, InHeader, ServerSet } from '@leyyo/rule-types';
+
+export interface ListOrders {
+  status?: string;
+  tenant: InHeader<string, 'Tenant-Id'>;
+  locale?: InHeader<string>;
+  cart: InCookie<string, 'cart'> | undefined;
+  session: ServerSet<InCookie<string>>;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.ListOrders']?.fields, {
+      status: { type: 'string | undefined' },
+      tenant: { type: 'string', source: { from: 'header', name: 'Tenant-Id' } },
+      locale: { type: 'string | undefined', source: { from: 'header' } },
+      cart: { type: 'string | undefined', source: { from: 'cookie', name: 'cart' } },
+      session: { type: 'string', serverSet: true, source: { from: 'cookie' } },
+    });
+  });
+
+  test('[cli-t777] a header or cookie name that is no literal of its form, or two sources on a field, is a problem', () => {
+    const dir = makePackage({
+      'bad.ts': `import type { InCookie, InHeader } from '@leyyo/rule-types';
+
+export interface Bad {
+  spaced: InHeader<string, 'Tenant Id'>;
+  cookie: InCookie<string, 'a;b'>;
+  both: InHeader<string> & InCookie<string>;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => p.member),
+      ['spaced', 'cookie', 'both'],
     );
   });
 

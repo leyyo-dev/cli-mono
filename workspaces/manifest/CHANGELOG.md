@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.98 (2026-12-17)
+
+leyyo gen records the header or cookie of a field (server-330)
+
 ## 2.0.97 (2026-12-16)
 
 Record the modes of a pipe in the manifest and update the port use case

@@ -168,10 +168,31 @@ export interface Scope {
   marks?: Set<FieldMark> | undefined;
   /** The mark nodes at those places; a mark elsewhere marks nothing and gets a warning. */
   markable?: ReadonlySet<TsTypeNode> | undefined;
+  /** The sources (`InHeader<T>`, `InCookie<T>`) met at those places, as `marks`; `bad` for a bad one. */
+  sources?: (FieldSourceMark | 'bad')[] | undefined;
 }
 
-/** A mark of a field's type (`ServerSet<T>`, `Secret<T>` of `@leyyo/rule-types`). */
-type FieldMark = 'ServerSet' | 'Secret';
+/**
+ * A mark of a field's type (`ServerSet<T>`, `Secret<T>`, `InHeader<T>`, `InCookie<T>` of
+ * `@leyyo/rule-types`).
+ */
+type FieldMark = 'ServerSet' | 'Secret' | 'InHeader' | 'InCookie';
+
+/** Where an HTTP input reads a field, by `InHeader<T, 'Name'>` or `InCookie<T, 'name'>`. */
+export interface FieldSourceMark {
+  readonly from: 'header' | 'cookie';
+  /** The header or the cookie; the field's own name when absent. */
+  readonly name?: string;
+}
+
+/** A header name `InHeader` takes, as `@Header` of `@leyyo/common-http` does. */
+const HEADER_NAME = /^[A-Za-z0-9-]+$/;
+
+/**
+ * A cookie name `InCookie` takes: an RFC 6265 token, as `@Cookie` of `@leyyo/common-http`.
+ * @see RFC 6265
+ */
+const COOKIE_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 /** The `leyyo.fill` settings of a project's package.json. */
 export interface FillSettings {
@@ -207,6 +228,8 @@ export interface FieldReading {
   readonly serverSet: boolean;
   /** `Secret<T>`: masked in logs and answers. */
   readonly secret: boolean;
+  /** `InHeader<T>` or `InCookie<T>`: where an HTTP input reads the field. */
+  readonly source?: FieldSourceMark;
   /** `Discriminated<field, map>`: the field and the FQN of each value's member. */
   readonly discriminator?: {
     readonly field: string;
@@ -457,6 +480,9 @@ export class TypeWriter {
     let current = node;
     let serverSet = false;
     let secret = false;
+    // A source mark with a bad name leaves a `bad` entry, so the field gets no type and its
+    // problem is reported (a problem of a field with a type is never read).
+    const sources: (FieldSourceMark | 'bad')[] = [];
     for (;;) {
       if (Node.isParenthesizedTypeNode(current)) {
         current = current.getTypeNode();
@@ -469,11 +495,20 @@ export class TypeWriter {
       }
       serverSet ||= mark === 'ServerSet';
       secret ||= mark === 'Secret';
+      this._noteSource(current, mark, scope, sources);
       current = inner;
     }
     const discriminated = this._discriminatedOf(current, scope);
     if (discriminated !== undefined) {
-      return { ...discriminated, rules: [], serverSet, secret };
+      const source = this._sourceOf(node, sources, scope);
+      return {
+        ...discriminated,
+        ...(source === 'bad' ? { type: undefined } : {}),
+        rules: [],
+        serverSet,
+        secret,
+        ...(source === undefined || source === 'bad' ? {} : { source }),
+      };
     }
     const rules: ReadRule[] = [];
     let typeNodes: readonly TsTypeNode[] = [current];
@@ -504,6 +539,7 @@ export class TypeWriter {
             }
             serverSet ||= mark === 'ServerSet';
             secret ||= mark === 'Secret';
+            this._noteSource(peeled, mark, scope, sources);
             peeled = inner;
           }
         })
@@ -523,10 +559,11 @@ export class TypeWriter {
     let type: TypeNode | undefined;
     // Marks inside the field's union or array (`Secret<string> | undefined`) are read while it
     // is converted (`_reference`); they were left out of the record before (04a-01).
-    const outer = { marks: scope.marks, markable: scope.markable };
+    const outer = { marks: scope.marks, markable: scope.markable, sources: scope.sources };
     const marks = new Set<FieldMark>();
     scope.marks = marks;
     scope.markable = this._markPlaces(typeNodes, scope);
+    scope.sources = sources;
     try {
       if (typeNodes.length === 1 && single !== undefined) {
         const format = this._formatUse(single, scope);
@@ -547,9 +584,11 @@ export class TypeWriter {
     } finally {
       scope.marks = outer.marks;
       scope.markable = outer.markable;
+      scope.sources = outer.sources;
     }
     serverSet ||= marks.has('ServerSet');
     secret ||= marks.has('Secret');
+    const source = this._sourceOf(node, sources, scope);
     if (type?.kind === 'union' && new Set(scope.formats ?? []).size > 1) {
       scope.warnings?.push(
         `${node.getText()}: a union of formats implies none of their rules; check the value yourself`,
@@ -568,12 +607,76 @@ export class TypeWriter {
       );
     }
     return {
-      type: held === undefined ? type : undefined,
+      type: held === undefined && source !== 'bad' ? type : undefined,
       ...(options === undefined ? {} : { options }),
       rules,
       serverSet,
       secret,
+      ...(source === undefined || source === 'bad' ? {} : { source }),
     };
+  }
+
+  /**
+   * Notes the source of an `InHeader<T, 'Name'>` or `InCookie<T, 'name'>` mark; a name that is
+   * not a string literal, or not a header or cookie name, is a problem.
+   */
+  private _noteSource(
+    node: TsTypeNode,
+    mark: FieldMark,
+    scope: Scope,
+    sources: (FieldSourceMark | 'bad')[],
+  ): void {
+    if (mark !== 'InHeader' && mark !== 'InCookie') {
+      return;
+    }
+    const from = mark === 'InHeader' ? 'header' : 'cookie';
+    const [, nameNode] = Node.isTypeReference(node) ? node.getTypeArguments() : [];
+    if (nameNode === undefined) {
+      sources.push({ from });
+      return;
+    }
+    const literal = Node.isLiteralTypeNode(nameNode) ? nameNode.getLiteral() : undefined;
+    const name =
+      literal !== undefined && Node.isStringLiteral(literal)
+        ? literal.getLiteralValue()
+        : undefined;
+    const pattern = from === 'header' ? HEADER_NAME : COOKIE_NAME;
+    if (name === undefined || !pattern.test(name)) {
+      scope.problems.push(
+        from === 'header'
+          ? `${node.getText()}: the header is a string literal of letters, digits and dashes ('Tenant-Id')`
+          : `${node.getText()}: the cookie is a string literal of an RFC 6265 token ('cart')`,
+      );
+      sources.push('bad');
+      return;
+    }
+    sources.push({ from, name });
+  }
+
+  /** The one source of a field; two different ones are a problem, `bad` as a bad name is. */
+  private _sourceOf(
+    node: TsTypeNode,
+    sources: readonly (FieldSourceMark | 'bad')[],
+    scope: Scope,
+  ): FieldSourceMark | 'bad' | undefined {
+    if (sources.includes('bad')) {
+      return 'bad';
+    }
+    const marks = sources.filter((m): m is FieldSourceMark => m !== 'bad');
+    const [first] = marks;
+    if (
+      marks.some(
+        (other) =>
+          other.from !== first?.from ||
+          (other.name ?? '').toLowerCase() !== (first.name ?? '').toLowerCase(),
+      )
+    ) {
+      scope.problems.push(
+        `${node.getText()}: a field is read from one header or one cookie; keep one InHeader or InCookie`,
+      );
+      return 'bad';
+    }
+    return first;
   }
 
   /**
@@ -660,17 +763,27 @@ export class TypeWriter {
     return found;
   }
 
-  /** `ServerSet` or `Secret` of `@leyyo/rule-types` with one type argument; else `undefined`. */
+  /**
+   * `ServerSet` or `Secret` of `@leyyo/rule-types` with one type argument, `InHeader` or
+   * `InCookie` with one or two; else `undefined`.
+   */
   private _markOf(node: TsTypeNode, scope: Scope): FieldMark | undefined {
-    if (!Node.isTypeReference(node) || node.getTypeArguments().length !== 1) {
+    if (!Node.isTypeReference(node)) {
       return undefined;
     }
+    const count = node.getTypeArguments().length;
     const name = node.getTypeName().getText();
     const imported = this._importsOf(scope.file).get(name);
     if (imported?.from !== '@leyyo/rule-types') {
       return undefined;
     }
-    return imported.name === 'ServerSet' || imported.name === 'Secret' ? imported.name : undefined;
+    if (imported.name === 'ServerSet' || imported.name === 'Secret') {
+      return count === 1 ? imported.name : undefined;
+    }
+    if (imported.name === 'InHeader' || imported.name === 'InCookie') {
+      return count === 1 || count === 2 ? imported.name : undefined;
+    }
+    return undefined;
   }
 
   /** A format type used with its options (`Iban<{ countries: ['TR'] }>`), read as JSON. */
@@ -1054,6 +1167,9 @@ export class TypeWriter {
       // `convertField` reads it (`_markPlaces`); elsewhere it is noted, never dropped silently.
       if (scope.marks !== undefined && scope.markable?.has(node) === true) {
         scope.marks.add(mark);
+        if (scope.sources !== undefined) {
+          this._noteSource(node, mark, scope, scope.sources);
+        }
       } else {
         scope.warnings?.push(
           `${node.getText()}: ${mark}<T> marks a field only on its type, a member of its union or the items of its array; here it marks nothing`,

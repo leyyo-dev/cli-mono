@@ -34,6 +34,7 @@ import {
   tagFqnOf,
   unmatchedWarnings,
   type FieldReading,
+  type FieldSourceMark,
   type Scope,
 } from './fill.ts';
 import { installedDir } from './deps.ts';
@@ -70,6 +71,8 @@ export interface TypeField extends DocTags {
   readonly serverSet?: boolean;
   /** `Secret<T>`: masked in logs and answers. */
   readonly secret?: boolean;
+  /** `InHeader<T>` or `InCookie<T>`: where an HTTP input reads the field. */
+  readonly source?: FieldSourceMark;
   /** `Discriminated<field, map>`: the field and the FQN of each value's member. */
   readonly discriminator?: {
     readonly field: string;
@@ -567,6 +570,7 @@ function fieldOf(reading: FieldReading, isOptional: boolean): TypeField | undefi
     ...(reading.rules.length === 0 ? {} : { rules: reading.rules }),
     ...(reading.serverSet ? { serverSet: true } : {}),
     ...(reading.secret ? { secret: true } : {}),
+    ...(reading.source === undefined ? {} : { source: reading.source }),
     ...(reading.discriminator === undefined ? {} : { discriminator: reading.discriminator }),
     ...(reading.discriminatorKeys === undefined
       ? {}
