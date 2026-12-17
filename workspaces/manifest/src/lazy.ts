@@ -4,6 +4,7 @@ import { lazyRecords } from '@leyyo/core';
 import {
   Node,
   SyntaxKind,
+  VariableDeclarationKind,
   type ClassDeclaration,
   type Decorator,
   type Project,
@@ -109,6 +110,12 @@ export interface LazyGenRoute {
   readonly isEventStream?: true;
   /** `@UploadStorage` of the method, else of the class. */
   readonly uploadStorage?: unknown;
+  /**
+   * `@BodyLimit` of the method, else of the class (server-633): the largest body the route reads,
+   * in bytes, which the server holds before the class is loaded (`RecordedRoute.bodyLimitBytes` of
+   * `@leyyo/server`); left out without one.
+   */
+  readonly bodyLimitBytes?: number;
   /**
    * A route of an isolated controller (`@Isolated()`): how the main thread authenticates it before
    * its worker starts, read from `@Authenticate`, `@LoadPermissions` and `@Public` of
@@ -305,6 +312,85 @@ function jsonOf(node: Node): { readonly isLiteral: boolean; readonly value?: unk
     return { isLiteral: true, value };
   }
   return { isLiteral: false };
+}
+
+/** How deep `bytesOf` follows consts that name other consts. */
+const BYTES_DEPTH = 8;
+
+/** The operators `bytesOf` reads between two numbers. */
+const BYTES_OPERATORS: ReadonlyMap<SyntaxKind, (left: number, right: number) => number> = new Map([
+  [SyntaxKind.PlusToken, (left: number, right: number) => left + right],
+  [SyntaxKind.MinusToken, (left: number, right: number) => left - right],
+  [SyntaxKind.AsteriskToken, (left: number, right: number) => left * right],
+  [SyntaxKind.SlashToken, (left: number, right: number) => left / right],
+  [SyntaxKind.AsteriskAsteriskToken, (left: number, right: number) => left ** right],
+]);
+
+/**
+ * The number an expression of bytes comes to, read statically (`@BodyLimit(...)`, server-633): a
+ * numeric literal (`52_428_800`), `-`, `+`, `*`, `/`, `**` and parentheses between such, and a
+ * `const` of the package or a package (also imported) whose initializer is one, else whose type
+ * is a number literal (`LIMITS.upload` of an object `as const`). `undefined` for anything else.
+ */
+function bytesOf(node: Node, depth = 0): number | undefined {
+  if (depth > BYTES_DEPTH) {
+    return undefined;
+  }
+  if (
+    Node.isAsExpression(node) ||
+    Node.isSatisfiesExpression(node) ||
+    Node.isParenthesizedExpression(node)
+  ) {
+    return bytesOf(node.getExpression(), depth);
+  }
+  if (Node.isNumericLiteral(node)) {
+    return node.getLiteralValue();
+  }
+  if (Node.isPrefixUnaryExpression(node)) {
+    const operand = bytesOf(node.getOperand(), depth);
+    const operator = node.getOperatorToken();
+    return operand === undefined
+      ? undefined
+      : operator === SyntaxKind.MinusToken
+        ? -operand
+        : operator === SyntaxKind.PlusToken
+          ? operand
+          : undefined;
+  }
+  if (Node.isBinaryExpression(node)) {
+    const left = bytesOf(node.getLeft(), depth);
+    const right = bytesOf(node.getRight(), depth);
+    if (left === undefined || right === undefined) {
+      return undefined;
+    }
+    return BYTES_OPERATORS.get(node.getOperatorToken().getKind())?.(left, right);
+  }
+  if (Node.isIdentifier(node)) {
+    const symbol = node.getSymbol();
+    const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
+    for (const declaration of target?.getDeclarations() ?? []) {
+      if (
+        !Node.isVariableDeclaration(declaration) ||
+        declaration.getVariableStatement()?.getDeclarationKind() !== VariableDeclarationKind.Const
+      ) {
+        continue;
+      }
+      const initializer = declaration.getInitializer();
+      if (initializer !== undefined) {
+        const value = bytesOf(initializer, depth + 1);
+        if (value !== undefined) {
+          return value;
+        }
+      }
+    }
+  }
+  if (Node.isIdentifier(node) || Node.isPropertyAccessExpression(node)) {
+    const type = node.getType();
+    if (type.isNumberLiteral()) {
+      return Number(type.getLiteralValue());
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -518,7 +604,7 @@ function firstArgOf(decorator: Decorator): {
  * `@Controller` and its routes, read from the decorators of the class and of the classes it
  * extends, as `routesOf` of `@leyyo/common-http` reads them from the loaded class: the base path of
  * `@HttpApi` (else of `@Controller({ path })`), each `@Get`, `@Post`, ... with its path, its
- * `@Version`, `@EventStream` and `@UploadStorage`. `undefined`, with a problem, when a part the
+ * `@Version`, `@EventStream`, `@UploadStorage` and `@BodyLimit`. `undefined`, with a problem, when a part the
  * start needs is not a literal or the class serves no route.
  */
 function controllerDataOf(
@@ -561,6 +647,19 @@ function controllerDataOf(
     return read.value;
   };
   const isString = (value: unknown): boolean => typeof value === 'string';
+  /** The bytes of a `@BodyLimit`: a whole number from 1, read statically (`bytesOf`). */
+  const bytesIn = (decorator: Decorator, where: string): number | undefined => {
+    const [first] = decorator.getArguments();
+    const bytes = first === undefined ? undefined : bytesOf(first);
+    if (bytes === undefined || !Number.isSafeInteger(bytes) || bytes < 1) {
+      state.isLiteral = false;
+      problem(
+        `The argument of @BodyLimit on ${where} of @Lazy() ${className} is not a whole number from 1 that leyyo gen can read; the server holds the limit from the record until the class loads. Write a number (52_428_800, 50 * 1024 * 1024) or a const of one`,
+      );
+      return undefined;
+    }
+    return bytes;
+  };
   let base: string | undefined;
   for (const owner of chain) {
     const api = decoratorIn(owner, owner.getDecorators(), 'HttpApi');
@@ -669,6 +768,8 @@ function controllerDataOf(
           storageOf === undefined
             ? undefined
             : literal(storageOf, 'UploadStorage', where, (v) => v !== undefined && v !== null);
+        const limitOf = onMember(member, 'BodyLimit') ?? onClass('BodyLimit');
+        const bodyLimitBytes = limitOf === undefined ? undefined : bytesIn(limitOf, where);
         const security = isIsolated ? securityOf(member, where) : undefined;
         if (typeof sub !== 'string' || typeof version !== 'number' || !state.isLiteral) {
           continue;
@@ -680,6 +781,7 @@ function controllerDataOf(
           version,
           ...(eventStream === undefined ? {} : { isEventStream: true as const }),
           ...(storage === undefined ? {} : { uploadStorage: storage }),
+          ...(bodyLimitBytes === undefined ? {} : { bodyLimitBytes }),
           ...(security === undefined ? {} : { security }),
         });
       }

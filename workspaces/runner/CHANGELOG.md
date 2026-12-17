@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.88 (2026-12-17)
+
+Write @BodyLimit into the lazy records (server-633)
+
 ## 2.0.87 (2026-12-16)
 
 Keep the coverage of a package in its coverage folder and write it for every package at publish

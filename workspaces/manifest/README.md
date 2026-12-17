@@ -247,7 +247,12 @@ controller carries `security` (`LazyGenSecurity`, common-1683) when `@Authentica
 `@Authenticate` (the method's, else the class's unless `@Public` stands on the method; `[]` for the
 defaults), `loadPermissions: true`, and `opens: 'method' | 'class'` for `@Public`. The server
 authenticates the caller from it on the main thread before the worker starts; the schemes must be
-literal strings. A controller that is not isolated keeps its record as it was.
+literal strings. A controller that is not isolated keeps its record as it was. Each route of a lazy
+or isolated controller carries `bodyLimitBytes` (`LazyGenRoute.bodyLimitBytes`, server-633) when
+`@BodyLimit` stands on its method or class (the method's wins), so the server holds the limit
+before the class loads; its argument is read statically (a number, `+ - * / **` between numbers,
+a `const` of one, also imported, or a number literal type), and one that is not a whole number
+from 1 is a problem and leaves the controller out.
 `@Isolated()` on one of these without `@Lazy()`, or on
 a controller with an `@EventStream` route, is one of its problems, as is a lazy host or controller
 whose base class is no class of the package. A class of `@Isolated()` that no area runs gets a

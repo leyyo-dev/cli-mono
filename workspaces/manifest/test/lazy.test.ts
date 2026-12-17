@@ -1641,4 +1641,137 @@ export type Rows = OrderController;
       assert.ok(result.lazy.modules.every((m) => m.records.length === 0));
     },
   );
+
+  test(
+    '[cli-t779] writes the @BodyLimit of each route of a lazy or isolated controller, the method`s over the class`s, from a number or a const of one (server-633)',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'limits.ts': `export const MIB = 1024 * 1024;
+export const LIMITS = { upload: 52_428_800 } as const;
+`,
+        'notes.controller.ts': `import { Fqn, Lazy } from '@leyyo/core';
+import { BodyLimit, Get, Post, Put } from '@leyyo/common-http';
+import { Controller } from '@leyyo/server';
+import { FQN } from './namespace.ts';
+import { LIMITS, MIB } from './limits.ts';
+
+const SMALL = 4_096;
+
+@Fqn(FQN)
+@Lazy()
+@Controller({ path: '/notes' })
+@BodyLimit(SMALL)
+export class NoteController {
+  @Get()
+  list(): void {}
+
+  @Post()
+  @BodyLimit(10 * MIB)
+  create(): void {}
+
+  @Put('/:noteId')
+  @BodyLimit(LIMITS.upload)
+  replace(): void {}
+}
+`,
+        'report.controller.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
+import { BodyLimit, Post } from '@leyyo/common-http';
+import { Controller } from '@leyyo/server';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN)
+@Lazy()
+@Isolated()
+@Controller({ path: '/reports' })
+export class ReportController {
+  @Post()
+  @BodyLimit((2 ** 10) as number)
+  create(): void {}
+}
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems, []);
+      const note = {
+        options: { path: '/notes' },
+        routes: [
+          {
+            member: 'create',
+            method: 'POST',
+            path: '/notes',
+            version: 1,
+            bodyLimitBytes: 10_485_760,
+          },
+          { member: 'list', method: 'GET', path: '/notes', version: 1, bodyLimitBytes: 4096 },
+          {
+            member: 'replace',
+            method: 'PUT',
+            path: '/notes/:noteId',
+            version: 1,
+            bodyLimitBytes: 52_428_800,
+          },
+        ],
+      };
+      const report = {
+        options: { path: '/reports' },
+        routes: [
+          { member: 'create', method: 'POST', path: '/reports', version: 1, bodyLimitBytes: 1024 },
+        ],
+      };
+      testMatch.same(
+        result.lazy.records.map((r) => [r.className, r.data, r.hash]),
+        [
+          ['NoteController', note, lazyRecords.hashOf('controller', note)],
+          ['ReportController', report, lazyRecords.hashOf('controller', report)],
+        ],
+      );
+      assert.ok(read(dir).includes('"bodyLimitBytes":10485760'));
+    },
+  );
+
+  test(
+    '[cli-t780] a @BodyLimit of a lazy controller that leyyo gen cannot read as a whole number from 1 is a problem, and the controller gets no record',
+    { timeout: 30_000 },
+    () => {
+      const controller = (name: string, limit: string, extra = ''): string =>
+        `import { Fqn, Lazy } from '@leyyo/core';
+import { BodyLimit, Post } from '@leyyo/common-http';
+import { Controller } from '@leyyo/server';
+import { FQN } from './namespace.ts';
+${extra}
+@Fqn(FQN)
+@Lazy()
+@Controller({ path: '/${name.toLowerCase()}' })
+export class ${name}Controller {
+  @Post()
+  @BodyLimit(${limit})
+  create(): void {}
+}
+`;
+      const dir = makePackage({
+        'a.ts': controller('Config', "Number(process.env['LIMIT'])"),
+        'b.ts': controller('Mutable', 'limit', 'let limit = 1024;'),
+        'c.ts': controller('Fraction', '1.5'),
+        'd.ts': controller('Zero', '0'),
+        'e.ts': controller('Fine', '1_000'),
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.lazy.problems.map((p) => p.class).sort(), [
+        'ConfigController',
+        'FractionController',
+        'MutableController',
+        'ZeroController',
+      ]);
+      assert.ok(
+        result.lazy.problems.every((p) =>
+          p.message.includes('is not a whole number from 1 that leyyo gen can read'),
+        ),
+      );
+      testMatch.same(
+        result.lazy.records.map((r) => r.className),
+        ['FineController'],
+      );
+    },
+  );
 });

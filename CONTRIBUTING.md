@@ -52,7 +52,8 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   names its decorator too, `{ member, decorator, args }`, sorted by member, decorator and
   arguments, and the area compares a loaded class with the record in its own terms.
   `Controller` (`hasRoutes`) records `options` and `routes`, each route with `member`, `method`,
-  `path`, `version` and, when set, `isEventStream` and `uploadStorage`, read from the controller
+  `path`, `version` and, when set, `isEventStream`, `uploadStorage` and `bodyLimitBytes`
+  (`@BodyLimit`, read statically: a number or a `const` of one; server-633), read from the controller
   and the classes of the package it extends (its contract), sorted by member, method, path and
   version; a base outside the package is a problem, and so is a route that another controller of
   the package serves (the lazy side is the one reported, as the server mounts it after the eager

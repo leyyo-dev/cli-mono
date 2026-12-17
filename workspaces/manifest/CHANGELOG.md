@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.100 (2026-12-17)
+
+Write @BodyLimit into the lazy records (server-633)
+
 ## 2.0.99 (2026-12-17)
 
 Record forkConfig sections as config entries of the manifest (cli-459)
