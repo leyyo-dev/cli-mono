@@ -310,6 +310,42 @@ export class PlatformConfig {
       ['NODE_ENV', 'DEPLOY_RETRIES'],
     );
   });
+
+  test('[cli-t778] a forkConfig section is a config entry: its FQN, prefix, fallback and the fields of the class it forks (cli-459)', () => {
+    const dir = makePackage({
+      'config/sftp-fields.dto.ts': `
+import { Field } from '@leyyo/core';
+export class SftpFields {
+  @Field('leyyo.core.PlainText') host = 'localhost';
+  @Field('integer') port = 22;
+}
+`,
+      'config/sftp.config.ts': `
+import { forkConfig, type ConfigClass } from '@leyyo/core';
+import { SftpFields } from './sftp-fields.dto.ts';
+export const SFTP_CONFIG = 'velo.files.SftpConfig';
+/** The config of an SFTP bucket. */
+export const SftpConfig: ConfigClass<SftpFields> = forkConfig(SftpFields, SFTP_CONFIG, {
+  prefix: 'BUCKET_SFTP',
+  fallback: 'LEGACY_SFTP',
+});
+`,
+    });
+    const entry = readManifest(dir).entries.find((e) => e.name === 'SftpConfig');
+    testMatch.like(entry, {
+      kind: 'config',
+      fqn: 'velo.files.SftpConfig',
+      prefix: 'BUCKET_SFTP',
+      fallback: 'LEGACY_SFTP',
+      parent: 'SftpFields',
+      isFork: true,
+      doc: 'The config of an SFTP bucket.',
+    });
+    testMatch.same(
+      entry?.fields?.map((f) => f.env),
+      ['BUCKET_SFTP_HOST', 'BUCKET_SFTP_PORT'],
+    );
+  });
 });
 
 describe('listings', () => {

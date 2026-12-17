@@ -252,6 +252,10 @@ export interface ManifestEntry {
   readonly values?: readonly string[];
   /** The prefix of a config section. */
   readonly prefix?: string;
+  /** The section whose keys a forked config section falls back to (`forkConfig`'s `fallback`). */
+  readonly fallback?: string;
+  /** A config section made by `forkConfig` over the fields of `parent`, not a `@Config` class. */
+  readonly isFork?: boolean;
   readonly fields?: readonly ManifestField[];
   /** The path of a contract or of a controller without one. */
   readonly path?: string;

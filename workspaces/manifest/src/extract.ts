@@ -1908,6 +1908,32 @@ class Extractor {
       ]);
       return;
     }
+    // `export const X = forkConfig(Fields, FQN, { prefix, fallback })` of `@leyyo/core`: a config
+    // section of its own over the fields of another class (cli-459).
+    if (
+      callee === 'forkConfig' &&
+      name !== undefined &&
+      this._importsOf(file).get(callee)?.from === '@leyyo/core'
+    ) {
+      const [fields, fqnArg, options] = call.getArguments();
+      const base =
+        fields !== undefined && Node.isIdentifier(fields)
+          ? fields.getDefinitionNodes().find((d) => Node.isClassDeclaration(d))
+          : undefined;
+      const prefix = stringOf(propOf(options, 'prefix'));
+      const fallback = stringOf(propOf(options, 'fallback'));
+      this._entries.push({
+        ...this._base(file, call, name, 'config', isExported),
+        fqn: this._fqn(fqnArg, name),
+        ...(fields === undefined ? {} : { parent: fields.getText() }),
+        ...(prefix === undefined ? {} : { prefix }),
+        ...(fallback === undefined ? {} : { fallback }),
+        isFork: true,
+        fields:
+          base !== undefined && Node.isClassDeclaration(base) ? this._fields(base, prefix) : [],
+      });
+      return;
+    }
     const args = call.getArguments();
     const [first, second] = args;
     const add = (kind: string, entryName: string, rest: Partial<ManifestEntry>): void => {

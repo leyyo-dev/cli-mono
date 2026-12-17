@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.99 (2026-12-17)
+
+Record forkConfig sections as config entries of the manifest (cli-459)
+
 ## 2.0.98 (2026-12-17)
 
 leyyo gen records the header or cookie of a field (server-330)
