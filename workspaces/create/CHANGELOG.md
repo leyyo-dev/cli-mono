@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.83 (2026-12-18)
+
+Add leyyo explain (cli-414) and the docs list of AGENTS.md (cli-437)
+
 ## 2.0.82 (2026-12-16)
 
 Keep the coverage of a package in its coverage folder and write it for every package at publish

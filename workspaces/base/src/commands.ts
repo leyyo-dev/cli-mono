@@ -18,6 +18,7 @@ import { generate, generateKinds } from './generate/generate.ts';
 import { Workspace } from './generate/workspace.ts';
 import { addPackage } from './local/add.ts';
 import { ENTRY_FILE } from './local/entry-imports.ts';
+import { agentContext } from './local/agent-context.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { doctor } from './local/doctor.ts';
 import { doctorLint } from './local/doctor-lint.ts';
@@ -51,6 +52,8 @@ import {
   type Contribution,
 } from './local/contributions.ts';
 import { dev } from './local/dev.ts';
+import { explain } from './local/explain.ts';
+import { explainRenderer } from './local/explain-renderer.ts';
 import { start } from './local/start.ts';
 import { WatchedCommand } from './local/watched-command.ts';
 import { commit, DEFAULT_REGISTRIES, publish, resetCommit } from './local/release.ts';
@@ -211,7 +214,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `id`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `editor`, `fill`, `gen`, `codemod`, `hub`, `convert`, `start`, `dev`, `run`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `editor`, `fill`, `gen`, `codemod`, `hub`, `convert`, `start`, `dev`, `run`, `explain`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -508,6 +511,22 @@ const ONE: Readonly<Record<string, Command>> = {
       log.info('task run', { app, task: task ?? 'list' });
     },
   },
+  explain: {
+    description:
+      'What applies to a handler (Class.method: route, middleware in run order, security, input and output types with their rules, masks and PII, limits, @Throws, dependencies), a class (stereotype, FQN, scope, dependencies) or a field (Type.field: rules, pipes), read from the registry and the container of the built application after the lock (its start script runs as the task cli.explain: the bootstrap stage with its config and connections, nothing serves): explain <target> [--json] [--build] [-w <workspace>]',
+    run: (ctx, parsed) => {
+      const workspace = parsed.flags['workspace'];
+      const explanation = explain(ctx.shell, ctx.root, parsed.words[0] ?? '', {
+        isBuild: parsed.flags['build'] === 'true',
+        ...(workspace === undefined ? {} : { workspace }),
+      });
+      process.stdout.write(
+        parsed.flags['json'] === 'true'
+          ? `${JSON.stringify(explanation, null, 2)}\n`
+          : explainRenderer.text(explanation),
+      );
+    },
+  },
   migrate: areaTask(
     'migrate',
     'Runs the migrations of the application, a shortcut of leyyo run <area>.migrate: migrate [<area>] [--<tech> [<connection>]] [--build] [-w <workspace>]; the area is sql without one (document for the document stores, widecolumn for the wide column databases, graphdb for the graph databases, columnar for the columnar databases, search for the search engines, vector for the vector stores, timeseries for the time series databases); --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
@@ -538,6 +557,9 @@ const ONE: Readonly<Record<string, Command>> = {
       }
       for (const note of result.notes) {
         log.info('next', { step: note });
+      }
+      if (result.added.length > 0) {
+        logAgentContext(ctx.root);
       }
     },
   },
@@ -878,6 +900,9 @@ const ONE: Readonly<Record<string, Command>> = {
       }
       if (changes.length === 0) {
         log.info('every range is current');
+      }
+      if (!parsed.isDryRun) {
+        logAgentContext(ctx.root);
       }
     },
   },
@@ -1475,6 +1500,20 @@ function installedOf(dirs: readonly string[]): ReadonlySet<string> {
     }
   }
   return installed;
+}
+
+/**
+ * Lists the docs of the installed `@leyyo/*` packages in `AGENTS.md` after `add` and `update`
+ * (cli-437) and logs the file when it changed.
+ */
+function logAgentContext(root: string): void {
+  const result = agentContext.refresh(root);
+  if (result?.isChanged === true) {
+    log.info('agent context written', {
+      file: path.relative(root, result.file),
+      packages: result.docs.length,
+    });
+  }
 }
 
 /** The scope and the registry URL of `info` and `update`. */

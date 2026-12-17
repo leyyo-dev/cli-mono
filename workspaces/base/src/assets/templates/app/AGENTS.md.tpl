@@ -52,3 +52,9 @@ Every `@leyyo/*` package documents itself for the version installed here:
 `node_modules/@leyyo/<package>/dist/llms.md` (what it does, an example per API, its decorators,
 config keys, errors, and the NestJS way next to the Leyyo way). Read it before using a package;
 do not rely on what you remember of NestJS.
+
+<!-- leyyo:llms:start -->
+
+`leyyo add` and `leyyo update` list the docs of the installed packages here.
+
+<!-- leyyo:llms:end -->

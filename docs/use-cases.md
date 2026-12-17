@@ -748,6 +748,31 @@ heading, a list, a fence or a comment is never taken as the definition
 form is the detailed one, with a warning; a short form without any definition holds only the name
 and the version, with a warning
 
+## A coding agent reads the docs of the versions installed (2026-12-18)
+
+**Situation.** The orders service adds `@leyyo/sql` and later moves `@leyyo/core` to a new major.
+An agent working on it knows the packages from what it saw before, maybe an older version, and
+writes code against an API that changed.
+
+**In NestJS.** Nothing points an agent to the docs of the installed versions; `AGENTS.md` is
+written by hand and goes stale when a package is added or raised.
+
+**What Leyyo offers.** `leyyo add` and `leyyo update` list, in the application's `AGENTS.md`, the
+`dist/llms.md` of every `@leyyo/*` package the project names and has installed, with its version,
+between `<!-- leyyo:llms:start -->` and `<!-- leyyo:llms:end -->`. The rest of the file stays as
+written; `leyyo new` puts the markers under "Documentation of the packages".
+
+**What it brings.**
+
+- The agent reads the docs of the versions that run, and only of the packages the project uses.
+- Adding or raising a package keeps the list current without a step to remember.
+
+**cli-u797** cli-t794, cli-t795, cli-t796
+
+**cli-e798** cli-t795, cli-t796 — Without the markers the list is appended at the end; a project
+without `AGENTS.md` gets none; a package without `dist/llms.md` or not named in a package.json is
+left out; `--dry-run` writes nothing
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

@@ -62,13 +62,13 @@ export interface UpdateOptions extends DependencyOptions {
 }
 
 /** The package.json files of the project: the root and every workspace. */
-function packageFiles(root: string): string[] {
+export function packageFiles(root: string): string[] {
   const dirs = new Set([root, ...packageDirs(root)]);
   return [...dirs].map((d) => path.join(d, 'package.json')).filter((f) => fs.existsSync(f));
 }
 
 /** Every copy of the scope's packages in the `node_modules` folders of the project. */
-function copiesOf(root: string, scope: string): Map<string, DependencyCopy[]> {
+export function installedCopies(root: string, scope: string): Map<string, DependencyCopy[]> {
   const found = new Map<string, DependencyCopy[]>();
   const seen = new Set<string>();
   const walk = (modules: string): void => {
@@ -150,7 +150,7 @@ export function dependencyInfo(
       }
     }
   }
-  const copies = copiesOf(root, scope);
+  const copies = installedCopies(root, scope);
   const names = [...new Set([...uses.keys(), ...copies.keys()])].sort();
   return names.map((name) => {
     const isOwn = own.has(name);

@@ -35,7 +35,7 @@ function appsOf(root: string): App[] {
 export function pickApp(
   root: string,
   workspace: string | undefined,
-  command: 'start' | 'run' | 'dev',
+  command: 'start' | 'run' | 'dev' | 'explain',
 ): App {
   const apps = appsOf(root);
   const picked =

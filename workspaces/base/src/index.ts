@@ -20,6 +20,13 @@ export {
 } from './new/new-project.ts';
 export { compareVersions, Project, type GitState, type PackageInfo } from './project.ts';
 export { CAPTURE_MAX_BYTES, nodeShell, NO_TIMEOUT, type Shell } from './shell.ts';
+export {
+  AGENTS_FILE,
+  agentContext,
+  type AgentContext,
+  type AgentContextResult,
+  type AgentDoc,
+} from './local/agent-context.ts';
 export { addPackage, type AddedDependency, type AddOptions, type AddResult } from './local/add.ts';
 export {
   cacheTool,
@@ -80,6 +87,38 @@ export {
 export { installGuard, PRE_COMMIT } from './local/hook.ts';
 export { minify, type MinifiedFile } from './local/minify.ts';
 export { runTask, type RunTaskOptions } from './local/run-task.ts';
+export { explain, type ExplainOptions } from './local/explain.ts';
+export {
+  explainCollector,
+  type ExplainCollector,
+  type ExplainCore,
+} from './local/explain-collector.ts';
+export { explainRenderer, type ExplainRenderer } from './local/explain-renderer.ts';
+export {
+  EXPLAIN_OUT,
+  EXPLAIN_TASK,
+  explainTask,
+  type ExplainHostCore,
+  type ExplainTask,
+} from './local/explain-task.ts';
+export type {
+  ClassExplanation,
+  ExplainDecorator,
+  ExplainDependency,
+  ExplainField,
+  ExplainIo,
+  ExplainMiss,
+  ExplainOutcome,
+  ExplainRule,
+  ExplainStage,
+  ExplainStep,
+  ExplainThrows,
+  ExplainType,
+  ExplainValue,
+  Explanation,
+  FieldExplanation,
+  HandlerExplanation,
+} from './local/explain-types.ts';
 export { start } from './local/start.ts';
 export {
   dev,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.89 (2026-12-18)
+
+Add leyyo explain (cli-414) and the docs list of AGENTS.md (cli-437)
+
 ## 2.0.88 (2026-12-17)
 
 Write @BodyLimit into the lazy records (server-633)

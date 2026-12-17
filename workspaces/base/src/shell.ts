@@ -24,8 +24,15 @@ export interface Shell {
   /**
    * Runs a command and answers its output, trimmed; nothing is shown. It is killed after
    * `timeoutMs` (`CAPTURE_TIMEOUT_MS` by default); an output above `CAPTURE_MAX_BYTES` fails.
+   * `env` replaces the environment of the process when given, as in `run`.
    */
-  capture(command: string, args: readonly string[], cwd: string, timeoutMs?: number): string;
+  capture(
+    command: string,
+    args: readonly string[],
+    cwd: string,
+    timeoutMs?: number,
+    env?: NodeJS.ProcessEnv,
+  ): string;
   /**
    * Runs a command with its output shown to the developer; `env` replaces the environment of the
    * process when given (`NODE_COMPILE_CACHE` is added to it as above). It is killed after `timeoutMs` (`RUN_TIMEOUT_MS` by default); with
@@ -56,6 +63,7 @@ class NodeShell implements Shell {
     args: readonly string[],
     cwd: string,
     timeoutMs: number = CAPTURE_TIMEOUT_MS,
+    env?: NodeJS.ProcessEnv,
   ): string {
     const line = [command, ...args].join(' ');
     try {
@@ -64,7 +72,7 @@ class NodeShell implements Shell {
         stdio: 'pipe',
         timeout: timeoutMs,
         maxBuffer: CAPTURE_MAX_BYTES,
-        env: cacheTool.envOf(process.env),
+        env: cacheTool.envOf(env ?? process.env),
       })
         .toString()
         .trim();

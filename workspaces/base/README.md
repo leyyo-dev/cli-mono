@@ -111,6 +111,11 @@ registry:
   (links counted once) and the registry's version; `updateDependencies(shell, root, options)`
   raises the old ranges to `^<version>` and runs `npm install`. They are `leyyo info` and
   `leyyo update`.
+- `agentContext.refresh(root)` lists the `dist/llms.md` of the `@leyyo/*` packages the project
+  names and has installed, with their versions, in its `AGENTS.md` between
+  `<!-- leyyo:llms:start -->` and `<!-- leyyo:llms:end -->` (appended when the markers are
+  missing; no `AGENTS.md`, nothing written), so a coding agent reads the docs of the versions
+  installed and of nothing else. `leyyo add` and `leyyo update` run it (cli-437).
 - `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
   problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
   it can. The scripts it expects are the ones of the `leyyo new` templates. In an application a
@@ -271,6 +276,17 @@ clear`) removes the notes and, once nothing is open, the record.
   `leyyo migrate --mysql reports` the one named `reports`, `leyyo migrate document --mongodb` the
   MongoDB store `main`, `leyyo migrate` every connection (`leyyo.cli.migrate.invalid-area` for an
   area that is no kebab-case word).
+- `explain(shell, root, target, { workspace, isBuild })` is `leyyo explain` (cli-414): it runs the
+  application's `start` script as the task `cli.explain` with `NODE_OPTIONS=--import=` its hook
+  (`explain-hook`, which calls `explainTask.install`: the task is defined in the application's own
+  `@leyyo/core` before its entry runs, never in npm's process), reads the answer the task writes to
+  `LEYYO_EXPLAIN_OUT` and adds the places of the decorators from the manifest of the sources.
+  `explainCollector.collect(core, target)` is what the task runs, on the core it is given (it
+  imports only the types of `@leyyo/core`): the registry, `compileHandler` (planned again with
+  `typedBySchema` when the core refuses the handler, so its route and pipeline still show), the
+  container, the stereotypes and the type records; `explainRenderer.text(explanation)` is the text
+  of the terminal. The JSON shape (`Explanation`, `version: 1`) is in the README of
+  `@leyyo/cli-runner` (cli-t781 to cli-t788).
 - `dev(shell, root, { workspace, isDashboard, isEnv, isDryRun, isStop, isMigrate, isSeed, home, probe })`
   is `leyyo dev`, the local development environment of one service (see below); `mergeEnv(text,
 blocks)` is its `.env` merge and `loadDevCatalog(project, home)` its catalog with the overrides.

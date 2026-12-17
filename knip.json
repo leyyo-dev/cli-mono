@@ -3,6 +3,9 @@
   "workspaces": {
     "workspaces/build": {
       "ignoreDependencies": ["@leyyo/graphql"]
+    },
+    "workspaces/base": {
+      "entry": ["src/local/explain-hook.ts"]
     }
   }
 }
