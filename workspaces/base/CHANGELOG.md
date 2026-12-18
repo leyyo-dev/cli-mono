@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.145 (2026-12-18)
+
+cli: peer @leyyo/cli-manifest ^2.0.101
+
 ## 2.0.144 (2026-12-18)
 
 cli: doctor fixes redundant validators and offers @Infer, flat foreign types, manifest stereotypes (cli-16, cli-17, cli-30)
