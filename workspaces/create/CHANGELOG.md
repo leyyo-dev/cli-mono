@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.86 (2026-12-18)
+
+cli: leyyo search (cli-439), leyyo mcp (cli-438), update holds back misfit peers (cli-419), token type completion (cli-710)
+
 ## 2.0.85 (2026-12-18)
 
 cli: peer @leyyo/cli-manifest ^2.0.101

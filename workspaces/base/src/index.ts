@@ -46,6 +46,19 @@ export {
   type UpdateOptions,
 } from './local/deps.ts';
 export { doctor, type DoctorProblem, type DoctorResult } from './local/doctor.ts';
+export {
+  packageSearch,
+  type PackageSearch,
+  type SearchHit,
+  type SearchOptions,
+} from './local/search.ts';
+export {
+  leyyoMcp,
+  type DocSection,
+  type LeyyoMcp,
+  type McpContext,
+  type McpTool,
+} from './local/mcp.ts';
 export { changelog, CHANGELOG_FILE, type Changelog } from './local/changelog.ts';
 export { packageStability, type PackageStability, type Stability } from './local/stability.ts';
 export {

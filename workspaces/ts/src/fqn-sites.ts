@@ -64,7 +64,8 @@ export interface FqnSites {
    * The names an FQN at `node` may end with, the most likely first: the class its decorator
    * belongs to, the definition (`defineEnum(OrderStatus, …)`, `defineLiteral(OrderStatusItems,
    * …)`, `defineAslRules<OrderContext>(…)`, `const reportUnit = defineUnit(…)` → `ReportUnit`),
-   * then the enclosing class and declaration.
+   * the type a call takes it for (`token<PriceList>(FQN.of(…))` → `PriceList`), then the
+   * enclosing class and declaration.
    */
   namesAt(ts: TypeScript, node: ts.Node): string[];
 }
@@ -134,6 +135,7 @@ class FqnSitesImpl implements FqnSites {
       }
     };
     add(this._ownerOf(ts, node)?.name);
+    add(this._typeArgumentOf(ts, node));
     for (const at of this._chainOf(ts, node)) {
       if (ts.isClassLike(at)) {
         add(at.name?.text);
@@ -147,6 +149,29 @@ class FqnSitesImpl implements FqnSites {
       }
     }
     return names;
+  }
+
+  /**
+   * The type a call takes `FQN.of(…)` for: `PriceList` of `token<PriceList>(FQN.of(''))`, the
+   * first type argument of the call the `FQN.of` is an argument of, when it names a type.
+   */
+  private _typeArgumentOf(ts: TypeScript, node: ts.Node): string | undefined {
+    const of = node.parent;
+    const call = of.parent;
+    if (
+      !ts.isCallExpression(of) ||
+      !this._isFqnOf(ts, of) ||
+      !ts.isCallExpression(call) ||
+      !call.arguments.some((a) => a === of)
+    ) {
+      return undefined;
+    }
+    const [type] = call.typeArguments ?? [];
+    if (type === undefined || !ts.isTypeReferenceNode(type)) {
+      return undefined;
+    }
+    const name = type.typeName;
+    return ts.isIdentifier(name) ? name.text : name.right.text;
   }
 
   /** The site `node` is, if it is one. */

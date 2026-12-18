@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Shell } from '../shell.ts';
 import { packageDirs } from './files.ts';
-import { leaves } from './version.ts';
+import { leaves, satisfies } from './version.ts';
 import { jsonFile } from './json-file.ts';
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
@@ -51,6 +51,11 @@ export interface DependencyOptions {
 export interface DependencyChange extends DependencyUse {
   readonly name: string;
   readonly next: string;
+  /**
+   * The peers of the scope the new version needs and the project would not get (`@leyyo/core
+   * ^3.0.0, the project gets 2.0.261`): the change is held back, not written, until they fit.
+   */
+  readonly misfits?: readonly string[];
 }
 
 /** Options of `updateDependencies`. */
@@ -176,27 +181,61 @@ export function dependencyInfo(
 
 /**
  * Raises every range of the scope's packages that the registry's version is outside of (a major,
- * a minor on 0.x) to `^<version>`; a newer version inside a range is fine, in every package.json of the project; links (`*`) and the project's
- * own packages stay. Then runs `npm install`, unless `isInstall` is `false`. Answers the changes.
+ * a minor on 0.x) to `^<version>`; a newer version inside a range is fine, in every package.json
+ * of the project; links (`*`) and the project's own packages stay. The packages move together: a
+ * raise whose new version needs a peer of the scope the project would not get (its peer range
+ * misses the version the project ends up with) is held back with its `misfits`, and nothing of
+ * that package is written. Then runs `npm install`, unless `isInstall` is `false`. Answers the
+ * changes, the held ones too.
  */
 export function updateDependencies(
   shell: Shell,
   root: string,
   options: UpdateOptions = {},
 ): DependencyChange[] {
-  const changes: DependencyChange[] = [];
-  for (const info of dependencyInfo(shell, root, options)) {
+  const raised: DependencyChange[] = [];
+  const infos = dependencyInfo(shell, root, options);
+  for (const info of infos) {
     if (info.latest === undefined || info.isOwn) {
       continue;
     }
     for (const use of info.uses) {
       if (leaves(info.latest, use.range)) {
-        changes.push({ ...use, name: info.name, next: `^${info.latest}` });
+        raised.push({ ...use, name: info.name, next: `^${info.latest}` });
       }
     }
   }
+  // The version of each package the project gets after the update: the registry's, which every
+  // range accepts once raised; the installed one when the registry could not be asked.
+  const targets = new Map<string, string>();
+  for (const info of infos) {
+    const version = info.latest ?? info.copies[0]?.version;
+    if (version !== undefined && !info.isOwn) {
+      targets.set(info.name, version);
+    }
+  }
+  const scope = options.scope ?? '@leyyo';
+  const misfitsOf = new Map<string, string[]>();
+  for (const name of new Set(raised.map((c) => c.name))) {
+    const version = targets.get(name) ?? '';
+    const found: string[] = [];
+    for (const [peer, range] of Object.entries(
+      peersOf(shell, `${name}@${version}`, root, options.registry),
+    )) {
+      const target = targets.get(peer);
+      if (peer.startsWith(`${scope}/`) && target !== undefined && !satisfies(target, range)) {
+        found.push(`${peer} ${range}, the project gets ${target}`);
+      }
+    }
+    misfitsOf.set(name, found);
+  }
+  const all = raised.map((c) => {
+    const misfits = misfitsOf.get(c.name) ?? [];
+    return misfits.length === 0 ? c : { ...c, misfits };
+  });
+  const changes = all.filter((c) => c.misfits === undefined);
   if (options.isDryRun === true || changes.length === 0) {
-    return changes;
+    return all;
   }
   for (const file of new Set(changes.map((c) => c.file))) {
     const full = path.join(root, file);
@@ -209,5 +248,30 @@ export function updateDependencies(
   if (options.isInstall !== false) {
     shell.run('npm', ['install'], root);
   }
-  return changes;
+  return all;
+}
+
+/** The peer dependencies of a package version on the registry; none when it cannot be asked. */
+function peersOf(
+  shell: Shell,
+  spec: string,
+  root: string,
+  registry: string | undefined,
+): Readonly<Record<string, string>> {
+  try {
+    const args = ['view', spec, 'peerDependencies', '--json', '--loglevel', 'error'];
+    const output = shell.capture(
+      'npm',
+      registry === undefined ? args : [...args, '--registry', registry],
+      root,
+    );
+    const parsed: unknown = JSON.parse(output === '' ? '{}' : output);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? Object.fromEntries(
+          Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'),
+        )
+      : {};
+  } catch {
+    return {};
+  }
 }

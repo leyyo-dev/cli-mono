@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DeveloperError, logger } from '@leyyo/core';
 import {
   dependencyManifests,
@@ -17,6 +18,8 @@ import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
 import { Workspace } from './generate/workspace.ts';
 import { addPackage } from './local/add.ts';
+import { packageSearch } from './local/search.ts';
+import { leyyoMcp } from './local/mcp.ts';
 import { ENTRY_FILE } from './local/entry-imports.ts';
 import { agentContext } from './local/agent-context.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
@@ -214,7 +217,7 @@ export interface Cli {
    * Runs a command of one project, the one `pwd` is in: `status` (default, needs a cluster),
    * `stage`, `unstage`, `version`, `assets`, `banner`, `bump`, `commit`, `reset`, `publish`, `minify`,
    * `guard`, `clean-check`, `clear-dist`, `clear-nm`, `caches`, `id`, `generate` (`g`), `new`, `info`, `update`,
-   * `doctor`, `editor`, `fill`, `gen`, `codemod`, `hub`, `convert`, `start`, `dev`, `run`, `explain`, `migrate`, `seed`, `add`, `list`, `routes`, `config`, `openapi`.
+   * `doctor`, `editor`, `fill`, `gen`, `codemod`, `hub`, `convert`, `start`, `dev`, `run`, `explain`, `migrate`, `seed`, `search`, `add`, `list`, `routes`, `config`, `openapi`.
    * @throws {DeveloperError} `leyyo.cli.unknown-command`.
    */
   one(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
@@ -535,6 +538,48 @@ const ONE: Readonly<Record<string, Command>> = {
     'seed',
     'Runs the seeds of the application (of DEPLOY_ENV), a shortcut of leyyo run <area>.seed: seed [<area>] [--<tech> [<connection>]] [--build] [-w <workspace>]; the area is sql without one (document for the document stores, widecolumn for the wide column databases, graphdb for the graph databases, columnar for the columnar databases, search for the search engines, vector for the vector stores, timeseries for the time series databases); --mysql runs the mysql connection main, --mysql reports the one named reports, none of them every connection',
   ),
+  search: {
+    description:
+      'Finds what the published packages define (drivers, validators, pipes, literals, errors, config sections, ...), read from their manifests on the registry and cached per version: search <words>... [--kind driver|validator|pipe|literal|error|config] [--json] [--scope @x] [--registry k]; leyyo add <package> installs what it found',
+    run: (ctx, parsed) => {
+      const kind = parsed.flags['kind'];
+      const hits = packageSearch.find(ctx.shell, ctx.pwd, parsed.words, {
+        ...depOptions(ctx, parsed),
+        ...(kind === undefined ? {} : { kind }),
+      });
+      if (parsed.flags['json'] === 'true') {
+        process.stdout.write(`${JSON.stringify(hits, null, 2)}\n`);
+        return;
+      }
+      for (const hit of hits) {
+        process.stdout.write(
+          `${[hit.kind, hit.name, hit.fqn ?? '-', `${hit.package}@${hit.version}`, hit.page ?? '']
+            .join('  ')
+            .trimEnd()}${hit.doc === undefined ? '' : `\n    ${hit.doc}`}\n`,
+        );
+      }
+      if (hits.length === 0) {
+        log.info('nothing found', { words: parsed.words.join(' '), kind });
+      } else {
+        log.info('next', { step: `leyyo add ${hits[0]?.package ?? ''} installs it` });
+      }
+    },
+  },
+  mcp: {
+    description:
+      'Serves the project to a coding agent as an MCP server on stdio (cli-417): the docs of the installed leyyo versions, list, manifest, search, doctor and generate as tools; add it to the agent: claude mcp add leyyo -- npx leyyo mcp',
+    run: async (ctx) => {
+      await leyyoMcp.serve({
+        pwd: ctx.pwd,
+        root: ctx.root,
+        shell: ctx.shell,
+        registries: ctx.registries,
+        version:
+          readPackage(fileURLToPath(new URL('../package.json', import.meta.url)))?.version ??
+          '0.0.0',
+      });
+    },
+  },
   add: {
     description:
       'Adds packages: a peer and dev dependency of a component, a dependency of an app, with their missing @leyyo peers: add <name[@range]>... [-w <workspace>] [--no-install]',
@@ -882,14 +927,22 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   update: {
     description:
-      'Raises every @leyyo range the registry version is outside of to ^<version>, then npm install [--dry-run] [--no-install] [--scope @x] [--registry k]',
+      'Raises every @leyyo range the registry version is outside of to ^<version>, together: a package whose new version needs peers the project would not get is held back; then npm install [--dry-run] [--no-install] [--scope @x] [--registry k]',
     run: (ctx, parsed) => {
       const changes = updateDependencies(ctx.shell, ctx.root, {
         ...depOptions(ctx, parsed),
         isDryRun: parsed.isDryRun,
         isInstall: parsed.flags['no-install'] !== 'true',
       });
-      for (const change of changes) {
+      for (const change of changes.filter((c) => c.misfits !== undefined)) {
+        log.warn('held back: the new version needs peers the project would not get', {
+          name: change.name,
+          file: change.file,
+          to: change.next,
+          misfits: change.misfits,
+        });
+      }
+      for (const change of changes.filter((c) => c.misfits === undefined)) {
         log.info(parsed.isDryRun ? 'would raise' : 'raised', {
           name: change.name,
           file: change.file,

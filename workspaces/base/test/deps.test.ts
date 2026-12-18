@@ -151,4 +151,58 @@ describe('dependencies', () => {
     );
     testMatch.same(updateDependencies(shell, root, { isDryRun: true }), []);
   });
+
+  test('[cli-t816] update raises the packages together and holds back one whose peers would not fit', () => {
+    /** A registry whose versions name their peers. */
+    class PeerShell extends RegistryShell {
+      constructor(
+        latest: Readonly<Record<string, string>>,
+        private readonly _peers: Readonly<Record<string, Readonly<Record<string, string>>>>,
+      ) {
+        super(latest);
+      }
+
+      override capture(command: string, args: readonly string[]): string {
+        if (args[2] === 'peerDependencies') {
+          this.asked.push([...args]);
+          return JSON.stringify(this._peers[args[1] ?? ''] ?? {});
+        }
+        return super.capture(command, args);
+      }
+    }
+    const latest = { '@leyyo/core': '5.0.1', '@leyyo/server': '5.0.0' };
+    const fitting = makeRepo();
+    const together = updateDependencies(
+      new PeerShell(latest, { '@leyyo/server@5.0.0': { '@leyyo/core': '^5.0.0' } }),
+      fitting,
+      { isInstall: false },
+    );
+    testMatch.same(
+      together.map((c) => `${c.kind} ${c.name} → ${c.next} ${String(c.misfits)}`),
+      [
+        'peerDependencies @leyyo/core → ^5.0.1 undefined',
+        'devDependencies @leyyo/core → ^5.0.1 undefined',
+        'peerDependencies @leyyo/server → ^5.0.0 undefined',
+      ],
+    );
+    const ahead = makeRepo();
+    const file = path.join(ahead, 'workspaces/base/package.json');
+    const held = updateDependencies(
+      new PeerShell(latest, { '@leyyo/server@5.0.0': { '@leyyo/core': '^6.0.0' } }),
+      ahead,
+      { isInstall: false },
+    );
+    testMatch.same(
+      held.filter((c) => c.misfits !== undefined).map((c) => [c.name, c.misfits]),
+      [['@leyyo/server', ['@leyyo/core ^6.0.0, the project gets 5.0.1']]],
+    );
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<
+      string,
+      Record<string, string>
+    >;
+    testMatch.same(json['peerDependencies'], {
+      '@leyyo/core': '^5.0.1',
+      '@leyyo/server': '^4.1.21',
+    });
+  });
 });

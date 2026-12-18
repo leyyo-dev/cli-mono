@@ -109,8 +109,17 @@ registry:
 - `dependencyInfo(shell, root, { scope, registry })` lists the dependencies of a scope (`@leyyo`
   by default): where they are named and with which ranges, their copies in every `node_modules`
   (links counted once) and the registry's version; `updateDependencies(shell, root, options)`
-  raises the old ranges to `^<version>` and runs `npm install`. They are `leyyo info` and
-  `leyyo update`.
+  raises the old ranges to `^<version>` and runs `npm install`, the packages together: a raise
+  whose new version needs a peer of the scope the project would not get comes back with its
+  `misfits` and is not written. They are `leyyo info` and `leyyo update`.
+- `packageSearch.find(shell, cwd, words, { kind, scope, registry, cacheDir })` finds the exported
+  objects of the published packages of a scope in their manifests on the registry (fetched with
+  `npm pack` once per version, cached in `~/.cache/leyyo/manifests`), with their FQN, package,
+  version and site page; `leyyo search`.
+- `leyyoMcp.serve(context, transport?)` serves the project to coding agents over MCP (stdio by
+  default) with the tools of `leyyoMcp.tools`: docs, list, manifest, search, doctor, fill,
+  explain, the to-dos of the last run and generate; `leyyoMcp.call(context, name, args)` answers
+  one call without a transport. `leyyo mcp`.
 - `agentContext.refresh(root)` lists the `dist/llms.md` of the `@leyyo/*` packages the project
   names and has installed, with their versions, in its `AGENTS.md` between
   `<!-- leyyo:llms:start -->` and `<!-- leyyo:llms:end -->` (appended when the markers are

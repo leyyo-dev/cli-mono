@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.91 (2026-12-18)
+
+cli: leyyo search (cli-439), leyyo mcp (cli-438), update holds back misfit peers (cli-419), token type completion (cli-710)
+
 ## 2.0.90 (2026-12-18)
 
 cli: doctor fixes redundant validators and offers @Infer, flat foreign types, manifest stereotypes (cli-16, cli-17, cli-30)

@@ -542,6 +542,78 @@ name or as `@def.decorate()`, gets it as its kind, read from the source.
 
 **cli-u808** cli-t799
 
+## Find the package that does it, before writing it (2026-12-18)
+
+**Situation.** A developer needs an IBAN check, a Redis cache or a pipe that trims text, and does
+not know whether a leyyo package already has it, or which one.
+
+**In NestJS.** The answer is a web search or the npm search, by package name and description;
+what a package defines inside is read in its README.
+
+**What Leyyo offers.** `leyyo search iban` reads the manifests of the published packages (every
+exported validator, pipe, driver, literal, error and config section with its FQN and JSDoc) from
+the registry and answers the objects that match, with the package that installs them and their
+page on the site; `--kind pipe` keeps one kind, `--json` serves agents. The manifests are fetched
+once per version and cached.
+
+**What it brings.**
+
+- A search by what a package does, not by its name.
+- `leyyo add <package>` installs what was found.
+
+**cli-u821** cli-t809
+
+## A coding agent asks the project instead of guessing (2026-12-18)
+
+**Situation.** A coding agent writes leyyo code from what it learned before: decorators of another
+version, a config key that does not exist, a route it cannot see.
+
+**In NestJS.** The agent reads the code and the docs it finds; nothing answers for the project.
+
+**What Leyyo offers.** `leyyo mcp` is an MCP server of the project (`claude mcp add leyyo -- npx
+leyyo mcp`): the docs of the installed leyyo versions by section, what the packages define (routes,
+config keys, errors, decorators, from the sources), the manifests, the published packages, the
+findings of `leyyo doctor` and `leyyo fill` as JSON, `leyyo explain`, the developer errors of the
+last local run with their hint and fix, and the generators. Only the generator writes; a wrong
+call answers with the hint and the fix.
+
+**What it brings.**
+
+- The agent works on the versions installed and the code as it is now.
+- The same answers as the CLI, from the same code.
+
+**cli-u822** cli-t810, cli-t811, cli-t812, cli-t813, cli-t814
+
+## Update the leyyo packages together (2026-12-18)
+
+**Situation.** A project raises `@leyyo/server` to its new major, and that version needs a
+`@leyyo/core` the project does not get yet; the install warns about peers, or two cores end up in
+`node_modules`.
+
+**In NestJS.** `npm update` raises each package alone; the peer conflicts show at install time.
+
+**What Leyyo offers.** `leyyo update` reads the peers of each new version and raises only what
+fits the versions the project ends up with; a package whose peers would not fit is held back, with
+the peers it needs named.
+
+**What it brings.**
+
+- One step leaves the packages on versions that fit each other.
+
+**cli-u823** cli-t124, cli-t816
+
+## The name of an injection token is completed (2026-12-18)
+
+**Situation.** `export const PRICE_LIST = token<PriceList>(FQN.of(''))`: the FQN names the type the
+token stands for.
+
+**In NestJS.** A string token is typed by hand.
+
+**What Leyyo offers.** `@leyyo/cli-ts` completes `PriceList` first in `FQN.of('…')` of a token,
+then the constant's name.
+
+**cli-u824** cli-t815
+
 ## A Leyyo application on an edge runtime, with its files in the bundle
 
 **Situation.** A team deploys an API to Cloudflare Workers. The core and its packages read texts,

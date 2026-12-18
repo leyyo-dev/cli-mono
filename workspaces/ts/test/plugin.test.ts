@@ -153,6 +153,23 @@ describe('FQNs', () => {
     assert.equal(plain?.entries.some((e) => e.sortText === '0') ?? false, false);
   });
 
+  test("[cli-t815] FQN.of('…') of a token completes the type it is a key of, then the constant", () => {
+    const tokens = [
+      "import { token } from '@leyyo/core';",
+      "import { FQN } from './namespace.ts';",
+      'export interface PriceList { priceOf(id: string): number }',
+      "export const PRICE_LIST = token<PriceList>(FQN.of(''));",
+      '',
+    ].join('\n');
+    const service = serviceOf({ 'src/namespace.ts': FQN_FILE, 'src/price-list.ts': tokens });
+    const at = service.at('src/price-list.ts', "''") + 1;
+    const names = service.ls
+      .getCompletionsAtPosition(service.file('src/price-list.ts'), at, undefined)
+      ?.entries.filter((e) => e.sortText === '0')
+      .map((e) => e.name);
+    assert.deepEqual(names, ['PriceList', 'PRICE_LIST']);
+  });
+
   test("[cli-t365] @Fqn('…') completes the prefix of defineNamespace and the class name", () => {
     const dto = [
       "import { Dto, Fqn } from '@leyyo/core';",

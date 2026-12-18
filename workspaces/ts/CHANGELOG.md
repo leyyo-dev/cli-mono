@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.47 (2026-12-18)
+
+cli: leyyo search (cli-439), leyyo mcp (cli-438), update holds back misfit peers (cli-419), token type completion (cli-710)
+
 ## 2.0.46 (2026-12-16)
 
 cli-ts: the namespace quick fix also offers defineNamespace() (cli-435)
