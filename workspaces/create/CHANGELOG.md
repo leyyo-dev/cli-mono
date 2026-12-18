@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.84 (2026-12-18)
+
+cli: doctor fixes redundant validators and offers @Infer, flat foreign types, manifest stereotypes (cli-16, cli-17, cli-30)
+
 ## 2.0.83 (2026-12-18)
 
 Add leyyo explain (cli-414) and the docs list of AGENTS.md (cli-437)

@@ -219,9 +219,11 @@ the core refuses a handler whose input or output has no type (common-145).
 **What Leyyo offers.** The `dev` script of `leyyo new` is `leyyo gen --watch --run "node --import
 tsx src/main.ts"`: gen watches `src`, writes `types.json` and only then starts the server again,
 so the restart never meets an untyped handler. A `void` input or return is recorded as
-`undefined` (no input, no output; cli-412).
+`undefined` (no input, no output; cli-412). Its `test` and `test:watch` scripts generate the
+records first too (`leyyo gen && vitest run`, `leyyo gen && vitest`), so the tests never run on
+stale records (cli-t427).
 
-**cli-u60** cli-t426, cli-t422
+**cli-u60** cli-t426, cli-t422, cli-t427
 
 ## Lazy classes recorded from their source
 
@@ -474,6 +476,71 @@ what to add.
 - A shape without a stable name is found at build, with the fix, not a numbered guess.
 
 **cli-u545** cli-t543, cli-t544
+
+## A type of a library without leyyo records still reaches the record (2026-12-18)
+
+**Situation.** An `@Infer` DTO has `address: Address`, an interface of a small npm library that
+knows nothing of Leyyo (type-fest and the like): no manifest, no `types.json`, so `Address` has no
+FQN.
+
+**In NestJS.** `@nestjs/swagger` cannot read an interface at all; the field needs a DTO class with
+`@ApiProperty` copied by hand from the library's type.
+
+**What Leyyo offers.** `leyyo gen` writes the library's object type into the record that uses it,
+under the FQN of the field's path (`velo.sales.Customer.address`), as it does with an inline object
+type, and the types that one names in its own declaration files the same way, with a warning that
+says so. A generic type or one with parents keeps waiting for its package; the project's
+`ignore` / `replace` settings still come first.
+
+**What it brings.**
+
+- A field of a library type is checked and documented without a copy of the type.
+- The warning shows where a library's shape was copied, so it can move to a package with records.
+
+**cli-u807** cli-t804
+
+## `leyyo doctor` removes what a type already says and offers `@Infer` (2026-12-18)
+
+**Situation.** A DTO has `@IsEmail() mail!: Email`: the format `Email` already applies the
+validator. Another class has `@Field('string') name!: string` on every field: its types are
+written twice, and the two can drift.
+
+**In NestJS.** class-validator decorators are the only source of the rules; nothing tells that
+two of them say the same, and the type is always written twice (`@IsString() name: string`).
+
+**What Leyyo offers.** `leyyo doctor` warns of a validator decorator the type of its field already
+applies, and `leyyo doctor --fix` removes it from the source. It never removes a pipe: pipes run
+in order, so `leyyo gen` notes a pipe the format covers only when it is the field's only explicit
+pipe or the first one written, where the implied pipe runs. A class whose `@Field`s say exactly
+what its TypeScript types say (an FQN, no parent, no behavior, no tag, option or mark that would
+start to apply) is offered for `@Infer()`, one class at a time.
+
+**What it brings.**
+
+- Each rule is said once; a redundant decorator goes with one command.
+- The move to `@Infer` is shown where it changes nothing, never forced.
+
+**cli-u806** cli-t800, cli-t801, cli-t802, cli-t803
+
+## A class decorator of the package gives its classes their stereotype (2026-12-18)
+
+**Situation.** A package defines its own host, `const hostDef = defineHost({ ... })`, and puts it on
+a class as `@hostDef.decorate()`, or defines `registry.define({ fqn, stereotype: 'service' })`. The
+stereotypes menu of the site lists every object by kind from `leyyo.manifest.json`, and such a class
+was missing there (`leyyo.doc.ApiDocCalls` on 2026-12-18).
+
+**In NestJS.** A custom decorator that applies `@Injectable()` is invisible to tooling until the
+application runs.
+
+**What Leyyo offers.** The manifest records the `stereotype` of a class decorator the package
+defines (`host` of `defineHost`, a literal `stereotype`), and a class with that decorator, by its
+name or as `@def.decorate()`, gets it as its kind, read from the source.
+
+**What it brings.**
+
+- The catalog of the site and `leyyo list` count the same objects as the running process.
+
+**cli-u808** cli-t799
 
 ## A Leyyo application on an edge runtime, with its files in the bundle
 

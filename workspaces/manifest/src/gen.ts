@@ -1008,7 +1008,7 @@ class InlineTypes {
     this._record(node, fqn, params);
   };
   /** The object type recorded under each FQN. */
-  private readonly _nodes = new Map<string, TypeLiteralNode>();
+  private readonly _nodes = new Map<string, TypeLiteralNode | InterfaceDeclaration>();
 
   constructor(
     private readonly _dir: string,
@@ -1022,7 +1022,11 @@ class InlineTypes {
     private readonly _owners: Map<string, string>,
   ) {}
 
-  private _record(node: TypeLiteralNode, fqn: string, params: ReadonlySet<string>): void {
+  private _record(
+    node: TypeLiteralNode | InterfaceDeclaration,
+    fqn: string,
+    params: ReadonlySet<string>,
+  ): void {
     const known = this._nodes.get(fqn);
     if (known === node) {
       return;

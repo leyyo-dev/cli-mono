@@ -423,6 +423,7 @@ describe('new', () => {
       dev: 'leyyo gen --watch --run "node --env-file-if-exists=.env --import tsx src/main.ts"',
       start: 'node --env-file-if-exists=.env dist/main.js',
       test: 'leyyo gen && vitest run',
+      'test:watch': 'leyyo gen && vitest',
     });
     assert.ok((json['scripts'] as Record<string, string>)['build']?.startsWith('leyyo gen && '));
     testMatch.like(json['dependencies'], {

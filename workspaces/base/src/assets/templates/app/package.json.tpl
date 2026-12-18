@@ -27,7 +27,7 @@
     "build": "leyyo gen && rimraf dist && tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "test": "leyyo gen && vitest run",
-    "test:watch": "vitest",
+    "test:watch": "leyyo gen && vitest",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --check .",

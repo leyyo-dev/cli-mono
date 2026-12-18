@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.101 (2026-12-18)
+
+cli: doctor fixes redundant validators and offers @Infer, flat foreign types, manifest stereotypes (cli-16, cli-17, cli-30)
+
 ## 2.0.100 (2026-12-17)
 
 Write @BodyLimit into the lazy records (server-633)

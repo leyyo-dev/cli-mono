@@ -6,6 +6,7 @@ import {
   crossProblems,
   decoratorProblems,
   dependencyManifests,
+  fieldReview,
   fillTypes,
   generateTypes,
   ISOLATED_FILE,
@@ -820,6 +821,7 @@ function checkSources(
     isFixable: false,
   }));
   found.push(...fillFindings(dir, folder, deps));
+  found.push(...fieldFindings(dir, folder, deps));
   found.push(...propagationFindings(dir, folder, manifest, deps));
   found.push(...callRuleFindings(manifest, deps, dir, folder));
   found.push(...variationFindings(manifest, deps, dir, folder));
@@ -1242,6 +1244,39 @@ function convertFindings(root: string, folder: string): Finding[] {
     isFixable: false,
     ...(f.isWarning ? { isWarning: true as const } : {}),
   }));
+}
+
+/**
+ * What `leyyo doctor` says of the fields of a package (docs/type-reflection.md): a validator the
+ * type of its field already applies is a warning `--fix` removes (one run removes them all; never
+ * a pipe), a class whose `@Field`s say what its TypeScript types say is offered for `@Infer`.
+ */
+function fieldFindings(dir: string, folder: string, deps: readonly Manifest[]): Finding[] {
+  const result = fieldReview.find(dir, deps);
+  const state = { isFixed: false };
+  const fix = (): void => {
+    if (!state.isFixed) {
+      fieldReview.find(dir, deps, { isFix: true });
+      state.isFixed = true;
+    }
+  };
+  return [
+    ...result.redundant.map((r) => ({
+      rule: 'leyyo.cli.fill',
+      file: path.join(folder, `${r.file}:${String(r.line)}`),
+      message: `${r.class}.${r.member ?? ''}: ${r.message}`,
+      isFixable: true,
+      isWarning: true as const,
+      fix,
+    })),
+    ...result.inferable.map((i) => ({
+      rule: 'leyyo.cli.infer',
+      file: path.join(folder, `${i.file}:${String(i.line)}`),
+      message: i.message,
+      isFixable: false,
+      isWarning: true as const,
+    })),
+  ];
 }
 
 /**

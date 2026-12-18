@@ -360,6 +360,16 @@ class Extractor {
   private readonly _valueDeprecations: ManifestDeprecation[] = [];
   /** Every class with its public members and the old keys of its `@Alias`, for `objects`. */
   private readonly _classObjects: ClassObjects[] = [];
+  /**
+   * The classes no decorator the reader knows gives a kind, with the keys of their decorators (a
+   * name, or the variable of `X.decorate()`): one of the package that gives a stereotype
+   * (`stereotype` of an entry) gives it its kind once every file is read (cli-30).
+   */
+  private readonly _unknownClasses: {
+    readonly file: SourceFile;
+    readonly cls: ClassDeclaration;
+    readonly keys: readonly string[];
+  }[] = [];
   /** The name of the package, read once (`_packageName`). */
   private _name: string | undefined;
   /** The directions of the driver classes, read from their `static direction` (broker-308). */
@@ -410,6 +420,7 @@ class Extractor {
       this._calls(file);
       this._lives(file);
     }
+    this._stereotypedClasses();
     const entries = this._entries.map((e) => {
       const original = this._aliases.get(e.name);
       const base =
@@ -422,6 +433,9 @@ class Extractor {
             : {}),
           ...(e.repeat === undefined && base.repeat !== undefined ? { repeat: base.repeat } : {}),
           ...(base.endpoint === true ? { endpoint: true as const } : {}),
+          ...(e.stereotype === undefined && base.stereotype !== undefined
+            ? { stereotype: base.stereotype }
+            : {}),
         };
       }
       const applied = this._applied.get(e.name);
@@ -1091,7 +1105,56 @@ class Extractor {
     });
   }
 
-  private _class(file: SourceFile, cls: ClassDeclaration): void {
+  /**
+   * Gives the classes of `_unknownClasses` the stereotype of a class decorator of the package
+   * (`defineHost`, `registry.define({ stereotype })`), by its name or the variable of its
+   * definition (`@hostDef.decorate()`), unless the name is imported from another package.
+   */
+  private _stereotypedClasses(): void {
+    const aliases = (key: string): string[] => {
+      const original = this._aliases.get(key);
+      return original === undefined ? [key] : [key, original];
+    };
+    for (const { file, cls, keys } of this._unknownClasses) {
+      const stereotype = keys
+        .filter((k) => this._importsOf(file).get(k)?.from.startsWith('.') ?? true)
+        .flatMap((k) => aliases(this._nameOf(file, k)))
+        .map(
+          (k) =>
+            this._entries.find((e) => e.kind === 'decorator' && (e.name === k || e.defVar === k))
+              ?.stereotype,
+        )
+        .find((s) => s !== undefined);
+      if (stereotype !== undefined) {
+        this._class(file, cls, stereotype);
+      }
+    }
+  }
+
+  /**
+   * The key of a class decorator for `_stereotypedClasses`: the variable of `X.decorate(...)`,
+   * else its name.
+   */
+  private _decoratorKey(decorator: Decorator): string {
+    const callee = decorator.getCallExpression()?.getExpression();
+    if (
+      callee !== undefined &&
+      Node.isPropertyAccessExpression(callee) &&
+      callee.getName() === 'decorate' &&
+      Node.isIdentifier(callee.getExpression())
+    ) {
+      return callee.getExpression().getText();
+    }
+    return decorator.getName();
+  }
+
+  /**
+   * Reads a class: its kind from its decorators (`CLASS_KINDS`), its fields and members by kind.
+   * @param file The file of the class.
+   * @param cls The class.
+   * @param given The kind a decorator of the package gives (`_stereotypedClasses`).
+   */
+  private _class(file: SourceFile, cls: ClassDeclaration, given?: string): void {
     const name = cls.getName();
     if (name === undefined) {
       return;
@@ -1103,7 +1166,8 @@ class Extractor {
     const hasFields = cls.getProperties().some((p) => p.getDecorator('Field') !== undefined);
     const parent = cls.getExtends()?.getText();
     const canCreate = !cls.isAbstract() && cls.getStaticMethod('create') !== undefined;
-    const roleKind = classRoles.kindOf(decorators, name) ?? (hasFields ? 'dto' : undefined);
+    const roleKind =
+      given ?? classRoles.kindOf(decorators, name) ?? (hasFields ? 'dto' : undefined);
     // A driver of a data source: a class with `create` whose class or base says its
     // `static direction` (`BrokerKafka`); a provider of an area is named `*Provider`.
     const direction =
@@ -1116,6 +1180,10 @@ class Extractor {
           ? undefined
           : 'driver');
     if (kind === undefined) {
+      const keys = cls.getDecorators().map((d) => this._decoratorKey(d));
+      if (keys.length > 0) {
+        this._unknownClasses.push({ file, cls, keys });
+      }
       return;
     }
     const decorator = (n: string): Decorator | undefined => cls.getDecorator(n);
@@ -1967,8 +2035,11 @@ class Extractor {
         required !== undefined && Node.isArrayLiteralExpression(required)
           ? required.getElements().map((e) => e.getText())
           : undefined;
+      const stereotype =
+        stringOf(propOf(first, 'stereotype')) ?? (callee === 'defineHost' ? 'host' : undefined);
       add(specKind, name, {
         ...(callee === 'defineEndpoint' ? { endpoint: true as const } : {}),
+        ...(specKind === 'decorator' && stereotype !== undefined ? { stereotype } : {}),
         ...(defVar === undefined ? {} : { defVar }),
         ...(requiresClass === undefined ? {} : { requiresClass }),
         fqn: this._fqn(propOf(first, 'fqn'), name),

@@ -299,6 +299,12 @@ export interface ManifestEntry {
    */
   readonly endpoint?: true;
   /**
+   * The stereotype a class decorator gives the classes it is on: `host` of `defineHost`, the
+   * `stereotype` of `registry.define({ ... })` written as a literal (cli-30). A class with such a
+   * decorator of the package (`@MyHost()`, `@hostDef.decorate()`) gets it as its kind.
+   */
+  readonly stereotype?: string;
+  /**
    * The decorators a decorator factory puts on its method, as their exported names, when it makes
    * a handler (`ChunkedUpload`: `Delete`, `Get`, `Input`, `Patch`, `Post`): `leyyo gen` reads the
    * method as if they were written on it.

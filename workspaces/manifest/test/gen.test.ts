@@ -1003,6 +1003,58 @@ export class Abc {
       );
     }
   });
+  test('[cli-t800] a pipe the format covers is noted only where dropping it moves no other pipe', () => {
+    const dir = makePackage({
+      'rules.ts': `import { definePipe } from '@leyyo/core';
+
+export const Squash = definePipe({
+  fqn: 'velo.sales.Squash',
+  mode: 'beforeCast',
+  transform: (v) => v,
+  sameAs: ['leyyo.rule.Trim'],
+});
+
+export const Upper = definePipe({ fqn: 'velo.sales.Upper', mode: 'beforeCast', transform: (v) => v });
+`,
+      'abc.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { leyyo, PlainText } from '@leyyo/rule-types';
+import { Squash, Upper } from './rules.ts';
+import { FQN } from './namespace.ts';
+
+@Infer()
+@Fqn(FQN.of('Abc'))
+export class Abc {
+  @Squash() only!: PlainText;
+  @Squash() @Upper() first!: PlainText;
+  @Upper() @Squash() second!: PlainText;
+  @Upper() mixed!: PlainText & leyyo.Trim;
+  tag!: PlainText & leyyo.Trim;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const rulePipe = {
+      version: 1 as const,
+      package: { name: '@leyyo/rule-pipe', version: '1.0.0' },
+      fqnPrefix: 'leyyo.rule',
+      entries: [
+        {
+          kind: 'pipe',
+          name: 'Trim',
+          fqn: 'leyyo.rule.Trim',
+          file: 'src/trim.ts',
+          line: 1,
+          isExported: true,
+        },
+      ],
+      classes: {},
+    };
+    const covered = generateTypes(dir, [rulePipe])
+      .warnings.filter((w) => w.message.includes('already covers'))
+      .map((w) => w.member);
+    testMatch.same(covered, ['only', 'first', 'tag']);
+  });
+
   test('[cli-t329] key rules of a whole interface are rules of its record (site card cross-field-keys)', () => {
     const dir = makePackage({
       'refund-target.ts': `
@@ -1712,6 +1764,80 @@ export class Customer {
       [['address', 'Address comes from @acme/geo, which has no leyyo manifest']],
     );
     testMatch.same(result.file.types['velo.sales.Customer']?.fields, { name: { type: 'string' } });
+  });
+
+  test('[cli-t804] a type of a library without leyyo records is written into the record that uses it, with a note', () => {
+    const dir = makePackage({
+      'customer.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Address, Coords, Page, Region } from 'geo-lib';
+import { FQN } from './namespace.ts';
+
+@Infer()
+@Fqn(FQN.of('Customer'))
+export class Customer {
+  address!: Address;
+  spots?: Coords[];
+  region!: Region;
+  page!: Page<string>;
+}
+`,
+    });
+    const lib = path.join(dir, 'node_modules', 'geo-lib');
+    fs.mkdirSync(path.join(lib, 'dist'), { recursive: true });
+    fs.writeFileSync(
+      path.join(lib, 'package.json'),
+      JSON.stringify({ name: 'geo-lib', types: './dist/index.d.ts' }),
+    );
+    fs.writeFileSync(
+      path.join(lib, 'dist', 'index.d.ts'),
+      [
+        "export type { Region } from './region.js';",
+        'interface Street { name: string; no?: number }',
+        'export interface Address { city: string; street: Street; zip?: string; format(): string }',
+        'export type Coords = { lat: number; lng: number };',
+        'export interface Page<T> { items: T[] }',
+        '',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(lib, 'dist', 'region.d.ts'),
+      'export interface Base { code: string }\nexport interface Region extends Base { name: string }\n',
+    );
+    const result = generateTypes(dir, []);
+    const types = result.file.types;
+    testMatch.same(types['velo.sales.Customer']?.fields, {
+      address: { type: 'velo.sales.Customer.address' },
+      spots: { type: 'velo.sales.Customer.spots[] | undefined' },
+    });
+    testMatch.same(types['velo.sales.Customer.address']?.fields, {
+      city: { type: 'string' },
+      street: { type: 'velo.sales.Customer.address.street' },
+      zip: { type: 'string | undefined' },
+    });
+    testMatch.same(types['velo.sales.Customer.address.street']?.fields, {
+      name: { type: 'string' },
+      no: { type: 'number | undefined' },
+    });
+    testMatch.same(types['velo.sales.Customer.spots']?.fields, {
+      lat: { type: 'number' },
+      lng: { type: 'number' },
+    });
+    const notes = result.warnings.map((w) => `${w.member ?? w.class}: ${w.message}`);
+    for (const expected of [
+      'address: Address of geo-lib has no leyyo records; its fields are written into velo.sales.Customer.address',
+      'street: Street of geo-lib has no leyyo records; its fields are written into velo.sales.Customer.address.street',
+      'format: a method is no data; left out',
+    ]) {
+      assert.ok(notes.includes(expected), `${expected} in ${notes.join(' | ')}`);
+    }
+    // A parent or a type parameter has no flat form: the field waits, as before.
+    testMatch.same(
+      result.foreign.map((p) => [p.member, p.message]),
+      [
+        ['region', 'Region comes from geo-lib, which has no leyyo manifest'],
+        ['page', 'Page comes from geo-lib, which has no leyyo manifest'],
+      ],
+    );
   });
 
   test('[cli-t543] an inline object type is a record under the FQN of its path', () => {

@@ -935,3 +935,58 @@ export class CacheMemory extends CacheBase {
     );
   });
 });
+
+describe('class decorators of the package', () => {
+  test('[cli-t799] a class gets the stereotype of a class decorator of the package, also written as def.decorate()', () => {
+    const dir = makePackage({
+      'hosts.ts': `import { builtin, defineHost, Fqn, registry } from '@leyyo/core';
+
+const hostDef = builtin('velo.sales.CallsHost', () =>
+  defineHost({ fqn: 'velo.sales.CallsHost', context: 'http' }),
+);
+export const Jobs = defineHost({ fqn: 'velo.sales.Jobs', stereotype: 'service' });
+export const Store = registry.define({ fqn: 'velo.sales.Store', stereotype: 'service' });
+export const Note = registry.define({ fqn: 'velo.sales.Note' });
+
+@Fqn('velo.sales.Calls')
+@hostDef.decorate()
+class Calls {}
+
+@Jobs()
+export class NightlyJobs {}
+
+@Store()
+export class OrderStore {
+  find(): void {}
+}
+
+@Note()
+export class Noted {}
+`,
+    });
+    const entries = readManifest(dir).entries;
+    const kinds = Object.fromEntries(
+      entries
+        .filter((e) => ['Calls', 'NightlyJobs', 'OrderStore', 'Noted'].includes(e.name))
+        .map((e) => [e.name, e.kind]),
+    );
+    testMatch.same(kinds, { Calls: 'host', NightlyJobs: 'service', OrderStore: 'service' });
+    testMatch.like(
+      entries.find((e) => e.name === 'Calls'),
+      { fqn: 'velo.sales.Calls', isExported: false },
+    );
+    testMatch.like(
+      entries.find((e) => e.name === 'OrderStore'),
+      { methods: ['find'] },
+    );
+    testMatch.same(
+      entries.filter((e) => e.kind === 'decorator').map((e) => [e.name, e.stereotype]),
+      [
+        ['hostDef', 'host'],
+        ['Jobs', 'service'],
+        ['Note', undefined],
+        ['Store', 'service'],
+      ],
+    );
+  });
+});

@@ -56,6 +56,13 @@ export {
   type ModelsGenResult,
 } from './models.ts';
 export {
+  fieldReview,
+  type FieldReview,
+  type FieldReviewOptions,
+  type FieldReviewResult,
+  type RedundantRule,
+} from './field-review.ts';
+export {
   fillTypes,
   narrowsType,
   unfilledFields,

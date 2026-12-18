@@ -197,6 +197,11 @@ production code`). A known defect that breaks a promise goes to the package's `l
   the names a file imports as values from a `@leyyo/*` package count (`Field as F`, `core.Field` of
   `import * as core`); a name alone, a local function or a type import does not. Read from the
   source with the TypeScript parser, never by loading the code.
+- `leyyo doctor` reviews the fields of every package with `fieldReview` of `@leyyo/cli-manifest`
+  (cli-t803): a validator decorator the type of its field already applies is a warning
+  (`leyyo.cli.fill`) that `--fix` removes, one run for the whole package, never a pipe; a class
+  whose `@Field`s say exactly what its TypeScript types say is offered for `@Infer()`
+  (`leyyo.cli.infer`, a warning only: the developer drops the `@Field`s and adds the decorator).
 - `editorFiles.write(root, { isIdea, isVscode })` is `leyyo editor`: VS Code tasks and IntelliJ
   run configurations for the repository commands, and the mappings of the schemas of
   `@leyyo/cli-schemas` installed in the project (plus `node_modules/.cache/leyyo/settings.schema.json`,

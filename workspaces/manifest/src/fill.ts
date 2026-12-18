@@ -153,7 +153,11 @@ export interface Scope {
    * (`velo.scheduler.RunList.pagination`, cli-421). `leyyo gen` sets it; without it an inline
    * object type has no type expression (`leyyo fill`: a `@Field` names a type of its own).
    */
-  readonly inline?: (node: TypeLiteralNode, fqn: string, params: ReadonlySet<string>) => void;
+  readonly inline?: (
+    node: TypeLiteralNode | InterfaceDeclaration,
+    fqn: string,
+    params: ReadonlySet<string>,
+  ) => void;
   /**
    * Where the problems with types of other packages go (a type that has no FQN or no record
    * there), when the caller keeps them apart: the package cannot fix them itself (`leyyo gen`
@@ -170,6 +174,11 @@ export interface Scope {
   markable?: ReadonlySet<TsTypeNode> | undefined;
   /** The sources (`InHeader<T>`, `InCookie<T>`) met at those places, as `marks`; `bad` for a bad one. */
   sources?: (FieldSourceMark | 'bad')[] | undefined;
+  /**
+   * The validator decorators the field's type already implies or covers (`@IsEmail()` on an
+   * `Email`), for `leyyo doctor --fix` to remove; set by `redundancies` when given. Never a pipe.
+   */
+  redundant?: Decorator[];
 }
 
 /**
@@ -368,7 +377,7 @@ export class TypeWriter {
       return this._literal(node, scope);
     }
     if (Node.isTypeReference(node)) {
-      return this._enumMember(node) ?? this._reference(node, scope);
+      return this._enumMember(node) ?? this._reference(node, scope, at);
     }
     if (Node.isIndexedAccessTypeNode(node)) {
       return this._indexed(node, scope);
@@ -1146,7 +1155,7 @@ export class TypeWriter {
     return undefined;
   }
 
-  private _reference(node: TsTypeNode, scope: Scope): TypeNode | undefined {
+  private _reference(node: TsTypeNode, scope: Scope, at?: string): TypeNode | undefined {
     const reference = node.asKindOrThrow(SyntaxKind.TypeReference);
     const typeName = reference.getTypeName();
     if (!Node.isIdentifier(typeName)) {
@@ -1244,8 +1253,78 @@ export class TypeWriter {
       }
       return refType(known, ...args);
     }
+    // A type of a library with no leyyo records (no manifest, no types.json) has no FQN: its
+    // fields are written into the record under the field's path, with a note (cli-17).
+    const flat =
+      scope.params.has(name) || args.length > 0 || at === undefined || scope.inline === undefined
+        ? undefined
+        : this._flatOf(name, scope);
+    if (flat !== undefined && at !== undefined) {
+      scope.warnings?.push(
+        `${name} of ${flat.from} has no leyyo records; its fields are written into ${at}`,
+      );
+      scope.inline?.(flat.node, at, new Set());
+      return refType(at);
+    }
     const fqn = this._fqnOf(name, scope);
     return fqn === undefined ? undefined : refType(fqn, ...args);
+  }
+
+  /**
+   * The object type of a name a library with no leyyo records declares, to write it into the
+   * record that uses it: an interface without parents or type parameters, or a type alias of an
+   * object type without type parameters. The name is imported from such a package, or met inside
+   * one of its declaration files (a field of a type written in already). `undefined` for any other
+   * name: it keeps its FQN, or its problem.
+   */
+  private _flatOf(
+    name: string,
+    scope: Scope,
+  ): { readonly node: TypeLiteralNode | InterfaceDeclaration; readonly from: string } | undefined {
+    const imported = this._importsOf(scope.file).get(name);
+    const isLibraryFile = this._types !== undefined && scope.file.getProject() === this._types;
+    let declarations: readonly Node[];
+    let from: string;
+    if (imported !== undefined && !imported.from.startsWith('.')) {
+      from = imported.from;
+      const hasRecords =
+        this._deps.some((m) => from === m.package.name || from.startsWith(`${m.package.name}/`)) ||
+        this._foreignFqn(from, imported.name) !== undefined;
+      if (hasRecords) {
+        return undefined;
+      }
+      declarations = this._packageFile(from)?.getExportedDeclarations().get(imported.name) ?? [];
+    } else if (isLibraryFile) {
+      from = packageOfFile(scope.file.getFilePath());
+      const file = imported === undefined ? scope.file : imported.target;
+      const original = imported?.name ?? name;
+      declarations = [file?.getInterface(original), file?.getTypeAlias(original)].filter(
+        (d) => d !== undefined,
+      );
+    } else {
+      return undefined;
+    }
+    for (const declaration of declarations) {
+      if (
+        Node.isInterfaceDeclaration(declaration) &&
+        declaration.getTypeParameters().length === 0 &&
+        declaration.getExtends().length === 0
+      ) {
+        return { node: declaration, from };
+      }
+      const aliased = Node.isTypeAliasDeclaration(declaration)
+        ? declaration.getTypeNode()
+        : undefined;
+      if (
+        Node.isTypeAliasDeclaration(declaration) &&
+        declaration.getTypeParameters().length === 0 &&
+        aliased !== undefined &&
+        Node.isTypeLiteral(aliased)
+      ) {
+        return { node: aliased, from };
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -1679,9 +1758,22 @@ export class TypeWriter {
     const type = reading.type;
     const members = type === undefined ? [] : type.kind === 'union' ? type.items : [type];
     const formats = new Set(members.flatMap((m) => (m.kind === 'ref' ? [m.name] : [])));
+    const decorated = property
+      .getDecorators()
+      .map((decorator) => ({ decorator, fqn: this._decoratorFqn(decorator, scope.file) }));
+    // A covered pipe is noted only when it is safe to drop: the field's only explicit pipe, or the
+    // first one written, where the implied pipe runs. Pipes run in order, so dropping one that
+    // stands after another may move it; then nothing is said. Tags and decorators have no order
+    // between them, so a pipe of one beside pipes of the other is never safe.
+    const pipeTags = reading.rules.filter((r) => this._isPipe(r.fqn));
+    const pipeDecorators = decorated.filter((d) => d.fqn !== undefined && this._isPipe(d.fqn));
     for (const rule of reading.rules) {
       for (const format of formats) {
-        if (rule.options === undefined && this._isCovered(format, rule.fqn)) {
+        if (
+          rule.options === undefined &&
+          this._isCovered(format, rule.fqn) &&
+          (!this._isPipe(rule.fqn) || (pipeDecorators.length === 0 && pipeTags[0] === rule))
+        ) {
           scope.warnings?.push(
             `${rule.fqn}: the format ${format} already covers it; remove the tag`,
           );
@@ -1690,21 +1782,33 @@ export class TypeWriter {
       }
     }
     const seen: { readonly fqn: string; readonly written: string }[] = [];
-    for (const decorator of property.getDecorators()) {
-      const fqn = this._decoratorFqn(decorator, scope.file);
+    for (const { decorator, fqn } of decorated) {
       if (fqn === undefined) {
         continue;
       }
       const written = `@${decorator.getName()}()`;
       const args = decorator.getArguments();
+      const isPipe = this._isPipe(fqn);
       if (args.length === 0 && formats.has(fqn)) {
         scope.warnings?.push(
           `${written}: the format ${fqn} already implies its validator; remove it`,
         );
+        if (!isPipe) {
+          scope.redundant?.push(decorator);
+        }
       }
       for (const format of formats) {
-        if (args.length === 0 && format !== fqn && this._isCovered(format, fqn)) {
+        if (
+          args.length === 0 &&
+          format !== fqn &&
+          this._isCovered(format, fqn) &&
+          (!isPipe || (pipeTags.length === 0 && pipeDecorators[0]?.decorator === decorator))
+        ) {
           scope.warnings?.push(`${written}: the format ${format} already covers ${fqn}; remove it`);
+          // `leyyo doctor --fix` removes a validator only; a pipe moves the others when it goes.
+          if (!isPipe && scope.redundant?.includes(decorator) !== true) {
+            scope.redundant?.push(decorator);
+          }
         }
         this._sameLimit(format, reading.options, fqn, literalOfExpression(args[0]), written, scope);
       }
@@ -1731,6 +1835,16 @@ export class TypeWriter {
         }
       }
     }
+  }
+
+  /** Whether a rule is a pipe: by the registry of the process, else by a manifest's entry. */
+  private _isPipe(fqn: string): boolean {
+    if (registry.findDefinition(fqn)?.category === 'pipe') {
+      return true;
+    }
+    return [this._own, ...this._deps].some((m) =>
+      m.entries.some((e) => e.fqn === fqn && e.kind === 'pipe'),
+    );
   }
 
   /** Whether `format` covers `rule`: by the relations of the process and of the manifests. */
@@ -2225,6 +2339,19 @@ function declarationFileOf(dir: string, specifier: string): string | undefined {
       return undefined;
     }
   }
+}
+
+/**
+ * The package a file of `node_modules` belongs to (`@acme/geo` of
+ * `.../node_modules/@acme/geo/dist/index.d.ts`); the file's name when it is in none.
+ */
+function packageOfFile(file: string): string {
+  const parts = file.split('/');
+  const at = parts.lastIndexOf('node_modules');
+  if (at < 0) {
+    return path.basename(file);
+  }
+  return parts.slice(at + 1, parts[at + 1]?.startsWith('@') === true ? at + 3 : at + 2).join('/');
 }
 
 /** Whether `file` declares a type of that name: a class, an interface, a type alias or an enum. */
@@ -2899,7 +3026,7 @@ function addDiscriminator(
  * The classes of a file: top-level ones, and those declared or returned inside functions (the
  * classes a rule builds: `defineRule(fqn, (o, Base) => { class CrudApi extends Base {} ... })`).
  */
-function classesOf(file: SourceFile): (ClassDeclaration | ClassExpression)[] {
+export function classesOf(file: SourceFile): (ClassDeclaration | ClassExpression)[] {
   return [
     ...file.getDescendantsOfKind(SyntaxKind.ClassDeclaration),
     ...file.getDescendantsOfKind(SyntaxKind.ClassExpression),
@@ -2978,7 +3105,7 @@ export function isDiscriminatedRef(node: TsTypeNode): boolean {
 }
 
 /** The FQNs of the shapes of a package by their names: exported interfaces and shape aliases. */
-function shapeNamesOf(project: Project, prefix: string | undefined): Map<string, string> {
+export function shapeNamesOf(project: Project, prefix: string | undefined): Map<string, string> {
   const names = new Map<string, string>();
   for (const file of project.getSourceFiles()) {
     for (const declaration of [

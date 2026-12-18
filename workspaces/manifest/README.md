@@ -59,6 +59,11 @@ and answers what it defines:
   enums), relations (with their kind, `role` and the `@Inverse` sides) and enum fields, search paths by level (`@Search('high' | 'middle')`),
   `@Filterable` and `@Sortable` fields, and the standard routes when the package defines them
   (`@HttpApi(path) class X extends EntityApi(Entity)`, served by `EntityController(X, Entity)`);
+- classes whose class decorator is one the package defines with a stereotype, by its name
+  (`@Jobs()`) or the variable of its definition (`@hostDef.decorate()`): `host` of `defineHost`,
+  the `stereotype` of `defineHost` or `registry.define` written as a literal (`service`, ...),
+  recorded on the decorator's entry as `stereotype` (cli-30, cli-t799); a decorator imported from
+  another package does not count;
 - definitions: literals and enums (their values, followed into other files), types, validators,
   pipes, decorators (targets, repeat), middleware (enricher, check, interceptor; contexts), class
   rules, units, context fields, views, groups and provider areas;
@@ -290,7 +295,12 @@ shape or of another class) is a problem and is left out; a field of a shape that
 function, and a platform global that is not imported (`AbortSignal`), are left out with a warning;
 an inline object type of a field is recorded under the FQN of its path (`velo.sales.RunList.pagination`),
 the object types of a union under `{path}.{value}` of the literal field that tells them apart, and
-one that cannot be named so is a problem.
+one that cannot be named so is a problem. A type of a library with no leyyo records (no manifest,
+no `types.json`; type-fest and the like) is written into the record that uses it the same way,
+under the FQN of the field's path, with a warning: an exported interface without parents or type
+parameters, or a type alias of an object type, and the types it names in its own declaration
+files (cli-17, cli-t804). A generic one or one with parents keeps waiting for its package, as
+before; the project's `ignore` / `replace` settings still come first.
 The README of `@leyyo/cli-runner` ("The records of `leyyo gen`") has the examples.
 
 `leyyo-build manifest [dir]` (the bin of `@leyyo/build`) writes `dist/leyyo.manifest.json` at the
@@ -311,6 +321,18 @@ also through the classes a class extends; skipped when one of them is unknown) a
 `lifecycle.defer(...)` is `leyyo/hook-import` of `@leyyo/cli-eslint`. Definitions are read also
 inside `builtin(...)` and `registry.$leyyo.defineSystem(...)`; decorators made by a helper at run
 time (`methodDef('GET', 'Get')`) are not seen and not checked.
+
+`fieldReview.find(dir, deps, { isFix })` is what `leyyo doctor` says of the fields of a package
+(cli-t801, cli-t802): the validator decorators the type of their field already applies
+(`@IsEmail()` on an `Email`, `@IsTrimmed()` that a `PlainText` covers), on the fields of `@Infer`
+classes and the `@Field`s of the others, which `isFix` removes from the sources; never a pipe,
+since pipes run in order and removing one may move another. And the classes it offers for
+`@Infer`: a DTO with an FQN, no parent, no methods or accessors and no class decorator but `@Dto`,
+`@Fqn`, `@Strict` and `@AllowExtraProperties`, whose every public field has a `@Field(...)` that is
+exactly the record `leyyo gen` would write, with no tag, format option, mark or source that would
+start to apply. `leyyo gen` and `leyyo fill` note a pipe that a field's format covers only where it
+is safe to drop (cli-t800): the field's only explicit pipe, or the first one written, where the
+implied pipe runs; a pipe of the type's tags beside pipes of the field's decorators is never noted.
 
 `fillTypes(dir, deps, { isWrite, isUpdate })` writes the TypeScript type of a field into its
 empty `@Field()` (`@Field() totals!: Record<string, OrderObject>` becomes
