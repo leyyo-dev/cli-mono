@@ -5,11 +5,9 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
 
 ## Run it
 
-- `npm run dev`: starts `src/main.ts` on port 8040 (`SERVER_PORT` or `PORT`, read by the server),
-  restarts on every change, and keeps `src/assets/leyyo/types.json` up
-  to date (`leyyo gen`).
+__RUN_DEV__
 - `npm test`: the tests in `test/`, on the test kit of `@leyyo/test`, without a server.
-- `npm run build`, then `npm start`: the built application from `dist/`.
+- __RUN_BUILT__
 - `npm run check`: the generated files up to date (`leyyo gen --check`), types, lint, format and
   tests; it must pass before work is done. `npm run fix` writes the generated files, formats and
   fixes the lint. The commit hook (`.githooks/pre-commit`) runs `leyyo gen --check` too.
@@ -43,7 +41,7 @@ NestJS at first sight but is not NestJS: do not write NestJS code here.
 - Read settings through a `@Config` class in `src/config/` (`@Field` with its rules, e.g. `@Port()`),
   never `process.env`: a bad value fails the start at the config load, naming the key.
 - Never edit `src/assets/leyyo/types.json`; `leyyo gen` writes it (`npm install`, `dev`, `build` and `test` run it).
-- Import every controller from `src/main.ts`, so it is registered before the start.
+- Import every controller from `__ENTRY__`, so it is registered before the start.
 - Tests call handlers through the whole pipeline with `app().call(Controller, 'method', input)`.
 
 ## Documentation of the packages

@@ -103,6 +103,15 @@ registry:
   fields are left out, without `--scope` the package has none. `leyyo new` and `@leyyo/create`
   run it. The monorepo templates follow the roots of leyyo/lock-mono and leyyo/delayed-mono;
   change them when the root files of the leyyo monorepos change.
+  `template` (`NewTemplate`: `crud`, `scheduler`, `serverless`; `leyyo new --template`, cli-420)
+  writes the files of `src/assets/templates/kinds/<template>` over the application template (the
+  same target wins) and changes what `TEMPLATE_SPECS` of `new-project.ts` says: the packages it adds
+  (asked from the registry with the others), the packages, files and scripts it leaves out, the
+  lines it adds to `.gitignore` and the placeholders of `AGENTS.md` (`__ENTRY__`, `__RUN_DEV__`,
+  `__RUN_BUILT__`). A template with `isMono`, or an unknown one, is `leyyo.cli.new.invalid-option`.
+  `test/new-templates.test.ts` makes each template, installs it from the local registry
+  (`http://localhost:4873`), builds it, runs its `npm run check` and answers one request with the
+  built application (cli-t827 to cli-t829; skipped when the registry does not answer).
   An application gets a `.env` (ignored by git) with `IS_LOCAL=true`, so its first `npm run dev`
   writes text log lines and Node says nothing of a missing `.env`; `leyyo new .` keeps a `.env`
   the folder has (cli-t740).

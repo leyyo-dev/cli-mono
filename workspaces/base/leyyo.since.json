@@ -108,5 +108,9 @@
   "leyyo.cli.ConvertReason#validation-message": "2.0.0",
   "leyyo.cli.ConvertReason#validation-options": "2.0.0",
   "leyyo.cli.ConvertReason#validation-pipe": "2.0.0",
-  "leyyo.cli.DevNotReadyError": "2.0.0"
+  "leyyo.cli.DevNotReadyError": "2.0.0",
+  "leyyo.cli.NewTemplate": "2.0.0",
+  "leyyo.cli.NewTemplate#crud": "2.0.0",
+  "leyyo.cli.NewTemplate#scheduler": "2.0.0",
+  "leyyo.cli.NewTemplate#serverless": "2.0.0"
 }

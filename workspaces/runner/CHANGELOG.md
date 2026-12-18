@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.92 (2026-12-19)
+
+cli: leyyo new --template crud, scheduler, serverless (cli-420)
+
 ## 2.0.91 (2026-12-18)
 
 cli: leyyo search (cli-439), leyyo mcp (cli-438), update holds back misfit peers (cli-419), token type completion (cli-710)

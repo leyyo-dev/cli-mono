@@ -179,9 +179,57 @@ cd my-api && npm install && npm run dev
 
 **What Leyyo plans.** A class marked `@Lazy()` already gets its unit from `leyyo.lazy.gen.ts`,
 written by `leyyo gen`; the hand-written `defineUnit` units generated from the manifest are
-planned (cli-1); more templates (`--template crud`, `events`, ..., cli-420).
+planned (cli-1); an `events` template (an outbox and a broker) waits for a decision on the broker
+it runs on without a server.
 
 **cli-u59** cli-t261, cli-t269, cli-t427, cli-t428, cli-t508
+
+## A new application starts with its use case (2026-12-19)
+
+**Situation.** A developer wants to see one use case of Leyyo running before reading its docs:
+records in a database behind routes, a job that runs at its time, a function on a serverless
+platform. A `GET /hello` shows the server, not how a repository, a scheduler or a provider is set
+up, and a sample that needs a database server or a broker in a container stops at the first step.
+
+**In NestJS.** `nest new` creates the same hello application every time; a database, a scheduler
+or a serverless adapter is added by following a recipe of the docs (TypeORM and its module,
+`@nestjs/schedule`, `@codegenie/serverless-express` or a hand-written Lambda handler), with the
+server or the cloud account it needs.
+
+**What Leyyo offers.** `leyyo new my-api --template <name>` (also `npm create leyyo my-api
+--template <name>`) writes the application with one use case that runs end to end at once:
+
+| Template     | Use case                                                                            | Runs on                                 | In production                                        |
+| ------------ | ----------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------- |
+| `crud`       | an entity `Note`, its repository and the routes of `@leyyo/entity-http` (`/notes`)  | SQLite (`node:sqlite`), a file          | `@leyyo/record-postgres` on `@leyyo/sql-postgres`    |
+| `scheduler`  | a job of `@leyyo/scheduler` at 06:00, timed by croner, and `POST /reports/run`      | the runs in memory, one pod             | `@leyyo/scheduler-records` and `@leyyo/lock-records` |
+| `serverless` | the handler of `@leyyo/server-aws` for the routes of the application (`GET /hello`) | its tests, with an event of API Gateway | the Lambda runtime `nodejs24.x`                      |
+
+Each comes with its tests on the test kit, the README of the project naming the production setup
+in a few lines, and the same toolchain as a new application (`leyyo gen`, `npm run check`, the
+commit hook).
+
+```bash
+leyyo new notes-api --template crud
+cd notes-api && npm install && npm run dev
+curl -X POST http://localhost:8040/notes -H 'Content-Type: application/json' -d '{"title":"Milk","text":"Two bottles"}'
+```
+
+**What it brings.**
+
+- The first minute shows the use case itself, on the packages it will use in production.
+- Nothing to install or run besides npm: SQLite is built into Node.js, the scheduler keeps its runs
+  in memory where that is allowed (development and test), and the function is called by its test.
+- Moving to production changes the setup lines the README shows, never the entity, the job or the
+  routes.
+- Every template is installed, built, checked and asked one request in the tests of the CLI, so a
+  release of a package that breaks a template is seen there.
+
+**What Leyyo plans.** An `events` template (an outbox and a broker): the broker README keeps its
+memory broker for tests (`main.ts` never imports a testing entry point), so a project that runs at
+once needs a decision first (cli-420).
+
+**cli-u830** cli-t825, cli-t826, cli-t827, cli-t828, cli-t829
 
 ## A new application leaves its port to the server
 

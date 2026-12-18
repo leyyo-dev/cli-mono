@@ -6,6 +6,7 @@ import { packageNamespace } from '@leyyo/cli-manifest';
 import { writeBanners } from '../local/files.ts';
 import { packageStability } from '../local/stability.ts';
 import { nodeShell, type Shell } from '../shell.ts';
+import { NewTemplateItems, type NewTemplate } from './new-template.ts';
 
 /** Options of `newProject`. */
 export interface NewProjectOptions {
@@ -14,6 +15,12 @@ export interface NewProjectOptions {
    * Leyyo, for platform and library authors; without it one application (cli-413).
    */
   readonly isMono?: boolean;
+  /**
+   * The use case the application starts with instead of `GET /hello` (cli-420; not with
+   * `isMono`): `crud`, `scheduler` or `serverless`, each running end to end with nothing to
+   * install or run besides npm.
+   */
+  readonly template?: NewTemplate;
   /** The npm scope of the packages (`@acme`); none by default. */
   readonly scope?: string;
   /** The GitHub organization of the repository; none by default (no repository fields). */
@@ -74,6 +81,72 @@ const MONO_ALIASES: Readonly<Record<string, string>> = {
   __ESLINT__: '__V_CLI_ESLINT__',
 };
 const TEMPLATES = fileURLToPath(new URL('../assets/templates', import.meta.url));
+
+/**
+ * What a template of `leyyo new --template` changes in the application template: its files in
+ * `src/assets/templates/kinds/<template>/` are written over it (the same target wins), and these.
+ */
+interface TemplateSpec {
+  /** The packages it adds to `dependencies`, with the range used when the registry cannot be asked. */
+  readonly packages: Readonly<Record<string, string>>;
+  /** The dependencies of the application template it leaves out. */
+  readonly droppedPackages?: readonly string[];
+  /** The files of the application template it leaves out, as their targets. */
+  readonly droppedFiles?: readonly string[];
+  /** The scripts of the application template it leaves out. */
+  readonly droppedScripts?: readonly string[];
+  /** The lines it adds to `.gitignore`. */
+  readonly ignored?: readonly string[];
+  /** The values of the placeholders of `AGENTS.md` it sets otherwise. */
+  readonly values?: Readonly<Record<string, string>>;
+}
+
+const HELLO = ['src/hello.controller.ts', 'test/hello.test.ts'];
+const TEMPLATE_SPECS: Readonly<Record<NewTemplate, TemplateSpec>> = {
+  crud: {
+    packages: {
+      '@leyyo/entity': '^2.0.121',
+      '@leyyo/entity-http': '^2.0.71',
+      '@leyyo/entity-types': '^2.0.32',
+      '@leyyo/record': '^0.1.10',
+      '@leyyo/record-sql': '^0.1.4',
+      '@leyyo/record-sqlite': '^0.1.0',
+      '@leyyo/sql': '^2.0.48',
+      '@leyyo/sql-sqlite': '^2.0.31',
+    },
+    droppedFiles: HELLO,
+    ignored: ['# The SQLite files of this machine', '*.db', '*.db-journal'],
+  },
+  scheduler: {
+    packages: { '@leyyo/scheduler': '^2.0.73', '@leyyo/scheduler-croner': '^2.0.24' },
+    droppedFiles: HELLO,
+  },
+  serverless: {
+    packages: { '@leyyo/server-aws': '^2.0.33' },
+    droppedPackages: ['@leyyo/app-web', '@leyyo/server-node'],
+    droppedFiles: ['src/main.ts', 'src/app-setup.service.ts'],
+    droppedScripts: ['dev', 'start'],
+    values: {
+      __ENTRY__: 'src/handler.ts',
+      __RUN_DEV__:
+        '- The function is `handler` of `src/handler.ts`, for AWS Lambda (`@leyyo/server-aws`); it\n' +
+        '  serves the same routes a server would. `npm install`, `npm test` and `npm run build` keep\n' +
+        '  `src/assets/leyyo/types.json` up to date (`leyyo gen`).',
+      __RUN_BUILT__:
+        '`npm run build`: the function in `dist/`, its handler `dist/handler.handler`.',
+    },
+  },
+};
+
+/** The placeholders of `AGENTS.md` of an application without a template. */
+const APP_VALUES: Readonly<Record<string, string>> = {
+  __ENTRY__: 'src/main.ts',
+  __RUN_DEV__:
+    '- `npm run dev`: starts `src/main.ts` on port 8040 (`SERVER_PORT` or `PORT`, read by the server),\n' +
+    '  restarts on every change, and keeps `src/assets/leyyo/types.json` up\n' +
+    '  to date (`leyyo gen`).',
+  __RUN_BUILT__: '`npm run build`, then `npm start`: the built application from `dist/`.',
+};
 
 /** The path a template is written to: `dot-gitignore.tpl` → `.gitignore`. */
 function targetOf(relative: string): string {
@@ -190,18 +263,11 @@ export interface AppTemplates {
 
 class AppTemplatesImpl implements AppTemplates {
   versions(shell: Shell, cwd: string, keys?: readonly string[]): Record<string, string> {
-    const wanted = Object.entries(VERSIONED).filter(([key]) => keys?.includes(key) ?? true);
-    const latest = askVersions(
+    return rangesOf(
       shell,
-      wanted.map(([, [pkg]]) => pkg),
       cwd,
+      Object.entries(VERSIONED).filter(([key]) => keys?.includes(key) ?? true),
     );
-    const values: Record<string, string> = {};
-    for (const [key, [pkg, fallback]] of wanted) {
-      const version = latest[pkg] ?? '';
-      values[key] = /^\d+\.\d+\.\d+/.test(version) ? `^${version}` : fallback;
-    }
-    return values;
   }
 
   files(): string[] {
@@ -229,6 +295,28 @@ class AppTemplatesImpl implements AppTemplates {
   }
 }
 
+/**
+ * The ranges of packages by their keys: the registry's latest of each in one ask, else the
+ * fallback range.
+ */
+function rangesOf(
+  shell: Shell,
+  cwd: string,
+  wanted: readonly (readonly [string, readonly [string, string]])[],
+): Record<string, string> {
+  const latest = askVersions(
+    shell,
+    wanted.map(([, [pkg]]) => pkg),
+    cwd,
+  );
+  const values: Record<string, string> = {};
+  for (const [key, [pkg, fallback]] of wanted) {
+    const version = latest[pkg] ?? '';
+    values[key] = /^\d+\.\d+\.\d+/.test(version) ? `^${version}` : fallback;
+  }
+  return values;
+}
+
 /** The templates of `leyyo new`, shared with `leyyo convert nest`. */
 export const appTemplates: AppTemplates = new AppTemplatesImpl();
 
@@ -249,9 +337,13 @@ function fill(content: string, target: string, values: Readonly<Record<string, s
  * locked in package.json (common-220). With `isMono` the library monorepo `<name>-mono`: the root
  * (package.json, tsconfig, ESLint, Prettier, Vitest, knip, the commit hook) and the base
  * workspace `workspaces/base`, with the README banners. Then `git init`. The name `.` makes it in
- * `parent` itself, named after the folder, next to the files there (cli-697).
+ * `parent` itself, named after the folder, next to the files there (cli-697). With `template`
+ * the application starts with a use case instead of `GET /hello` (cli-420): its files in
+ * `src/assets/templates/kinds/<template>/` written over the application template, its packages
+ * added at the registry's latest versions.
  * @throws {DeveloperError} `leyyo.cli.new.invalid-name` (not kebab-case), `leyyo.cli.new.exists`,
- * `leyyo.cli.new.invalid-option` (a scope, a GitHub organization or an FQN that is not valid),
+ * `leyyo.cli.new.invalid-option` (a scope, a GitHub organization, an FQN or a template that is not
+ * valid, or a template with `isMono`),
  * `leyyo.core.fqn.underivable` (a scope and name that give no namespace).
  */
 export function newProject(
@@ -277,6 +369,29 @@ export function newProject(
   }
   checkOption('scope', options.scope, SCOPE);
   checkOption('github', options.github, GITHUB);
+  const template = options.template;
+  if (
+    template !== undefined &&
+    (isMono || !(NewTemplateItems as readonly string[]).includes(template))
+  ) {
+    throw new DeveloperError(
+      'leyyo.cli.new.invalid-option',
+      `--template is not valid: "${template}"`,
+      {
+        option: 'template',
+        value: template,
+        templates: NewTemplateItems,
+        hint: isMono
+          ? 'A template starts an application with a use case; a monorepo has none.'
+          : 'A template names the use case the new application starts with.',
+        fix: isMono
+          ? 'Leave out --mono or --template.'
+          : `Give one of ${NewTemplateItems.join(', ')}, e.g. --template=crud.`,
+      },
+    );
+  }
+  const spec: TemplateSpec | undefined =
+    template === undefined ? undefined : TEMPLATE_SPECS[template];
   if (options.fqn !== undefined) {
     try {
       // Only checks the prefix (leyyo.core.fqn.invalid); the project defines its namespace itself.
@@ -297,8 +412,9 @@ export function newProject(
   }
   const folder = isMono ? `${base}-mono` : base;
   const dir = isHere ? path.resolve(parent) : path.join(path.resolve(parent), folder);
+  const sources = sourcesOf(isMono, template);
   if (isHere) {
-    checkHere(dir, isMono);
+    checkHere(dir, sources);
   } else if (fs.existsSync(dir)) {
     throw new DeveloperError('leyyo.cli.new.exists', `${dir} exists already`, {
       dir,
@@ -324,13 +440,23 @@ export function newProject(
     __AUTHOR__: options.author ?? ask(shell, 'git', ['config', 'user.name'], parent),
     __FQN__: fqn,
     __NAMESPACE_ARG__: options.fqn === undefined ? '' : `'${options.fqn}'`,
+    ...APP_VALUES,
+    ...spec?.values,
   };
   const wanted = Object.keys(VERSIONED).filter(
     (key) =>
       !(key === '__V_CORE__' && options.core !== undefined) &&
       (!isMono || Object.values(MONO_ALIASES).includes(key)),
   );
-  const asked = appTemplates.versions(shell, parent, wanted);
+  const dropped = new Set(spec?.droppedPackages ?? []);
+  const asked = rangesOf(shell, parent, [
+    ...Object.entries(VERSIONED).filter(
+      ([key, [pkg]]) => wanted.includes(key) && !dropped.has(pkg),
+    ),
+    ...Object.entries(spec?.packages ?? {}).map(
+      ([pkg, fallback]) => [pkg, [pkg, fallback]] as const,
+    ),
+  ]);
   for (const [key, [, fallback]] of Object.entries(VERSIONED)) {
     values[key] =
       key === '__V_CORE__' && options.core !== undefined ? options.core : (asked[key] ?? fallback);
@@ -338,14 +464,8 @@ export function newProject(
   for (const [alias, key] of Object.entries(MONO_ALIASES)) {
     values[alias] = values[key] ?? '';
   }
-  const templates = path.join(TEMPLATES, isMono ? 'mono' : 'app');
   const files: string[] = [];
-  for (const relative of fs.readdirSync(templates, { recursive: true, encoding: 'utf8' }).sort()) {
-    const source = path.join(templates, relative);
-    if (!fs.statSync(source).isFile()) {
-      continue;
-    }
-    const target = targetOf(relative);
+  for (const [target, source] of sources) {
     if (KEPT_IF_THERE.has(target) && fs.existsSync(path.join(dir, target))) {
       continue;
     }
@@ -361,6 +481,9 @@ export function newProject(
       // A monorepo keeps the field: the doctor asks for it (g:npm.5.4).
       !isMono && values['__AUTHOR__'] === '',
     );
+  }
+  if (spec !== undefined) {
+    applyTemplate(dir, spec, asked);
   }
   if (!isMono && options.fqn === undefined) {
     // The derived namespace is locked from the start (common-220): a later rename of the
@@ -391,9 +514,86 @@ export function newProject(
           `leyyo commit "${folder}: the first commit"`,
           `leyyo g fqn ${fqn} -w base (before the first leyyo g of a kind with an FQN)`,
         ]
-      : [`cd ${folder}`, 'npm install', 'npm run dev', 'curl http://localhost:8040/hello']
+      : [
+          `cd ${folder}`,
+          'npm install',
+          ...(template === undefined ? APP_NEXT : TEMPLATE_NEXT[template]),
+        ]
     ).filter((step) => !(isHere && step.startsWith('cd '))),
   };
+}
+
+/** What a new application without a template does next, after `npm install`. */
+const APP_NEXT = ['npm run dev', 'curl http://localhost:8040/hello'];
+/** What a new application of a template does next, after `npm install`. */
+const TEMPLATE_NEXT: Readonly<Record<NewTemplate, readonly string[]>> = {
+  crud: ['npm run dev', 'curl http://localhost:8040/notes'],
+  scheduler: ['npm run dev', 'curl -X POST http://localhost:8040/reports/run'],
+  serverless: ['npm test', 'npm run build (the handler: dist/handler.handler)'],
+};
+
+/**
+ * The files `leyyo new` writes, as their targets (`.gitignore`) with their template files: the
+ * monorepo template, or the application template with the files of the template written over it
+ * and those it leaves out left out.
+ */
+function sourcesOf(isMono: boolean, template: NewTemplate | undefined): Map<string, string> {
+  const sources = new Map<string, string>();
+  const read = (folder: string): void => {
+    for (const relative of fs.readdirSync(folder, { recursive: true, encoding: 'utf8' })) {
+      const source = path.join(folder, relative);
+      if (fs.statSync(source).isFile()) {
+        sources.set(targetOf(relative), source);
+      }
+    }
+  };
+  read(path.join(TEMPLATES, isMono ? 'mono' : 'app'));
+  if (template !== undefined) {
+    for (const file of TEMPLATE_SPECS[template].droppedFiles ?? []) {
+      sources.delete(file.split('/').join(path.sep));
+    }
+    read(path.join(TEMPLATES, 'kinds', template));
+  }
+  return new Map([...sources].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/**
+ * Applies a template to the package.json and the `.gitignore` written from the application
+ * template: its packages at the ranges asked (`ranges` by package name), the packages and scripts
+ * it leaves out, the lines it ignores.
+ */
+function applyTemplate(
+  dir: string,
+  spec: TemplateSpec,
+  ranges: Readonly<Record<string, string>>,
+): void {
+  const file = path.join(dir, 'package.json');
+  const json = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+    dependencies: Record<string, string>;
+    scripts: Record<string, string>;
+  };
+  const droppedPackages = new Set(spec.droppedPackages ?? []);
+  json.dependencies = Object.fromEntries<string>(
+    [
+      ...Object.entries(json.dependencies).filter(([pkg]) => !droppedPackages.has(pkg)),
+      ...Object.entries(spec.packages).map(([pkg, fallback]): [string, string] => [
+        pkg,
+        ranges[pkg] ?? fallback,
+      ]),
+    ].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  const droppedScripts = new Set(spec.droppedScripts ?? []);
+  json.scripts = Object.fromEntries(
+    Object.entries(json.scripts).filter(([script]) => !droppedScripts.has(script)),
+  );
+  fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+  if (spec.ignored !== undefined) {
+    const ignore = path.join(dir, '.gitignore');
+    fs.writeFileSync(
+      ignore,
+      `${fs.readFileSync(ignore, 'utf8').trimEnd()}\n${spec.ignored.join('\n')}\n`,
+    );
+  }
 }
 
 /**
@@ -408,12 +608,8 @@ const KEPT_IF_THERE: ReadonlySet<string> = new Set(['.env']);
  * `.npmrc`, a `.git`) stay.
  * @throws {DeveloperError} `leyyo.cli.new.exists` naming the files that are in the way.
  */
-function checkHere(dir: string, isMono: boolean): void {
-  const templates = path.join(TEMPLATES, isMono ? 'mono' : 'app');
-  const taken = fs
-    .readdirSync(templates, { recursive: true, encoding: 'utf8' })
-    .filter((relative) => fs.statSync(path.join(templates, relative)).isFile())
-    .map(targetOf)
+function checkHere(dir: string, sources: ReadonlyMap<string, string>): void {
+  const taken = [...sources.keys()]
     .filter((target) => !KEPT_IF_THERE.has(target) && fs.existsSync(path.join(dir, target)))
     .sort();
   if (taken.length > 0) {

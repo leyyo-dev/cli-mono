@@ -32,6 +32,7 @@ import { hubSigner } from './local/hub-sign.ts';
 import { copyAssets, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
 import { newProject } from './new/new-project.ts';
+import type { NewTemplate } from './new/new-template.ts';
 import {
   changedVersionFiles,
   cleanCheck,
@@ -149,6 +150,7 @@ const VALUE_FLAGS = new Set([
   'core',
   'root',
   'key-file',
+  'template',
 ]);
 
 /** Where a command runs: the folder, the shell, and the cluster and project when it needs them. */
@@ -961,7 +963,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   new: {
     description:
-      'Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
+      'Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --template starts it with a use case instead (crud: an entity on SQLite with its routes; scheduler: a timed job and a route that runs it; serverless: a function on AWS Lambda); --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--template crud|scheduler|serverless] [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
     run: (ctx, parsed) => {
       const { flags } = parsed;
       const pick = (key: string): Record<string, string> => {
@@ -975,6 +977,8 @@ const ONE: Readonly<Record<string, Command>> = {
         ...pick('author'),
         ...pick('core'),
         ...(flags['doc'] === undefined ? {} : { description: flags['doc'] }),
+        // Checked by newProject, which names the templates when the value is none of them.
+        ...(flags['template'] === undefined ? {} : { template: flags['template'] as NewTemplate }),
         isMono: flags['mono'] === 'true',
         isGitInit: flags['no-git'] !== 'true',
         isBanner: flags['no-banner'] !== 'true',

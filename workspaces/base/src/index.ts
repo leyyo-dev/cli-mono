@@ -18,6 +18,7 @@ export {
   type NewProjectOptions,
   type NewProjectResult,
 } from './new/new-project.ts';
+export { NewTemplateItems, type NewTemplate } from './new/new-template.ts';
 export { compareVersions, Project, type GitState, type PackageInfo } from './project.ts';
 export { CAPTURE_MAX_BYTES, nodeShell, NO_TIMEOUT, type Shell } from './shell.ts';
 export {

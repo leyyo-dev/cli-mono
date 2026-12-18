@@ -57,6 +57,7 @@ cached for an older release (a range let it keep a CLI weeks old, cli-700):
 
 | Flag                 | Default                                                       |
 | -------------------- | ------------------------------------------------------------- |
+| `--template crud`    | `GET /hello`; `crud`, `scheduler` or `serverless` (below)     |
 | `--mono`             | one application                                               |
 | `--scope @velo`      | none: the package is `<name>`                                 |
 | `--github velo-dev`  | none: no repository fields                                    |
@@ -66,3 +67,9 @@ cached for an older release (a range let it keep a CLI weeks old, cli-700):
 | `--core ^2.0.76`     | the latest `@leyyo/core` of the registry                      |
 | `--no-git`           | runs `git init`                                               |
 | `--no-banner`        | writes the banners (`--mono`)                                 |
+
+`--template` starts the application with a use case that runs end to end at once, with nothing to
+install or run besides npm (cli-420): `crud` an entity on SQLite (`node:sqlite`) with its routes,
+`scheduler` a job timed by croner with a route that runs it, `serverless` a function on AWS Lambda.
+The README of the new project names the production setup (PostgreSQL, a shared scheduler store,
+the Lambda runtime). See `leyyo new` in the README of `@leyyo/cli-runner`.

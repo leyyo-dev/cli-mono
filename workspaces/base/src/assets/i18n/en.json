@@ -113,5 +113,10 @@
     "packages": "Packages",
     "env-keys": "Environment keys",
     "pubsub-connection": "Pub/sub connection"
+  },
+  "leyyo.cli.NewTemplate": {
+    "crud": "An entity on SQLite with its routes",
+    "scheduler": "A timed job with a route that runs it",
+    "serverless": "A function on AWS Lambda"
   }
 }
