@@ -91,6 +91,7 @@ describe('leyyo mcp', () => {
         ['leyyo_doctor', true],
         ['leyyo_fill', true],
         ['leyyo_explain', true],
+        ['leyyo_catalog', true],
         ['leyyo_todos', true],
         ['leyyo_generate', false],
       ],

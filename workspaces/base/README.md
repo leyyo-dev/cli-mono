@@ -121,14 +121,26 @@ registry:
   raises the old ranges to `^<version>` and runs `npm install`, the packages together: a raise
   whose new version needs a peer of the scope the project would not get comes back with its
   `misfits` and is not written. They are `leyyo info` and `leyyo update`.
+- `codemods` is the map from package versions to codemods (cli-t833): `codemods.list()`,
+  `codemods.find(name)` and `codemods.due(changes)`, the codemods whose `release` (a package and
+  a version) the raises of `updateDependencies` cross, oldest first; `isAbove(version, range)`
+  tells a release past a range from one below it. A breaking release adds its `Codemod` (`name`,
+  `description`, `release`, `run(dir, { isWrite })`) to the list in `src/local/codemods.ts`.
 - `packageSearch.find(shell, cwd, words, { kind, scope, registry, cacheDir })` finds the exported
   objects of the published packages of a scope in their manifests on the registry (fetched with
   `npm pack` once per version, cached in `~/.cache/leyyo/manifests`), with their FQN, package,
   version and site page; `leyyo search`.
 - `leyyoMcp.serve(context, transport?)` serves the project to coding agents over MCP (stdio by
   default) with the tools of `leyyoMcp.tools`: docs, list, manifest, search, doctor, fill,
-  explain, the to-dos of the last run and generate; `leyyoMcp.call(context, name, args)` answers
+  explain, the catalog of the running application, the to-dos of the last run and generate; `leyyoMcp.call(context, name, args)` answers
   one call without a transport. `leyyo mcp`.
+- `runtimeCatalog.read(shell, root, { workspace, isBuild })` is the catalog of the built
+  application (cli-t836, cli-t837): its start script runs as the task `cli.catalog`
+  (`catalogTask`, defined by the same `--import` hook as `leyyo explain`; `appTask.run` is the
+  runner both share), which writes the decorators of the registry (category, targets, repeat,
+  inherit, tags, stereotype, contexts, `aliasOf`, `requiresClass`, `conflicts`), the stereotypes
+  with what carries each and, when the core of the application exports `knownFqns`, its FQNs;
+  `runtimeCatalog.part(catalog, part, contains?)` narrows one part by a text.
 - `agentContext.refresh(root)` lists the `dist/llms.md` of the `@leyyo/*` packages the project
   names and has installed, with their versions, in its `AGENTS.md` between
   `<!-- leyyo:llms:start -->` and `<!-- leyyo:llms:end -->` (appended when the markers are

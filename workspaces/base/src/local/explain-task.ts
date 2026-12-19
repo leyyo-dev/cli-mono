@@ -1,11 +1,9 @@
 // Loaded into the application by `leyyo explain` (`--import` of `explain-hook.ts`): it imports no
 // package, so it runs on whatever `@leyyo/core` the application has.
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type * as Core from '@leyyo/core';
 import { explainCollector, type ExplainCore } from './explain-collector.ts';
+import { hostCore } from './host-core.ts';
 
 /** The task `leyyo explain` runs the application with. */
 export const EXPLAIN_TASK = 'cli.explain';
@@ -40,14 +38,15 @@ class ExplainTaskImpl implements ExplainTask {
     env: NodeJS.ProcessEnv,
     argv: readonly string[],
     cwd: string,
-    load: (cwd: string) => Promise<ExplainHostCore | undefined> = (dir) => this._load(dir),
+    load: (cwd: string) => Promise<ExplainHostCore | undefined> = (dir) =>
+      hostCore.load(dir) as Promise<ExplainHostCore | undefined>,
   ): Promise<boolean> {
     const out = env[EXPLAIN_OUT];
     if (
       env['LEYYO_TASK'] !== EXPLAIN_TASK ||
       out === undefined ||
       out === '' ||
-      /np[mx]-cli\.[cm]?js$/.test(argv[1] ?? '')
+      hostCore.isNpm(argv)
     ) {
       return false;
     }
@@ -70,18 +69,6 @@ class ExplainTaskImpl implements ExplainTask {
       });
     }
     return true;
-  }
-
-  /** The `@leyyo/core` of the application in `cwd`, the copy its entry imports. */
-  private async _load(cwd: string): Promise<ExplainHostCore | undefined> {
-    let file: string;
-    try {
-      file = createRequire(path.join(cwd, 'package.json')).resolve('@leyyo/core');
-    } catch {
-      // Without a core the application has no tasks; the run says the task is unknown.
-      return undefined;
-    }
-    return (await import(pathToFileURL(file).href)) as ExplainHostCore;
   }
 }
 

@@ -680,6 +680,24 @@ export function satisfies(version: string, range: string): boolean {
 }
 
 /**
+ * Whether `version` is above `range`: outside it with every lower bound of it met (`3.0.0` above
+ * `^2.1.0`, not `1.9.0`), so a move from the range to `version` or past it crosses `version`.
+ * Never for a specifier that is no version range.
+ */
+export function isAbove(version: string, range: string): boolean {
+  const sets = rangeOf(range.trim());
+  if (parseSemver(version) === undefined || sets === undefined || satisfies(version, range)) {
+    return false;
+  }
+  return sets.every((set) =>
+    set.every(([op, bound]) => {
+      const d = compareSemver(version, bound);
+      return op === '>=' ? d >= 0 : op === '>' || op === '=' ? d > 0 : true;
+    }),
+  );
+}
+
+/**
  * Whether a new `version` leaves `range`, so the range has to become `^<version>`: only a version
  * range can be left; `*` (every version, a link inside a monorepo), `workspace:`, `file:`,
  * `link:`, git and URL specifiers and tags stay as they are.

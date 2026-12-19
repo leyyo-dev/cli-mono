@@ -24,6 +24,7 @@ import { agentContext } from './agent-context.ts';
 import { doctor } from './doctor.ts';
 import { explain } from './explain.ts';
 import { fillPackages } from './fill.ts';
+import { CATALOG_PARTS, runtimeCatalog, type CatalogPart } from './runtime-catalog.ts';
 import { packageSearch } from './search.ts';
 
 /** The name the server gives itself to its clients. */
@@ -79,8 +80,8 @@ export interface DocSection {
  * `leyyo mcp` (cli-417, cli-438): an MCP server on stdio, so a coding agent asks the project
  * instead of guessing: the docs of the installed leyyo versions, what the packages define (FQNs,
  * decorators, routes, config keys, errors, ...), the manifests, the published packages, the
- * findings of `leyyo doctor` and `leyyo fill`, `leyyo explain`, the developer errors of the last
- * run and the generators. It reads and answers the sources as they are now;
+ * findings of `leyyo doctor` and `leyyo fill`, `leyyo explain`, the catalog of the running
+ * application (its registry), the developer errors of the last run and the generators. It reads and answers the sources as they are now;
  * only `leyyo_generate` writes, and only what `leyyo generate` writes.
  */
 export interface LeyyoMcp {
@@ -250,6 +251,50 @@ class LeyyoMcpImpl implements LeyyoMcp {
           ...(workspace === undefined ? {} : { workspace }),
           isBuild: args['build'] === true,
         });
+      },
+    },
+    {
+      name: 'leyyo_catalog',
+      description:
+        'What the built application defines when it runs, read from its registry (not from the sources): its decorators with category, targets, repeat, inherit, tags, aliases and conflicts (those a helper makes at run time too), its stereotypes with what carries each, or every FQN of the loaded modules. Starts the application in its bootstrap stage (nothing serves); build it first, or pass build. leyyo_list reads the same from the sources without running anything.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          part: { type: 'string', enum: [...CATALOG_PARTS] },
+          contains: {
+            type: 'string',
+            description:
+              'Only what holds this text in its FQN, name, kind, category or tags (case ignored).',
+          },
+          workspace: {
+            type: 'string',
+            description: 'The application when the project has several.',
+          },
+          build: { type: 'boolean', description: 'Builds the application first.' },
+        },
+        required: ['part'],
+      },
+      isReadOnly: true,
+      call: (ctx, args) => {
+        const part = this._string(args, 'part', true);
+        if (!(CATALOG_PARTS as readonly string[]).includes(part)) {
+          throw new DeveloperError('leyyo.cli.catalog.unknown-part', `No catalog part ${part}`, {
+            part,
+            parts: [...CATALOG_PARTS],
+            hint: 'The catalog of the running application has its decorators, its stereotypes and its FQNs.',
+            fix: `Ask for one of them: ${CATALOG_PARTS.join(', ')}.`,
+          });
+        }
+        const workspace = this._string(args, 'workspace', false);
+        const catalog = runtimeCatalog.read(ctx.shell, ctx.root, {
+          ...(workspace === undefined ? {} : { workspace }),
+          isBuild: args['build'] === true,
+        });
+        return runtimeCatalog.part(
+          catalog,
+          part as CatalogPart,
+          this._string(args, 'contains', false),
+        );
       },
     },
     {

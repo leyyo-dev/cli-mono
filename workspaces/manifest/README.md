@@ -333,6 +333,10 @@ exactly the record `leyyo gen` would write, with no tag, format option, mark or 
 start to apply. `leyyo gen` and `leyyo fill` note a pipe that a field's format covers only where it
 is safe to drop (cli-t800): the field's only explicit pipe, or the first one written, where the
 implied pipe runs; a pipe of the type's tags beside pipes of the field's decorators is never noted.
+The canonical pipe of a format is one it covers (cli-t831): the manifest records the `canonical`
+of a `defineValidator` spec as a `cover` relation of its `ruleRelations`, so `@ToIban()` on an
+`Iban` is noted the same way, for the formats of the package and of the dependencies whose
+manifests were built with it.
 
 `fillTypes(dir, deps, { isWrite, isUpdate })` writes the TypeScript type of a field into its
 empty `@Field()` (`@Field() totals!: Record<string, OrderObject>` becomes

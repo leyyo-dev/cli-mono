@@ -1055,6 +1055,51 @@ export class Abc {
     testMatch.same(covered, ['only', 'first', 'tag']);
   });
 
+  test('[cli-t831] the canonical pipe of a format written on its field is noted where it is safe to drop', () => {
+    const dir = makePackage({
+      'rules.ts': `import { definePipe, defineValidator } from '@leyyo/core';
+
+export const ToPlate = definePipe({ fqn: 'velo.sales.ToPlate', mode: 'beforeCast', transform: (v) => v });
+export const Upper = definePipe({ fqn: 'velo.sales.Upper', mode: 'beforeCast', transform: (v) => v });
+
+export const IsPlate = defineValidator({
+  fqn: 'velo.sales.IsPlate',
+  primitive: 'string',
+  canonical: 'velo.sales.ToPlate',
+  message: 'Must be a plate',
+  check: () => undefined,
+});
+`,
+      'abc.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { Format } from '@leyyo/rule-types';
+import { ToPlate, Upper } from './rules.ts';
+import { FQN } from './namespace.ts';
+
+type Plate = Format<'velo.sales.IsPlate'>;
+
+@Infer()
+@Fqn(FQN.of('Abc'))
+export class Abc {
+  @ToPlate() only!: Plate;
+  @ToPlate() @Upper() first!: Plate;
+  @Upper() @ToPlate() second!: Plate;
+  @Upper() other!: Plate;
+}
+`,
+    });
+    addRuleTypes(dir);
+    testMatch.same(readManifest(dir).ruleRelations, [
+      { kind: 'cover', rule: 'velo.sales.IsPlate', rules: ['velo.sales.ToPlate'] },
+    ]);
+    const noted = generateTypes(dir, []).warnings.filter((w) =>
+      w.message.includes('already covers velo.sales.ToPlate'),
+    );
+    testMatch.same(
+      noted.map((w) => w.member),
+      ['only', 'first'],
+    );
+  });
+
   test('[cli-t329] key rules of a whole interface are rules of its record (site card cross-field-keys)', () => {
     const dir = makePackage({
       'refund-target.ts': `

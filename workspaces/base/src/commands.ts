@@ -6,7 +6,6 @@ import {
   dependencyManifests,
   emptyNoteOf,
   generateTypes,
-  rewriteFormats,
   LIST_WORDS,
   type ListingFormat,
   listOf,
@@ -22,6 +21,7 @@ import { packageSearch } from './local/search.ts';
 import { leyyoMcp } from './local/mcp.ts';
 import { ENTRY_FILE } from './local/entry-imports.ts';
 import { agentContext } from './local/agent-context.ts';
+import { codemods, type Codemod } from './local/codemods.ts';
 import { dependencyInfo, updateDependencies } from './local/deps.ts';
 import { doctor } from './local/doctor.ts';
 import { doctorLint } from './local/doctor-lint.ts';
@@ -29,7 +29,7 @@ import { editorFiles } from './local/editor.ts';
 import { cacheTool } from './local/cache.ts';
 import { idCounter } from './local/ids.ts';
 import { hubSigner } from './local/hub-sign.ts';
-import { copyAssets, writeBanners } from './local/files.ts';
+import { copyAssets, packageDirs, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
 import { newProject } from './new/new-project.ts';
 import type { NewTemplate } from './new/new-template.ts';
@@ -799,34 +799,33 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   codemod: {
     description:
-      'Rewrites the code of the packages: codemod formats writes the built-ins text and integer of @Field / @Input / @Output as the formats leyyo.core.PlainText and leyyo.core.Integer [--dry-run] [-w <workspace>]',
+      'Rewrites the code of the packages; without a name it lists the codemods. codemod formats writes the built-ins text and integer of @Field / @Input / @Output as the formats leyyo.core.PlainText and leyyo.core.Integer; leyyo update runs the codemod of a breaking release it takes the project over [--dry-run] [-w <workspace>]',
     run: (ctx, parsed) => {
       // The words after the command (cli-33: `args` starts with the command name).
       const [name] = parsed.words;
-      if (name !== 'formats') {
-        throw new DeveloperError(
-          'leyyo.cli.codemod.unknown',
-          `There is no codemod ${String(name)}`,
-          {
-            codemod: name,
-            hint: 'A codemod is named after what it rewrites.',
-            fix: 'Run leyyo codemod formats.',
-          },
-        );
-      }
-      const isWrite = !parsed.isDryRun;
-      for (const dir of packageDirsOf(ctx, parsed)) {
-        const workspace = path.relative(ctx.pwd, dir) || '.';
-        const result = rewriteFormats(dir, { isWrite });
-        for (const c of result.changes) {
-          log.info(isWrite ? 'rewritten' : 'would rewrite', {
-            workspace,
-            file: `${c.file}:${String(c.line)}`,
-            before: c.before,
-            after: c.after,
+      if (name === undefined) {
+        for (const c of codemods.list()) {
+          log.info('codemod', {
+            name: c.name,
+            does: c.description,
+            ...(c.release === undefined
+              ? {}
+              : { release: `${c.release.package} ${c.release.version}` }),
           });
         }
+        return;
       }
+      const codemod = codemods.find(name);
+      if (codemod === undefined) {
+        const known = codemods.list().map((c) => c.name);
+        throw new DeveloperError('leyyo.cli.codemod.unknown', `There is no codemod ${name}`, {
+          codemod: name,
+          known,
+          hint: 'A codemod is named after what it rewrites; leyyo codemod without a name lists them.',
+          fix: `Run one of them: leyyo codemod ${known[0] ?? 'formats'}.`,
+        });
+      }
+      runCodemod(codemod, packageDirsOf(ctx, parsed), ctx.pwd, !parsed.isDryRun);
     },
   },
   doctor: {
@@ -929,7 +928,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   update: {
     description:
-      'Raises every @leyyo range the registry version is outside of to ^<version>, together: a package whose new version needs peers the project would not get is held back; then npm install [--dry-run] [--no-install] [--scope @x] [--registry k]',
+      'Raises every @leyyo range the registry version is outside of to ^<version>, together: a package whose new version needs peers the project would not get is held back; then npm install, then the codemods of the breaking releases the raises crossed [--dry-run] [--no-install] [--no-codemods] [--scope @x] [--registry k]',
     run: (ctx, parsed) => {
       const changes = updateDependencies(ctx.shell, ctx.root, {
         ...depOptions(ctx, parsed),
@@ -955,6 +954,18 @@ const ONE: Readonly<Record<string, Command>> = {
       }
       if (changes.length === 0) {
         log.info('every range is current');
+      }
+      // The rewrites of the breaking releases the raises crossed (cli-419), after the install, so
+      // the code already meets the new versions when the developer builds it.
+      if (parsed.flags['no-codemods'] !== 'true') {
+        for (const codemod of codemods.due(changes)) {
+          log.info(parsed.isDryRun ? 'would run codemod' : 'codemod', {
+            name: codemod.name,
+            release: `${codemod.release?.package ?? ''} ${codemod.release?.version ?? ''}`,
+            does: codemod.description,
+          });
+          runCodemod(codemod, allPackageDirs(ctx.root), ctx.root, !parsed.isDryRun);
+        }
       }
       if (!parsed.isDryRun) {
         logAgentContext(ctx.root);
@@ -1571,6 +1582,34 @@ function logAgentContext(root: string): void {
       packages: result.docs.length,
     });
   }
+}
+
+/** Runs a codemod over package folders and logs each change, with its folder relative to `base`. */
+function runCodemod(
+  codemod: Codemod,
+  dirs: readonly string[],
+  base: string,
+  isWrite: boolean,
+): void {
+  for (const dir of dirs) {
+    const workspace = path.relative(base, dir) || '.';
+    for (const c of codemod.run(dir, { isWrite }).changes) {
+      log.info(isWrite ? 'rewritten' : 'would rewrite', {
+        codemod: codemod.name,
+        workspace,
+        file: `${c.file}:${String(c.line)}`,
+        before: c.before,
+        after: c.after,
+      });
+    }
+  }
+}
+
+/** Every package folder of the project with sources: the root and its workspaces. */
+function allPackageDirs(root: string): string[] {
+  return [...new Set([root, ...packageDirs(root)])].filter((d) =>
+    fs.existsSync(path.join(d, 'src')),
+  );
 }
 
 /** The scope and the registry URL of `info` and `update`. */

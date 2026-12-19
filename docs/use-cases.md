@@ -559,7 +559,8 @@ two of them say the same, and the type is always written twice (`@IsString() nam
 **What Leyyo offers.** `leyyo doctor` warns of a validator decorator the type of its field already
 applies, and `leyyo doctor --fix` removes it from the source. It never removes a pipe: pipes run
 in order, so `leyyo gen` notes a pipe the format covers only when it is the field's only explicit
-pipe or the first one written, where the implied pipe runs. A class whose `@Field`s say exactly
+pipe or the first one written, where the implied pipe runs; the canonical pipe of the format
+itself counts (`@ToIban()` on an `Iban`, read from the `canonical` of the validator). A class whose `@Field`s say exactly
 what its TypeScript types say (an FQN, no parent, no behavior, no tag, option or mark that would
 start to apply) is offered for `@Infer()`, one class at a time.
 
@@ -568,7 +569,7 @@ start to apply) is offered for `@Infer()`, one class at a time.
 - Each rule is said once; a redundant decorator goes with one command.
 - The move to `@Infer` is shown where it changes nothing, never forced.
 
-**cli-u806** cli-t800, cli-t801, cli-t802, cli-t803
+**cli-u806** cli-t800, cli-t801, cli-t802, cli-t803, cli-t831
 
 ## A class decorator of the package gives its classes their stereotype (2026-12-18)
 
@@ -623,14 +624,18 @@ leyyo mcp`): the docs of the installed leyyo versions by section, what the packa
 config keys, errors, decorators, from the sources), the manifests, the published packages, the
 findings of `leyyo doctor` and `leyyo fill` as JSON, `leyyo explain`, the developer errors of the
 last local run with their hint and fix, and the generators. Only the generator writes; a wrong
-call answers with the hint and the fix.
+call answers with the hint and the fix. `leyyo_catalog` answers from the registry of the built
+application instead of its sources: its decorators with their category, targets, aliases and
+conflicts (those a helper makes at run time too, which no manifest sees) and its stereotypes with
+what carries each; the FQNs of the loaded modules come with them once `@leyyo/core` exports
+`knownFqns`.
 
 **What it brings.**
 
 - The agent works on the versions installed and the code as it is now.
 - The same answers as the CLI, from the same code.
 
-**cli-u822** cli-t810, cli-t811, cli-t812, cli-t813, cli-t814
+**cli-u822** cli-t810, cli-t811, cli-t812, cli-t813, cli-t814, cli-t836, cli-t837, cli-t838
 
 ## Update the leyyo packages together (2026-12-18)
 
@@ -649,6 +654,28 @@ the peers it needs named.
 - One step leaves the packages on versions that fit each other.
 
 **cli-u823** cli-t124, cli-t816
+
+## A breaking release brings its rewrite (2026-12-19)
+
+**Situation.** A new major of a leyyo package renames an option or moves a decorator. Every
+project that takes it has to find the uses and rewrite them by hand, from the release notes.
+
+**In NestJS.** A major comes with a migration guide; the rewrites are the developer's.
+
+**What Leyyo offers.** The CLI keeps a map from package versions to codemods (`codemods` of
+`@leyyo/cli`, on the ts-morph base of `leyyo convert nest`): a breaking release adds its codemod
+with the package and the version it belongs to. `leyyo update` runs the codemods of the releases
+its raises cross, oldest first, over the sources and tests of every package of the project, after
+the install; a raise that was held back runs none. `--dry-run` shows what would be rewritten,
+`--no-codemods` leaves the code alone, and `leyyo codemod <name>` runs one by name later
+(`leyyo codemod` lists them). No release has a codemod of its own yet: `formats` runs by name only.
+
+**What it brings.**
+
+- The move to a new major is one command: the ranges, the install and the code.
+- A project that jumps several majors gets their rewrites in the order the releases came.
+
+**cli-u843** cli-t832, cli-t833, cli-t834, cli-t835, cli-t431
 
 ## The name of an injection token is completed (2026-12-18)
 

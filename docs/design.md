@@ -559,3 +559,28 @@ without extra fields they are aliases, and `leyyo gen` writes them into one gene
   `leyyo new` and the monorepo template do not add an export of a file that does not exist; a
   library that gets the module is warned until its index has `export type * from
 './leyyo.models.gen.ts';`. An application exports nothing and imports the module directly.
+
+## Codemods by release, run by `leyyo update` (2026-12-19)
+
+- The map lives in the engine (`workspaces/base/src/local/codemods.ts`), not in the packages that
+  break: a project updates with the CLI it has, and the CLI must know the rewrite before the new
+  version is installed (`--dry-run` shows it without installing anything). A codemod names its
+  `release` (the package and the first version that needs the rewrite).
+- A codemod is due when a written raise of its package starts in a range the release is above
+  (`isAbove`) and ends at the release or past it. The old range decides, not the installed copy:
+  a project without `node_modules` updates the same way, and a second copy never hides a release.
+- They run after `npm install` and never stop the update: a codemod only reports and rewrites
+  what it understands, as `leyyo convert nest` does; what it leaves is found by the build.
+- `formats` has no release: `text` and `integer` still cast the same way, so no version needs it.
+
+## The catalog of the running application (2026-12-19)
+
+- `leyyo_catalog` of `leyyo mcp` reads the registry where `leyyo_list` reads the sources. It runs
+  the application as `leyyo explain` does: the task `cli.catalog`, defined by the same `--import`
+  hook (`explain-hook.ts`), after the lock, with nothing serving. `appTask` is the runner the two
+  share; `host-core.ts` finds the core of the application for both tasks.
+- The code that runs inside the application (`catalog-task.ts`) imports only the types of the
+  core, so it reads the copy the application loaded. It reads FQNs with `getFqn`: the task runs
+  after the lock and the process exits after it, so a read recorded as missing stops no `setFqn`.
+- `@leyyo/core` 2.0.263 does not export `knownFqns`, so the catalog has no `fqns` on it; the task
+  takes them when the core of the application has the function, without a change here.

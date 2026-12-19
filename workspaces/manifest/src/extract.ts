@@ -670,11 +670,19 @@ class Extractor {
     }
   }
 
-  /** The `covers`, `coveredBy` and `sameAs` of a rule spec. */
+  /**
+   * The `covers`, `coveredBy` and `sameAs` of a rule spec, and the `canonical` pipe of a format
+   * (`canonical: 'leyyo.rule.ToIban'` of `leyyo.rule.IsIban`): the format runs it before the
+   * pipes written on a field, so it covers the pipe (cli-16).
+   */
   private _addRelations(fqn: string, spec: Node | undefined): void {
     const covers = propOf(spec, 'covers');
     if (covers !== undefined) {
       this._ruleRelations.push({ kind: 'cover', rule: fqn, ...coverOf(covers) });
+    }
+    const canonical = stringOf(propOf(spec, 'canonical'));
+    if (canonical !== undefined) {
+      this._ruleRelations.push({ kind: 'cover', rule: fqn, rules: [canonical] });
     }
     for (const covering of stringsOf(propOf(spec, 'coveredBy')) ?? []) {
       this._ruleRelations.push({ kind: 'cover', rule: covering, rules: [fqn] });

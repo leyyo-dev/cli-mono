@@ -1,11 +1,8 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { DeveloperError } from '@leyyo/core';
 import { type Manifest, readManifest } from '@leyyo/cli-manifest';
-import { CliCommandError } from '../cli-command.error.ts';
 import type { Shell } from '../shell.ts';
+import { appTask } from './app-task.ts';
 import { EXPLAIN_OUT, EXPLAIN_TASK } from './explain-task.ts';
 import type {
   ExplainDecorator,
@@ -15,12 +12,6 @@ import type {
   ExplainStep,
   Explanation,
 } from './explain-types.ts';
-import { pickApp } from './start.ts';
-
-/** How long the application may take to start and answer: 5 minutes. */
-const EXPLAIN_TIMEOUT_MS = 300_000;
-/** The lines of the application's output a failed run shows. */
-const OUTPUT_LINES = 30;
 
 /** What `leyyo explain` was given besides the target. */
 export interface ExplainOptions {
@@ -52,131 +43,32 @@ export function explain(
       fix: 'Name one: leyyo explain OrdersController.create, leyyo explain OrderService or leyyo explain OrderDto.total.',
     });
   }
-  const app = pickApp(root, options.workspace, 'explain');
-  const name = app.json.name ?? app.dir;
-  const scripts = options.isBuild === true ? ['build', 'start'] : ['start'];
-  const missing = scripts.filter((s) => app.json.scripts?.[s] === undefined);
-  if (missing.length > 0) {
+  const { app, answer } = appTask.run(shell, root, options, {
+    command: 'explain',
+    usage: `explain ${target}`,
+    task: EXPLAIN_TASK,
+    outVar: EXPLAIN_OUT,
+    args: [target],
+    reads: 'reads the registry of the built application',
+  });
+  const outcome = answer as ExplainOutcome;
+  if (outcome.kind === 'not-found') {
+    const matches = outcome.matches.length > 0 ? `; close: ${outcome.matches.join(', ')}` : '';
     throw new DeveloperError(
-      'leyyo.cli.explain.no-script',
-      `${name} has no ${missing.join(', ')} script`,
+      'leyyo.cli.explain.unknown-target',
+      `${outcome.reason ?? `Nothing named ${target}`}${matches}`,
       {
-        app: app.json.name,
-        scripts: missing,
-        hint: 'leyyo explain starts the built application with its start script (and builds it first with --build), as leyyo run does.',
-        fix: `Add the missing scripts to the package.json of ${name}: start runs the built entry (node dist/main.js), build builds it.`,
+        target,
+        matches: outcome.matches,
+        hint: 'explain takes a handler (Class.method, a method with an endpoint decorator), a class (its name or FQN) or a field (Type.field) the application loads; a lazy class is known once a unit loaded it.',
+        fix:
+          outcome.matches.length > 0
+            ? `Use one of them: leyyo explain ${outcome.matches[0] ?? ''}.`
+            : 'Check the spelling and that the entry of the application imports the class.',
       },
     );
   }
-  if (options.isBuild !== true && !fs.existsSync(path.join(app.dir, 'dist'))) {
-    throw new DeveloperError('leyyo.cli.explain.not-built', `${name} is not built`, {
-      app: app.json.name,
-      hint: 'leyyo explain reads the registry of the built application, so its dist folder must exist.',
-      fix: `Build it first: leyyo explain ${target} --build (or npm run build in ${path.relative(root, app.dir) || '.'}).`,
-    });
-  }
-  if (options.isBuild === true) {
-    shell.run('npm', ['run', 'build'], app.dir);
-  }
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-explain-'));
-  const out = path.join(folder, 'explain.json');
-  try {
-    try {
-      // Captured: the log of the start stays out of the answer (and out of the JSON of --json).
-      shell.capture('npm', ['run', 'start'], app.dir, EXPLAIN_TIMEOUT_MS, {
-        ...process.env,
-        LEYYO_TASK: EXPLAIN_TASK,
-        LEYYO_TASK_ARGS: JSON.stringify([target]),
-        [EXPLAIN_OUT]: out,
-        NODE_OPTIONS: [process.env['NODE_OPTIONS'], `--import=${hookUrl()}`]
-          .filter((o) => o !== undefined && o !== '')
-          .join(' '),
-      });
-    } catch (e) {
-      // A start that fails (a missing config key, a server that is down) gives no answer; its
-      // output goes with the error, since the run was captured.
-      // `from` would answer the shell's error as it is; this one names the task and its output.
-      throw new CliCommandError({
-        command: `npm run start (task ${EXPLAIN_TASK} ${target})`,
-        project: app.dir,
-        output: outputOf(e),
-      });
-    }
-    if (!fs.existsSync(out)) {
-      throw new DeveloperError(
-        'leyyo.cli.explain.no-answer',
-        `${name} ran but wrote no explanation`,
-        {
-          app: app.json.name,
-          hint: 'The task cli.explain runs once the lifecycle of the application starts (lifecycle.start() of @leyyo/core) after the lock; an entry that never starts it, or a core without tasks, runs no task.',
-          fix: 'Start the lifecycle in the entry of the application, update @leyyo/core, and check that the start script runs the entry with node (NODE_OPTIONS reaches it).',
-        },
-      );
-    }
-    const outcome = JSON.parse(fs.readFileSync(out, 'utf8')) as ExplainOutcome;
-    if (outcome.kind === 'not-found') {
-      const matches = outcome.matches.length > 0 ? `; close: ${outcome.matches.join(', ')}` : '';
-      throw new DeveloperError(
-        'leyyo.cli.explain.unknown-target',
-        `${outcome.reason ?? `Nothing named ${target}`}${matches}`,
-        {
-          target,
-          matches: outcome.matches,
-          hint: 'explain takes a handler (Class.method, a method with an endpoint decorator), a class (its name or FQN) or a field (Type.field) the application loads; a lazy class is known once a unit loaded it.',
-          fix:
-            outcome.matches.length > 0
-              ? `Use one of them: leyyo explain ${outcome.matches[0] ?? ''}.`
-              : 'Check the spelling and that the entry of the application imports the class.',
-        },
-      );
-    }
-    return locate(outcome, manifestOf(app.dir), path.relative(root, app.dir));
-  } finally {
-    fs.rmSync(folder, { recursive: true, force: true });
-  }
-}
-
-/** The module `node --import` loads before the entry: the built one beside this file. */
-function hookUrl(): string {
-  const self = fileURLToPath(import.meta.url);
-  const ext = path.extname(self);
-  return new URL(`./explain-hook${ext}`, import.meta.url).href;
-}
-
-/**
- * The last lines the failed run wrote: the `stdout` and `stderr` of the error of the shell, read
- * also where a wrapping error keeps them (its `sensitive` fields, its causes).
- */
-function outputOf(e: unknown, depth = 0): string | undefined {
-  if (e === null || typeof e !== 'object' || depth > 4) {
-    return undefined;
-  }
-  const record = e as {
-    stdout?: unknown;
-    stderr?: unknown;
-    sensitive?: unknown;
-    $causes?: unknown;
-    cause?: unknown;
-  };
-  const text = [record.stdout, record.stderr]
-    .map((v) => (typeof v === 'string' ? v : Buffer.isBuffer(v) ? v.toString('utf8') : ''))
-    .join('\n')
-    .trim();
-  if (text !== '') {
-    return text.split('\n').slice(-OUTPUT_LINES).join('\n');
-  }
-  const nested = [
-    record.sensitive,
-    ...(Array.isArray(record.$causes) ? (record.$causes as unknown[]) : []),
-    record.cause,
-  ];
-  for (const next of nested) {
-    const found = outputOf(next, depth + 1);
-    if (found !== undefined) {
-      return found;
-    }
-  }
-  return undefined;
+  return locate(outcome, manifestOf(app.dir), path.relative(root, app.dir));
 }
 
 /** The manifest of the application's sources; `undefined` when it cannot be read. */
