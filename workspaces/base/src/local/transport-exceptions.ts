@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ts } from 'ts-morph';
 import { readEnv } from './dev-env.ts';
+import { staticProject } from './static-project.ts';
 
 /**
  * An exception of the transport policy of `@leyyo/core` written in a project: a connection that
@@ -35,6 +36,8 @@ export interface TransportExceptionScan {
  * - every `<PREFIX>_INSECURE_REASON` key of the env files (`.env`, `.env.*`) and the config files
  *   (`config/*.json`, their flat keys) of the package; a blank one in an example file
  *   (`.env.example`, `.env.sample`, `.env.template`) is a placeholder and skipped;
+ * - the same keys in the `config.preset({ ... })` calls of the code of `src` (common-2069,
+ *   `staticProject.presets`), which give them as the environment would;
  * - every `insecure:` option in the code of `src`, with its `reason` when it is a literal;
  * - `TRANSPORT_TRUSTED_HOSTS`, with `TRANSPORT_TRUSTED_REASON` of the same file, else of its base
  *   file (`.env` for an env file, `config/default.json` for a config file).
@@ -119,10 +122,47 @@ class TransportExceptionsImpl implements TransportExceptions {
         }
       }
     }
+    this._presetExceptions(root, folder, exceptions, warnings);
     for (const source of sources) {
       this._codeExceptions(root, source, exceptions, warnings);
     }
     return { exceptions, warnings };
+  }
+
+  /**
+   * The exceptions given in code as the environment would give them: the keys of the
+   * `config.preset({ ... })` calls of the package's sources. A value that is computed has no
+   * reason to read (`reason` is `undefined`) and is not judged.
+   */
+  private _presetExceptions(
+    root: string,
+    folder: string,
+    exceptions: TransportExceptionEntry[],
+    warnings: { file: string; message: string }[],
+  ): void {
+    const { entries } = staticProject.presets(path.join(root, folder));
+    const reason = entries.find((e) => e.key === TRUSTED_REASON);
+    for (const entry of entries) {
+      const at = path.join(folder, entry.file);
+      if (INSECURE_KEY.test(entry.key)) {
+        exceptions.push({ file: at, key: entry.key, reason: entry.value });
+        if (entry.value?.trim() === '') {
+          warnings.push({ file: at, message: `${entry.key}: ${BLANK}` });
+        }
+      } else if (entry.key === TRUSTED_HOSTS && entry.value?.trim() !== '') {
+        exceptions.push({
+          file: at,
+          key: TRUSTED_HOSTS,
+          reason: reason?.value,
+          ...(entry.value === undefined ? {} : { hosts: entry.value }),
+        });
+        if (reason === undefined) {
+          warnings.push({ file: at, message: NO_TRUSTED_REASON });
+        } else if (reason.value?.trim() === '') {
+          warnings.push({ file: at, message: `${TRUSTED_REASON}: ${BLANK}` });
+        }
+      }
+    }
   }
 
   /** The env files (`.env`, `.env.*`) and config files (`config/*.json`) of a package. */

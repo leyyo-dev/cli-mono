@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.104 (2026-12-23)
+
+doctor reads config files, presets and packages loaded through another package without running the project (common-2069)
+
 ## 2.0.103 (2026-12-23)
 
 leyyo dev: a port held before the start is named, a real SIGINT is proven, the .env.example is named when two services share a port (cli-22)

@@ -37,6 +37,7 @@ import {
 } from './platform-presets.ts';
 import { packageRuntime } from './runtime.ts';
 import { packageStability } from './stability.ts';
+import { staticProject } from './static-project.ts';
 import { transportExceptions, type TransportExceptionEntry } from './transport-exceptions.ts';
 
 /** A rule a project breaks, found by `doctor`. */
@@ -605,15 +606,16 @@ function graphqlHostFindings(
   if (resolvers.length === 0) {
     return [];
   }
-  // An import anywhere in the sources loads the host; the entry is where it belongs.
+  // An import anywhere in the sources loads the host, and so does a package that brings it
+  // (staticProject, common-2069); the entry is where it belongs.
   const texts = sourceFiles(path.join(dir, 'src')).map((f) => fs.readFileSync(f, 'utf8'));
-  if (HOST_PACKAGES.some((name) => texts.some((t) => entryImports.loads(t, name)))) {
+  if (HOST_PACKAGES.some((name) => staticProject.usage(dir, name, texts) !== undefined)) {
     return [];
   }
   const [host = ''] = HOST_PACKAGES;
   const deps = { ...(json['dependencies'] as Json | undefined) };
   const isFixable = deps[host] !== undefined && fs.existsSync(path.join(dir, ENTRY_FILE));
-  const message = `the @GraphqlResolver classes (${resolvers.join(', ')}) are served by no host: no source imports ${HOST_PACKAGES.join(' or ')}, so POST /graphql answers 404; write import '${host}'; into ${ENTRY_FILE}${isFixable ? '' : ` (leyyo add ${host} adds the dependency and the import)`}`;
+  const message = `the @GraphqlResolver classes (${resolvers.join(', ')}) are served by no host: no source imports ${HOST_PACKAGES.join(' or ')} and no package the application loads brings one, so POST /graphql answers 404; write import '${host}'; into ${ENTRY_FILE}${isFixable ? '' : ` (leyyo add ${host} adds the dependency and the import)`}`;
   return [
     {
       rule: 'leyyo.cli.graphql',
@@ -666,17 +668,21 @@ function isolatedFindings(dir: string, folder: string): Finding[] {
   }));
 }
 
+const PROPAGATION_KEY = 'PROPAGATION_MAX_BYTES';
+const CALL_LEVELS_KEY = 'LOG_LEVELS_CALL';
+
 /**
- * `PROPAGATION_MAX_BYTES` of the package: its `.env`, else the environment of `doctor`, else the
- * default of `@leyyo/core` (4096).
+ * `PROPAGATION_MAX_BYTES` of the package as far as its files show it (`staticProject.config`:
+ * the environment of `doctor`, its `.env`, a file of `config/`, a `config.preset(...)`), else the
+ * default of `@leyyo/core` (4096); with the reasons why a run may read another value.
  */
-function propagationMaxBytes(dir: string): number {
-  const file = path.join(dir, '.env');
-  const fromFile = fs.existsSync(file)
-    ? /^\s*PROPAGATION_MAX_BYTES\s*=\s*(\d+)\s*$/m.exec(fs.readFileSync(file, 'utf8'))?.[1]
-    : undefined;
-  const value = Number(fromFile ?? process.env['PROPAGATION_MAX_BYTES'] ?? Number.NaN);
-  return Number.isSafeInteger(value) && value > 0 ? value : PROPAGATION_DEFAULT_MAX_BYTES;
+function propagationMaxBytes(dir: string): { maxBytes: number; doubts: readonly string[] } {
+  const given = staticProject.config(dir, PROPAGATION_KEY);
+  const value = Number(given.value ?? Number.NaN);
+  return {
+    maxBytes: Number.isSafeInteger(value) && value > 0 ? value : PROPAGATION_DEFAULT_MAX_BYTES,
+    doubts: given.doubts,
+  };
 }
 
 /**
@@ -690,32 +696,43 @@ function propagationFindings(
   manifest: Manifest,
   deps: readonly Manifest[],
 ): Finding[] {
-  return baggageCount.problems(manifest, deps, propagationMaxBytes(dir)).map((p) => ({
+  const { maxBytes, doubts } = propagationMaxBytes(dir);
+  // The sum is judged against a value a run may read otherwise: said so, never as certain.
+  const doubt =
+    doubts.length === 0
+      ? ''
+      : ` (${PROPAGATION_KEY} is not seen statically, counted as ${String(maxBytes)}: ${doubts.join('; ')})`;
+  return baggageCount.problems(manifest, deps, maxBytes).map((p) => ({
     rule: p.rule,
     file: path.join(folder, p.file),
-    message: p.message,
+    message: p.message.includes(`past ${PROPAGATION_KEY}`) ? `${p.message}${doubt}` : p.message,
     isFixable: false,
     isWarning: true,
   }));
 }
 
 /**
- * The field names the call log level rules of a package name (log-69): of `LOG_LEVELS_CALL` in its
- * `.env` (`tenant:42=debug`) and of the `when` of its `setCallLevels([...])` calls, each with the
+ * The field names the call log level rules of a package name (log-69): of `LOG_LEVELS_CALL`
+ * wherever the package gives it (`tenant:42=debug`; `staticProject.config`: the environment of
+ * `doctor`, its `.env`, a file of `config/`, a `config.preset(...)`) and of the `when` of its `setCallLevels([...])` calls, each with the
  * file it is written in. A dotted path counts by its first part, the field (`user.id` -> `user`).
  */
 function callRuleFields(dir: string, folder: string): { name: string; file: string }[] {
   const found: { name: string; file: string }[] = [];
-  const env = path.join(dir, '.env');
-  const text = fs.existsSync(env)
-    ? /^\s*LOG_LEVELS_CALL\s*=\s*(.*)$/m.exec(fs.readFileSync(env, 'utf8'))?.[1]
-    : undefined;
-  for (const rule of (text ?? '').replace(/^['"]|['"]$/g, '').split(';')) {
-    const at = rule.lastIndexOf('=');
-    for (const condition of at > 0 ? rule.slice(0, at).split(',') : []) {
-      const name = condition.slice(0, condition.indexOf(':')).trim().split('.')[0] ?? '';
-      if (name !== '') {
-        found.push({ name, file: path.join(folder, '.env') });
+  // Every place that gives the key is read: which one a run takes depends on its environment.
+  for (const place of staticProject.config(dir, CALL_LEVELS_KEY).places) {
+    // A place of the package is named by its file, without the line; the environment as it is.
+    const file =
+      place.kind === 'env' || place.file.startsWith('@')
+        ? place.file
+        : path.join(folder, place.file.replace(/:\d+$/, ''));
+    for (const rule of (place.value ?? '').split(';')) {
+      const at = rule.lastIndexOf('=');
+      for (const condition of at > 0 ? rule.slice(0, at).split(',') : []) {
+        const name = condition.slice(0, condition.indexOf(':')).trim().split('.')[0] ?? '';
+        if (name !== '') {
+          found.push({ name, file });
+        }
       }
     }
   }
@@ -1158,12 +1175,18 @@ function checkApplication(root: string, json: Json, env: DoctorEnv): Finding[] {
  *   folder (`deployFiles` of its entry) or by its variable in the environment of this run, while
  *   no source imports its preset. With `@leyyo/platform` among the dependencies, `--fix` writes
  *   the import into the entry (`src/main.ts`).
- * - `leyyo.platform.preset.unread`: a source imports a preset while none loads
- *   `@leyyo/caller-ip`, the only reader of the header it names; the message says whether the
- *   package is among the dependencies. Never fixed: where the reader goes is the application's.
+ * - `leyyo.platform.preset.unread`: the project loads a preset while nothing loads
+ *   `@leyyo/caller-ip`, the only reader of the header it names: no source imports it and no
+ *   package the application loads brings it; the message says whether the package is among the
+ *   dependencies. Never fixed: where the reader goes is the application's.
  * - `leyyo.platform.proxy.untrusted`: a platform is seen, with or without its preset, while
- *   `CALLER_IP_TRUSTED_PROXIES` is neither named in a deployment file nor set in the environment
- *   of this run: no preset trusts a proxy, so the caller's address is the proxy's.
+ *   `CALLER_IP_TRUSTED_PROXIES` is named nowhere: not in a deployment file, not in the
+ *   environment of this run, not in a file of `config/` and not in a `config.preset(...)`: no
+ *   preset trusts a proxy, so the caller's address is the proxy's. When the project has a config
+ *   source that only a run shows, the warning says "not seen statically" instead.
+ *
+ * What is loaded and what a config key holds is asked of `staticProject` (common-2069), as by
+ * every check of doctor that asks either.
  */
 function platformFindings(dir: string, json: Json, env: DoctorEnv): Finding[] {
   const texts = sourceFiles(path.join(dir, 'src')).map((f) => fs.readFileSync(f, 'utf8'));
@@ -1185,24 +1208,34 @@ function platformFindings(dir: string, json: Json, env: DoctorEnv): Finding[] {
       ...(isFixable ? { fix: () => void entryImports.add(dir, module) } : {}),
     }));
   const imported = seen.filter((p) => p.isImported);
-  if (imported.length > 0 && !platformPresets.isRead(texts)) {
+  if (imported.length > 0 && !platformPresets.isRead(dir, texts)) {
     const isInstalled = deps[HEADER_READER] !== undefined;
     const modules = imported.map((p) => p.module).join(', ');
     const values = imported.map((p) => platformPresets.valuesOf(p.entry)).join(', ');
     found.push({
       rule: 'leyyo.cli.platform',
       file: ENTRY_FILE,
-      message: `${modules} is imported, but no source imports ${HEADER_READER}, the only reader of the header it names (${values})${isInstalled ? '' : `, and ${HEADER_READER} is not among the dependencies`}: the preset changes nothing and the caller of every call stays the proxy (leyyo.platform.preset.unread at the start); ${isInstalled ? '' : `run leyyo add ${HEADER_READER}, then `}add its reader for every call before the start (import { CallerIp } from '${HEADER_READER}'; pipeline.use(registry.get(CallerIp));) or put @CallerIp() on the controllers that need the address, or remove the import of the preset when the application does not need the caller's address`,
+      message: `${modules} is imported, but no source imports ${HEADER_READER} and no package the application loads brings it, the only reader of the header it names (${values})${isInstalled ? '' : `, and ${HEADER_READER} is not among the dependencies`}: the preset changes nothing and the caller of every call stays the proxy (leyyo.platform.preset.unread at the start); ${isInstalled ? '' : `run leyyo add ${HEADER_READER}, then `}add its reader for every call before the start (import { CallerIp } from '${HEADER_READER}'; pipeline.use(registry.get(CallerIp));) or put @CallerIp() on the controllers that need the address, or remove the import of the preset when the application does not need the caller's address`,
       isFixable: false,
       isWarning: true,
     });
   }
-  if (!platformPresets.isTrustNamed(dir, seen, env)) {
+  const trust = platformPresets.trust(dir, seen, env);
+  if (!trust.isNamed) {
     const names = seen.map((p) => p.entry.name).join(', ');
+    const file =
+      seen.flatMap((p) => p.by).find((b) => fs.existsSync(path.join(dir, b))) ?? ENTRY_FILE;
+    const what = `set ${TRUSTED_PROXIES} in the deployment to the address or range the proxy connects from, as the application sees it (the peer of a request that came through the proxy), never the whole private range of the platform`;
+    const local =
+      trust.envFile === undefined ? '' : `; ${trust.envFile} names it, but .env is not deployed`;
     found.push({
       rule: 'leyyo.cli.platform',
-      file: seen.flatMap((p) => p.by).find((b) => fs.existsSync(path.join(dir, b))) ?? ENTRY_FILE,
-      message: `${names}: the platform publishes no address range for its proxy, so its preset trusts none; until the deployment sets ${TRUSTED_PROXIES}, the header of the preset is ignored and the caller's address of every call is the proxy's (leyyo.platform.proxy.untrusted at the start, on the platform); set ${TRUSTED_PROXIES} in the deployment to the address or range the proxy connects from, as the application sees it (the peer of a request that came through the proxy), never the whole private range of the platform (this reminder ends once ${TRUSTED_PROXIES} is named in a deployment file of the project or set where leyyo doctor runs)`,
+      file,
+      // A source only a run shows may give the key: said as not seen, never as missing.
+      message:
+        trust.unread.length > 0
+          ? `${names}: ${TRUSTED_PROXIES} is not seen statically: no deployment file, config file or preset of the project names it, but a run of the application may get it from what leyyo doctor cannot read (${trust.unread.join('; ')})${local}. The platform publishes no address range for its proxy, so its preset trusts none: if nothing gives the key, the header of the preset is ignored and the caller's address of every call is the proxy's (leyyo.platform.proxy.untrusted at the start, on the platform); then ${what}`
+          : `${names}: the platform publishes no address range for its proxy, so its preset trusts none; until the deployment sets ${TRUSTED_PROXIES}, the header of the preset is ignored and the caller's address of every call is the proxy's (leyyo.platform.proxy.untrusted at the start, on the platform); ${what} (this reminder ends once ${TRUSTED_PROXIES} is named in a deployment file, a file of config/ or a config.preset of the project, or set where leyyo doctor runs${local})`,
       isFixable: false,
       isWarning: true,
     });

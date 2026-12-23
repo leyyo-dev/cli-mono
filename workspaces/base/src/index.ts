@@ -75,6 +75,15 @@ export {
 } from './local/readme-guarantees.ts';
 export { doctorLint, type DoctorLint } from './local/doctor-lint.ts';
 export {
+  staticProject,
+  type ConfigPlace,
+  type PackageUsage,
+  type PresetEntry,
+  type PresetScan,
+  type StaticConfig,
+  type StaticProject,
+} from './local/static-project.ts';
+export {
   transportExceptions,
   type TransportExceptionEntry,
   type TransportExceptionScan,

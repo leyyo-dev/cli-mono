@@ -176,16 +176,53 @@ registry:
   or by the import of its preset. Each warning says of the sources what a start warning of
   `@leyyo/platform` says of the running process, and names it:
 
-  | Start warning                    | What doctor sees                                                                                                 | What to do                                                                                                                               |
-  | -------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-  | `leyyo.platform.preset.missing`  | a platform seen by a file or its variable, no source imports its preset                                          | `isFix` writes the import into `src/main.ts` once `@leyyo/platform` is a dependency                                                      |
-  | `leyyo.platform.preset.unread`   | a source imports a preset, none imports `@leyyo/caller-ip` (the message says when it is not a dependency either) | `leyyo add @leyyo/caller-ip`, then `pipeline.use(registry.get(CallerIp))` or `@CallerIp()`; or remove the preset. Never fixed (cli-t927) |
-  | `leyyo.platform.proxy.untrusted` | a platform seen, `CALLER_IP_TRUSTED_PROXIES` neither named in one of its deployment files nor set in `env`       | set it in the deployment to the address or range the proxy connects from, never the platform's whole private range (cli-t928)            |
+  | Start warning                    | What doctor sees                                                                                                                                                                                                        | What to do                                                                                                                               |
+  | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+  | `leyyo.platform.preset.missing`  | a platform seen by a file or its variable; no source imports its preset and no leyyo package of the dependency tree does (cli-t974)                                                                                     | `isFix` writes the import into `src/main.ts` once `@leyyo/platform` is a dependency                                                      |
+  | `leyyo.platform.preset.unread`   | the project loads a preset; no source imports `@leyyo/caller-ip` and no package a source imports brings it (cli-t973; the message says when it is not a dependency either)                                              | `leyyo add @leyyo/caller-ip`, then `pipeline.use(registry.get(CallerIp))` or `@CallerIp()`; or remove the preset. Never fixed (cli-t927) |
+  | `leyyo.platform.proxy.untrusted` | a platform seen, `CALLER_IP_TRUSTED_PROXIES` named nowhere: not in one of its deployment files, not in `env`, not in a file of `config/`, not in a `config.preset(...)` of the sources or of a leyyo package (cli-t971) | set it in the deployment to the address or range the proxy connects from, never the platform's whole private range (cli-t928)            |
 
-  A type import loads nothing and does not count. A dashboard or a secret store of the platform,
-  a config file and a `config.preset` of the application are not seen, so there the reminder of
-  `CALLER_IP_TRUSTED_PROXIES` stays; a `@leyyo/caller-ip` that only another package loads is not
-  seen either.
+  A type import loads nothing and does not count. The `.env` of the project is not deployed and
+  does not end the reminder (the message says where it names the key). A dashboard or a secret
+  store of the platform is never seen, so there the reminder of `CALLER_IP_TRUSTED_PROXIES`
+  stays. When the project has a config source that only a run of the application shows, the
+  reminder says `CALLER_IP_TRUSTED_PROXIES is not seen statically` and names the source, instead
+  of saying that the key is missing (cli-t972).
+
+- `staticProject` is what `doctor` knows of a project without running it (common-2069); every
+  check of doctor that reads a config key or asks whether a package is loaded asks it, so they
+  all see the same sources.
+  - `staticProject.config(dir, key, env?)` answers the `places` that give a key, the strongest
+    first, in the order of `config.load` of `@leyyo/core`: a `config.preset(..., { isFixed: true })`,
+    the variables of the run, the `.env` of the project, `config/<environment>.json`,
+    `config/default.json`, the files of other environments, a `config.preset(...)`. Presets are
+    read from the syntax of the sources (`src`, no tests) and of the built code of the leyyo
+    packages of the dependency tree (those that need `@leyyo/core`; `e.preset({...})` of minified
+    code too); a comment that names a key gives nothing. `value` is the value of the strongest
+    place that holds for the environment of the run (`DEPLOY_ENV`, else `NODE_ENV`); a computed
+    value (`KEY: proxies()`) is given without a value.
+  - `unread` names what cannot be read without running: a `config.preset(...)` whose values or
+    keys are not written out (a variable, a spread), a config file with values by section path
+    (`{ "mrp.work-orders": { ... } }`; only the flat keys are read), `config.useSources(...)`,
+    and a config package of the tree (`@leyyo/app-config*`). `doubts` adds why `value` may not be
+    what a run reads. A finding judged by such a value says "not seen statically"; a key no
+    place gives is never reported as missing while `unread` has an item.
+  - `staticProject.usage(dir, name, sources)` says how a project loads a package or a module of
+    one: `{ by: 'source' }` when a source imports it, `{ by: 'package', via }` when another
+    package brings it. A package (`@leyyo/caller-ip`) counts when it is in the installed tree
+    through the `dependencies` or `peerDependencies` of a dependency of the project that a
+    source imports (`via: ['@acme/base', '@leyyo/caller-limit']`); a dependency nothing imports
+    loads nothing, and `devDependencies` are no part of the tree. A module of a package
+    (`@leyyo/platform/fly`) counts when the code of a leyyo package of the tree imports it.
+  - The checks that use it:
+
+    | Check                                | Asked of `staticProject`                                                                                   |
+    | ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+    | `leyyo.cli.platform`                 | `CALLER_IP_TRUSTED_PROXIES`; whether a preset module and `@leyyo/caller-ip` are loaded                     |
+    | `leyyo.cli.graphql`                  | whether `@leyyo/graphql-http` or `@leyyo/graphql-ws` is loaded (cli-t974)                                  |
+    | `leyyo.core.propagation.over-budget` | `PROPAGATION_MAX_BYTES`; the message says when the value it counted with is not seen statically (cli-t975) |
+    | `leyyo.log.call-rule-*`              | `LOG_LEVELS_CALL` of every place that gives it; the finding names the file of the place (cli-t975)         |
+    | `leyyo.cli.transport`                | the `<PREFIX>_INSECURE_REASON` and `TRANSPORT_TRUSTED_*` keys of the presets of `src` (cli-t976)           |
 
 - `readmeGuarantees.find(text)` (and `findIn(dir)`) is the promise check of `doctor`
   (common-1598): a README sentence that says what a library `never` or `always` does, or that
@@ -205,7 +242,8 @@ production code`). A known defect that breaks a promise goes to the package's `l
 - `transportExceptions.find(root, folder, sources)` lists the exceptions of the transport policy
   of `@leyyo/core` (common-1660) written in a package, what `transportPolicy.exceptions()` and the
   health check `transport-exceptions` list at runtime: every `<PREFIX>_INSECURE_REASON` key of its
-  env files (`.env`, `.env.*`) and config files (`config/*.json`, their flat keys), every
+  env files (`.env`, `.env.*`) and config files (`config/*.json`, their flat keys) and of the
+  `config.preset({ ... })` calls of the code of `src` (cli-t976), every
   `insecure:` option in the code of `src` (with its `reason` when it is a literal), and
   `TRANSPORT_TRUSTED_HOSTS` with `TRANSPORT_TRUSTED_REASON` of the same file, else of its base
   file (`.env`, `config/default.json`). A blank key of an example file (`.env.example`,

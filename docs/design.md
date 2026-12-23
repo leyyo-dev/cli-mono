@@ -832,14 +832,15 @@ more start warnings, `leyyo.platform.proxy.untrusted` and `leyyo.platform.preset
   - `leyyo.platform.preset.unread`: a source imports a preset and no source imports
     `@leyyo/caller-ip` (the start asks whether the package is loaded in the process). The
     message adds `leyyo add @leyyo/caller-ip` when the package is not among the dependencies.
-    A type import does not count. Not seen: a `@leyyo/caller-ip` loaded only by another package
-    (none of leyyo's does today), so such a project would get a false warning; it is a warning.
+    A type import does not count. A `@leyyo/caller-ip` brought by another package counts since
+    common-2069 (the section on what doctor reads without running, below).
   - `leyyo.platform.proxy.untrusted`: `CALLER_IP_TRUSTED_PROXIES` neither named in a deployment
-    file of a platform seen nor set where doctor runs (unchanged). The start also accepts a
-    value of the loaded config (a config file, a `config.preset`); doctor does not look for
-    one: the key is named in a comment of the generated `src/main.ts`, so a search of the
-    sources would end the reminder at once. The reminder is also given for a platform whose
-    preset is not imported yet, where the start says only "missing".
+    file of a platform seen nor set where doctor runs. The start also accepts a value of the
+    loaded config (a config file, a `config.preset`); doctor reads those too since common-2069
+    (below), from the syntax, since the key is named in a comment of the generated
+    `src/main.ts` and a search of the sources would end the reminder at once. The reminder is
+    also given for a platform whose preset is not imported yet, where the start says only
+    "missing".
   - Neither is fixed by `--fix`: where the reader goes (every call, or some controllers) and the
     address of the proxy are the application's and the deployment's.
 - **`leyyo new --platform` installs and adds the reader** (a proposal of the agent of cli-925,
@@ -879,6 +880,82 @@ more start warnings, `leyyo.platform.proxy.untrusted` and `leyyo.platform.preset
 - Tests: cli-t926 (a mocked catalog: other files, and none), cli-t927, cli-t928 (doctor),
   cli-t929 (the template), cli-t930 (`leyyo add`); cli-t887 starts the generated application as
   on Fly.io and finds `proxy.untrusted`, no `preset.unread`, and neither once the key is set.
+
+## What doctor reads of a project without running it (2026-12-23, todo common-2069)
+
+The platform check (cli-925) read `CALLER_IP_TRUSTED_PROXIES` only from the environment of the run
+and the deployment files, and counted `@leyyo/caller-ip` only when a source imported it. The same
+two gaps were in every check of doctor that reads a config key or asks whether a package is
+loaded. One helper answers both now, `staticProject` (`workspaces/base/src/local/static-project.ts`),
+and every such check asks it.
+
+- **The config sources that are read** (`staticProject.config`), in the order of `config.load`
+  of `@leyyo/core`, the strongest first: a `config.preset(..., { isFixed: true })`, the variables
+  of the run, the `.env` of the project, `config/<environment>.json`, `config/default.json`, the
+  files of other environments, a `config.preset(...)`. The variables of the run stand over
+  `.env` (Node's `--env-file` never replaces a variable that is set); until now
+  `PROPAGATION_MAX_BYTES` was read the other way round.
+- **Presets are read from the syntax, not searched as text**: the `x.preset({ ... })` calls of
+  the sources and of the built code of the leyyo packages of the dependency tree (the packages
+  that need `@leyyo/core`: `dist`, else `src` of a link). So the comment of the generated
+  `src/main.ts` that names `CALLER_IP_TRUSTED_PROXIES` gives nothing (the reason cli-925 gave
+  for not searching), and minified code (`e.preset({...},{isFixed:!0})`) is read. A file is parsed
+  only when its text holds the key and `preset(`.
+- **"Not seen statically", never "missing"** (decided by proposal (2026-12-23)). `unread` of the
+  answer names the sources only a run shows: a `config.preset(...)` of `config` whose values or
+  keys are not written out, a config file with values by section path, `config.useSources(...)`
+  in the sources, a config package in the tree (`@leyyo/app-config*`). With one of them, the
+  reminder of the platform reads "`CALLER_IP_TRUSTED_PROXIES` is not seen statically" and lists
+  them; without, it is the reminder as before (a dashboard or a secret store of the platform can
+  never be seen, which is why it stayed a warning). The budget finding of the baggage header,
+  judged against a `PROPAGATION_MAX_BYTES` a run may read otherwise, adds what it counted with
+  and why.
+- **Config files: the flat keys only** (decided by proposal (2026-12-23)). A value by section
+  path (`{ "mrp.work-orders": { "timeout": 34 } }`) fills a `@ConfigKey` field of the section
+  with that path; the manifest carries the environment key of a config field (`env`), not the
+  path of its section nor its `@ConfigKey` name, so doctor cannot say which key such a value
+  fills. A file that has one is an `unread` source. Mapping them needs both in the manifest
+  (`@leyyo/cli-build`); not built.
+- **`.env` does not name the key for a deployment** (decided by proposal (2026-12-23)). `.env`
+  is ignored by git and never deployed (cli-925), so a `CALLER_IP_TRUSTED_PROXIES` there keeps
+  the platform reminder, which says where it is named. A config file and a preset travel with
+  the application and end it; the variables of the run end it as before. The other checks read
+  `.env`: they judge what the developer's run does.
+- **A preset of an installed package counts whichever of its modules holds it** (decided by
+  proposal (2026-12-23)). Whether the application imports that module would need the module
+  graph of the package; the cost is a reminder that ends for a preset in a module the application
+  never loads. Only the leyyo packages of the tree are read, never `devDependencies`.
+- **A file of another environment** (`config/production.json` while doctor runs without
+  `DEPLOY_ENV`) names `CALLER_IP_TRUSTED_PROXIES` for the platform reminder (a deployment has
+  it), but gives no `value`: a check that counts with the value says so in its doubts.
+- **A package is loaded through another package** (`staticProject.usage`): it is in the installed
+  tree through the `dependencies` or `peerDependencies` of a dependency of the project, walked
+  from the project's own `dependencies` and `peerDependencies` with `installedDir` (the
+  resolution `dependencyManifests` uses). The first package of the way must be imported by a
+  source, itself or a module of it (decided by proposal (2026-12-23)): a dependency nothing
+  imports loads nothing, and without this every installed peer would count. Not known: whether
+  the package on the way really imports the next one at run time; a wrong silence is possible
+  there, a wrong warning no longer.
+- **A module of a package** (`@leyyo/platform/fly`, a preset) cannot be asked of the dependency
+  graph: `@leyyo/platform` is a peer of `@leyyo/server`, in every tree. It counts when the code
+  of a leyyo package of the tree imports it (an import or re-export that is no type, `import()`,
+  `require()`), read from the syntax.
+- **The checks changed**: `leyyo.cli.platform` (the key, the reader, the preset module),
+  `leyyo.cli.graphql` (the host packages), the baggage budget (`PROPAGATION_MAX_BYTES`), the call
+  level rules (`LOG_LEVELS_CALL`, which was read from `.env` only: now from every place, the
+  finding naming its file) and `transportExceptions` (the `<PREFIX>_INSECURE_REASON` and
+  `TRANSPORT_TRUSTED_*` keys of the presets of `src`; its env and config files stay with its own
+  reader, which keeps every file and line).
+- **Not changed, on purpose**: `--fix` of the preset and of the GraphQL host still asks for the
+  package among the project's own `dependencies` (it writes an import into the entry, and an
+  application imports only what it declares), and the "not among the dependencies" part of the
+  `preset.unread` message is about the same thing.
+- `cli-925`'s note "none of leyyo's packages loads `@leyyo/caller-ip`" was wrong:
+  `@leyyo/caller-gateway` and `@leyyo/caller-limit` depend on it.
+- Tests: cli-t971 (config files, presets, a library's preset, `.env`), cli-t972 (not seen
+  statically), cli-t973 (the reader through a package), cli-t974 (a preset module and the GraphQL
+  host through a package), cli-t975 (the budget and the call level rules), cli-t976 (transport
+  exceptions in a preset).
 
 ## What a generated remote takes plain (2026-12-23, todo cli-884)
 

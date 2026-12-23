@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { platformCatalog, platformCheck, type PlatformEntry } from '@leyyo/platform';
 import { ENTRY_FILE, entryImports } from './entry-imports.ts';
+import { staticProject } from './static-project.ts';
 
 /** The package of the platform catalog and its presets. */
 export const PLATFORM_PACKAGE = '@leyyo/platform';
@@ -44,8 +45,27 @@ interface SeenPlatform {
    * variable in the environment (`FLY_APP_NAME`), as the start of the application sees it.
    */
   readonly by: readonly string[];
-  /** Whether a source of the project imports the preset. */
+  /**
+   * Whether the project loads the preset: a source imports it, or the code of a package of its
+   * dependency tree does (`staticProject.usage`).
+   */
   readonly isImported: boolean;
+}
+
+/** What the project shows of `CALLER_IP_TRUSTED_PROXIES` without running. */
+interface ProxyTrust {
+  /**
+   * Whether something the deployment has names it: the environment of the run, a deployment file
+   * of a platform seen, a file of `config/` or a `config.preset(...)`.
+   */
+  readonly isNamed: boolean;
+  /**
+   * The config sources of the project that only a run of the application shows
+   * (`StaticConfig.unread`); with one, an unnamed key is "not seen statically".
+   */
+  readonly unread: readonly string[];
+  /** Where the `.env` of the project names it (`.env:3`); `.env` is not deployed. */
+  readonly envFile: string | undefined;
 }
 
 /** A file `leyyo new --platform` writes, relative to the application. */
@@ -71,22 +91,27 @@ export interface PlatformPresets {
   /**
    * The platforms with a preset that the project in `dir` deploys to: one whose deployment file
    * (`deployFiles` of its entry) is in the folder, whose variable is set in `env` (`platformCheck.detect` of `@leyyo/platform`,
-   * the check of the start warning `leyyo.platform.preset.missing`), or whose preset a source
-   * imports. `sources` are the texts of the project's source files.
+   * the check of the start warning `leyyo.platform.preset.missing`), or whose preset the project
+   * loads: a source imports it, or a package of its dependency tree does. `sources` are the
+   * texts of the project's source files.
    */
   seen(dir: string, sources: readonly string[], env: PlatformEnv): SeenPlatform[];
   /**
-   * Whether the deployment names `CALLER_IP_TRUSTED_PROXIES` as far as the project shows it: set
-   * in `env`, or written in a deployment file of one of `platforms` (`[env]` of `fly.toml`,
-   * `envVars` of `render.yaml`).
+   * Whether the deployment names `CALLER_IP_TRUSTED_PROXIES` as far as the project shows it
+   * (common-2069): set in `env`, written in a deployment file of one of `platforms` (`[env]` of
+   * `fly.toml`, `envVars` of `render.yaml`), or given by a static config source of the project
+   * (`staticProject.config`: a file of `config/`, a `config.preset(...)` of its sources or of a
+   * leyyo package of its dependency tree). The `.env` of the project does not name it for the
+   * deployment.
    */
-  isTrustNamed(dir: string, platforms: readonly SeenPlatform[], env: PlatformEnv): boolean;
+  trust(dir: string, platforms: readonly SeenPlatform[], env: PlatformEnv): ProxyTrust;
   /**
-   * Whether the project reads the header of a preset: a source loads `@leyyo/caller-ip`, the only
-   * reader (what the start asks of the process for `leyyo.platform.preset.unread`). `sources` are
-   * the texts of the project's source files.
+   * Whether the project reads the header of a preset: it loads `@leyyo/caller-ip`, the only
+   * reader (what the start asks of the process for `leyyo.platform.preset.unread`), in a source
+   * or through another package (`staticProject.usage`). `sources` are the texts of the project's
+   * source files.
    */
-  isRead(sources: readonly string[]): boolean;
+  isRead(dir: string, sources: readonly string[]): boolean;
   /** The values a preset gives, as text: `CALLER_IP_CLIENT_HEADER=Fly-Client-IP`. */
   valuesOf(entry: PlatformEntry): string;
   /**
@@ -124,7 +149,7 @@ class PlatformPresetsImpl implements PlatformPresets {
         ...this._filesOf(dir, entry),
         ...(running.has(entry.id) && entry.variable !== undefined ? [entry.variable] : []),
       ];
-      const isImported = sources.some((text) => entryImports.loads(text, module));
+      const isImported = staticProject.usage(dir, module, sources) !== undefined;
       if (by.length > 0 || isImported) {
         found.push({ entry, module, by, isImported });
       }
@@ -132,17 +157,20 @@ class PlatformPresetsImpl implements PlatformPresets {
     return found;
   }
 
-  isTrustNamed(dir: string, platforms: readonly SeenPlatform[], env: PlatformEnv): boolean {
-    if ((env[TRUSTED_PROXIES] ?? '') !== '') {
-      return true;
-    }
-    return platforms
+  trust(dir: string, platforms: readonly SeenPlatform[], env: PlatformEnv): ProxyTrust {
+    const isDeployed = platforms
       .flatMap((p) => this._filesOf(dir, p.entry))
       .some((file) => fs.readFileSync(path.join(dir, file), 'utf8').includes(TRUSTED_PROXIES));
+    const given = staticProject.config(dir, TRUSTED_PROXIES, env);
+    return {
+      isNamed: isDeployed || given.places.some((p) => p.kind !== 'env-file'),
+      unread: given.unread,
+      envFile: given.places.find((p) => p.kind === 'env-file')?.file,
+    };
   }
 
-  isRead(sources: readonly string[]): boolean {
-    return sources.some((text) => entryImports.loads(text, HEADER_READER));
+  isRead(dir: string, sources: readonly string[]): boolean {
+    return staticProject.usage(dir, HEADER_READER, sources) !== undefined;
   }
 
   valuesOf(entry: PlatformEntry): string {

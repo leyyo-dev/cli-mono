@@ -1224,6 +1224,19 @@ its reader, or to remove the preset. A last warning, `leyyo.platform.proxy.untru
 that the caller's address is the proxy's until `CALLER_IP_TRUSTED_PROXIES` is named in the
 deployment file or set where doctor runs, and says what to set it to.
 
+Doctor answers these from every place the application itself would read, without running it
+(common-2069). The key also counts when a file of `config/` gives it or a `config.preset(...)`
+does, in the application's sources or in a company library of its dependency tree: a company that
+gives the address of its proxy once, in the library every service installs, gets no reminder in
+any of them. The reader counts when another package brings `@leyyo/caller-ip`
+(`@leyyo/caller-limit`, a company library) and a source imports that package; a preset counts
+when a library imports it. What doctor cannot know without a run, it says as such: with a
+`config.preset(companyValues())`, a config file by section path, own config sources or a config
+package in the project, the reminder reads "`CALLER_IP_TRUSTED_PROXIES` is not seen statically"
+and names that source, never "missing". The same reading serves the other checks of doctor that
+ask for a config key or a loaded package: the GraphQL host, `PROPAGATION_MAX_BYTES` of the
+baggage budget, `LOG_LEVELS_CALL` and the transport exceptions.
+
 ```bash
 leyyo new my-api --platform fly
 cd my-api && npm install && npx leyyo doctor
@@ -1237,6 +1250,9 @@ cd my-api && npm install && npx leyyo doctor
   warning, the CLI and the docs read; the CLI repeats none of it.
 - No preset and no command trusts a guessed range: the one value that decides whom to believe is
   left to the deployment, and the reminder stays until it is named.
+- A warning of doctor is never wrong by what doctor did not read: a value given in a config file
+  or in a library's preset ends it, and a source only a run shows turns it into "not seen
+  statically".
 - A preset that nothing reads is said before the first deployment too: the generated application
   reads it from the start, and an application that got its preset by hand is told what is missing.
 - The warnings never fail `leyyo doctor`: a project that sets the variable in the platform's
