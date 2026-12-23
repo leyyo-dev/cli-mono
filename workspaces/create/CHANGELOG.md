@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.100 (2026-12-23)
+
+publish runs the root test:dist against the built packages before anything is published
+
 ## 2.0.99 (2026-12-23)
 
 platform deploy files from the catalog; doctor names the platform warnings; the platform template adds the caller-ip reader with the lookup off (cli-925)

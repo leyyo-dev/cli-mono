@@ -1186,6 +1186,127 @@ describe('publish', () => {
     assert.ok(shell.runs.includes('store-mono: npm run build'));
   });
 
+  /** A project of two packages whose root has the given scripts, with a build output to minify. */
+  const distProject = (scripts: Record<string, string>): string => {
+    const { pwd } = makeCluster({
+      'demo-mono': [
+        { name: 'demo', version: '2.0.0' },
+        { name: 'demo-two', version: '1.0.0' },
+      ],
+    });
+    const root = pwd('demo-mono');
+    const file = path.join(root, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    fs.writeFileSync(file, JSON.stringify({ ...json, scripts }));
+    write(
+      path.join(root, 'workspaces/demo/dist/index.js'),
+      'export class OrderService {\n  total(items) {\n    return items.reduce((sum, item) => sum + item.price, 0);\n  }\n}\n',
+    );
+    return root;
+  };
+
+  test('[cli-t931] a root test:dist script runs after the build and the minify, before the first publish', async () => {
+    const root = distProject({ test: 'vitest run', 'test:dist': 'vitest run --mode dist' });
+    const map = path.join(root, 'workspaces/demo/dist/index.js.map');
+    let isMinifiedAtDistTest: boolean | undefined;
+    class Watching extends FakeShell {
+      override run(command: string, args: readonly string[], cwd: string): void {
+        if (command === 'npm' && args[1] === 'test:dist') {
+          isMinifiedAtDistTest = fs.existsSync(map);
+        }
+        super.run(command, args, cwd);
+      }
+    }
+    const shell = new Watching();
+    const done = await publish(shell, root, { message: 'release', isMinified: true });
+    assert.equal(done.length, 2);
+    const at = (line: string): number => shell.runs.findIndex((r) => r.startsWith(line));
+    const distTest = at('demo-mono: npm run test:dist');
+    assert.ok(distTest > at('demo-mono: npm run build'));
+    assert.ok(at('demo-mono: npm run build') > at('demo-mono: npm test'));
+    assert.ok(distTest < at('demo-mono: npm publish'));
+    assert.equal(shell.runs.filter((r) => r === 'demo-mono: npm run test:dist').length, 1);
+    assert.equal(shell.runs.filter((r) => r.startsWith('demo-mono: npm publish')).length, 2);
+    // The tests of the build see what is published: the minified files.
+    assert.equal(isMinifiedAtDistTest, true);
+  });
+
+  test('[cli-t932] a project without a test:dist script, or with an empty one, publishes without running it', async () => {
+    for (const scripts of [{ test: 'vitest run' }, { test: 'vitest run', 'test:dist': ' ' }]) {
+      const root = distProject(scripts);
+      const shell = new FakeShell();
+      const done = await publish(shell, root, { message: 'release' });
+      assert.equal(done.length, 2);
+      testMatch.same(
+        shell.runs.filter((r) => r.includes('test:dist')),
+        [],
+      );
+      assert.equal(shell.runs.filter((r) => r.startsWith('demo-mono: npm publish')).length, 2);
+    }
+  });
+
+  test('[cli-t933] a failing test:dist stops the publish before anything is published, with the error of a failing npm test', async () => {
+    class Failing extends FakeShell {
+      constructor(private readonly _script: string) {
+        super();
+      }
+
+      override run(command: string, args: readonly string[], cwd: string): void {
+        super.run(command, args, cwd);
+        if (command === 'npm' && (args[0] === this._script || args[1] === this._script)) {
+          throw new RangeError(`npm ${this._script} failed`);
+        }
+      }
+    }
+    const scripts = { test: 'vitest run', 'test:dist': 'vitest run --mode dist' };
+    const red = new Failing('test:dist');
+    const error = await testTool.rejectionOf(
+      publish(red, distProject(scripts), { message: 'release' }),
+    );
+    assert.ok(error instanceof RangeError);
+    assert.equal(error.message, 'npm test:dist failed');
+    assert.ok(red.runs.includes('demo-mono: npm run build'));
+    assert.equal(red.runs.at(-1), 'demo-mono: npm run test:dist');
+    testMatch.same(
+      red.runs.filter((r) => r.includes('npm publish') || r.endsWith(' coverage')),
+      [],
+    );
+    // A failing npm test leaves the same kind of error: the shell's, as it came.
+    const redTest = new Failing('test');
+    const testError = await testTool.rejectionOf(
+      publish(redTest, distProject(scripts), { message: 'release' }),
+    );
+    assert.ok(testError instanceof RangeError);
+    assert.equal(testError.message, 'npm test failed');
+    assert.equal(
+      redTest.runs.some((r) => r.includes('test:dist')),
+      false,
+    );
+  });
+
+  test('[cli-t934] a dry run says it would run test:dist and does not run it', async () => {
+    const lines = logger.$testCapture();
+    const shell = new FakeShell();
+    const root = distProject({ test: 'vitest run', 'test:dist': 'vitest run --mode dist' });
+    const pending = await publish(shell, root, { isDryRun: true });
+    assert.equal(pending.length, 2);
+    const said = lines.filter((l) => l.message === 'would run');
+    assert.equal(said.length, 1);
+    testMatch.like(said[0]?.fields, { script: 'test:dist' });
+    // It is said where it would run: before the packages it would publish.
+    const at = (message: string): number => lines.findIndex((l) => l.message === message);
+    assert.ok(at('would run') < at('would publish'));
+    assert.ok(shell.runs.includes('demo-mono: npm run build'));
+    testMatch.same(
+      shell.runs.filter((r) => r.includes('test:dist')),
+      [],
+    );
+    // Without the script the dry run says nothing about it.
+    const before = lines.length;
+    await publish(new FakeShell(), distProject({ test: 'vitest run' }), { isDryRun: true });
+    assert.equal(lines.slice(before).filter((l) => l.message === 'would run').length, 0);
+  });
+
   test('[cli-t230] a linked worktree keeps the staged message in its own git folder', async () => {
     const root = makeRepo();
     const tree = path.join(testKit.tempFolder({}).path, 'tree');

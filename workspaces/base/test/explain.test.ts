@@ -452,7 +452,7 @@ describe('explain', () => {
     const [env] = shell.envs;
     assert.equal(env?.['LEYYO_TASK'], EXPLAIN_TASK);
     assert.equal(env['LEYYO_TASK_ARGS'], '["OrdersController.create"]');
-    assert.match(env['NODE_OPTIONS'] ?? '', /--import=file:\/\/\S+\/explain-hook\.ts$/);
+    assert.match(env['NODE_OPTIONS'] ?? '', /--import=file:\/\/\S+\/explain-hook\.(ts|js)$/);
     assert.equal(e.kind, 'handler');
     assert.equal(e.host?.at, 'workspaces/api/src/orders.controller.ts:3');
     assert.equal(e.endpoints[0]?.at, 'workspaces/api/src/orders.controller.ts:6');

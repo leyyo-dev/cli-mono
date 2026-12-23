@@ -848,3 +848,54 @@ keeps two ids apart and is still asked for at the call.
 - **Not tested here:** a compile of a generated remote against a contract with a project brand
   needs `@leyyo/rule-types` and the new `@leyyo/http` in this repository's `node_modules`; the
   rule's tests are in leyyo/http-mono (http-t353 to http-t356).
+
+## `leyyo publish` runs the tests of the build (2026-12-23)
+
+Decided by the agent's proposal, 2026-12-23 (not the user's word; reversible): a root `test:dist`
+script is part of a release. leyyo/common-mono has one (its tests against the bundled
+`@leyyo/core`); nothing ran it, and it stayed red unnoticed from 2026-12-10 to 2026-12-23.
+
+- **Where.** `publish` of `workspaces/base/src/local/release.ts`: `npm test` (with coverage),
+  `npm run build`, the minify when asked, `loadCheck`, then `npm run test:dist` when the root
+  package.json has a non-empty script of that name, then the coverage files and the first
+  `npm publish`. After the minify, since the script tests what is published.
+- **A failure** is the shell's error of the command, as it comes, exactly like a failing
+  `npm test` (`CliCommandError` of the real shell); nothing is published and no coverage file is
+  written. No error of its own: the output of the script already names the failing tests.
+- **A dry run** builds and runs the load check as before and logs `would run` with
+  `script: 'test:dist'`; it does not run the script (a dry run runs no tests, `npm test` neither).
+- **Not in `leyyo check`.** `check` tests the sources and needs no build; `test:dist` needs the
+  build of every workspace, which a release has anyway.
+- **One path.** The cascade (`leyyo-all publish`, `cluster.publish`) calls the same `publish` for
+  every project, and a project's workspaces and the libraries of an Angular workspace are only
+  targets of it (`publishTargets`), not paths of their own: the script is the root's, run once per
+  project, whatever the kind of its packages. A `test:dist` script of a single workspace is not
+  looked at.
+- **This repository has the script too** (`vitest run --mode dist`), so its own releases run it.
+  It was red when this was written, for the same reason as in common-mono (nothing ran it): two
+  test files loaded the build and the sources of `@leyyo/cli` together, which defines the FQNs of
+  its errors twice (`floors.test.ts`, `text-catalogs.test.ts`; they test parts that are not
+  exported and now take everything from the sources), and two tests asked for `explain-hook.ts`
+  where the build names `explain-hook.js` (cli-t786, cli-t837). Green since: 785 of 785.
+- Tests: cli-t931 (after the build and the minify, before the first publish), cli-t932 (no script
+  or an empty one: not run), cli-t933 (a failure publishes nothing), cli-t934 (the dry run).
+
+## A test that "timed out" after minutes ran through a sleep of the machine (2026-12-23)
+
+`cli-t729` (`workspaces/manifest/test/gen.test.ts`) failed in a `leyyo publish` with "Test timed
+out in 30000ms" and a duration of 559811 ms. It is not sensitive to load, and nothing in the test
+or in `generateTypes` was changed (the agent's finding, 2026-12-23):
+
+- The power log of the machine (`pmset -g log`) has "Entering Sleep state due to 'Maintenance
+  Sleep' ... 560 secs" at 15:01:01, 57 s after the run started at 15:00:04, on battery: the test
+  was the one running when the machine slept, and Vitest's clock counted the sleep. In the same
+  run `cli-t887` took 566294 ms and `cli-t906` 10360125 ms, and the run 11461 s, through further
+  sleeps until 18:11.
+- The test is synchronous (two ts-morph programs, no child process, no shared folder, a temp
+  folder of its own) and takes about 0.2 s, 1.1 s under coverage. Beside a full coverage run of
+  the repository (load average 52 on 16 cores) it took 1.1 to 1.2 s in three runs, and its worker
+  keeps a flat heap over the 73 tests of the file (140 to 470 MB, no growth).
+- So a higher timeout, for the file or for the test, would hide nothing and fix nothing, and none
+  was added. A release that must not be cut by sleep is started with the machine on power or
+  under `caffeinate -s`; `leyyo publish` does not hold a power assertion itself (a closed lid on
+  battery sleeps all the same).

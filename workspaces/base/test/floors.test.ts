@@ -6,7 +6,9 @@ import { strict as assert } from 'node:assert';
 import { logger } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
-import { cli } from '@leyyo/cli';
+// Everything from the sources: floorCheck and dryShellOf are not exported, and a second copy of
+// the package (its build, under `--mode dist`) would define the FQNs of its errors twice.
+import { cli } from '../src/index.ts';
 import { CliCommandError } from '../src/cli-command.error.ts';
 import { floorCheck, isNotFound } from '../src/local/floors.ts';
 import { dryShellOf, publish } from '../src/local/release.ts';

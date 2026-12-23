@@ -8,7 +8,9 @@ import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError, logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
 import { textCatalogFiles, TextFileVersionError } from '@leyyo/i18n';
-import { cli, CliCommandError, nodeShell } from '@leyyo/cli';
+// Everything from the sources: sendTexts is not exported, and a second copy of the package (its
+// build, under `--mode dist`) would define the FQNs of its errors twice.
+import { cli, CliCommandError, nodeShell } from '../src/index.ts';
 import { FetchProvider } from '@leyyo/http-fetch';
 import { sendTexts } from '../src/local/texts.ts';
 

@@ -131,12 +131,18 @@ and builds, then imports every pending package from its build in a plain
 with `leyyo.cli.publish.load-failed`, naming the package and Node's error. `--dry-run` runs the
 build and this check too.
 
+A project whose root has a `test:dist` script (its tests against the built packages instead of
+the sources, `vitest run --mode dist`) gets it run by the same release, after the build and the
+minify and before the first `npm publish` (2026-12-23). No other command runs it, so without this
+the script could stay red unnoticed: in leyyo/common-mono it did, from 2026-12-10 to 2026-12-23. A
+failure stops the release like a failing `npm test`; `--dry-run` only says it would run it.
+
 **What it brings.**
 
 - A broken build is caught on the developer's desk, not by the first user of the version.
 - Only what the registry lacks is published, so a run can be repeated after a partial failure.
 
-**cli-u37** cli-t227, cli-t229
+**cli-u37** cli-t227, cli-t229, cli-t931, cli-t932, cli-t933, cli-t934
 
 **cli-e378** cli-t230
 

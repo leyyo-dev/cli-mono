@@ -697,6 +697,20 @@ function testArgs(root: string): string[] {
     : ['test'];
 }
 
+/** The root script that runs the project's tests against its built packages. */
+const DIST_TEST = 'test:dist';
+
+/**
+ * Whether the root package of the project has a `test:dist` script: its tests run against the
+ * built (bundled, minified) packages instead of the sources. A release runs it after the build
+ * and the minify, on what it is about to publish; no other command does (`leyyo check` tests the
+ * sources), so a project whose script fails would not notice it otherwise.
+ */
+function hasDistTest(root: string): boolean {
+  const script = readPackage(path.join(root, 'package.json'))?.scripts?.[DIST_TEST];
+  return typeof script === 'string' && script.trim() !== '';
+}
+
 /**
  * Writes the coverage of every package of the project (`coverage/leyyo.coverage.json`, site-32),
  * published in this run or not, with `leyyo-build coverage` of the project's `@leyyo/build`, from
@@ -728,7 +742,8 @@ function writeCoverage(shell: Shell, root: string, targets: readonly PublishTarg
  * Publishes a project: commits its changes first (with `message`, else stops), pushes, checks
  * that the tree matches the pushed commit, then runs `npm test` (with coverage, `testArgs`) and
  * `npm run build`, minifies when asked, checks that every package loads from its build
- * (`loadCheck`), writes the coverage of every package (`writeCoverage`) and publishes every
+ * (`loadCheck`), runs `npm run test:dist` when the root package has that script (the tests against
+ * the built packages; a failure stops the release before anything is published), writes the coverage of every package (`writeCoverage`) and publishes every
  * component whose version is not in the registry yet, in the order of the workspaces. Private
  * packages are skipped. Answers what it published.
  * @throws {DeveloperError} `leyyo.cli.publish.changes` for changes without a message,
@@ -773,6 +788,9 @@ export async function publish(
     if (pending.length > 0) {
       dry.run('npm', ['run', 'build'], root);
       loadCheck(dry, pending);
+      if (hasDistTest(root)) {
+        log.info('would run', { script: DIST_TEST, after: 'the build and the minify' });
+      }
     }
     for (const p of pending) {
       log.info('would publish', { package: p.label, from: path.relative(root, p.dir) || '.' });
@@ -814,6 +832,10 @@ export async function publish(
     await minify(root);
   }
   loadCheck(shell, pending);
+  if (hasDistTest(root)) {
+    // A failure is the shell's error of the command, as for `npm test`; nothing is published yet.
+    shell.run('npm', ['run', DIST_TEST], root);
+  }
   writeCoverage(
     shell,
     root,

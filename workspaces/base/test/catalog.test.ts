@@ -144,7 +144,7 @@ describe('the catalog of the running application (cli-417)', () => {
     );
     const [env] = shell.envs;
     assert.equal(env?.['LEYYO_TASK'], CATALOG_TASK);
-    assert.match(env['NODE_OPTIONS'] ?? '', /--import=file:\/\/\S+\/explain-hook\.ts$/);
+    assert.match(env['NODE_OPTIONS'] ?? '', /--import=file:\/\/\S+\/explain-hook\.(ts|js)$/);
     // The folder of the answer is removed.
     assert.equal(fs.existsSync(path.dirname(env[CATALOG_OUT] ?? '')), false);
     testMatch.same(

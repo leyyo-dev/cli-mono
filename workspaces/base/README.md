@@ -59,7 +59,7 @@ registry:
   and the lock are staged (a project where they hold a change nobody staged fails), `leyyo commit`
   commits what is staged with the staged message (or the projects that made it publish; the build
   number is raised), and `leyyo publish` pushes, tests (with coverage), builds, checks that the built packages load
-  in Node.js, writes the coverage of every package (`coverage/leyyo.coverage.json`, published in this run or not) and publishes what the registry lacks. A changed project without a staged message
+  in Node.js, runs the root's `test:dist` script when it has one (the tests against the built packages; a failure stops the release before anything is published), writes the coverage of every package (`coverage/leyyo.coverage.json`, published in this run or not) and publishes what the registry lacks. A changed project without a staged message
   stops it (`leyyo.cli.publish.not-staged`): every changed project gives its own message, nothing
   bypasses it; a project that fails skips the projects using it, and only a project whose publish
   put a package into the registry counts as published.
