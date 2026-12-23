@@ -223,9 +223,20 @@ of a service; the manifest reader and the ESLint rules of `@leyyo/cli-eslint` sh
 `@leyyo/cli-manifest/names` (`sourceNames`, without ts-morph) holds the checks of single files
 that the ESLint rules run and `leyyo doctor` reports through them (since 2026-11-18, no longer
 from the manifest): the file a class of a stereotype lives in (`g:fil.1.1`), config sections
-outside `src/config` (`env.3.1`), topic, channel, queue and MQTT names (`g:nam.9.1`, `nam.2.1`),
-the keys of developer errors and warnings (`err.2.2`, `err.9.2`) with their fixes, and FQNs of the
-package's own scope written by hand.
+outside `src/config` (`env.3.1`), the keys of developer errors and warnings (`err.2.2`,
+`err.9.2`) with their fixes, and FQNs of the package's own scope written by hand. The same entry
+has `transportNames`, the names a transport takes, which `leyyo generate` checks too (cli-10):
+`topicProblem(kind, name)` reads a topic, a channel or a queue as dotted kebab-case segments
+(`g:nam.9.1`; a topic with no version but a last `v2`, `v3`, ..., never `leyyo.`, a `.dlq` only
+for a listener) and an MQTT filter or topic by its `/` levels with a kebab-case domain
+(`nam.2.1`), and `groupProblem('purpose' | 'group', name)` the purpose of a listener (the second
+part of the consumer group `<service-name>.<purpose>`, `g:nam.9.6`) and the group of an MQTT
+shared subscription (`nam.2.3`) as one kebab-case name. Each problem carries its rule, the form
+expected, the fix as a sentence and, when it can be derived, the right name. The check reads the
+logical name written in the code, the same for every driver of a transport; the wire form (a
+stream of NATS, a subscription of Google Pub/Sub per group and topic, a `$share` filter) is the
+driver's, and the rules are those the base packages enforce at start (`@leyyo/broker`,
+`@leyyo/pubsub`, `@leyyo/mqtt`), where a version out of place is only warned about.
 
 `generateLazy(dir, manifest, project, isWrite)` (`LAZY_FILE`, `LazyGenRecord`, `LazyGenMethod`,
 `LazyGenUnit`, `LazyGenModule`, `LazyGenResult`) writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()`

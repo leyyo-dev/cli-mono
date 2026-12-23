@@ -174,6 +174,11 @@ describe('leyyo/topic-name', () => {
       "import { Subscriber, OnChannel } from '@leyyo/pubsub';\n@Subscriber()\nexport class S {\n  @OnChannel('caches.entry-changed', 'settings.*') a(): void {}\n}\n",
       "import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';\n@MqttSubscriber()\nexport class T {\n  @OnTopic(['alerts/#', 'meters/+/reading']) a(): void {}\n}\n",
       "import { MqttPublisher, PublishTopic } from '@leyyo/mqtt';\n@MqttPublisher()\nexport class P {\n  @PublishTopic('devices/{deviceId}/commands') a(): void {}\n}\n",
+      // A listener reads the dead letters of a topic, and a topic may end with v2, v3, ... (cli-10).
+      "import { Listener, OnEvent } from '@leyyo/broker';\n@Listener({ purpose: 'invoice-generator' })\nexport class L {\n  @OnEvent('orders.order-created.dlq', 'orders.order-created.v2') a(): void {}\n}\n",
+      "import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';\n@MqttSubscriber()\nexport class T {\n  @OnTopic('devices/+/telemetry', { qos: 1, group: 'telemetry-writer' }) a(): void {}\n}\n",
+      // A purpose given by a variable is not known to the rule.
+      "import { Listener, OnEvent } from '@leyyo/broker';\n@Listener({ purpose })\nexport class L {\n  @OnEvent('orders.order-created') a(): void {}\n}\n",
       // A name given by a variable is not known to the rule.
       "import { Worker, OnJob } from '@leyyo/queue';\n@Worker()\nexport class W {\n  @OnJob(queue) a(): void {}\n}\n",
       // Another package's decorators name no topic of ours.
@@ -229,6 +234,49 @@ describe('leyyo/topic-name', () => {
       {
         code: "import { MqttPublisher, PublishTopic } from '@leyyo/mqtt';\n@MqttPublisher()\nexport class P {\n  @PublishTopic('devices/+/x') a(): void {}\n}\n",
         errors: [{ messageId: 'name', suggestions: [] }],
+      },
+      {
+        // The whole consumer group written as the purpose: the library adds the service (cli-10).
+        code: "import { Listener, OnEvent } from '@leyyo/broker';\n@Listener({ purpose: 'billing-service.invoice-generator' })\nexport class InvoiceListener {\n  @OnEvent('orders.order-created.v1') a(): void {}\n}\n",
+        errors: [
+          {
+            message:
+              "the purpose 'billing-service.invoice-generator' of InvoiceListener is not one kebab-case name, the second part of the consumer group <service-name>.<purpose>",
+            suggestions: [
+              {
+                messageId: 'rename',
+                output:
+                  "import { Listener, OnEvent } from '@leyyo/broker';\n@Listener({ purpose: 'invoice-generator' })\nexport class InvoiceListener {\n  @OnEvent('orders.order-created.v1') a(): void {}\n}\n",
+              },
+            ],
+          },
+          {
+            message:
+              "the topic 'orders.order-created.v1' of InvoiceListener.a is not <domain>.<event-name> without a version (only a last v2, v3, ... may stand; never v0 or v1)",
+            suggestions: [
+              {
+                messageId: 'rename',
+                output:
+                  "import { Listener, OnEvent } from '@leyyo/broker';\n@Listener({ purpose: 'billing-service.invoice-generator' })\nexport class InvoiceListener {\n  @OnEvent('orders.order-created') a(): void {}\n}\n",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        // A shared subscription is the group option, never a $share filter written by hand.
+        code: "import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';\n@MqttSubscriber()\nexport class T {\n  @OnTopic('devices/+/telemetry', { group: '$share/writers' }) a(): void {}\n}\n",
+        errors: [
+          {
+            message:
+              "the group '$share/writers' of T.a is not one kebab-case name, the shared subscription of MQTT",
+            suggestions: [],
+          },
+        ],
+      },
+      {
+        code: "import { Producer, Publish } from '@leyyo/broker';\n@Producer()\nexport class P {\n  @Publish('leyyo.orders.order-created') a(): void {}\n}\n",
+        errors: [{ messageId: 'name', suggestions: 1 }],
       },
     ],
   });

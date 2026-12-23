@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -74,6 +74,23 @@ const EXPECTED: Readonly<
     packages: ['@leyyo/scheduler', '@leyyo/scheduler-croner'],
     droppedPackages: [],
   },
+  events: {
+    files: [
+      'src/main.ts',
+      'src/broker.ts',
+      'src/broker.check.ts',
+      'src/order-placed.dto.ts',
+      'src/order.producer.ts',
+      'src/order.listener.ts',
+      'src/orders.controller.ts',
+      'src/receipt.service.ts',
+      'src/receipts.dto.ts',
+      'test/orders.test.ts',
+    ],
+    absent: ['src/hello.controller.ts', 'test/hello.test.ts'],
+    packages: ['@leyyo/broker', '@leyyo/broker-nats', '@leyyo/cache', '@leyyo/util-retry'],
+    droppedPackages: [],
+  },
   serverless: {
     files: ['src/handler.ts', 'src/hello.controller.ts', 'test/handler.test.ts'],
     absent: ['src/main.ts', 'src/app-setup.service.ts'],
@@ -140,11 +157,45 @@ describe('new --template', () => {
     );
   });
 
+  test('[cli-t870] events: a real broker in main, the memory broker only in the tests, and the container named where the start can fail (cli-420)', () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'shop', { shell: new RecordingShell(), template: 'events' });
+    const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
+    // The entry attaches the NATS driver and never a testing entry point.
+    const sources = result.files.filter((f) => f.startsWith('src/')).map(read);
+    assert.ok(sources.every((s) => !/from '[^']*\/testing'/.test(s)));
+    assert.ok(read('src/main.ts').includes("import './broker.ts';\nimport './broker.check.ts';"));
+    assert.ok(read('src/broker.ts').includes('BrokerNats.create().configure(BROKER_NATS_CONFIG)'));
+    // The tests run on the memory broker and import neither file of the real one.
+    const tests = read('test/orders.test.ts');
+    assert.ok(tests.includes("import { BrokerMemory } from '@leyyo/broker/testing';"));
+    assert.doesNotMatch(tests, /import '\.\.\/src\/(?:broker|main)/);
+    // The values of the container of the catalog, and the failure that names it.
+    assert.ok(read('.env').includes('\nBROKER_NATS_SERVERS=127.0.0.1:44222\n'));
+    const check = read('src/broker.check.ts');
+    assert.ok(check.includes("'shop.broker.not-running'"));
+    assert.ok(check.includes('@OnBootstrap({ before: [BrokerHost] })'));
+    assert.match(check, /hint: '[^']*BROKER_NATS_SERVERS[^']*ly-nats/);
+    assert.match(check, /fix: 'Start the container: docker start ly-nats /);
+    // One topic, published and listened to, named by the rule of its transport.
+    assert.ok(read('src/order.producer.ts').includes("@Publish('orders.order-placed')"));
+    assert.ok(read('src/order.listener.ts').includes("@OnEvent('orders.order-placed')"));
+    assert.ok(read('src/order.listener.ts').includes("@Listener({ purpose: 'receipts' })"));
+    testMatch.same(result.next, [
+      'cd shop',
+      'npm install',
+      'docker start ly-nats (the NATS server of .env, BROKER_NATS_SERVERS)',
+      'npm run dev',
+      'curl -X POST http://localhost:8040/orders -H "Content-Type: application/json" -d \'{"product":"bike","quantity":2}\'',
+      'curl http://localhost:8040/receipts',
+    ]);
+  });
+
   test('[cli-t826] an unknown template, or one with --mono, fails before anything is written; the flag reaches newProject', async () => {
     const parent = testKit.tempFolder({}).path;
     const shell = new RecordingShell();
     assert.equal(
-      keyOf(() => newProject(parent, 'a', { shell, template: 'events' as NewTemplate })),
+      keyOf(() => newProject(parent, 'a', { shell, template: 'graphql' as NewTemplate })),
       'leyyo.cli.new.invalid-option',
     );
     assert.equal(
@@ -176,21 +227,68 @@ async function freePort(): Promise<number> {
   });
 }
 
+/** Runs npm in a project, its output kept for the error of a failed run. */
+function npm(dir: string, ...args: string[]): void {
+  execFileSync('npm', args, { cwd: dir, stdio: 'pipe', timeout: 240_000 });
+}
+
+/**
+ * Makes a project of the template (the plain application without one) in a temp folder and
+ * installs it from the local registry.
+ */
+function installed(template: NewTemplate | undefined): string {
+  const parent = testKit.tempFolder({}).path;
+  const { dir } = newProject(parent, `e2e-${template ?? 'app'}`, {
+    ...(template === undefined ? {} : { template }),
+    isGitInit: false,
+  });
+  fs.writeFileSync(path.join(dir, '.npmrc'), `@leyyo:registry=${REGISTRY}\n`);
+  npm(dir, 'install', '--no-audit', '--no-fund');
+  return dir;
+}
+
 /**
  * Makes a project of the template in a temp folder, installs it from the local registry, builds
  * it and runs its tests (`npm run check`: the generated files, types, lint, format, tests).
  */
 function made(template: NewTemplate): string {
-  const parent = testKit.tempFolder({}).path;
-  const { dir } = newProject(parent, `e2e-${template}`, { template, isGitInit: false });
-  fs.writeFileSync(path.join(dir, '.npmrc'), `@leyyo:registry=${REGISTRY}\n`);
-  const npm = (...args: string[]): void => {
-    execFileSync('npm', args, { cwd: dir, stdio: 'pipe', timeout: 240_000 });
-  };
-  npm('install', '--no-audit', '--no-fund');
-  npm('run', 'build');
-  npm('run', 'check');
+  const dir = installed(template);
+  npm(dir, 'run', 'build');
+  npm(dir, 'run', 'check');
   return dir;
+}
+
+/** Whether something accepts a TCP connection at `port` of 127.0.0.1. */
+async function isListening(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port });
+    socket.setTimeout(1000, () => {
+      socket.destroy();
+      resolve(false);
+    });
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => {
+      resolve(false);
+    });
+  });
+}
+
+/** The NATS server the events template runs on: the container ly-nats, `.env` of the template. */
+const NATS_PORT = 44222;
+const isNatsUp = await isListening(NATS_PORT);
+
+/** Runs the built application as a command line and gives its exit code and what it wrote. */
+function ran(dir: string, ...args: string[]): { status: number | null; out: string; err: string } {
+  const result = spawnSync(process.execPath, ['dist/main.js', ...args], {
+    cwd: dir,
+    env: { ...process.env, DEPLOY_ENV: 'development', LOG_LEVEL: 'error' },
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  return { status: result.status, out: result.stdout, err: result.stderr };
 }
 
 /** Starts the built application and answers one request, then stops it. */
@@ -275,5 +373,185 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
     };
     assert.equal(result.statusCode, 200);
     assert.equal(JSON.parse(result.body), 'Hello from Leyyo!');
+  });
+  test.skipIf(!isNatsUp)(
+    '[cli-t871] events: installed, built and checked, an order placed over HTTP reaches the listener through NATS; without a server the start names the container',
+    async () => {
+      const dir = made('events');
+      const port = await freePort();
+      const child = spawn(process.execPath, ['dist/main.js'], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          DEPLOY_ENV: 'development',
+          PORT: String(port),
+          BROKER_NATS_SERVERS: `127.0.0.1:${String(NATS_PORT)}`,
+        },
+        stdio: 'ignore',
+      });
+      const base = `http://127.0.0.1:${String(port)}`;
+      // Another run of this test left its orders in the stream: this one is told apart.
+      const product = `bike-${String(Date.now())}`;
+      try {
+        let placed: Response | undefined;
+        for (let tries = 0; placed === undefined; tries++) {
+          try {
+            placed = await fetch(`${base}/orders`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ product, quantity: 2 }),
+            });
+          } catch (e) {
+            if (tries >= 100) {
+              throw e;
+            }
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        }
+        assert.equal(placed.status, 201);
+        let lines: string[] = [];
+        for (let tries = 0; tries < 100 && !lines.includes(`2 x ${product}`); tries++) {
+          await new Promise((r) => setTimeout(r, 100));
+          ({ lines } = (await (await fetch(`${base}/receipts`)).json()) as { lines: string[] });
+        }
+        assert.ok(lines.includes(`2 x ${product}`), lines.join('; '));
+      } finally {
+        child.kill();
+      }
+      // No server at the address: the start stops before the broker opens, with what to start.
+      const closed = await freePort();
+      const failed = spawnSync(process.execPath, ['dist/main.js'], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          DEPLOY_ENV: 'development',
+          PORT: String(port),
+          BROKER_NATS_SERVERS: `127.0.0.1:${String(closed)}`,
+        },
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      assert.equal(failed.status, 1);
+      const said = `${failed.stdout}${failed.stderr}`;
+      assert.ok(said.includes('e2e-events.broker.not-running'), said);
+      assert.ok(said.includes('docker start ly-nats'), said);
+    },
+  );
+
+  test('[cli-t869] a command of leyyo g command and two classes of one @Lazy unit: generated, checked, built and run (cli-862)', async () => {
+    const dir = installed(undefined);
+    await cli.one(
+      [
+        'g',
+        'command',
+        'import-users',
+        '--fields',
+        'file:text,batchSize:integer=100,dryRun:boolean?',
+      ],
+      dir,
+    );
+    // The generated command and its test, as they were written: checked with the project.
+    const file = path.join(dir, 'src/commands/import-users.command.ts');
+    const generated = fs.readFileSync(file, 'utf8');
+    assert.ok(generated.includes("  @Field('leyyo.core.Integer')\n  batchSize = 100;"));
+    const main = path.join(dir, 'src/main.ts');
+    fs.writeFileSync(
+      main,
+      fs
+        .readFileSync(main, 'utf8')
+        .replace(
+          "import './hello.controller.ts';",
+          "import './hello.controller.ts';\nimport './commands/import-users.command.ts';",
+        ),
+    );
+    for (const name of ['Pickup', 'Return']) {
+      const route = name.toLowerCase();
+      fs.mkdirSync(path.join(dir, 'src/rentals'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, `src/rentals/${route}.controller.ts`),
+        [
+          "import { Fqn, Lazy } from '@leyyo/core';",
+          "import { Get } from '@leyyo/common-http';",
+          "import { Public } from '@leyyo/security';",
+          "import { Controller } from '@leyyo/server';",
+          "import { FQN } from '../namespace.ts';",
+          '',
+          `/** Answers \`GET /${route}\`; its file loads with its unit. */`,
+          "@Lazy({ unit: 'RentalsUnit' })",
+          '@Controller()',
+          '@Fqn(FQN)',
+          `export class ${name}Controller {`,
+          '  /** The name of the route that answered. */',
+          `  @Get('/${route}')`,
+          '  @Public()',
+          '  show(): string {',
+          `    return '${route}';`,
+          '  }',
+          '}',
+          '',
+        ].join('\n'),
+      );
+    }
+    // The CLI of this repository writes the generated files; the project's own check
+    // (`leyyo gen --check` of the installed CLI) then agrees with them.
+    await cli.one(['gen'], dir);
+    const lazy = fs.readFileSync(path.join(dir, 'src/leyyo.lazy.gen.ts'), 'utf8');
+    assert.ok(lazy.includes('export const rentalsUnit = defineUnit("e2eapp.RentalsUnit", {'));
+    assert.equal(lazy.match(/unit: "e2eapp\.RentalsUnit",/g)?.length, 2);
+    npm(dir, 'run', 'check');
+    npm(dir, 'run', 'build');
+
+    // The scaffold runs and fails as not written, by its own key, until its body is.
+    const scaffold = ran(dir, 'import-users', '--file', 'x.csv');
+    assert.equal(scaffold.status, 1);
+    assert.ok(`${scaffold.out}${scaffold.err}`.includes('import-users-command.not-implemented'));
+    fs.writeFileSync(
+      file,
+      generated
+        .replace('import { Command, DeveloperError, Dto,', 'import { Command, Dto,')
+        .replace(
+          / {2}run\(\): Promise<void> \{[\s\S]*\n {2}\}\n\}\n$/,
+          [
+            '  run(options: ImportUsersOptions, args: readonly string[]): Promise<void> {',
+            '    process.stdout.write(`${JSON.stringify({ options, args })}\\n`);',
+            '    return Promise.resolve();',
+            '  }',
+            '}',
+            '',
+          ].join('\n'),
+        ),
+    );
+    npm(dir, 'run', 'check');
+    npm(dir, 'run', 'build');
+    const good = ran(dir, 'import-users', '--file', 'x.csv', '--batch-size', '5');
+    assert.equal(good.status, 0, good.err);
+    assert.ok(good.out.includes('{"options":{"file":"x.csv","batchSize":5},"args":[]}'), good.out);
+    const defaults = ran(dir, 'import-users', '--file', 'y.csv', '--dry-run', 'extra');
+    assert.ok(
+      defaults.out.includes(
+        '{"options":{"file":"y.csv","batchSize":100,"dryRun":true},"args":["extra"]}',
+      ),
+      defaults.out,
+    );
+    const help = ran(dir, 'import-users', '--help');
+    assert.equal(help.status, 0);
+    assert.ok(help.out.includes('--batch-size <leyyo.core.Integer>'), help.out);
+    assert.ok(help.out.includes('--file <leyyo.core.PlainText>      (required)'), help.out);
+    const unknown = ran(dir, 'export-users');
+    assert.equal(unknown.status, 2);
+    assert.ok(`${unknown.out}${unknown.err}`.includes('Unknown command: export-users'));
+    const bad = ran(dir, 'import-users', '--file', 'x.csv', '--batch-size', 'many');
+    assert.equal(bad.status, 2);
+    assert.ok(`${bad.out}${bad.err}`.includes('Option --batch-size'));
+    assert.equal(ran(dir, 'import-users').status, 2);
+
+    // The server mounts the routes of the unit from its records and loads the classes on a call.
+    for (const route of ['pickup', 'return', 'hello']) {
+      const answered = await serve(dir, {}, (port) =>
+        fetch(`http://127.0.0.1:${String(port)}/${route}`),
+      );
+      assert.equal(answered.status, 200, route);
+      assert.equal(answered.body, route === 'hello' ? 'Hello from Leyyo!' : route);
+    }
   });
 });

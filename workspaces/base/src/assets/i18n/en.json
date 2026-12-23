@@ -117,6 +117,7 @@
   "leyyo.cli.NewTemplate": {
     "crud": "An entity on SQLite with its routes",
     "scheduler": "A timed job with a route that runs it",
-    "serverless": "A function on AWS Lambda"
+    "serverless": "A function on AWS Lambda",
+    "events": "An event published to a broker (NATS) and its listener"
   }
 }

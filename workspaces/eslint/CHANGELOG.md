@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.58 (2026-12-23)
+
+cli: events template on NATS, topic names checked per transport, gen reads formats of package subpaths, @Command proven end to end (cli-420, cli-10, cli-861, cli-862)
+
 ## 2.0.57 (2026-12-14)
 
 Mark the Node.js-only packages: the node-only keyword and the runtime line of the README (key.1.8)

@@ -1194,6 +1194,61 @@ describe('generate', () => {
     );
   });
 
+  test('[cli-t868] the names of a transport are refused with their rule and their fix; a listener may read a .dlq (cli-10)', () => {
+    const dir = makePackage();
+    const refused = (kind: string, flags: Readonly<Record<string, string>>): unknown =>
+      (testTool.errorOf(() => generate(dir, kind, 'Refused', { flags })) as DeveloperError).params;
+    testMatch.like(refused('producer', { events: 'orders.order-created.v1' }), {
+      $code: 'leyyo.cli.generate.invalid-value',
+      value: 'orders.order-created.v1',
+      rule: 'nam.9.1',
+      suggestion: 'orders.order-created',
+      fix: testMatch.text(/dataVersion/),
+    });
+    testMatch.like(refused('producer', { events: 'orders.order-created.dlq' }), {
+      rule: 'g:nam.9.4',
+      fix: testMatch.text(/Publish to the topic itself \('orders\.order-created'\)/),
+    });
+    testMatch.like(refused('listener', { events: 'leyyo.orders.order-created' }), {
+      rule: 'g:nam.9.1',
+      suggestion: 'orders.order-created',
+    });
+    testMatch.like(
+      refused('listener', {
+        events: 'orders.order-created',
+        purpose: 'billing-service.invoice-generator',
+      }),
+      { rule: 'g:nam.9.6', suggestion: 'invoice-generator', hint: testMatch.text(/driver/) },
+    );
+    // An MQTT topic is no topic of a broker, and a dotted topic none of MQTT.
+    testMatch.like(refused('listener', { events: 'devices/telemetry' }), { rule: 'g:nam.9.1' });
+    testMatch.like(refused('mqtt-publisher', { topics: 'devices.telemetry-read' }), {
+      rule: 'nam.2.1',
+      suggestion: 'devices/telemetry-read',
+    });
+    testMatch.like(
+      refused('mqtt-subscriber', { topics: 'devices/+/telemetry', group: '$share/writers' }),
+      { rule: 'nam.2.3' },
+    );
+    testMatch.like(refused('worker', { queues: 'Emails.SendWelcome' }), {
+      rule: 'g:nam.9.1',
+      suggestion: 'emails.send-welcome',
+    });
+    // Nothing was written by a refused run; the dead letters of a topic are read like a topic.
+    const result = generate(dir, 'listener', 'DeadOrder', {
+      flags: { events: 'orders.order-created.dlq', purpose: 'dead-orders' },
+    });
+    testMatch.same(
+      result.files.map((f) => path.relative(dir, f.file)),
+      ['src/dead-order.listener.ts', 'src/index.ts', 'test/dead-order.listener.test.ts'],
+    );
+    assert.ok(
+      fs
+        .readFileSync(path.join(dir, 'src/dead-order.listener.ts'), 'utf8')
+        .includes("@OnEvent('orders.order-created.dlq')"),
+    );
+  });
+
   test('[cli-t184] scheduler, socket and grpc', () => {
     const dir = makePackage();
     generate(dir, 'scheduler', 'Invoice', { flags: { pattern: '0 3 * * *', 'on-start': 'true' } });

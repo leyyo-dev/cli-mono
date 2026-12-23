@@ -17,7 +17,7 @@ export interface NewProjectOptions {
   readonly isMono?: boolean;
   /**
    * The use case the application starts with instead of `GET /hello` (cli-420; not with
-   * `isMono`): `crud`, `scheduler` or `serverless`, each running end to end with nothing to
+   * `isMono`): `crud`, `scheduler`, `serverless` or `events`, each running end to end with nothing to
    * install or run besides npm.
    */
   readonly template?: NewTemplate;
@@ -119,6 +119,15 @@ const TEMPLATE_SPECS: Readonly<Record<NewTemplate, TemplateSpec>> = {
   },
   scheduler: {
     packages: { '@leyyo/scheduler': '^2.0.73', '@leyyo/scheduler-croner': '^2.0.24' },
+    droppedFiles: HELLO,
+  },
+  events: {
+    packages: {
+      '@leyyo/broker': '^2.0.89',
+      '@leyyo/broker-nats': '^2.0.39',
+      '@leyyo/cache': '^2.0.41',
+      '@leyyo/util-retry': '^2.0.13',
+    },
     droppedFiles: HELLO,
   },
   serverless: {
@@ -530,6 +539,12 @@ const TEMPLATE_NEXT: Readonly<Record<NewTemplate, readonly string[]>> = {
   crud: ['npm run dev', 'curl http://localhost:8040/notes'],
   scheduler: ['npm run dev', 'curl -X POST http://localhost:8040/reports/run'],
   serverless: ['npm test', 'npm run build (the handler: dist/handler.handler)'],
+  events: [
+    'docker start ly-nats (the NATS server of .env, BROKER_NATS_SERVERS)',
+    'npm run dev',
+    'curl -X POST http://localhost:8040/orders -H "Content-Type: application/json" -d \'{"product":"bike","quantity":2}\'',
+    'curl http://localhost:8040/receipts',
+  ],
 };
 
 /**

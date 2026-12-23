@@ -974,7 +974,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   new: {
     description:
-      'Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --template starts it with a use case instead (crud: an entity on SQLite with its routes; scheduler: a timed job and a route that runs it; serverless: a function on AWS Lambda); --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--template crud|scheduler|serverless] [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
+      'Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --template starts it with a use case instead (crud: an entity on SQLite with its routes; scheduler: a timed job and a route that runs it; serverless: a function on AWS Lambda; events: an event published to NATS and its listener, which needs the container ly-nats running); --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--template crud|scheduler|serverless|events] [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
     run: (ctx, parsed) => {
       const { flags } = parsed;
       const pick = (key: string): Record<string, string> => {

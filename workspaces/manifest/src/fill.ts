@@ -2313,16 +2313,19 @@ export function packageFolderOf(dir: string, name: string): string | undefined {
 }
 
 /**
- * The declaration file a package exports (`exports['.'].types`, else `types`), found in the
- * `node_modules` of the folder or of one above it.
+ * The declaration file of a package's entry (`exports['.'].types`, else `types`) or of one of its
+ * subpaths (`@leyyo/rule-tr/types`: `exports['./types'].types`; without `exports`, the `.d.ts`
+ * beside the path), found in the `node_modules` of the folder or of one above it. A country
+ * package declares its format aliases and tags in such a subpath (cli-861).
  */
 function declarationFileOf(dir: string, specifier: string): string | undefined {
   const name = specifier.startsWith('@')
     ? specifier.split('/').slice(0, 2).join('/')
     : specifier.split('/')[0];
-  if (name === undefined || name !== specifier) {
-    return undefined; // subpaths of a package are not read
+  if (name === undefined || name === '') {
+    return undefined;
   }
+  const subpath = `.${specifier.slice(name.length)}`;
   for (let at = path.resolve(dir); ; at = path.dirname(at)) {
     const folder = path.join(at, 'node_modules', name);
     const manifest = path.join(folder, 'package.json');
@@ -2331,9 +2334,20 @@ function declarationFileOf(dir: string, specifier: string): string | undefined {
         types?: string;
         exports?: Record<string, { types?: string } | string>;
       };
-      const entry = json.exports?.['.'];
-      const types = (typeof entry === 'object' ? entry.types : undefined) ?? json.types;
-      return types === undefined ? undefined : path.join(folder, types);
+      if (subpath === '.') {
+        const entry = json.exports?.['.'];
+        const types = (typeof entry === 'object' ? entry.types : undefined) ?? json.types;
+        return types === undefined ? undefined : path.join(folder, types);
+      }
+      if (json.exports !== undefined) {
+        // Only what the package exports is read, as Node.js and TypeScript resolve it.
+        const entry = json.exports[subpath];
+        const types = typeof entry === 'object' ? entry.types : undefined;
+        return types === undefined ? undefined : path.join(folder, types);
+      }
+      return [`${subpath}.d.ts`, `${subpath}/index.d.ts`]
+        .map((f) => path.join(folder, f))
+        .find((f) => fs.existsSync(f));
     }
     if (path.dirname(at) === at) {
       return undefined;

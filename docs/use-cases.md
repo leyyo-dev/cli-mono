@@ -225,11 +225,49 @@ curl -X POST http://localhost:8040/notes -H 'Content-Type: application/json' -d 
 - Every template is installed, built, checked and asked one request in the tests of the CLI, so a
   release of a package that breaks a template is seen there.
 
-**What Leyyo plans.** An `events` template (an outbox and a broker): the broker README keeps its
-memory broker for tests (`main.ts` never imports a testing entry point), so a project that runs at
-once needs a decision first (cli-420).
+The `events` template is the one that needs a server; see the next section.
 
 **cli-u830** cli-t825, cli-t826, cli-t827, cli-t828, cli-t829
+
+## A new application of events runs on a real broker, and says what to start (2026-12-23)
+
+**Situation.** A developer wants to see an event published and handled before writing one: a
+producer, a listener, their test. A broker is a server, so the sample either fakes it in the
+process, and then shows something production never runs, or it stops at the first start with
+"connection refused" and no word on what is missing.
+
+**In NestJS.** `nest new` has no events sample; the microservices guide leaves the transport, its
+server and its options to the reader, and a start without the server ends in the client's error.
+
+**What Leyyo offers.** `leyyo new shop --template events`: `POST /orders` publishes
+`orders.order-placed` through a `@Producer`, a `@Listener` writes a receipt for each order, and
+`GET /receipts` shows them. `src/main.ts` attaches NATS JetStream (`@leyyo/broker-nats`), at the
+servers of `BROKER_NATS_SERVERS` in `.env`: the container `ly-nats`, `127.0.0.1:44222`. The memory
+broker stays a test helper: only `test/orders.test.ts` attaches it, `main.ts` never imports a
+testing entry point. A class of the template (`src/broker.check.ts`) runs before the broker opens
+and stops the start when no server answers:
+
+```text
+leyyo.core.DeveloperError [shop.broker.not-running, developer]: No NATS server answers at 127.0.0.1:44222
+  hint:  The events of this application go through NATS JetStream (src/broker.ts), at the servers of BROKER_NATS_SERVERS; ...
+  fix:   Start the container: docker start ly-nats (without it: docker run -d --name ly-nats -p 44222:4222 nats:2 -js). ...
+```
+
+**What it brings.**
+
+- The first run goes through a real broker, with its consumer group, its retries and its dead
+  letters, on the driver production can keep.
+- The tests need no server: they run on the memory broker, in `npm run check` and in CI.
+- A missing server is one line to read and one command to run, not a stack of the client.
+- Another broker changes two files (`src/broker.ts`, `src/broker.check.ts`); the producer, the
+  listener and the tests stay.
+
+**Why not the memory broker in `main.ts`.** It would run at once with nothing to start, and show
+a broker that loses its messages at every restart and delivers inside one process, behind an
+import (`/testing`) that an application must never ship. One container to start is the smaller
+cost (decided by proposal, 2026-12-23).
+
+**cli-u878** cli-t870, cli-t871
 
 ## A new application leaves its port to the server
 
@@ -1012,7 +1050,11 @@ Edge cases (cli-t848): an `@Isolated()` class cannot share a unit; a plain name 
 package's namespace; an FQN taken by a hand-written entry, two units with the same last part and
 an export name taken twice are problems of `leyyo gen`.
 
-**cli-u859** cli-t847, cli-t848
+The whole path is proven on an application of `leyyo new` installed from the registry (cli-t869):
+the generated module compiles, passes the project's own `leyyo gen --check`, and the built server
+mounts the routes of two lazy controllers of one unit from their records and loads them on a call.
+
+**cli-u859** cli-t847, cli-t848, cli-t869
 
 ## An application's own commands: generated, and listed (2026-12-23)
 
@@ -1040,7 +1082,63 @@ Edge cases (cli-t853, cli-t854): a name that is not a string literal is listed a
 an options DTO of another package by its name; `@Command` of another package (a CQRS message) is
 no command of the command line.
 
-**cli-u860** cli-t849, cli-t850, cli-t851, cli-t852, cli-t853, cli-t854, cli-t855
+End to end (cli-t869): in an application of `leyyo new` installed from the registry, the file and
+the test of `leyyo g command` pass the project's check as they are written; the scaffold fails by
+its own key until `run` is written; then `node dist/main.js import-users --file x.csv
+--batch-size 5` ends with 0 and the options cast (`batchSize: 5`, 100 without the flag), `--help`
+with 0, an unknown command and an option that is no integer or is missing with 2.
+
+**cli-u860** cli-t849, cli-t850, cli-t851, cli-t852, cli-t853, cli-t854, cli-t855, cli-t869
+
+## A name of a transport is checked by the rule of its transport (2026-12-23)
+
+**Situation.** A service names topics, queues, channels and MQTT topics in decorators. Each
+transport has its form: a broker topic is `orders.order-created`, an MQTT topic
+`devices/AB12/telemetry`, and each platform has a wire form of its own behind them (a stream of
+NATS, a subscription of Google Pub/Sub, a `$share` filter of MQTT). A wrong name is found when the
+application starts, or, when it is a name a platform accepts, never: `orders.order_created`,
+`orders.order-created.v1`, a consumer group written whole as the purpose.
+
+**In NestJS.** A pattern is any string (`@EventPattern('order_created')`); nothing checks it, and
+its form follows the transport's library.
+
+**What Leyyo offers.** One check, `transportNames` of `@leyyo/cli-manifest/names`, run by
+`leyyo generate` (it refuses the name before it writes a file), by the ESLint rule
+`leyyo/topic-name` in the editor and CI, and by `leyyo doctor` through that rule. It reads the
+logical name, the one written in the code, by the rule of its transport and never by a driver:
+
+| What                                | Its form                                                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| a broker topic, a channel, a queue  | `<domain>.<name>`: lowercase kebab-case segments joined with dots, never `_` or `/`                                       |
+| a broker topic, besides             | no version but a last `v2`, `v3`, ... (`dataVersion` carries it); never `leyyo.`; `.dlq` only where a listener reads it   |
+| an MQTT topic or filter             | `<domain>/<level>/...`: a kebab-case domain, levels that may hold ids; `+` and `#` only in the filters of a subscriber    |
+| the `purpose` of a listener         | one kebab-case name: the library makes the group `<service-name>.<purpose>`, the driver its queue or subscription from it |
+| the `group` of an MQTT subscription | one kebab-case name; the driver writes the `$share/<group>/...` filter                                                    |
+
+```text
+$ leyyo g producer Order --events orders.order-created.v1
+The topic 'orders.order-created.v1' is not <domain>.<event-name> without a version (only a last v2, v3, ... may stand; never v0 or v1) (nam.9.1)
+  fix: Give the version as dataVersion on the same topic ('orders.order-created'); end the topic with v2, v3, ... only for ...
+```
+
+**What it brings.**
+
+- The same answer in the generator, the editor, CI and the doctor, before the application starts.
+- A name is written once, for the transport; moving a broker from Kafka to Google Pub/Sub changes
+  no name in the code, since no check ever knew the driver.
+- Every refusal names its rule and the fix, with the right name when it can be derived
+  (`Orders.OrderCreated` → `orders.order-created`, `devices.telemetry-read` for MQTT →
+  `devices/telemetry-read`, `billing-service.invoice-generator` as a purpose →
+  `invoice-generator`).
+
+**Why it follows the base packages.** `@leyyo/broker`, `@leyyo/pubsub` and `@leyyo/mqtt` refuse
+these names at start, so the check says nothing they would not: the levels of an MQTT topic after
+its domain are free, as `mqttTopic` takes them, since they hold ids; a listener may read a
+`<topic>.dlq`, as `subscribe` allows. Two places are stricter here: a segment starts with a letter,
+and a version out of place, which the broker only warns about so that topics in use keep working,
+is a finding of the lint and a refusal of the generator, where the name is still new.
+
+**cli-u877** cli-t866, cli-t867, cli-t868
 
 ## At parity with NestJS
 

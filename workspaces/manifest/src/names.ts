@@ -1,11 +1,19 @@
 /**
  * The naming checks of single source files, without ts-morph: the file a class of a stereotype
- * lives in (`g:fil.1.1`, `env.3.1`), the names of topics, channels and queues (`g:nam.9.1`,
- * `nam.2.1`), the keys of developer errors and warnings (`err.2.2`, `err.9.2`) and FQNs written by
- * hand. The ESLint rules of `@leyyo/cli-eslint` run them on the AST of a file, and `leyyo doctor`
- * runs those rules, so the editor, the doctor and CI say the same
- * (`@leyyo/cli-manifest/names`). It imports nothing.
+ * lives in (`g:fil.1.1`, `env.3.1`), the keys of developer errors and warnings (`err.2.2`,
+ * `err.9.2`) and FQNs written by hand; the names of topics, channels, queues and groups are
+ * `transportNames`, exported from here too. The ESLint rules of `@leyyo/cli-eslint` run them on
+ * the AST of a file, and `leyyo doctor` runs those rules, so the editor, the doctor and CI say
+ * the same (`@leyyo/cli-manifest/names`). It imports no package.
  */
+import { kebabCase } from './kebab-case.ts';
+
+export {
+  transportNames,
+  type TopicProblem,
+  type TransportNameRule,
+  type TransportNames,
+} from './transport-names.ts';
 
 /** The dotted suffix of the file of each stereotype that has one (`service` → `*.service.ts`). */
 export const FILE_SUFFIXES: Readonly<Record<string, string>> = {
@@ -138,15 +146,6 @@ export interface KeyFix {
   readonly suggestion?: string;
 }
 
-/** A topic (`g:nam.9.1`): `<domain>.<event-name>`, kebab-case segments. */
-const TOPIC = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
-/** A pub/sub channel a subscriber listens to: a topic whose segments may be `*` (one segment). */
-const CHANNEL = /^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*)(?:\.(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*))+$/;
-/** The first segment of an MQTT topic or filter, its domain (`nam.2.1`): kebab-case. */
-const MQTT_DOMAIN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-/** A segment after it: it may hold ids, so only what MQTT forbids is refused. */
-// eslint-disable-next-line no-control-regex -- MQTT forbids NUL in topics
-const MQTT_SEGMENT = /^[^\s/+#\u0000]+$/;
 /** The key of a developer error (`err.2.2`): dotted kebab-case segments, the package first. */
 const ERROR_KEY = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
 /** The key of a developer warning (`err.9.2`): dot case, as `DeveloperWarning.isKey`. */
@@ -160,28 +159,6 @@ const DERIVED_PREFIX = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
 /** What `FQN.of('…')` takes: dotted lowercase groups, then a PascalCase name. */
 const FQN_REST = /^(?:[a-z][a-z0-9-]*\.)*[A-Z][A-Za-z0-9]*$/;
 
-/** The handler kinds whose name is a topic of `nam.9`, and how each is said. */
-const TOPIC_WORDS: Readonly<Record<string, string>> = {
-  event: 'topic',
-  publish: 'topic',
-  emit: 'channel',
-  channel: 'channel',
-  job: 'queue',
-  enqueue: 'queue',
-};
-
-/** A topic, channel or queue name that breaks its rule, with a fix when one can be derived. */
-export interface TopicProblem {
-  /** `g:nam.9.1`, or `nam.2.1` for MQTT. */
-  readonly rule: 'g:nam.9.1' | 'nam.2.1';
-  /** `topic`, `channel`, `queue`, `filter` (an MQTT filter) or `MQTT topic`. */
-  readonly what: string;
-  /** The form the rule asks for. */
-  readonly expected: string;
-  /** The name in that form, when it can be derived. */
-  readonly suggestion?: string;
-}
-
 /** The naming checks of single source files, shared by ESLint and `leyyo doctor`. */
 export interface SourceNames {
   /**
@@ -193,12 +170,6 @@ export interface SourceNames {
    * `src/config/` (`env.3.1`). Test helpers shipped in `src/testing/` keep their names.
    */
   fileProblems(content: FileContent): FileNameProblem[];
-  /**
-   * The problem of the name a transport handler takes, by its kind (`event`, `publish`, `emit`,
-   * `channel`, `job`, `enqueue`, `topic`, `publish-topic`); `undefined` when it is fine or the
-   * kind names no topic.
-   */
-  topicProblem(kind: string, name: string): TopicProblem | undefined;
   /** Whether `key` is the key of a developer error (`leyyo.core.dto.no-type`). */
   isErrorKey(key: string): boolean;
   /**
@@ -267,38 +238,6 @@ class SourceNamesImpl implements SourceNames {
       }
     }
     return problems;
-  }
-
-  topicProblem(kind: string, name: string): TopicProblem | undefined {
-    if (kind === 'topic' || kind === 'publish-topic') {
-      return this._mqttProblem(name, kind === 'topic');
-    }
-    const what = TOPIC_WORDS[kind];
-    if (what === undefined) {
-      return undefined;
-    }
-    const pattern = kind === 'channel' ? CHANNEL : TOPIC;
-    const isDlq = (kind === 'event' || kind === 'publish') && name.endsWith('.dlq');
-    if (pattern.test(name) && !isDlq) {
-      return undefined;
-    }
-    const expected =
-      what === 'queue'
-        ? '<domain>.<command> in kebab-case'
-        : what === 'channel'
-          ? '<domain>.<event-name> in kebab-case'
-          : '<domain>.<event-name> in kebab-case (and never .dlq)';
-    const derived = name
-      .split('.')
-      .map((s) => (s === '*' && kind === 'channel' ? s : this.kebabOf(s)))
-      .join('.');
-    const isGood = pattern.test(derived) && !(isDlq || derived.endsWith('.dlq'));
-    return {
-      rule: 'g:nam.9.1',
-      what,
-      expected,
-      ...(isGood && derived !== name ? { suggestion: derived } : {}),
-    };
   }
 
   isErrorKey(key: string): boolean {
@@ -381,42 +320,7 @@ class SourceNamesImpl implements SourceNames {
   }
 
   kebabOf(text: string): string {
-    return text
-      .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
-      .replace(/[\s_]+/g, '-')
-      .toLowerCase()
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '');
-  }
-
-  /**
-   * An MQTT filter (`isFilter`: `+` for a segment, `#` last) or a topic to publish to: at least
-   * two segments separated by `/`, the first one a kebab-case domain (`nam.2.1`).
-   */
-  private _mqttProblem(name: string, isFilter: boolean): TopicProblem | undefined {
-    const segments = name.split('/');
-    const [domain = '', ...rest] = segments;
-    const isRestGood =
-      rest.length > 0 &&
-      rest.every(
-        (segment, index) =>
-          (isFilter && segment === '+') ||
-          (isFilter && segment === '#' && index === rest.length - 1) ||
-          MQTT_SEGMENT.test(segment),
-      );
-    if (MQTT_DOMAIN.test(domain) && isRestGood) {
-      return undefined;
-    }
-    const kebab = this.kebabOf(domain);
-    return {
-      rule: 'nam.2.1',
-      what: isFilter ? 'filter' : 'MQTT topic',
-      expected: isFilter
-        ? '<domain>/<segment>/... with a kebab-case domain (+ for a segment, # last)'
-        : '<domain>/<segment>/... with a kebab-case domain, without + or #',
-      ...(isRestGood && MQTT_DOMAIN.test(kebab) ? { suggestion: [kebab, ...rest].join('/') } : {}),
-    };
+    return kebabCase.of(text);
   }
 }
 

@@ -175,6 +175,45 @@ function addTags(dir: string, tags: readonly (readonly [string, string, boolean]
   );
 }
 
+/**
+ * A country package `@leyyo/rule-tr` in the package's `node_modules`, as its declaration files
+ * look: the format aliases and the tags are in its `./types` subpath, under the `tr` namespace.
+ */
+function addRuleTr(dir: string): void {
+  const root = path.join(dir, 'node_modules', '@leyyo', 'rule-tr');
+  const files: Record<string, string> = {
+    'package.json': JSON.stringify({
+      name: '@leyyo/rule-tr',
+      exports: {
+        '.': { types: './dist/index.d.ts', default: './dist/index.js' },
+        './types': { types: './dist/types.d.ts', default: './dist/types.js' },
+      },
+    }),
+    'dist/index.d.ts': 'export declare const isTckn: unknown;\n',
+    'dist/types.d.ts': [
+      "export type * from './formats.ts';",
+      "export type * as tr from './tags.ts';",
+      '',
+    ].join('\n'),
+    'dist/formats.d.ts': [
+      "import type { Constrained } from '@leyyo/rule-types';",
+      "export type Tckn = Constrained<'leyyo.rule.tr.IsTckn'>;",
+      "export type Vkn = Constrained<'leyyo.rule.tr.IsVkn'>;",
+      '',
+    ].join('\n'),
+    'dist/tags.d.ts': [
+      "import type { ruleTag } from '@leyyo/rule-types';",
+      "export interface IsTckn { readonly [ruleTag]?: { readonly fqn: 'leyyo.rule.tr.IsTckn' } }",
+      "export interface IsVkn { readonly [ruleTag]?: { readonly fqn: 'leyyo.rule.tr.IsVkn' } }",
+      '',
+    ].join('\n'),
+  };
+  for (const [file, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  }
+}
+
 describe('what a type says beside it', () => {
   test('[cli-t313] tags, format options, marks, utility types and wrappers', () => {
     const dir = makePackage({
@@ -438,6 +477,65 @@ export interface UserDto {
         type: 'string',
         rules: [{ fqn: 'leyyo.core.Pii', options: { mask: 'partial' } }],
       },
+    });
+  });
+
+  test('[cli-t863] the format aliases and the tags of a country package are read from its subpath (cli-861)', () => {
+    const dir = makePackage({
+      'customer.ts': `import type { leyyo } from '@leyyo/rule-types';
+import type { Tckn, Vkn as TaxNumber, tr } from '@leyyo/rule-tr/types';
+
+export interface Customer {
+  citizenNo: Tckn;
+  taxNo?: TaxNumber;
+  ownerNo: string & leyyo.Trim & tr.IsTckn;
+}
+`,
+    });
+    addRuleTypes(dir);
+    addRuleTr(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.Customer']?.fields, {
+      citizenNo: { type: 'leyyo.rule.tr.IsTckn' },
+      taxNo: { type: 'leyyo.rule.tr.IsVkn | undefined' },
+      ownerNo: {
+        type: 'string',
+        rules: [{ fqn: 'leyyo.rule.Trim' }, { fqn: 'leyyo.rule.tr.IsTckn' }],
+      },
+    });
+  });
+
+  test('[cli-t864] a subpath is read only when the package exports it; without exports, from the file beside it', () => {
+    const source = `import type { Tckn } from '@leyyo/rule-tr/types';
+
+export interface Customer {
+  citizenNo: Tckn;
+}
+`;
+    const hidden = makePackage({ 'customer.ts': source });
+    addRuleTr(hidden);
+    const root = path.join(hidden, 'node_modules', '@leyyo', 'rule-tr');
+    fs.writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({ name: '@leyyo/rule-tr', exports: { '.': { types: './dist/index.d.ts' } } }),
+    );
+    const unread = generateTypes(hidden, []);
+    testMatch.same(unread.file.types['velo.sales.Customer']?.fields, {});
+    testMatch.same(
+      unread.foreign.map((f) => f.message),
+      ['Tckn comes from @leyyo/rule-tr/types, which has no leyyo manifest'],
+    );
+
+    const plain = makePackage({ 'customer.ts': source });
+    addRuleTr(plain);
+    const folder = path.join(plain, 'node_modules', '@leyyo', 'rule-tr');
+    fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name: '@leyyo/rule-tr' }));
+    fs.writeFileSync(path.join(folder, 'types.d.ts'), "export type * from './dist/formats.ts';\n");
+    const result = generateTypes(plain, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.Customer']?.fields, {
+      citizenNo: { type: 'leyyo.rule.tr.IsTckn' },
     });
   });
 });

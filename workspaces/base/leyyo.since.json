@@ -111,6 +111,7 @@
   "leyyo.cli.DevNotReadyError": "2.0.0",
   "leyyo.cli.NewTemplate": "2.0.0",
   "leyyo.cli.NewTemplate#crud": "2.0.0",
+  "leyyo.cli.NewTemplate#events": "2.0.0",
   "leyyo.cli.NewTemplate#scheduler": "2.0.0",
   "leyyo.cli.NewTemplate#serverless": "2.0.0"
 }

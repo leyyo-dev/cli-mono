@@ -1,14 +1,11 @@
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
+import { transportNames, type TopicProblem } from '@leyyo/cli-manifest/names';
 import { basicKinds, findClass } from './basic.kinds.ts';
 import { protoImport } from './proto-import.ts';
 import { addTest, docOf, folderOf, needs, type Kind, type KindInput, withFqn } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, wordsOf } from './names.ts';
 
-/** A topic (`nam.9.1`): `<domain>.<event-name>`, kebab-case segments, never a `.dlq` of its own. */
-const TOPIC = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
-/** A pub/sub channel a subscriber takes: a topic whose segments may be `*` (one segment). */
-const CHANNEL = /^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*)(?:\.(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\*))+$/;
 /** A WebSocket message type: dotted kebab-case segments (`orders.create`). */
 const MESSAGE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)*$/;
 /** A GraphQL or gRPC method name. */
@@ -24,18 +21,54 @@ function listOf(input: KindInput, key: string): string[] {
 
 /** Checks every value of a list against a pattern. */
 function check(values: readonly string[], pattern: RegExp, what: string, example: string): void {
-  const wrong = values.filter((v) => !pattern.test(v) || v.endsWith('.dlq'));
+  const wrong = values.filter((v) => !pattern.test(v));
   if (wrong.length > 0) {
     throw new DeveloperError(
       'leyyo.cli.generate.invalid-value',
       `Not ${what}: ${wrong.join(', ')}; e.g. ${example}`,
       {
         values: wrong,
-        hint: `Names of ${what} follow the naming rules; .dlq names belong to the broker library and are never given.`,
+        hint: `Names of ${what} follow the naming rules.`,
         fix: `Write them like ${example}, comma-separated.`,
       },
     );
   }
+}
+
+/**
+ * Checks the names a transport takes (`transportNames` of `@leyyo/cli-manifest/names`, cli-10): the
+ * topics, channels, queues or MQTT topics of a handler kind, each by the rule of its transport.
+ * The first wrong name is refused with its rule and its fix.
+ */
+function checkNames(kind: string, values: readonly string[]): void {
+  for (const value of values) {
+    refuse(value, transportNames.topicProblem(kind, value));
+  }
+}
+
+/** Checks a `--purpose` (a broker listener) or a `--group` (an MQTT shared subscription). */
+function checkGroup(kind: 'purpose' | 'group', value: string | undefined): void {
+  if (value !== undefined) {
+    refuse(value, transportNames.groupProblem(kind, value));
+  }
+}
+
+/** Refuses a name with the problem the check found. */
+function refuse(value: string, problem: TopicProblem | undefined): void {
+  if (problem === undefined) {
+    return;
+  }
+  throw new DeveloperError(
+    'leyyo.cli.generate.invalid-value',
+    `The ${problem.what} '${value}' is not ${problem.expected} (${problem.rule})`,
+    {
+      value,
+      rule: problem.rule,
+      ...(problem.suggestion === undefined ? {} : { suggestion: problem.suggestion }),
+      hint: 'The name is checked as it is written in the code, by the rule of its transport: dotted kebab-case segments for a broker, a pub/sub channel and a queue, / levels for MQTT. The driver writes the name of its platform from it (a subscription, a queue, a $share filter).',
+      fix: problem.fix,
+    },
+  );
 }
 
 /** The method of a topic or a message type: its last segment in camelCase (`orders.order-created` → `orderCreated`). */
@@ -162,7 +195,8 @@ const listener: Kind = {
         },
       );
     }
-    check(events, TOPIC, 'topics (nam.9)', 'orders.order-created');
+    checkNames('event', events);
+    checkGroup('purpose', input.options['purpose']);
     const file = path.join(folderOf(input), `${kebabOf(words)}.listener.ts`);
     const dto = dtoOf(input, file);
     const options = [
@@ -213,7 +247,7 @@ const producer: Kind = {
         },
       );
     }
-    check(events, TOPIC, 'topics (nam.9)', 'orders.order-created');
+    checkNames('publish', events);
     const file = path.join(folderOf(input), `${kebabOf(words)}.producer.ts`);
     const dto = dtoOf(input, file);
     const broker = input.options['broker'];
@@ -273,7 +307,7 @@ const subscriber: Kind = {
         },
       );
     }
-    check(channels, CHANNEL, 'channels (nam.9, * for one segment)', 'caches.entry-changed');
+    checkNames('channel', channels);
     const file = path.join(folderOf(input), `${kebabOf(words)}.subscriber.ts`);
     const dto = dtoOf(input, file);
     const pubsub = input.options['pubsub'];
@@ -327,7 +361,7 @@ const publisher: Kind = {
         },
       );
     }
-    check(channels, TOPIC, 'channels (nam.9)', 'caches.entry-changed');
+    checkNames('emit', channels);
     const file = path.join(folderOf(input), `${kebabOf(words)}.publisher.ts`);
     const dto = dtoOf(input, file);
     const pubsub = input.options['pubsub'];
@@ -355,12 +389,6 @@ const publisher: Kind = {
     needs(input, '@leyyo/pubsub');
   },
 };
-
-/** An MQTT filter (leyyo `nam.2.1`): a kebab-case domain, then segments; `+` one segment, `#` last. */
-const MQTT_FILTER =
-  /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\/(?:[^\s/+#]+|\+))*(?:\/(?:[^\s/+#]+|\+|#))$/;
-/** An MQTT topic to publish to: a filter without `+` or `#`; `{name}` segments are filled by the call. */
-const MQTT_TOPIC = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\/[^\s/+#]+)+$/;
 
 /** The method of an MQTT topic: its last segment that is not `+`, `#` or `{name}` (`devices/+/telemetry` → `telemetry`). */
 function topicMethodOf(topic: string): string {
@@ -401,12 +429,8 @@ const mqttSubscriber: Kind = {
         },
       );
     }
-    check(
-      topics,
-      MQTT_FILTER,
-      'MQTT filters (nam.2.1, + for a segment, # last)',
-      'devices/+/telemetry',
-    );
+    checkNames('topic', topics);
+    checkGroup('group', input.options['group']);
     const file = path.join(folderOf(input), `${kebabOf(words)}.subscriber.ts`);
     const dto = dtoOf(input, file);
     const qos = input.options['qos'];
@@ -465,12 +489,7 @@ const mqttPublisher: Kind = {
         },
       );
     }
-    check(
-      topics,
-      MQTT_TOPIC,
-      'MQTT topics (nam.2.1, without + or #)',
-      'devices/{deviceId}/commands',
-    );
+    checkNames('publish-topic', topics);
     const file = path.join(folderOf(input), `${kebabOf(words)}.publisher.ts`);
     const dto = dtoOf(input, file);
     const qos = input.options['qos'];
@@ -524,7 +543,7 @@ const worker: Kind = {
         },
       );
     }
-    check(queues, TOPIC, 'queues (<domain>.<command>, nam.9)', 'emails.send-welcome');
+    checkNames('job', queues);
     const file = path.join(folderOf(input), `${kebabOf(words)}.worker.ts`);
     const dto = dtoOf(input, file);
     const concurrency = input.options['concurrency'];
@@ -572,7 +591,7 @@ const dispatcher: Kind = {
         },
       );
     }
-    check(queues, TOPIC, 'queues (<domain>.<command>, nam.9)', 'emails.send-welcome');
+    checkNames('enqueue', queues);
     const file = path.join(folderOf(input), `${kebabOf(words)}.dispatcher.ts`);
     const dto = dtoOf(input, file);
     const methods = queues.flatMap((queue) => [

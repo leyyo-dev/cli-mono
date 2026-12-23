@@ -74,7 +74,7 @@ Decided by the user on 2026-11-18 (todo [8]).
 - **Single files in ESLint, the rest in doctor.** The checks that read one file moved from the
   manifest reader to rules of `@leyyo/cli-eslint`: `leyyo/file-name` (`g:fil.1.1`),
   `leyyo/config-folder` (`env.3.1`), `leyyo/hook-import` (`lifecycle.defer`), `leyyo/topic-name`
-  (`g:nam.9.1`, `nam.2.1`), with three new ones: `leyyo/developer-error-key`,
+  (`g:nam.9`, `nam.2`, `nam.9.1`; `transportNames`, which `leyyo generate` runs too, cli-10), with three new ones: `leyyo/developer-error-key`,
   `leyyo/developer-warning-key` and `leyyo/prefer-fqn-of`. What needs several files or the
   package stays in doctor: the texts of `src/assets/i18n` (`txt.1.5`), registered literals and
   enums, FQNs defined twice, decorator targets, package.json, `.gitignore`, banners. The manifest

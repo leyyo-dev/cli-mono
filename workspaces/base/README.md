@@ -103,7 +103,7 @@ registry:
   fields are left out, without `--scope` the package has none. `leyyo new` and `@leyyo/create`
   run it. The monorepo templates follow the roots of leyyo/lock-mono and leyyo/delayed-mono;
   change them when the root files of the leyyo monorepos change.
-  `template` (`NewTemplate`: `crud`, `scheduler`, `serverless`; `leyyo new --template`, cli-420)
+  `template` (`NewTemplate`: `crud`, `scheduler`, `serverless`, `events`; `leyyo new --template`, cli-420)
   writes the files of `src/assets/templates/kinds/<template>` over the application template (the
   same target wins) and changes what `TEMPLATE_SPECS` of `new-project.ts` says: the packages it adds
   (asked from the registry with the others), the packages, files and scripts it leaves out, the

@@ -368,6 +368,45 @@ export class A {
     );
   });
 
+  test('[cli-t865] a format type of a subpath of a package fills an empty @Field() (cli-861)', () => {
+    const dir = makePackage({
+      'a.ts': `import { Field } from '@leyyo/core';
+import type { Tckn } from '@leyyo/rule-tr/types';
+export class A {
+  @Field()
+  citizenNo!: Tckn;
+}
+`,
+    });
+    const country = path.join(dir, 'node_modules', '@leyyo', 'rule-tr');
+    fs.mkdirSync(path.join(country, 'dist'), { recursive: true });
+    fs.writeFileSync(
+      path.join(country, 'package.json'),
+      JSON.stringify({
+        name: '@leyyo/rule-tr',
+        exports: {
+          '.': { types: './dist/index.d.ts' },
+          './types': { types: './dist/types.d.ts' },
+        },
+      }),
+    );
+    fs.writeFileSync(path.join(country, 'dist', 'index.d.ts'), 'export {};\n');
+    fs.writeFileSync(
+      path.join(country, 'dist', 'types.d.ts'),
+      "export type * from './formats.ts';\n",
+    );
+    fs.writeFileSync(
+      path.join(country, 'dist', 'formats.d.ts'),
+      "import type { Constrained } from '@leyyo/rule-types';\nexport type Tckn = Constrained<'leyyo.rule.tr.IsTckn'>;\n",
+    );
+    const result = fillTypes(dir, [], { isWrite: true });
+    testMatch.same(
+      result.changes.map((c) => c.after),
+      ['leyyo.rule.tr.IsTckn'],
+    );
+    assert.ok(read(dir, 'a.ts').includes("@Field('leyyo.rule.tr.IsTckn')"));
+  });
+
   test('[cli-t301] a format type of a package is read from its declaration files', () => {
     const dir = makePackage({
       'a.ts': `import { Field } from '@leyyo/core';
