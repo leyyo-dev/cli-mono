@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.107 (2026-12-23)
+
+manifest: references follow one rule (Name, ns.Name, @package/Name); the build also writes dist/leyyo.summary.json
+
 ## 2.0.106 (2026-12-23)
 
 cli: leyyo dev runs several services of a monorepo, with their servers once, each other's addresses and prefixed logs (cli-22)

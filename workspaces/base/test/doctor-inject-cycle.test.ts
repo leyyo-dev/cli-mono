@@ -5,6 +5,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
+import { MANIFEST_FILE, manifestSummaries, readManifest, SUMMARY_FILE } from '@leyyo/cli-manifest';
 import { doctor, newProject, type Shell } from '@leyyo/cli';
 
 afterEach(() => {
@@ -129,5 +130,28 @@ describe('doctor on the access line of leyyo g controller (cli-720)', { timeout:
     assert.ok(fixed.includes('@Public()'));
     // The other one has not said it yet: its line stays.
     assert.ok(fs.readFileSync(path.join(src, 'orders.controller.ts'), 'utf8').includes(line));
+  });
+
+  test('[cli-t954] a built manifest without its summary, or with one that differs, is a problem whose fix is the build; a package that is not built has none', () => {
+    const root = healthy();
+    const dir = path.join(root, 'workspaces/base');
+    const ofSummary = (): string[] =>
+      doctor(root)
+        .problems.filter((p) => p.file.endsWith('leyyo.summary.json'))
+        .map((p) => `${p.rule} ${p.file}: ${p.message}`);
+    testMatch.same(ofSummary(), []);
+    const manifest = readManifest(dir);
+    fs.mkdirSync(path.join(dir, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(dir, MANIFEST_FILE), JSON.stringify(manifest));
+    const file = path.join('workspaces/base', SUMMARY_FILE);
+    testMatch.same(ofSummary(), [
+      `cli.3.5 ${file}: ${SUMMARY_FILE} is missing beside ${MANIFEST_FILE}; run npm run build`,
+    ]);
+    manifestSummaries.write(dir, { ...manifest, package: { name: 'other', version: '0.0.1' } });
+    testMatch.same(ofSummary(), [
+      `cli.3.5 ${file}: ${SUMMARY_FILE} differs from ${MANIFEST_FILE}; run npm run build`,
+    ]);
+    manifestSummaries.write(dir, manifest);
+    testMatch.same(ofSummary(), []);
   });
 });

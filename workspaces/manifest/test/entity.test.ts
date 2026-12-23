@@ -98,7 +98,6 @@ describe('entity models', () => {
         {
           field: 'brand',
           target: 'Brand',
-          fqn: 'velo.shop.Brand',
           isMany: false,
           kind: 'many-to-one',
           role: 'peer',
@@ -167,6 +166,7 @@ export class Folder {
       }),
     );
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
+    // A target of the same package is its name alone: its FQN is the one of its entry.
     const relation = (
       field: string,
       fqn: string,
@@ -176,7 +176,6 @@ export class Folder {
     ): Record<string, unknown> => ({
       field,
       target: fqn.replace('velo.shop.', ''),
-      fqn,
       isMany,
       kind,
       role,
@@ -236,15 +235,10 @@ export class Order {
     );
     const company = manifest.entries.find((e) => e.name === 'Company');
     testMatch.same(company?.model?.relations, [
-      { field: 'invoices', target: 'Invoice', isMany: false, inverseOf: 'company' },
-      {
-        field: 'brandOrders',
-        target: 'Order',
-        fqn: 'velo.shop.Order',
-        isMany: false,
-        inverseOf: 'brand',
-      },
-      { field: 'codes', target: 'Order', fqn: 'velo.shop.Order', isMany: false, inverseOf: 'code' },
+      // The entity of a package that is not installed: named by its package.
+      { field: 'invoices', target: '@acme/billing/Invoice', isMany: false, inverseOf: 'company' },
+      { field: 'brandOrders', target: 'Order', isMany: false, inverseOf: 'brand' },
+      { field: 'codes', target: 'Order', isMany: false, inverseOf: 'code' },
     ]);
   });
 

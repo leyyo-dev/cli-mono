@@ -8,7 +8,7 @@ import { sourceNames } from './names.ts';
  * and the lock its package.json keeps (`"leyyo": { "namespace": { prefix, derivedFrom } }`), so
  * a derived namespace never changes silently when the package is renamed. The lock lives in
  * package.json, which is committed, not in `dist/` alone, which every build removes first; the
- * build copies it into `dist/leyyo.manifest.json`, where `@leyyo/core` reads it at the start.
+ * build copies it into `dist/leyyo.manifest.json` and its summary, which a service reads at the start.
  */
 export interface PackageNamespace {
   /**

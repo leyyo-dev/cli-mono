@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.98 (2026-12-23)
+
+manifest: references follow one rule (Name, ns.Name, @package/Name); the build also writes dist/leyyo.summary.json
+
 ## 2.0.97 (2026-12-23)
 
 publish runs the root test:dist against the built packages before anything is published

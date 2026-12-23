@@ -640,6 +640,29 @@ describe('leyyo dev of several services (cli-22)', () => {
     );
   });
 
+  test('[cli-t941] a remote that calls the contract of another package finds the service that defines it, by the reference; a namesake contract of a third service is another contract', async () => {
+    const shell = new DockerShell();
+    const terminal = new FakeTerminal();
+    // web imports the contract from the package of the orders service; billing keeps a contract
+    // of its own under the same name.
+    const remote = CALLS_ORDERS['order.remote.ts'].replace('./order.api.ts', '@acme/orders');
+    const { 'order.api.ts': _api, ...calls } = CALLS_ORDERS;
+    assert.ok(_api.length > 0 && remote.includes("from '@acme/orders'"));
+    const mono = makeMono({
+      billing: { sources: SERVES_ORDERS, env: 'PORT=8043\n' },
+      orders: { sources: SERVES_ORDERS, env: 'PORT=8041\n' },
+      web: { sources: { ...calls, 'order.remote.ts': remote }, env: 'PORT=8042\n' },
+    });
+    const result = await devServices.run(
+      shell,
+      mono.root,
+      optionsOf(mono.home, terminal, { isDryRun: true, isDashboard: false }),
+    );
+    testMatch.same(result.services[2]?.addresses, {
+      ORDER_REMOTE_BASE_URL: 'http://127.0.0.1:8041',
+    });
+  });
+
   test('[cli-t904] names pick the services; an unknown name, a service without a dev script and two that set one server differently fail before anything starts; --stop stops the containers of all', async () => {
     const seeds = {
       orders: { dependencies: { '@leyyo/sql-postgres': '^2.0.0' }, env: 'PORT=8041\n' },

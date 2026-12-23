@@ -1,11 +1,18 @@
 import type { ManifestProblem } from './checks.ts';
 import type { Manifest, ManifestEntry, ManifestUsage } from './manifest.ts';
+import { manifestRef } from './manifest-ref.ts';
 import { DECORATOR_KINDS, decoratorTargets } from './roles.ts';
 
 /** The package name of an import: `@leyyo/server/testing` → `@leyyo/server`. */
 function packageOf(from: string): string {
-  const parts = from.split('/');
-  return from.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? from);
+  return manifestRef.packageOf(from);
+}
+
+/** A class with decorators: its class decorators and what it extends, in its own manifest. */
+interface ClassInfo {
+  readonly owner: Manifest;
+  readonly fqns: Set<string>;
+  parent: string | undefined;
 }
 
 /** A definition found for a usage, with the manifest that defines it. */
@@ -95,18 +102,15 @@ export function decoratorProblems(
       }
     }
   }
-  // Classes by name, over the package and its dependencies: their class decorators and parent.
-  const classes = new Map<
-    string,
-    { readonly fqns: Set<string>; parent: string | undefined; isKnown: boolean }
-  >();
-  for (const owner of manifests.values()) {
+  // Classes by package and name, over the package and its dependencies: their class decorators
+  // and parent. A parent is a reference (`manifestRef`), read in the manifest that writes it.
+  const classes = new Map<string, ClassInfo>();
+  const all = [...manifests.values()];
+  const keyOf = (pkg: string, name: string): string => `${pkg}#${name}`;
+  for (const owner of all) {
     for (const usage of owner.usages ?? []) {
-      const info = classes.get(usage.class) ?? {
-        fqns: new Set<string>(),
-        parent: undefined,
-        isKnown: true,
-      };
+      const key = keyOf(owner.package.name, usage.class);
+      const info = classes.get(key) ?? { owner, fqns: new Set<string>(), parent: undefined };
       info.parent = usage.parent;
       if (usage.target === 'class') {
         const usageOwner = usage.from === undefined ? owner : manifests.get(packageOf(usage.from));
@@ -117,22 +121,27 @@ export function decoratorProblems(
           info.fqns.add(fqn);
         }
       }
-      classes.set(usage.class, info);
+      classes.set(key, info);
     }
   }
   /**
    * The class decorators of a class and the classes it extends; `undefined` when a class of the
-   * chain is unknown (a call such as `EntityApi(Product)`, a class of another library).
+   * chain is unknown (a call such as `EntityApi(Product)`, a class of another library, a class
+   * without a decorator).
    */
-  const inherited = (name: string, depth = 0): Set<string> | undefined => {
-    const info = classes.get(name);
+  const inherited = (key: string, depth = 0): Set<string> | undefined => {
+    const info = classes.get(key);
     if (info === undefined || depth > 10) {
       return undefined;
     }
     if (info.parent === undefined) {
       return info.fqns;
     }
-    const above = inherited(info.parent, depth + 1);
+    const parent = manifestRef.resolve(info.parent, info.owner, all);
+    const above =
+      parent?.package === undefined
+        ? undefined
+        : inherited(keyOf(parent.package, parent.name), depth + 1);
     return above === undefined ? undefined : new Set([...info.fqns, ...above]);
   };
   for (const usage of manifest.usages ?? []) {
@@ -142,7 +151,7 @@ export function decoratorProblems(
       continue;
     }
     const wanted = required.map((r) => fqnOf(r, found.manifest)).filter((f) => f !== undefined);
-    const has = inherited(usage.class);
+    const has = inherited(keyOf(manifest.package.name, usage.class));
     if (has === undefined) {
       continue;
     }

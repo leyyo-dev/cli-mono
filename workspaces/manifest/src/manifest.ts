@@ -1,5 +1,26 @@
 import type { ConnectionDirection } from '@leyyo/core';
 
+/**
+ * A reference to a class or a definition, in one of three forms, read with
+ * `manifestRef`:
+ *
+ * | Form | Meaning | Example |
+ * | --- | --- | --- |
+ * | `Name` | an object of the same package | `OrderDto` |
+ * | `ns.Name` | another namespace: the target has an FQN | `leyyo.core.BadRequestError` |
+ * | `@package/Name` | another package, the target has no FQN | `@leyyo/sql/SqlDriverBase`, `kafkajs/Kafka` |
+ *
+ * A value with a `/` is a package reference, otherwise a dotted one is an FQN, otherwise a local
+ * name; `@package/Name` is no FQN. The name is the one the package exports, never the alias of
+ * the import; a subpath stays (`@leyyo/core/testing/TestStage`: the object is what follows the
+ * last `/`); a default export is `@package/default`. The `parent` of an entry keeps the type
+ * arguments of `extends` after the reference, as written (`@leyyo/broker/BrokerBase<Client>`);
+ * they are no part of it.
+ * What is not a single class stays as it is written and is no reference: a call
+ * (`PartialType(OrderDto)`, `HttpList.type(OrderDto)`), a type written as a string (`'unknown'`).
+ */
+export type ManifestReference = string;
+
 /** A field of a DTO, a config section or settings. */
 export interface ManifestField {
   readonly name: string;
@@ -81,10 +102,12 @@ export interface ManifestRoute {
   readonly verb: string;
   /** The full path: the contract's path and the route's. */
   readonly path: string;
-  readonly input: string | undefined;
-  readonly output: string | undefined;
-  /** The error classes of `@Throws`. */
-  readonly throws: readonly string[];
+  /** The DTO of `@Input`, a reference; any other argument as it is written. */
+  readonly input: ManifestReference | undefined;
+  /** The DTO of `@Output`, a reference; any other argument as it is written. */
+  readonly output: ManifestReference | undefined;
+  /** The error classes of `@Throws`, references. */
+  readonly throws: readonly ManifestReference[];
 }
 
 /** A field a GraphQL resolver gives: a root query or mutation, or a field of its type. */
@@ -97,8 +120,10 @@ export interface ManifestOperation {
   readonly name: string;
   /** A batch field (`@GraphqlField({ isBatch: true })`). */
   readonly isBatch: boolean;
-  readonly input: string | undefined;
-  readonly output: string | undefined;
+  /** The DTO of `@Input`, a reference; any other argument as it is written. */
+  readonly input: ManifestReference | undefined;
+  /** The DTO of `@Output`, a reference; any other argument as it is written. */
+  readonly output: ManifestReference | undefined;
 }
 
 /** A handler of a transport host: an event it listens to or publishes, a message, a gRPC method. */
@@ -109,8 +134,8 @@ export interface ManifestHandler {
   readonly kind: string;
   /** The topic, the message type or the gRPC method; empty for `connect` and `disconnect`. */
   readonly name: string;
-  /** The DTO of `@Input`, when it has one. */
-  readonly input: string | undefined;
+  /** The DTO of `@Input`, when it has one: a reference. */
+  readonly input: ManifestReference | undefined;
 }
 
 /**
@@ -151,10 +176,11 @@ export interface ManifestLive {
 export interface ManifestRelation {
   /** The field of the entity. */
   readonly field: string;
-  /** The target class, as written. */
-  readonly target: string;
-  /** The FQN of the target when it is an entity of the same package. */
-  readonly fqn?: string;
+  /**
+   * The target class, a reference: `Brand` of the same package (its FQN is the one of its
+   * entry), `velo.catalog.Brand` or `@acme/catalog/Brand` of another.
+   */
+  readonly target: ManifestReference;
   /** The field holds many: `isMany: true`, or an inverse of a `one-to-many` or `many-to-many` side. */
   readonly isMany: boolean;
   /**
@@ -223,7 +249,9 @@ export interface ManifestModel {
 export interface ManifestEntry {
   /**
    * The stereotype: `error`, `dto`, `entity`, `config`, `literal`, `contract`, `provider`,
-   * `driver` (a driver of a data source: a class with `create` and a `static direction`)...
+   * `driver` (a driver of a data source: a class with `create` and a `static direction`),
+   * `host` (an injectable class named `*Host`, or a class under a decorator of `defineHost`),
+   * `area` (a provider area, `provider.defineArea`), `type` (a type of `defineType`)...
    */
   readonly kind: string;
   /** The name in the code: the class or the exported constant. */
@@ -240,8 +268,13 @@ export interface ManifestEntry {
   readonly file: string;
   readonly line: number;
   readonly isExported: boolean;
-  /** The class it extends, as written (`ConflictError`, `PartialType(OrderDto)`). */
-  readonly parent?: string;
+  /**
+   * The class it extends, a reference (`OrderDto`, `leyyo.core.ConflictError`,
+   * `@leyyo/sql/SqlDriverBase`) with its type arguments as written after it
+   * (`@leyyo/broker/BrokerBase<KafkaClient>`); a call as it is written
+   * (`PartialType(OrderDto)`). Of a forked config section: the class of its fields.
+   */
+  readonly parent?: ManifestReference;
   /** The HTTP status an error class sets itself (`@ErrorDef({ status })`, core's HTTP classes). */
   readonly status?: number;
   /** An error's or a validator's default message. */
@@ -280,8 +313,8 @@ export interface ManifestEntry {
   readonly description?: string;
   /** The DTO class of the options of a command, as written; missing for a command without options. */
   readonly options?: string;
-  /** The contract a controller serves or a remote calls. */
-  readonly contract?: string;
+  /** The contract a controller serves or a remote calls: a reference, or a call as written. */
+  readonly contract?: ManifestReference;
   /**
    * Where a remote reads its address when `baseUrl` of `@Remote` is written as a read of a config
    * section, `() => config.get(OrderRemoteConfig).baseUrl` (cli-22): the section as written and
@@ -345,8 +378,11 @@ export interface ManifestUsage {
   /** The package it is imported from; `undefined` when it is the package's own. */
   readonly from: string | undefined;
   readonly class: string;
-  /** The class it extends, when it extends one. */
-  readonly parent?: string;
+  /**
+   * The class it extends, when it extends one: a reference without its type arguments, or a
+   * call as it is written.
+   */
+  readonly parent?: ManifestReference;
   /** The member; `undefined` on the class itself. */
   readonly member: string | undefined;
   /** `class`, `method`, `getter`, `setter`, `field` or `accessor`. */
@@ -430,6 +466,17 @@ export interface Manifest {
    * package's `leyyo.since.json`; missing in older manifests and in a package without such objects.
    */
   readonly since?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Two top-level classes of a package with the same name: a reference names a class of
+ * its package by the name alone, so `leyyo-build manifest` refuses the package.
+ */
+export interface DuplicateClass {
+  readonly name: string;
+  /** Where the first is declared: the file, relative to the package, and the line. */
+  readonly first: { readonly file: string; readonly line: number };
+  readonly second: { readonly file: string; readonly line: number };
 }
 
 /**

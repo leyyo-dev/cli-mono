@@ -8,7 +8,13 @@ import type { BaseError, DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
-import { SINCE_FILE } from '@leyyo/cli-manifest';
+import {
+  MANIFEST_FILE,
+  manifestSummaries,
+  SINCE_FILE,
+  SUMMARY_FILE,
+  type Manifest,
+} from '@leyyo/cli-manifest';
 import {
   bannerOf,
   changelog,
@@ -1126,6 +1132,47 @@ describe('publish', () => {
     await cli.one(['publish', '--dry-run'], root);
     testMatch.like(lines.at(-1), { message: 'would publish' });
     assert.equal(lines.filter((l) => l.message === 'loads').length, 2);
+  });
+
+  test('[cli-t953] a package whose built manifest has no summary beside it, or a stale one, stops the publish; one that is not built is not judged', async () => {
+    const { pwd } = makeCluster({
+      'store-mono': [
+        { name: 'plain', version: '1.0.0' },
+        { name: 'store', version: '1.0.0' },
+      ],
+    });
+    const root = pwd('store-mono');
+    const dir = path.join(root, 'workspaces/store');
+    const manifest: Manifest = {
+      version: 1,
+      package: { name: '@leyyo/store', version: '1.0.0' },
+      project: 'store',
+      fqnPrefix: 'leyyo.store',
+      namespace: { prefix: 'leyyo.store' },
+      entries: [],
+      classes: {},
+    };
+    fs.mkdirSync(path.join(dir, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(dir, MANIFEST_FILE), JSON.stringify(manifest));
+    const shell = new FakeShell();
+    const stale = (problem: string): ReturnType<typeof testMatch.error> =>
+      testMatch.error({
+        code: 'leyyo.cli.publish.summary-stale',
+        params: { packages: [`@leyyo/store@1.0.0: ${SUMMARY_FILE} ${problem}`] },
+      });
+    await assert.rejects(publish(shell, root, { isDryRun: true }), stale('missing'));
+    manifestSummaries.write(dir, { ...manifest, project: 'shop' });
+    await assert.rejects(publish(shell, root, { isDryRun: true }), stale('differs'));
+    testMatch.same(
+      shell.runs.filter((r) => r.includes('npm publish')),
+      [],
+    );
+    // The summary of that manifest: both packages would go out, `plain` without either file.
+    manifestSummaries.write(dir, manifest);
+    testMatch.same(
+      (await publish(shell, root, { isDryRun: true })).map((p) => p.label),
+      ['@leyyo/plain@1.0.0', '@leyyo/store@1.0.0'],
+    );
   });
 
   test('[cli-t229] a build that does not load in Node.js stops the publish before anything goes out', async () => {

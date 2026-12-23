@@ -1,5 +1,6 @@
 import { baggageCount } from './baggage.ts';
 import type { Manifest, ManifestEntry, ManifestField, ManifestLimits } from './manifest.ts';
+import { manifestRef } from './manifest-ref.ts';
 
 /**
  * The direction of an event handler in `leyyo list events`: brokers listen and publish, pub/sub
@@ -292,11 +293,20 @@ function commandRows(e: ManifestEntry, pkg: string, lookup: readonly Manifest[])
   ];
 }
 
+/**
+ * A reference as a listing shows it: the name of the object (`BadRequestError` of
+ * `leyyo.core.BadRequestError`, `SqlDriverBase` of `@leyyo/sql/SqlDriverBase`); what is no
+ * reference as it is written.
+ */
+function shown(value: string | undefined): string {
+  return value === undefined ? '' : manifestRef.nameOf(value);
+}
+
 /** The rows of one entry in the listing of `word`. */
 function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
   switch (word) {
     case 'errors':
-      return [[pkg, e.name, e.parent ?? '', e.message ?? '', e.fqn ?? '']];
+      return [[pkg, e.name, shown(e.parent), e.message ?? '', e.fqn ?? '']];
     case 'literals':
     case 'enums':
     case 'views':
@@ -318,8 +328,8 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         r.verb,
         r.path,
         `${e.name}.${r.member}`,
-        r.input ?? '',
-        r.output ?? '',
+        shown(r.input),
+        shown(r.output),
       ]);
     case 'events':
       return (e.handlers ?? []).map((h) => [
@@ -327,7 +337,7 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         DIRECTIONS[h.kind] ?? h.kind,
         h.name,
         `${e.name}.${h.member}`,
-        h.input ?? '',
+        shown(h.input),
       ]);
     case 'jobs':
       return (e.handlers ?? []).map((h) => [
@@ -335,7 +345,7 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         h.kind === 'job' ? 'run' : 'enqueue',
         h.name,
         `${e.name}.${h.member}`,
-        h.input ?? '',
+        shown(h.input),
       ]);
     case 'schedulers':
       return [[pkg, e.name, e.pattern ?? '', where(e)]];
@@ -351,13 +361,15 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         o.kind,
         o.kind === 'field' ? `${e.graphqlType ?? '?'}.${o.name}` : o.name,
         `${e.name}.${o.member}`,
-        o.input ?? '',
-        o.output ?? '',
+        shown(o.input),
+        shown(o.output),
         o.isBatch ? 'batch' : '',
       ]);
     case 'controllers':
     case 'remotes':
-      return [[pkg, e.name, e.contract ?? e.path ?? '', where(e)]];
+      return [
+        [pkg, e.name, e.contract === undefined ? (e.path ?? '') : shown(e.contract), where(e)],
+      ];
     case 'providers':
       return [[pkg, e.kind, e.name, e.area ?? '', e.direction ?? '', where(e)]];
     case 'decorators':

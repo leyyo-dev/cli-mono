@@ -3,9 +3,11 @@ import path from 'node:path';
 import { config, namespaceTool } from '@leyyo/core';
 import {
   MANIFEST_FILE,
+  manifestSummaries,
   packageNamespace,
   scanPackage,
   sinceLedger,
+  SUMMARY_FILE,
   unfilledFields,
   type Manifest,
 } from '@leyyo/cli-manifest';
@@ -21,7 +23,9 @@ import { graphqlSchema } from './schema.ts';
 
 /**
  * Writes the manifest of the package in `dir` to `dist/leyyo.manifest.json`, with the `since` of
- * its objects from its ledger `leyyo.since.json` (`sinceLedger`, common-1296), its `llms.md` next
+ * its objects from its ledger `leyyo.since.json` (`sinceLedger`, common-1296), its summary to
+ * `dist/leyyo.summary.json` (`manifestSummaries`: `version`, `package`, `namespace` and `project`
+ * of that manifest, what a running service reads at its start), its `llms.md` next
  * to it (`dist/llms.md`, cli-416), updates its ledger of removed objects (`leyyo.removed.json` and
  * its copy in `dist/`, `removedLedger`) and writes the shipped `dist/assets/leyyo/types.json`
  * without indentation; answers the manifest file.
@@ -31,9 +35,11 @@ export function writeManifest(dir: string): string {
 }
 
 /** `writeManifest`, answering the result of the ledger too. */
-function writeAll(dir: string): { file: string; manifest: Manifest; ledger: RemovedLedgerResult } {
+function writeAll(
+  dir: string,
+  scanned: ReturnType<typeof scanPackage> = scanPackage(dir),
+): { file: string; manifest: Manifest; ledger: RemovedLedgerResult } {
   const file = path.join(dir, MANIFEST_FILE);
-  const scanned = scanPackage(dir);
   const { objects } = scanned;
   // The versions that first defined its objects (common-1296), from the committed ledger.
   const since = sinceLedger.update(dir, scanned.manifest, objects);
@@ -41,6 +47,8 @@ function writeAll(dir: string): { file: string; manifest: Manifest; ledger: Remo
     Object.keys(since).length === 0 ? scanned.manifest : { ...scanned.manifest, since };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+  // The summary is derived from the manifest just written, never the other way.
+  manifestSummaries.write(dir, manifest);
   llmsDoc.write(dir, manifest);
   const ledger = removedLedger.update(dir, manifest, objects);
   compactTypes(dir);
@@ -115,7 +123,8 @@ const FLAGS: Readonly<Record<string, boolean>> = {
 /**
  * The command line of `leyyo-build`: `leyyo-build manifest [dir] [--rename-namespace]` writes the
  * manifest of the package in `dir` (the current folder by default); it fails, writing nothing,
- * while a `@Field()` of the package is still empty (`leyyo fill`), or while its derived namespace
+ * while a `@Field()` of the package is still empty (`leyyo fill`), while two classes of the
+ * package have the same name (both files and lines named), or while its derived namespace
  * left the lock of its package.json (`checkNamespace`; `--rename-namespace` confirms the new one);
  * it warns, without failing, where `llms.md` finds no type keyword or no definition
  * (`llmsDoc.warningsOf`), where `@Deprecated` and the JSDoc `@deprecated` tag disagree
@@ -224,8 +233,18 @@ export function runBuild(
     }
     return 1;
   }
-  const { file, manifest, ledger } = writeAll(root);
+  const scanned = scanPackage(root);
+  if (scanned.duplicates.length > 0) {
+    for (const { name, first: one, second: other } of scanned.duplicates) {
+      out.write(
+        `${other.file}:${String(other.line)} the class ${name} is declared in ${one.file}:${String(one.line)} too; a manifest names a class of its package by its name alone, rename one of them\n`,
+      );
+    }
+    return 1;
+  }
+  const { file, manifest, ledger } = writeAll(root, scanned);
   out.write(`manifest written: ${path.relative(cwd, file)}\n`);
+  out.write(`summary written: ${path.relative(cwd, path.join(root, SUMMARY_FILE))}\n`);
   if (ledger.file !== undefined) {
     const moved = ledger.removed.map((r) => r.fqn);
     out.write(

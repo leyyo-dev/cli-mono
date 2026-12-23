@@ -13,7 +13,14 @@ import {
   resetFileOf,
   tryGit,
 } from './git.ts';
-import { scanPackage, SINCE_FILE, sinceLedger } from '@leyyo/cli-manifest';
+import {
+  MANIFEST_FILE,
+  manifestSummaries,
+  scanPackage,
+  SINCE_FILE,
+  sinceLedger,
+  SUMMARY_FILE,
+} from '@leyyo/cli-manifest';
 import { changelog, CHANGELOG_FILE } from './changelog.ts';
 import { floorCheck, isNotFound } from './floors.ts';
 import { minify } from './minify.ts';
@@ -747,7 +754,8 @@ function writeCoverage(shell: Shell, root: string, targets: readonly PublishTarg
  * component whose version is not in the registry yet, in the order of the workspaces. Private
  * packages are skipped. Answers what it published.
  * @throws {DeveloperError} `leyyo.cli.publish.changes` for changes without a message,
- * `leyyo.cli.publish.unknown-registry`, `leyyo.cli.publish.load-failed`, and the errors of
+ * `leyyo.cli.publish.unknown-registry`, `leyyo.cli.publish.load-failed`,
+ * `leyyo.cli.publish.summary-stale`, and the errors of
  * `cleanCheck`.
  */
 export async function publish(
@@ -788,6 +796,7 @@ export async function publish(
     if (pending.length > 0) {
       dry.run('npm', ['run', 'build'], root);
       loadCheck(dry, pending);
+      summaryCheck(pending);
       if (hasDistTest(root)) {
         log.info('would run', { script: DIST_TEST, after: 'the build and the minify' });
       }
@@ -832,6 +841,7 @@ export async function publish(
     await minify(root);
   }
   loadCheck(shell, pending);
+  summaryCheck(pending);
   if (hasDistTest(root)) {
     // A failure is the shell's error of the command, as for `npm test`; nothing is published yet.
     shell.run('npm', ['run', DIST_TEST], root);
@@ -936,6 +946,31 @@ function checkFloors(shell: Shell, root: string, url: string): void {
       fix: 'Raise each range named above (to the installed version the build used, where it is named), stage and commit it, then run leyyo publish again.',
     },
   );
+}
+
+/**
+ * Checks that every package with a built manifest has the summary of that manifest beside it
+ * (`dist/leyyo.summary.json`, `manifestSummaries`): a running service reads only the summary at
+ * its start, so a package published without it, or with a stale one, starts with the wrong
+ * namespace or project. A package without a built manifest is not judged.
+ * @throws {DeveloperError} `leyyo.cli.publish.summary-stale` naming the packages.
+ */
+function summaryCheck(targets: readonly PublishTarget[]): void {
+  const stale = targets.flatMap((t) => {
+    const problem = manifestSummaries.problemOf(t.dir);
+    return problem === undefined ? [] : [`${t.label}: ${SUMMARY_FILE} ${problem}`];
+  });
+  if (stale.length > 0) {
+    throw new DeveloperError(
+      'leyyo.cli.publish.summary-stale',
+      `The summary of the manifest is missing or stale: ${stale.join('; ')}`,
+      {
+        packages: stale,
+        hint: `The build writes ${SUMMARY_FILE} from ${MANIFEST_FILE} in the same run (leyyo-build manifest); an older @leyyo/build writes only the manifest.`,
+        fix: 'Update @leyyo/build (leyyo update), run npm run build and publish again.',
+      },
+    );
+  }
 }
 
 /** What the load check prints before the error of a package that does not load. */

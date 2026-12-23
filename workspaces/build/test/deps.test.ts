@@ -74,7 +74,10 @@ describe('leyyo-build', () => {
       },
     });
     assert.equal(runBuild(['manifest'], app, out), 0);
-    assert.equal(text, `manifest written: ${path.join('dist', 'leyyo.manifest.json')}\n`);
+    assert.equal(
+      text,
+      `manifest written: ${path.join('dist', 'leyyo.manifest.json')}\nsummary written: ${path.join('dist', 'leyyo.summary.json')}\n`,
+    );
     assert.equal(runBuild([], app, out), 0);
     assert.equal(runBuild(['other'], app, out), 1);
   });

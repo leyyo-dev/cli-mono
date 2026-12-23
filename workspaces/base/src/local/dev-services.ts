@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
-import { type Manifest, readManifest } from '@leyyo/cli-manifest';
+import { type Manifest, manifestRef, readManifest } from '@leyyo/cli-manifest';
 import type { Shell } from '../shell.ts';
 import {
   APP_PORT_KEYS,
@@ -421,6 +421,34 @@ class DevServicesImpl implements DevServices {
   }
 
   /**
+   * Whether the contract a remote calls (`called`, written in the manifest `from`) is the one a
+   * controller serves (`served`, written in the manifest `at`). Both are references
+   * (`manifestRef`): the remote names a contract of another package by its FQN or as
+   * `@package/Name`, the service that defines it by its name alone. Two services that each keep
+   * a copy of the contract file name it by the same local name: they are the same contract,
+   * whatever FQN each copy has (`leyyo g resource` writes one per service, below its namespace).
+   */
+  private _isSameContract(
+    called: string | undefined,
+    from: Manifest,
+    served: string | undefined,
+    at: Manifest,
+    manifests: readonly Manifest[],
+  ): boolean {
+    const a = manifestRef.resolve(called, from, manifests);
+    const b = manifestRef.resolve(served, at, manifests);
+    if (a === undefined || b === undefined || called === undefined || served === undefined) {
+      return false;
+    }
+    if (manifestRef.isSame(a, b)) {
+      return true;
+    }
+    const areLocal =
+      manifestRef.parse(called).kind === 'local' && manifestRef.parse(served).kind === 'local';
+    return areLocal && a.name === b.name;
+  }
+
+  /**
    * The addresses a service gets: of the services its remotes call and of `calls` of its
    * `leyyo.dev`; `kept` are the variables its `.env` or the shell sets to something else.
    */
@@ -438,8 +466,19 @@ class DevServicesImpl implements DevServices {
       const key = caller.manifest.entries
         .find((e) => e.kind === 'config' && e.name === read.section)
         ?.fields?.find((f) => f.name === read.field)?.env;
+      const manifests = services.map((s) => s.manifest);
       const serving = services.filter((s) =>
-        s.manifest.entries.some((e) => e.kind === 'controller' && e.contract === remote.contract),
+        s.manifest.entries.some(
+          (e) =>
+            e.kind === 'controller' &&
+            this._isSameContract(
+              remote.contract,
+              caller.manifest,
+              e.contract,
+              s.manifest,
+              manifests,
+            ),
+        ),
       );
       // A service that serves the contract itself still calls the other one that does.
       const others = serving.filter((s) => s !== caller);

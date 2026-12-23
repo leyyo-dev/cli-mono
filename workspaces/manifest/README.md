@@ -47,7 +47,7 @@ with it, so `@leyyo/build` needs neither the engine of the CLI nor its dependenc
 `readManifest(dir)` reads the sources of a package (`src`, with ts-morph, without running them)
 and answers what it defines:
 
-- classes with a role: errors (their parent, message and params), DTOs, config sections (their
+- classes with a role: errors (their parent, a reference, see "References"; message and params), DTOs, config sections (their
   keys `<PREFIX>_<FIELD>`, types, defaults and secrets), settings, contracts (their routes),
   controllers (their routes, with those of the rules they extend: `extends Crud({ ... })` or
   `extends rules(Crud(...), Counted(...))` follow each `defineRule`; cli-t760), remotes (their contract, written as `extends OrderApi` or as
@@ -84,6 +84,57 @@ and answers what it defines:
   `const` that holds a literal counts; one that is not a literal (a `let`, a parameter, a
   function call, a spread of a call, a computed name) is left out of `live`, never guessed
   (`hasUnknownTopics` when only some topics could not be read) (cli-t485).
+
+### References
+
+A field that names a class or a definition holds a reference in one of three forms
+(`ManifestReference`), the rule `fields[].type` follows through `leyyo fill`:
+
+| Form            | Meaning                                  | Example                                     |
+| --------------- | ---------------------------------------- | ------------------------------------------- |
+| `Name`          | an object of the same package            | `OrderDto`                                  |
+| `ns.Name`       | another namespace, the target has an FQN | `leyyo.core.BadRequestError`                |
+| `@package/Name` | another package, the target has no FQN   | `@leyyo/sql/SqlDriverBase`, `kafkajs/Kafka` |
+
+- The fields: `parent` of an entry and of a usage, `input` / `output` / `throws` of a route,
+  `input` / `output` of a GraphQL operation, `contract`, `input` of a handler and `target` of an
+  entity relation (which has no `fqn` beside it: the FQN of a target of the same package is the
+  one of its entry).
+- A value with a `/` is a package reference, otherwise a dotted one is an FQN, otherwise a local
+  name; `@package/Name` is no FQN.
+- The name is the one the package exports, never the alias of the import
+  (`import { A as B } from '@acme/kit'` is `@acme/kit/A`). A subpath stays
+  (`@leyyo/core/testing/TestStage`; the object is what follows the last `/`). A default export is
+  `@package/default`. The `parent` of an entry keeps the type arguments of `extends` after the
+  reference (`@leyyo/broker/BrokerBase<Client>`); `manifestRef.parse` answers them apart.
+- The FQN of an imported name comes from the manifest of its package: `dist/leyyo.manifest.json`
+  of an installed one, the sources of a linked one. A package that is not installed or has no
+  manifest leaves `@package/Name`.
+- What is no single class stays as it is written and is no reference: a call
+  (`PartialType(OrderDto)`, `HttpList.type(OrderDto)`), a type written as a string (`'unknown'`).
+
+`manifestRef` reads them, so no caller tests the string itself:
+
+```ts
+import { manifestRef } from '@leyyo/cli-manifest';
+
+manifestRef.parse('@leyyo/core/testing/TestStage');
+// { kind: 'package', package: '@leyyo/core', module: '@leyyo/core/testing', name: 'TestStage' }
+manifestRef.parse('PartialType(OrderDto)'); // { kind: 'expression', text: 'PartialType(OrderDto)' }
+manifestRef.nameOf('leyyo.core.BadRequestError'); // 'BadRequestError'
+// What a reference of `manifest` names, over the manifests at hand: its package, name, FQN, entry.
+manifestRef.resolve(entry.parent, manifest, dependencyManifests(dir));
+manifestRef.isSame(a, b); // the same FQN, or the same package and name
+manifestRef.callOf('EntityApi(Product)'); // { callee: 'EntityApi', args: ['Product'] }
+```
+
+A reference names a class of its package by the name alone, so a package cannot have two
+top-level classes of one name: `scanPackage(dir).duplicates` lists them with both files and
+lines, and `leyyo-build manifest` writes nothing while there is one.
+
+Manifests built before this rule name a class of another package by its bare name; they are
+rebuilt, not read differently. Such a name reads as a class of the manifest's own package and is
+not found there: nothing fails, the readers that follow a chain of parents stop at it.
 
 ### Deprecations
 
@@ -321,6 +372,14 @@ The README of `@leyyo/cli-runner` ("The records of `leyyo gen`") has the example
 
 `leyyo-build manifest [dir]` (the bin of `@leyyo/build`) writes `dist/leyyo.manifest.json` at the
 end of every package's `build` (`cli.3.5`), so the manifest ships with the package.
+In the same run it writes `dist/leyyo.summary.json` (`SUMMARY_FILE`, type `ManifestSummary`):
+only `version` (the format of the summary), `package`, `namespace` and `project`, each exactly as
+the manifest has it, derived from the manifest just built. A running service reads only the
+summary at its start; the details of the manifest are read only when a developer asks for them, so
+the tools here read the manifest only. `manifestSummaries` derives it (`of(manifest)`), writes it
+(`write(dir, manifest)`), reads it (`read(dir)`) and says whether a written one is the summary of
+the written manifest (`problemOf(dir)`: `'missing'`, `'differs'` or `undefined`), which `leyyo
+doctor` and `leyyo publish` ask.
 It also carries the project group of the package (`project`, from `readProject` of
 `@leyyo/core`: `"leyyo": { "project": "gateway" }` of its package.json, else `{name}` of the
 `{name}-mono` it is built in), which a running service reads as `systemInfo.project`, since its

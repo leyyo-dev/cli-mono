@@ -141,7 +141,8 @@ describe('manifest', () => {
     );
     testMatch.like(byName['OrderLockedError'], {
       fqn: 'velo.sales.OrderLockedError',
-      parent: 'ConflictError',
+      // `@leyyo/core` is not installed beside the test package: named by its package.
+      parent: '@leyyo/core/ConflictError',
       params: ['orderId', 'lockedBy'],
       file: 'src/errors/order-locked.error.ts',
     });
@@ -878,7 +879,7 @@ export class BrokerNats extends NatsBase { static create() { return 1; } }
     const manifest = readManifest(path.join(root, 'app'));
     testMatch.like(
       manifest.entries.find((e) => e.name === 'BrokerKafka'),
-      { kind: 'driver', direction: 'mixed', parent: 'BrokerBase<Client>' },
+      { kind: 'driver', direction: 'mixed', parent: '@acme/broker/BrokerBase<Client>' },
     );
     testMatch.like(
       manifest.entries.find((e) => e.name === 'AedesProvider'),

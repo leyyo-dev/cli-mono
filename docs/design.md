@@ -899,3 +899,140 @@ or in `generateTypes` was changed (the agent's finding, 2026-12-23):
   was added. A release that must not be cut by sleep is started with the machine on power or
   under `caffeinate -s`; `leyyo publish` does not hold a power assertion itself (a closed lid on
   battery sleeps all the same).
+
+## The references of a manifest entry follow one rule (2026-12-23)
+
+A manifest named a class of another package in three ways: `parent` by its bare name (about 850
+entries of the built manifests: `BadRequestError`, `BrokerBase<KafkaClient, BrokerKafkaOptions>`),
+the types of a route likewise, and `ManifestRelation.fqn` only when the target was in the same
+package. A reader could not tell `Plain` of one package from `Plain` of another. The rule
+`fields[].type` already follows through `leyyo fill` now holds for every reference
+(`ManifestReference` of `workspaces/manifest/src/manifest.ts`):
+
+| Form            | Meaning                                  | Example                                     |
+| --------------- | ---------------------------------------- | ------------------------------------------- |
+| `Name`          | an object of the same package            | `OrderDto`                                  |
+| `ns.Name`       | another namespace, the target has an FQN | `leyyo.core.BadRequestError`                |
+| `@package/Name` | another package, the target has no FQN   | `@leyyo/sql/SqlDriverBase`, `kafkajs/Kafka` |
+
+- **Reading.** A value with a `/` is a package reference; otherwise a dotted one is an FQN;
+  otherwise a local name. `@package/Name` is not an FQN. One class reads them, `manifestRef`
+  (`workspaces/manifest/src/manifest-ref.ts`: `parse`, `nameOf`, `resolve`, `isSame`, `names`,
+  `callOf`); no reader tests a string itself.
+- **Fields.** `parent` of an entry and of a usage (`usages[].parent`), `input` / `output` /
+  `throws` of a route, `contract`, `input` of a handler, `target` of an entity relation. No new
+  property: the field takes the new form. `ManifestRelation.fqn` is gone: a target of the same
+  package is its name and its FQN the one of its entry, a target of another package says it
+  itself. `fields[].type` and `usages[].from` are as they were.
+- **Decided by proposal, 2026-12-23.** The name is the one the package exports, not the alias of
+  the import (`import { A as B }` is `@package/A`); a subpath stays in the reference
+  (`@leyyo/core/testing/TestStage`; the object is what follows the last `/`); a default export is
+  `@package/default`.
+- **Which targets have no FQN** (the built manifests of the leyyo repositories, read 2026-12-23,
+  515 of them): the base classes that are no entry at all (`BaseError`, `DeveloperError`,
+  `BrokerBase`, `SqlBase`), drivers (230 entries), hosts (94), DTOs without `@Fqn` (109),
+  providers (43), areas (12), contracts (10) and controllers (11). `@package/Name` names each of
+  them: the package and the exported name are all it needs. The kinds `host`, `area` and `type`
+  are in the data and now in the comment of `ManifestEntry.kind`.
+- **How the FQN of a target is found.** By the import of the name: the manifest of the package it
+  comes from (`dependencyFqns`, `workspaces/manifest/src/dependency-fqns.ts`), an installed one
+  from its `dist/leyyo.manifest.json`, a linked one (the same monorepo) from its sources, read
+  without resolving its own references, so two packages that depend on each other end. A linked
+  package is read once while its `.ts` files keep their count, newest change and size. A package
+  that is not installed, has no manifest, or gives the name no FQN leaves `@package/Name`. So the
+  form of a reference depends on what is installed when the manifest is built: the build of a
+  package runs with its dependencies installed, and both forms name the same object for a reader
+  that has the manifests (`manifestRef.resolve`).
+
+Decisions of the agent that wrote it (2026-12-23), each open to the user:
+
+- **The type arguments of a parent stay, after the reference.** `extends BrokerBase<KafkaClient,
+Options>` is `@leyyo/broker/BrokerBase<KafkaClient, Options>`: 247 parents of the built
+  manifests carry them, and the site reads the native client of a provider from them
+  (`commands/manifest-catalogs.cjs`). They are written as in the source, on one line, their names
+  not rewritten; `manifestRef.parse` answers them apart (`typeArguments`) and every reader looks
+  at the reference alone. `usages[].parent` has none, as before.
+- **What is no single class stays as it is written**, and is no reference: a call
+  (`PartialType(OrderDto)`, `EntityApi(Product)`, `HttpList.type(OrderDto)`,
+  `remoteContract.of(OrderApi)` as a `parent`), a type written as a string (`'unknown'`,
+  `'leyyo.core.Integer'`), a member of something that is no namespace import (`Statics.Inner`).
+  The names inside a call are not rewritten. `manifestRef.parse` answers `expression` for them, so
+  a quoted FQN is never taken for a reference.
+- **A namespace import is read through**: `kit.PageDto` of `import * as kit from '@acme/kit'` is
+  the reference of `PageDto` of `@acme/kit`.
+- **A module of the package itself is local**: a relative path, `#x`, `~/x`, `@/x`, and the
+  package imported by its own name. A default export of the package is named by its class.
+- **`input` / `output` of a GraphQL operation take the same form**: they are read by the same
+  decorators as a route's. Left as written, for the user to decide: `graphqlType`, `options` of a
+  command, `service`, `baseUrlConfig.section`, `fallback`, `requiresClass`, `conflicts`
+  (`crud.contract` and `crud.controller` are names of the package by construction).
+- **A listing shows the name of the object** (`leyyo list errors`: `BadRequestError`, not
+  `leyyo.core.BadRequestError`), as before; the manifest holds the reference.
+- **Two classes of one name in a package are refused by `leyyo-build manifest`**, with both files
+  and lines (`scanPackage(dir).duplicates`): a reference names a class of its package by the name
+  alone, whatever its file. Every top-level class counts, exported or not. No package of the
+  leyyo repositories has such a pair today (read 2026-12-23). `leyyo doctor` does not report it.
+- **`leyyo dev` compares contracts as references** (`_isSameContract` of `dev-services.ts`): the
+  remote that imports the contract from the package of the service that serves it finds that
+  service; two services that each keep a copy of the contract file still match by its local name,
+  whatever FQN each copy has (`leyyo g resource` writes one per service, below its namespace;
+  cli-t906 runs it end to end).
+
+The readers that changed: `checks.ts` (an error that extends `DeveloperError` or `LateSetupError`
+of `@leyyo/core`, in each form, needs no text; a class of that name of another package does),
+`decorators.ts` (the inherited class decorators, by package and name: the parent of each class is
+resolved in the manifest that writes it), `extract.ts` (the standard routes of an entity by
+`manifestRef.callOf` of the parent, no regular expression), `gen.ts` (the handler decorators an
+undecorated override inherits: the dependency class by the import, then by the reference of each
+parent), `listing.ts`, `dev-services.ts`.
+
+**Old manifests.** There is no branch for them; they are rebuilt. Until every package is
+republished, a reader that meets the old manifest of an installed dependency reads a bare
+`parent` of another package as a class of that dependency itself, which is not there:
+
+- nothing throws;
+- `decoratorProblems` (`leyyo doctor`): a chain that passes through such a class is unknown, so
+  `requires-class` is skipped for it, as it is for a class of a library without a manifest. A
+  missing class decorator there is not reported; nothing is reported wrongly;
+- `leyyo gen`: an undecorated override whose handler decorator sits two packages up, behind an
+  old manifest, is not seen as a handler, so its record is missing from `types.json` (not
+  measured on a real package). One package up still works: the usages of the class itself are
+  read by its name;
+- the FQN of a target is found in an old manifest as in a new one (`entries[].fqn` did not
+  change), so the manifests built now are right whatever the age of the dependencies;
+- `leyyo list` shows an old `parent` as it is written; the text check reads only the package's
+  own manifest, which is always fresh.
+
+Tests: cli-t935 to cli-t940, cli-t942, cli-t943, cli-t945 to cli-t948
+(`workspaces/manifest/test/manifest-ref.test.ts`), cli-t941
+(`workspaces/base/test/dev-services.test.ts`), cli-t944 (`workspaces/build/test/fill.test.ts`).
+
+## The build writes two files: the manifest and its summary (2026-12-23)
+
+`leyyo-build manifest` writes `dist/leyyo.summary.json` beside `dist/leyyo.manifest.json`, in the
+same run (`writeManifest` of `@leyyo/build`), with exactly four keys: `version` (the format of the
+summary, `1`), `package` (name, version), `namespace` (`prefix`, `derivedFrom`) and `project`.
+
+- **The rule (the user's).** A running service reads only the summary at its start; the details
+  of the manifest are read only when a developer asks for them. A manifest of a large package is
+  hundreds of kilobytes; a service parsed all of it at every start to take two values.
+- **One direction.** The summary is derived from the manifest just built
+  (`manifestSummaries.of(manifest)` of `@leyyo/cli-manifest`), never the other way. The manifest
+  keeps everything as before, these keys and `fqnPrefix` too; the tools read the manifest only.
+- **Exactly the manifest's values.** A key the manifest lacks (`namespace` of a package without
+  one, `project` outside a group) is missing in the summary as well, never `null` or `""`.
+  `fqnPrefix` is not repeated: it equals `namespace.prefix` whenever there is a namespace, and it
+  was read at the start only as the fallback for manifests older than `namespace`.
+- **No compatibility branch.** Nothing for packages built before this; they are rebuilt.
+- **Kept in step.** `leyyo doctor` reports a built manifest without its summary or with one that
+  differs (rule `cli.3.5`, fix: the build); `leyyo publish` stops on it after its build
+  (`leyyo.cli.publish.summary-stale`), in a dry run too. Both ask
+  `manifestSummaries.problemOf(dir)`, which compares the values, not the layout of the file. A
+  package that is not built is not judged.
+- **Decisions of the agent that wrote it.** The build got no `--check` mode: it had none for the
+  manifest (it always writes), so the comparison lives in `manifestSummaries` and in the two
+  commands above. The doctor finding is not fixable by `--fix`: the doctor never builds. The
+  publish check is a step of its own after `loadCheck`, since `loadCheck` imports code and this
+  reads two files.
+- **Open, in `@leyyo/core` (not done here).** `namespaceTool.lockOf` and `readProject` still read
+  `dist/leyyo.manifest.json`; they move to `dist/leyyo.summary.json` once this build is published.

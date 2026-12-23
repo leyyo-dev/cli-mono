@@ -17,7 +17,9 @@ import {
   VariableDeclarationKind,
 } from 'ts-morph';
 import { baseClass } from './base-class.ts';
+import { dependencyFqns, type DependencyFqnReader } from './dependency-fqns.ts';
 import { driverDirection, type DirectionReader } from './driver-direction.ts';
+import { manifestRef } from './manifest-ref.ts';
 import { namespaceExpr } from './namespace-expr.ts';
 import { packageNamespace } from './package-namespace.ts';
 import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from './roles.ts';
@@ -38,6 +40,7 @@ import type {
   ManifestRuleRelation,
   ManifestOperation,
   ManifestUsage,
+  DuplicateClass,
   PackageObjects,
 } from './manifest.ts';
 
@@ -375,10 +378,18 @@ class Extractor {
   private _name: string | undefined;
   /** The directions of the driver classes, read from their `static direction` (broker-308). */
   private readonly _directions: DirectionReader = driverDirection.reader();
+  /** What each file imports, for the references (`_refImportsOf`): default imports and namespaces too. */
+  private readonly _refImports = new Map<SourceFile, ReadonlyMap<string, ImportedName>>();
+  /**
+   * The FQNs of what the dependencies export, for the references to them; `undefined`
+   * while a dependency itself is read for its FQNs, whose references nobody reads.
+   */
+  private readonly _fqns: DependencyFqnReader | undefined;
 
-  constructor(dir: string, prefix: string | undefined) {
+  constructor(dir: string, prefix: string | undefined, isShallow = false) {
     this._dir = dir;
     this._prefix = prefix;
+    this._fqns = isShallow ? undefined : dependencyFqns.reader(dir, sourceEntries);
     this._project = new Project({
       skipAddingFilesFromTsConfig: true,
       skipFileDependencyResolution: true,
@@ -712,7 +723,7 @@ class Extractor {
       }
     }
     const relative = path.relative(this._dir, file.getFilePath()).split(path.sep).join('/');
-    const parent = baseClass.nameOf(cls);
+    const parent = this._ref(baseClass.expressionOf(cls));
     const record = (
       decorators: readonly Decorator[],
       target: string,
@@ -990,6 +1001,143 @@ class Extractor {
   }
 
   /**
+   * What a file imports, by the name used in the file, for the references: named imports, default
+   * imports (`name` is `default`) and namespaces (`name` is `*`).
+   */
+  private _refImportsOf(file: SourceFile): ReadonlyMap<string, ImportedName> {
+    let imports = this._refImports.get(file);
+    if (imports === undefined) {
+      const found = new Map<string, ImportedName>(this._importsOf(file));
+      for (const declaration of file.getImportDeclarations()) {
+        const from = declaration.getModuleSpecifierValue();
+        const byDefault = declaration.getDefaultImport()?.getText();
+        if (byDefault !== undefined) {
+          found.set(byDefault, { name: 'default', from });
+        }
+        const namespace = declaration.getNamespaceImport()?.getText();
+        if (namespace !== undefined) {
+          found.set(namespace, { name: '*', from });
+        }
+      }
+      imports = found;
+      this._refImports.set(file, imports);
+    }
+    return imports;
+  }
+
+  /**
+   * The reference a node makes (`manifestRef`): a name of the package as it is declared
+   * (`OrderDto`, also behind a local alias), a name of another package by its FQN
+   * (`leyyo.core.BadRequestError`) or, without one, by the module and the name it exports there
+   * (`@leyyo/sql/SqlDriverBase`, `@leyyo/core/testing/TestStage`, `kafkajs/default`), never by
+   * the alias of the import. A member of a namespace import (`dtos.OrderDto`) is read the same
+   * way; anything else (a call, a string, an array) is no reference and stays as it is written.
+   */
+  private _ref(node: Node | undefined): string | undefined {
+    if (node === undefined) {
+      return undefined;
+    }
+    const file = node.getSourceFile();
+    if (Node.isIdentifier(node)) {
+      const local = node.getText();
+      const imported = this._refImportsOf(file).get(local);
+      if (imported === undefined || imported.name === '*') {
+        return local;
+      }
+      return this._refOf(file, imported, local);
+    }
+    if (Node.isPropertyAccessExpression(node) && Node.isIdentifier(node.getExpression())) {
+      const namespace = this._refImportsOf(file).get(node.getExpression().getText());
+      if (namespace?.name === '*') {
+        return this._refOf(file, { name: node.getName(), from: namespace.from }, node.getName());
+      }
+    }
+    return node.getText();
+  }
+
+  /** The reference of an imported name; `local` is the name it has in the file. */
+  private _refOf(file: SourceFile, imported: ImportedName, local: string): string {
+    const { name, from } = imported;
+    const isOwn =
+      manifestRef.isOwnModule(from) || manifestRef.packageOf(from) === this._packageName();
+    if (isOwn) {
+      // A default export of the package is named by its class, when the module says it.
+      return name === 'default' ? (this._defaultClassOf(file, from) ?? local) : name;
+    }
+    const fqn = name === 'default' ? undefined : this._fqns?.of(from, name);
+    return fqn ?? manifestRef.ofPackage(from, name);
+  }
+
+  /** The name of the class a relative module of the package exports by default. */
+  private _defaultClassOf(file: SourceFile, from: string): string | undefined {
+    if (!from.startsWith('.')) {
+      return undefined;
+    }
+    const base = path.resolve(path.dirname(file.getFilePath()), from);
+    const candidates = [
+      base,
+      base.replace(/\.js$/, '.ts'),
+      `${base}.ts`,
+      path.join(base, 'index.ts'),
+    ];
+    for (const candidate of candidates) {
+      const target = this._project.getSourceFile(candidate);
+      if (target !== undefined) {
+        return target
+          .getClasses()
+          .find((c) => c.isDefaultExport())
+          ?.getName();
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * The class a class extends, as its manifest names it: a reference (`_ref`) followed by its
+   * type arguments as they are written (`@leyyo/broker/BrokerBase<KafkaClient, Options>`), or the
+   * expression after `extends` as it is written (a call such as `PartialType(OrderDto)`).
+   */
+  private _parentRef(cls: ClassDeclaration): string | undefined {
+    const written = cls.getExtends();
+    const expression = written?.getExpression();
+    if (
+      written === undefined ||
+      expression === undefined ||
+      !(Node.isIdentifier(expression) || Node.isPropertyAccessExpression(expression))
+    ) {
+      return written?.getText();
+    }
+    const args = written.getTypeArguments().map((a) => a.getText());
+    return `${this._ref(expression) ?? ''}${args.length === 0 ? '' : `<${args.join(', ')}>`}`;
+  }
+
+  /** The top-level classes of the package that share their name, each pair once. */
+  duplicates(): DuplicateClass[] {
+    const first = new Map<string, { file: string; line: number }>();
+    const found: DuplicateClass[] = [];
+    const files = [...this._project.getSourceFiles()].sort((a, b) =>
+      a.getFilePath().localeCompare(b.getFilePath(), 'en'),
+    );
+    for (const file of files) {
+      const relative = path.relative(this._dir, file.getFilePath()).split(path.sep).join('/');
+      for (const cls of file.getClasses()) {
+        const name = cls.getName();
+        if (name === undefined) {
+          continue;
+        }
+        const at = { file: relative, line: cls.getStartLineNumber() };
+        const before = first.get(name);
+        if (before === undefined) {
+          first.set(name, at);
+        } else {
+          found.push({ name, first: before, second: at });
+        }
+      }
+    }
+    return found;
+  }
+
+  /**
    * The routes of a class and of the rules it extends (cli-706): `extends Crud({ ... })` or
    * `extends rules(Crud(...), Counted(...))` take the routes of the class each `defineRule` makes,
    * below the path of this class. A method of the class itself with the name of a rule's route
@@ -1045,7 +1193,7 @@ class Extractor {
       }
       const sub = stringOf(verb.getArguments()[0]) ?? '';
       const argOf = (d: Decorator | undefined): string | undefined =>
-        d?.getArguments()[0]?.getText();
+        this._ref(d?.getArguments()[0]);
       return [
         {
           member: m.getName(),
@@ -1053,7 +1201,9 @@ class Extractor {
           path: `${base}${sub}` || '/',
           input: argOf(m.getDecorator('Input')),
           output: argOf(m.getDecorator('Output')),
-          throws: (m.getDecorator('Throws')?.getArguments() ?? []).map((a) => a.getText()),
+          throws: (m.getDecorator('Throws')?.getArguments() ?? []).map(
+            (a) => this._ref(a) ?? a.getText(),
+          ),
         },
       ];
     });
@@ -1063,7 +1213,7 @@ class Extractor {
   private _handlers(cls: ClassDeclaration): ManifestHandler[] {
     const file = cls.getSourceFile();
     return cls.getMethods().flatMap((m) => {
-      const input = m.getDecorator('Input')?.getArguments()[0]?.getText();
+      const input = this._ref(m.getDecorator('Input')?.getArguments()[0]);
       return m.getDecorators().flatMap((d) => {
         const kind = HANDLER_KINDS[this._nameOf(file, d.getName())];
         if (kind === undefined || !this._isOwn(file, d.getName())) {
@@ -1100,7 +1250,7 @@ class Extractor {
       const [arg] = decorator.getArguments();
       const name = stringOf(arg) ?? stringOf(propOf(arg, 'name')) ?? m.getName();
       const argOf = (d: Decorator | undefined): string | undefined =>
-        d?.getArguments()[0]?.getText();
+        this._ref(d?.getArguments()[0]);
       return [
         {
           member: m.getName(),
@@ -1173,7 +1323,7 @@ class Extractor {
       .filter((d) => this._isOwn(file, d.getName()))
       .map((d) => this._nameOf(file, d.getName()));
     const hasFields = cls.getProperties().some((p) => p.getDecorator('Field') !== undefined);
-    const parent = cls.getExtends()?.getText();
+    const parent = this._parentRef(cls);
     // The contract of a controller or a remote: its base class, read through
     // `remoteContract.of(OrderApi)` of a remote (cli-879); any other base as it is written.
     const contract = parent === undefined ? undefined : this._contractName(cls, parent);
@@ -1527,7 +1677,7 @@ class Extractor {
         (Node.isArrayLiteralExpression(given) && given.getElements().length === 0);
     }
     return {
-      target: body?.getText() ?? '',
+      target: this._ref(body) ?? '',
       isMany,
       kind: isMany ? 'many-to-many' : isOne ? 'one-to-one' : 'many-to-one',
       role: stringOf(propOf(options, 'role')) === 'parent' ? 'parent' : 'peer',
@@ -1543,9 +1693,11 @@ class Extractor {
   private _inverseOf(cls: ClassDeclaration, field: string, inverse: Decorator): ManifestRelation {
     const [target, name] = inverse.getArguments();
     const body = target !== undefined && Node.isArrowFunction(target) ? target.getBody() : target;
-    const targetName = body?.getText() ?? '';
+    const targetName = this._ref(body) ?? '';
     const inverseOf = stringOf(name) ?? '';
-    const targetClass = this._findClass(targetName);
+    // Only a class of the package can be read for the relation this side mirrors.
+    const targetClass =
+      manifestRef.parse(targetName).kind === 'local' ? this._findClass(targetName) : undefined;
     const property =
       targetClass === undefined ? undefined : this._propertiesOf(targetClass).get(inverseOf);
     const mirrored = property === undefined ? undefined : this._relationOf(property);
@@ -1565,12 +1717,12 @@ class Extractor {
 
   /**
    * The contract a class names after `extends`: the argument of `remoteContract.of(...)` when it
-   * is written so, else `written`, the text after `extends` (type arguments kept).
+   * is written so, as a reference (`_ref`), else `parent`, what the class extends.
    */
-  private _contractName(cls: ClassDeclaration, written: string): string {
+  private _contractName(cls: ClassDeclaration, parent: string): string {
     const expression = cls.getExtends()?.getExpression();
     const base = baseClass.expressionOf(cls);
-    return base === undefined || base === expression ? written : base.getText();
+    return base === undefined || base === expression ? parent : (this._ref(base) ?? parent);
   }
 
   /** The class a class extends, when the package defines it. */
@@ -1587,35 +1739,31 @@ class Extractor {
    * targets of its relations, from the other entries of the package.
    */
   private _linkModels(entries: readonly ManifestEntry[]): ManifestEntry[] {
-    const entities = new Map(
-      entries.filter((e) => e.kind === 'entity').map((e) => [e.name, e] as const),
-    );
+    /** Whether an entry extends the call `callee(...names)`, written with these names. */
+    const isCall = (c: ManifestEntry, callee: string, names: readonly string[]): boolean => {
+      const call = manifestRef.callOf(c.parent);
+      return (
+        call?.callee === callee &&
+        call.args.length === names.length &&
+        call.args.every((a, index) => a === names[index])
+      );
+    };
     return entries.map((e) => {
       if (e.model === undefined) {
         return e;
       }
       const contract = entries.find(
-        (c) =>
-          c.kind === 'contract' &&
-          new RegExp(`^EntityApi\\(\\s*${e.name}\\s*\\)$`).test(c.parent ?? ''),
+        (c) => c.kind === 'contract' && isCall(c, 'EntityApi', [e.name]),
       );
       const controller =
         contract === undefined
           ? undefined
           : entries.find(
               (c) =>
-                c.kind === 'controller' &&
-                new RegExp(
-                  `^EntityController\\(\\s*${contract.name}\\s*,\\s*${e.name}\\s*\\)$`,
-                ).test(c.parent ?? ''),
+                c.kind === 'controller' && isCall(c, 'EntityController', [contract.name, e.name]),
             );
-      const relations = e.model.relations.map((r) => {
-        const fqn = entities.get(r.target)?.fqn;
-        return fqn === undefined ? r : { ...r, fqn };
-      });
       const model: ManifestModel = {
         ...e.model,
-        relations,
         ...(contract === undefined
           ? {}
           : {
@@ -2044,7 +2192,7 @@ class Extractor {
       this._entries.push({
         ...this._base(file, call, name, 'config', isExported),
         fqn: this._fqn(fqnArg, name),
-        ...(fields === undefined ? {} : { parent: fields.getText() }),
+        ...(fields === undefined ? {} : { parent: this._ref(fields) ?? fields.getText() }),
         ...(prefix === undefined ? {} : { prefix }),
         ...(fallback === undefined ? {} : { fallback }),
         isFork: true,
@@ -2218,6 +2366,14 @@ function aslTypesByFqn(entries: ManifestEntry[]): ManifestEntry[] {
 }
 
 /**
+ * The entries of the linked package in `dir`, read from its sources for the FQNs of what it
+ * exports (`dependencyFqns`): its own references are not resolved, so no package is read for it.
+ */
+function sourceEntries(dir: string): readonly ManifestEntry[] {
+  return new Extractor(dir, packageNamespace.of(dir)?.prefix, true).run();
+}
+
+/**
  * The manifest of the package in `dir`, read from its `src` without running it: its classes with
  * a role (errors, DTOs, config, contracts, controllers, remotes, services, providers...) and its
  * definitions (literals, enums, types, validators, pipes, decorators, middleware, rules, units,
@@ -2232,7 +2388,11 @@ export function readManifest(dir: string): Manifest {
  * (`PackageObjects`), read once: `leyyo-build manifest` tells a removed deprecation from one that
  * is no longer deprecated by them (common-230).
  */
-export function scanPackage(dir: string): { manifest: Manifest; objects: PackageObjects } {
+export function scanPackage(dir: string): {
+  manifest: Manifest;
+  objects: PackageObjects;
+  duplicates: readonly DuplicateClass[];
+} {
   const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
     name?: string;
     version?: string;
@@ -2255,5 +2415,5 @@ export function scanPackage(dir: string): { manifest: Manifest; objects: Package
     ruleRelations: extractor.ruleRelations(),
     ...(deprecations.length === 0 ? {} : { deprecations }),
   };
-  return { manifest, objects: extractor.objects(entries) };
+  return { manifest, objects: extractor.objects(entries), duplicates: extractor.duplicates() };
 }

@@ -10,7 +10,22 @@ export {
 export { manifestProblems, type ManifestProblem } from './checks.ts';
 export { decoratorProblems } from './decorators.ts';
 export { errorTexts, type ErrorTexts, type ErrorTextsJson } from './error-texts.ts';
-export { crossProblems, dependencyManifests, installedDir, MANIFEST_FILE } from './deps.ts';
+export { crossProblems, dependencyManifests } from './deps.ts';
+export { installedDir, MANIFEST_FILE, SUMMARY_FILE } from './installed.ts';
+export {
+  manifestSummaries,
+  type ManifestSummaries,
+  type ManifestSummary,
+  type SummaryProblem,
+} from './manifest-summary.ts';
+export {
+  manifestRef,
+  type ManifestRef,
+  type ParsedRef,
+  type RefCall,
+  type RefTarget,
+  type ResolvedRef,
+} from './manifest-ref.ts';
 export { readManifest, scanPackage } from './extract.ts';
 export {
   packageReference,
@@ -83,6 +98,7 @@ export {
   type ListingFormat,
 } from './listing.ts';
 export type {
+  DuplicateClass,
   Manifest,
   ManifestCrud,
   ManifestDeprecation,
@@ -94,6 +110,7 @@ export type {
   ManifestLiveTopic,
   ManifestModel,
   ManifestPropagation,
+  ManifestReference,
   ManifestRelation,
   ManifestRoute,
   PackageObjects,

@@ -14,6 +14,9 @@ import {
   MODELS_FILE,
   type Manifest,
   manifestProblems,
+  manifestSummaries,
+  MANIFEST_FILE,
+  SUMMARY_FILE,
   PROPAGATION_DEFAULT_MAX_BYTES,
   readManifest,
   TYPES_FILE,
@@ -624,6 +627,29 @@ function graphqlHostFindings(
 }
 
 /**
+ * The summary of a built manifest (`dist/leyyo.summary.json`): missing beside the manifest, or
+ * not what the manifest gives. A running service reads only the summary at its start, so the two
+ * must be of one build. A package that is not built is not judged.
+ */
+function summaryFindings(dir: string, folder: string): Finding[] {
+  const problem = manifestSummaries.problemOf(dir);
+  if (problem === undefined) {
+    return [];
+  }
+  return [
+    {
+      rule: 'cli.3.5',
+      file: path.join(folder, SUMMARY_FILE),
+      message:
+        problem === 'missing'
+          ? `${SUMMARY_FILE} is missing beside ${MANIFEST_FILE}; run npm run build`
+          : `${SUMMARY_FILE} differs from ${MANIFEST_FILE}; run npm run build`,
+      isFixable: false,
+    },
+  ];
+}
+
+/**
  * The `@Isolated()` check of `leyyo gen` repeated for a package (common-1683): a class of an
  * area that does not run isolated classes, one of an area that does without `@Lazy()`, one
  * without an FQN; `leyyo gen` refuses them in the application, the doctor names them in the
@@ -852,6 +878,7 @@ function checkSources(
     found.push(...isolatedFindings(dir, folder));
   }
   found.push(...accessTodoFindings(src, folder));
+  found.push(...summaryFindings(dir, folder));
   // An eager @Inject inside an import cycle (common-1715): Node stops the import before the core.
   found.push(
     ...injectCycles.find(dir, sourceFiles(src)).map((c) => ({

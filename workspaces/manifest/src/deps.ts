@@ -2,25 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ManifestProblem } from './checks.ts';
 import { readManifest } from './extract.ts';
+import { installedDir, MANIFEST_FILE } from './installed.ts';
 import type { Manifest } from './manifest.ts';
 
-/** The file of the manifest in a package: `dist/leyyo.manifest.json` (`cli.3.5`). */
-export const MANIFEST_FILE = path.join('dist', 'leyyo.manifest.json');
-
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'];
-
-/** The folder of package `name` as Node.js finds it from `dir`: `node_modules/<name>` there or above. */
-export function installedDir(dir: string, name: string): string | undefined {
-  for (let at = path.resolve(dir); ; at = path.dirname(at)) {
-    const candidate = path.join(at, 'node_modules', name);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      return candidate;
-    }
-    if (path.dirname(at) === at) {
-      return undefined;
-    }
-  }
-}
 
 /**
  * The manifests of the dependencies of the package in `dir` that have one: a package installed

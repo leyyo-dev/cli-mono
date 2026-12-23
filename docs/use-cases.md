@@ -1306,6 +1306,74 @@ leyyo dev
 
 **cli-u908** cli-t896, cli-t897, cli-t898, cli-t899, cli-t900, cli-t901, cli-t902, cli-t903, cli-t904, cli-t905, cli-t906, cli-t907, cli-t909, cli-t910, cli-t911, cli-t912, cli-t913, cli-t914, cli-t915, cli-t916, cli-t917
 
+## A manifest says which class it means, across packages (2026-12-23)
+
+**Situation.** A tool reads the manifest of a package to learn what an error extends, which DTO a
+route takes, which entity a relation points to. The manifest said `BadRequestError`, `PageQuery`,
+`Brand`: names without their package. Two packages may each have a `Plain` or a `BaseJob`, and a
+reader that follows `extends` over three packages could only match by name and hope.
+
+**In NestJS.** There is no static description of a package. The Swagger plugin and the CLI read
+the TypeScript program of one application; nothing names a class of a library outside it.
+
+**What Leyyo offers.** Every reference of a manifest has one of three forms: `OrderDto` (the same
+package), `leyyo.core.BadRequestError` (another namespace, by its FQN), `@leyyo/sql/SqlDriverBase`
+or `kafkajs/Kafka` (another package, a class without an FQN). The name is the one the package
+exports, whatever alias the import gave it; a subpath stays (`@leyyo/core/testing/TestStage`); a
+default export is `@package/default`. `manifestRef` of `@leyyo/cli-manifest` reads them and
+resolves one over the manifests at hand.
+
+**What it brings.**
+
+- `leyyo doctor` follows the class decorators a class inherits through the right classes: a
+  namesake of another package is another class.
+- `leyyo gen` finds the handler an undecorated override takes over from a base class two packages
+  up, by the reference of each parent.
+- `leyyo dev` gives a service the address of the one that serves the contract its remote imports
+  from that service's package; a contract of the same name in a third service is not mistaken
+  for it.
+- A site or an agent that lists what extends `leyyo.core.ConflictError` asks for one string.
+- The form is the one `fields[].type` already has, so a reader learns one rule.
+
+**Why this shape.** No second property (`parentFqn`): two fields that say the same thing drift.
+A class without an FQN still needs a name that is unique across packages, and the package with
+the exported name is the one every importer already writes. A package therefore cannot hold two
+classes of one name: `leyyo-build manifest` refuses it and names both files and lines.
+
+**cli-u949** cli-t935, cli-t936, cli-t937, cli-t938, cli-t939, cli-t940, cli-t941, cli-t942, cli-t943, cli-t944, cli-t945, cli-t946, cli-t947, cli-t948
+
+## A service starts without reading its whole manifest (2026-12-23)
+
+**The rule.** A running service reads only the summary at its start; the details of the manifest
+are read only when a developer asks for them.
+
+**The problem.** The manifest of a package lists every class, route, field and usage; for a large
+package it is hundreds of kilobytes. A service read and parsed it at every start, for two values:
+the namespace the package was built with and its project group.
+
+**What the build does.** `leyyo-build manifest` writes `dist/leyyo.summary.json` beside the
+manifest, from the manifest it has just built: `version`, `package`, `namespace`, `project`, and
+nothing else. Both ship in `dist`.
+
+```json
+{
+  "version": 1,
+  "package": { "name": "@acme/orders", "version": "1.2.3" },
+  "namespace": { "prefix": "acme.orders", "derivedFrom": "@acme/orders" },
+  "project": "shop"
+}
+```
+
+**What it brings.**
+
+- The start of a service reads a file of a few lines per package, whatever the package holds.
+- `leyyo doctor`, `leyyo gen`, `leyyo search`, a site or an agent still read the full manifest,
+  when a developer asks.
+- The two files cannot drift unnoticed: `leyyo doctor` names a missing or differing summary with
+  its fix (the build), and `leyyo publish` refuses to publish such a package.
+
+**cli-u958** cli-t950, cli-t951, cli-t952, cli-t953, cli-t954, cli-t955
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

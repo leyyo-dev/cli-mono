@@ -37,12 +37,13 @@ import {
   type FieldSourceMark,
   type Scope,
 } from './fill.ts';
-import { installedDir } from './deps.ts';
+import { installedDir } from './installed.ts';
 import { driverDirection } from './driver-direction.ts';
 import { generateLazy, type LazyGenResult } from './lazy.ts';
 import { generateModels, type ModelsGenResult } from './models.ts';
 import { unionProblems, variantRulesOf } from './unions.ts';
 import type { Manifest } from './manifest.ts';
+import { manifestRef } from './manifest-ref.ts';
 
 /** The version of the layout of `types.json`; a reader refuses another one. */
 export const TYPES_VERSION = 1;
@@ -1139,6 +1140,41 @@ interface HandlerDecorators {
   readonly inherited: ReadonlySet<string>;
 }
 
+/** A class of a dependency: the manifest of its package and its name there. */
+interface DependencyClass {
+  readonly manifest: Manifest;
+  readonly name: string;
+}
+
+/**
+ * The class of a dependency that `cls` extends, by the import of the name after `extends`: the
+ * manifest of the package it comes from and the name the package exports (never the alias). A
+ * name that reaches the file another way (a re-export of the package itself) is looked up in the
+ * dependencies by the name alone.
+ */
+function dependencyClassOf(
+  cls: ClassDeclaration,
+  deps: readonly Manifest[],
+): DependencyClass | undefined {
+  const expression = cls.getExtends()?.getExpression();
+  if (expression === undefined || !Node.isIdentifier(expression)) {
+    return undefined;
+  }
+  const local = expression.getText();
+  for (const declaration of cls.getSourceFile().getImportDeclarations()) {
+    const from = declaration.getModuleSpecifierValue();
+    const named = declaration
+      .getNamedImports()
+      .find((n) => (n.getAliasNode()?.getText() ?? n.getName()) === local);
+    if (named !== undefined && !manifestRef.isOwnModule(from)) {
+      const manifest = deps.find((m) => m.package.name === manifestRef.packageOf(from));
+      return manifest === undefined ? undefined : { manifest, name: named.getName() };
+    }
+  }
+  const manifest = deps.find((m) => (m.usages ?? []).some((u) => u.class === local));
+  return manifest === undefined ? undefined : { manifest, name: local };
+}
+
 /**
  * The decorators of a method and, when it overrides one, of the method of its parents: an
  * undecorated override (`override run(ctx)` of a job) is a handler when what it overrides is one
@@ -1166,24 +1202,37 @@ function handlerDecoratorsOf(
   const inherited = new Set<string>();
   if (method.hasOverrideKeyword()) {
     const name = method.getName();
-    let parent = cls.getBaseClass();
-    let parentName = cls.getExtends()?.getExpression().getText();
-    for (let depth = 0; depth < 8 && parentName !== undefined; depth++) {
-      if (parent !== undefined) {
-        for (const d of parent.getMethod(name)?.getDecorators() ?? []) {
-          inherited.add(nameOf(d));
+    // The class whose `extends` is read next: in the sources, then in a dependency's manifest.
+    let at: ClassDeclaration | undefined = cls;
+    let outside: DependencyClass | undefined;
+    for (let depth = 0; depth < 8; depth++) {
+      if (at !== undefined) {
+        const base: ClassDeclaration | undefined = at.getBaseClass();
+        if (base !== undefined) {
+          for (const d of base.getMethod(name)?.getDecorators() ?? []) {
+            inherited.add(nameOf(d));
+          }
+          at = base;
+          continue;
         }
-        parentName = parent.getExtends()?.getExpression().getText();
-        parent = parent.getBaseClass();
-        continue;
+        outside = dependencyClassOf(at, deps);
+        at = undefined;
       }
-      const usages = deps.flatMap((m) => m.usages ?? []).filter((u) => u.class === parentName);
+      if (outside === undefined) {
+        break;
+      }
+      const { manifest, name: className }: DependencyClass = outside;
+      const usages = (manifest.usages ?? []).filter((u) => u.class === className);
       for (const u of usages) {
         if (u.member === name && u.target === 'method') {
           inherited.add(u.decorator);
         }
       }
-      parentName = usages[0]?.parent;
+      // Its parent is a reference of that manifest (`manifestRef`): a class of the same package,
+      // or of another dependency.
+      const next = manifestRef.resolve(usages[0]?.parent, manifest, deps);
+      outside =
+        next?.manifest === undefined ? undefined : { manifest: next.manifest, name: next.name };
     }
   }
   const isHandler = [...own, ...inherited].some(

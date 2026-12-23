@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.67 (2026-12-23)
+
+manifest: references follow one rule (Name, ns.Name, @package/Name); the build also writes dist/leyyo.summary.json
+
 ## 2.0.66 (2026-12-16)
 
 Keep the coverage of a package in its coverage folder and write it for every package at publish

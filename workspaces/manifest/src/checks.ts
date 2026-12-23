@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { errorTexts } from './error-texts.ts';
 import type { Manifest } from './manifest.ts';
+import { manifestRef, type RefTarget } from './manifest-ref.ts';
 
 /** A rule the sources of a package break, found in its manifest. */
 export interface ManifestProblem {
@@ -11,6 +12,16 @@ export interface ManifestProblem {
   readonly file: string;
   readonly message: string;
 }
+
+/**
+ * The error classes of `@leyyo/core` whose mistakes are a developer's: they have no texts
+ * (`txt.1.5`). Neither has an FQN today; one it gets later is its name below `leyyo.core`.
+ */
+const DEVELOPER_ERRORS: readonly RefTarget[] = ['DeveloperError', 'LateSetupError'].map((name) => ({
+  package: '@leyyo/core',
+  name,
+  fqn: `leyyo.core.${name}`,
+}));
 
 type Texts = Record<string, Record<string, string> | undefined>;
 
@@ -43,7 +54,7 @@ function checkTexts(dir: string, manifest: Manifest): ManifestProblem[] {
       continue;
     }
     // Developer errors have no texts (txt.1.5).
-    const isDeveloper = e.parent === 'DeveloperError' || e.parent === 'LateSetupError';
+    const isDeveloper = DEVELOPER_ERRORS.some((t) => manifestRef.names(e.parent, manifest, t));
     if ((e.kind === 'error' && !isDeveloper) || e.kind === 'validator') {
       if (!hasErrorTexts) {
         continue;

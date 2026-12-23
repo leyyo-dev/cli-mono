@@ -49,4 +49,26 @@ export class A {
     assert.ok(out.includes('src/a.ts:3 @Field() of A.name has no type; run leyyo fill'));
     assert.equal(fs.existsSync(path.join(dir, 'dist')), false);
   });
+
+  test('[cli-t944] the manifest is not written while two classes of the package have the same name; both files and lines are named', () => {
+    const dir = makePackage({
+      'orders/order.ts': 'export class Order {}\n',
+      'billing/order.ts': '// the order of an invoice\nexport class Order {}\n',
+    });
+    let out = '';
+    const sink = new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        out += chunk.toString();
+        done();
+      },
+    });
+    assert.equal(runBuild(['manifest'], dir, sink), 1);
+    assert.ok(
+      out.includes(
+        'src/orders/order.ts:1 the class Order is declared in src/billing/order.ts:2 too',
+      ),
+      out,
+    );
+    assert.equal(fs.existsSync(path.join(dir, 'dist')), false);
+  });
 });
