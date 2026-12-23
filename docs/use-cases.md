@@ -1140,6 +1140,46 @@ is a finding of the lint and a refusal of the generator, where the name is still
 
 **cli-u877** cli-t866, cli-t867, cli-t868
 
+## A generated remote takes plain values for branded inputs (2026-12-23)
+
+**Situation.** A contract names a checked type in an input: `rider: Email` of `@leyyo/rule-types`.
+The caller of the remote holds a plain `string`, and the service checks what arrives whatever the
+caller's types say; a remote written as `extends OrderApi` still asks every caller for the brand,
+so each call carries a cast (`'ada@velo.example' as Email`).
+
+**In NestJS.** There is no remote of a contract: a client is written by hand (`HttpService`, a
+generated OpenAPI client), with the types its author gives it.
+
+**What Leyyo offers.** `leyyo g remote Order` (and `leyyo g resource`) writes the remote over
+`remoteContract.of` of `@leyyo/http`: the inputs of its calls without their brands, the answers
+with them.
+
+```ts
+import { config } from '@leyyo/core';
+import { Remote, remoteContract } from '@leyyo/http';
+import { OrderRemoteConfig } from './config/order-remote.config.ts';
+import { OrderApi } from './order.api.ts';
+
+/** Calls `OrderApi` of the order service. */
+@Remote({ baseUrl: () => config.get(OrderRemoteConfig).baseUrl, timeoutMs: 5000 })
+export class OrderRemote extends remoteContract.of(OrderApi) {}
+```
+
+- `remoteContract` is exported from `@leyyo/http` 2.0.66 on. A package without the dependency gets
+  the note `npm i @leyyo/http@^2.0.66`; one whose range accepts an older version (`^2.0.52`) gets
+  a note to raise it. `*` (a link of a monorepo) and `workspace:` are left as they are.
+- The manifest reads both forms alike: `leyyo list remotes` names the contract `OrderApi` for
+  `extends OrderApi` and for `extends remoteContract.of(OrderApi)`, and the decorator checks follow
+  the contract's class decorators through the call. Another call after `extends` stays as written.
+- The generated body is empty, and the generator never writes a route again in a remote. A route
+  written again to decorate it (`@Timeout`) cannot stand in a class that extends
+  `remoteContract.of(...)` (TS2425: a method over a mapped member); it goes into a class between
+  the two, `class OrderCalls extends OrderApi { ... }`, and the remote extends
+  `remoteContract.of(OrderCalls)`. The manifest then names `OrderCalls` as the remote's contract.
+- A remote written as `extends OrderApi` keeps working: the brands are asked for there.
+
+**cli-u879** cli-t880, cli-t881
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

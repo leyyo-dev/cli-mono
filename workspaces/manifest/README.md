@@ -50,7 +50,8 @@ and answers what it defines:
 - classes with a role: errors (their parent, message and params), DTOs, config sections (their
   keys `<PREFIX>_<FIELD>`, types, defaults and secrets), settings, contracts (their routes),
   controllers (their routes, with those of the rules they extend: `extends Crud({ ... })` or
-  `extends rules(Crud(...), Counted(...))` follow each `defineRule`; cli-t760), remotes, services (their hooks), hosts, overriders, providers (their area and
+  `extends rules(Crud(...), Counted(...))` follow each `defineRule`; cli-t760), remotes (their contract, written as `extends OrderApi` or as
+  `extends remoteContract.of(OrderApi)`; cli-t881), services (their hooks), hosts, overriders, providers (their area and
   direction) and drivers of data sources (a class with `create` and a `static direction`, here or
   on the class it extends, also in an installed package): `direction` is `inbound`, `outbound` or
   `mixed` when written as that literal;

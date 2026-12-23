@@ -16,6 +16,7 @@ import {
   SyntaxKind,
   VariableDeclarationKind,
 } from 'ts-morph';
+import { baseClass } from './base-class.ts';
 import { driverDirection, type DirectionReader } from './driver-direction.ts';
 import { namespaceExpr } from './namespace-expr.ts';
 import { packageNamespace } from './package-namespace.ts';
@@ -711,7 +712,7 @@ class Extractor {
       }
     }
     const relative = path.relative(this._dir, file.getFilePath()).split(path.sep).join('/');
-    const parent = cls.getExtends()?.getExpression().getText();
+    const parent = baseClass.nameOf(cls);
     const record = (
       decorators: readonly Decorator[],
       target: string,
@@ -1173,6 +1174,9 @@ class Extractor {
       .map((d) => this._nameOf(file, d.getName()));
     const hasFields = cls.getProperties().some((p) => p.getDecorator('Field') !== undefined);
     const parent = cls.getExtends()?.getText();
+    // The contract of a controller or a remote: its base class, read through
+    // `remoteContract.of(OrderApi)` of a remote (cli-879); any other base as it is written.
+    const contract = parent === undefined ? undefined : this._contractName(cls, parent);
     const canCreate = !cls.isAbstract() && cls.getStaticMethod('create') !== undefined;
     const roleKind =
       given ?? classRoles.kindOf(decorators, name) ?? (hasFields ? 'dto' : undefined);
@@ -1262,14 +1266,14 @@ class Extractor {
         const own = stringOf(propOf(decorator('Controller')?.getArguments()[0], 'path'));
         entry = {
           ...entry,
-          ...(parent === undefined ? {} : { contract: parent }),
+          ...(contract === undefined ? {} : { contract }),
           ...(own === undefined ? {} : { path: own }),
           routes: this._routesWithRules(cls, own ?? ''),
         };
         break;
       }
       case 'remote':
-        entry = { ...entry, ...(parent === undefined ? {} : { contract: parent }) };
+        entry = { ...entry, ...(contract === undefined ? {} : { contract }) };
         break;
       case 'listener':
       case 'producer':
@@ -1543,9 +1547,19 @@ class Extractor {
     };
   }
 
+  /**
+   * The contract a class names after `extends`: the argument of `remoteContract.of(...)` when it
+   * is written so, else `written`, the text after `extends` (type arguments kept).
+   */
+  private _contractName(cls: ClassDeclaration, written: string): string {
+    const expression = cls.getExtends()?.getExpression();
+    const base = baseClass.expressionOf(cls);
+    return base === undefined || base === expression ? written : base.getText();
+  }
+
   /** The class a class extends, when the package defines it. */
   private _parentOf(cls: ClassDeclaration): ClassDeclaration | undefined {
-    const parent = cls.getExtends()?.getExpression();
+    const parent = baseClass.expressionOf(cls);
     return parent !== undefined && Node.isIdentifier(parent)
       ? this._findClass(parent.getText())
       : undefined;

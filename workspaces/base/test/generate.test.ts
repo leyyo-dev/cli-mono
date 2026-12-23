@@ -227,6 +227,53 @@ describe('generate', () => {
     );
   });
 
+  test('[cli-t880] a remote extends remoteContract.of(<Name>Api) and asks for the @leyyo/http that has it', () => {
+    const dir = makePackage();
+    generate(dir, 'contract', 'Order', { flags: { routes: 'list,one' } });
+    const made = generate(dir, 'remote', 'Order');
+    const remote = read(dir, 'src/order.remote.ts');
+    assert.ok(remote.includes("import { Remote, remoteContract } from '@leyyo/http';"), remote);
+    assert.ok(remote.includes("import { OrderApi } from './order.api.ts';"), remote);
+    assert.ok(
+      remote.includes('export class OrderRemote extends remoteContract.of(OrderApi) {}'),
+      remote,
+    );
+    assert.ok(!remote.includes('extends OrderApi'));
+    assert.ok(
+      made.notes.includes('add the dependency @leyyo/http: npm i @leyyo/http@^2.0.66'),
+      made.notes.join('\n'),
+    );
+    // A range that accepts a version without remoteContract is raised; one that does not, a link
+    // of a monorepo (*) and a specifier that is no version range are left as they are.
+    const noteOf = (range: string, section = 'dependencies'): string[] => {
+      const other = makePackage(['x-be-component'], true, { [section]: { '@leyyo/http': range } });
+      generate(other, 'contract', 'Order', { flags: { routes: 'list' } });
+      return generate(other, 'remote', 'Order').notes.filter((n) => n.includes('@leyyo/http@'));
+    };
+    for (const range of ['^2.0.52', '~2.0.0', '>=2', '2.0.65', '^2.0.66 || ^1.9.0']) {
+      for (const section of ['dependencies', 'peerDependencies', 'devDependencies']) {
+        testMatch.same(
+          noteOf(range, section),
+          [
+            `raise the dependency @leyyo/http to ^2.0.66 (its range ${range} accepts versions without what the new code imports): npm i @leyyo/http@^2.0.66`,
+          ],
+          `${section} ${range}`,
+        );
+      }
+    }
+    for (const range of [
+      '^2.0.66',
+      '2.0.66',
+      '~2.1.0',
+      '>=2.0.70 <3',
+      '^3.0.0',
+      '*',
+      'workspace:*',
+    ]) {
+      testMatch.same(noteOf(range), [], range);
+    }
+  });
+
   test('[cli-t164] validator: the definition, its text and a test with a probe', () => {
     const dir = makePackage();
     generate(dir, 'validator', 'is-even', { flags: { option: 'integer' } });

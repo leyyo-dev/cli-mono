@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.94 (2026-12-23)
+
+cli: leyyo g remote writes extends remoteContract.of(XApi); the manifest reads the contract through it (cli-879)
+
 ## 2.0.93 (2026-12-23)
 
 cli: base and eslint need @leyyo/cli-manifest 2.0.104 for transportNames

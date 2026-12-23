@@ -2,7 +2,15 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { basicKinds, findClass } from './basic.kinds.ts';
 import { fieldLine, parseFields } from './fields.ts';
-import { addTest, folderOf, needs, withFqn, type Kind, type KindInput } from './kind.ts';
+import {
+  addTest,
+  folderOf,
+  needs,
+  needsAtLeast,
+  withFqn,
+  type Kind,
+  type KindInput,
+} from './kind.ts';
 import {
   baseWordsOf,
   camelOf,
@@ -361,7 +369,17 @@ const controller: Kind = {
   },
 };
 
-/** A remote of a contract with its config section: `leyyo generate remote Order`. */
+/** The first `@leyyo/http` that exports `remoteContract`, which a generated remote extends. */
+const REMOTE_CONTRACT_SINCE = '2.0.66';
+
+/**
+ * A remote of a contract with its config section: `leyyo generate remote Order`. It extends
+ * `remoteContract.of(<Name>Api)`, so its callers write the branded inputs of the contract
+ * (`Email`) as plain values. Its body stays empty: a route written again to decorate it goes
+ * into a class between the two (`class OrderCalls extends OrderApi`, then
+ * `remoteContract.of(OrderCalls)`), since TypeScript refuses a method over the mapped members of
+ * `remoteContract.of(...)` (TS2425).
+ */
 const remote: Kind = {
   description:
     'A remote (@Remote) of the contract <Name>Api with its config section <Name>RemoteConfig: [--timeout 5000]',
@@ -391,17 +409,17 @@ const remote: Kind = {
       file,
       withFqn(input, file, [
         `import { config } from '@leyyo/core';`,
-        `import { Remote } from '@leyyo/http';`,
+        `import { Remote, remoteContract } from '@leyyo/http';`,
         `import { ${configName} } from '${input.workspace.specifier(file, configFile)}';`,
         `import { ${api.cls} } from '${input.workspace.specifier(file, api.file)}';`,
         '',
         `/** Calls \`${api.cls}\` of the ${sentenceOf(words).toLowerCase()} service. */`,
         `@Remote({ baseUrl: () => config.get(${configName}).baseUrl, timeoutMs: ${timeout} })`,
-        `export class ${cls} extends ${api.cls} {}`,
+        `export class ${cls} extends remoteContract.of(${api.cls}) {}`,
         '',
       ]).join('\n'),
     );
-    needs(input, '@leyyo/http');
+    needsAtLeast(input, '@leyyo/http', REMOTE_CONTRACT_SINCE);
     input.workspace.addExport(input.draft, file, [cls]);
     addTest(
       input,

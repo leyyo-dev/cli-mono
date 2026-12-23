@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
+import { compareSemver, isVersionRange, satisfies } from '../local/version.ts';
 import type { Shell } from '../shell.ts';
 import type { Draft } from './draft.ts';
 import { sentenceOf } from './names.ts';
@@ -80,6 +81,47 @@ export function needs(input: KindInput, name: string): void {
   if (!input.workspace.uses(name) && !input.notes.some((n) => n.includes(name))) {
     input.notes.push(`add the dependency ${name}: ${input.workspace.installOf(name)}`);
   }
+}
+
+/**
+ * Notes a package the generated code imports from `version` on (a name that older versions do
+ * not export): the dependency to add, with its range, when the workspace does not depend on it,
+ * or the range to raise when the one it has accepts a version below `version` (`^2.0.52` for
+ * `2.0.66`). `*` (a link inside a monorepo) and specifiers that are no version range
+ * (`workspace:`, `file:`, a tag) are left as they are.
+ */
+export function needsAtLeast(input: KindInput, name: string, version: string): void {
+  if (input.notes.some((n) => n.includes(name))) {
+    return;
+  }
+  const install = input.workspace.installOf(`${name}@^${version}`);
+  const range = input.workspace.rangeOf(name);
+  if (range === undefined) {
+    input.notes.push(`add the dependency ${name}: ${install}`);
+    return;
+  }
+  if (acceptsBelow(range.trim(), version)) {
+    input.notes.push(
+      `raise the dependency ${name} to ^${version} (its range ${range} accepts versions without what the new code imports): ${install}`,
+    );
+  }
+}
+
+/**
+ * Whether a version range accepts a version below `version`: read at the versions the range
+ * names (each bound of it, partial ones filled with zeros) and at `0.0.0`, the lowest of all.
+ */
+function acceptsBelow(range: string, version: string): boolean {
+  if (range === '' || range === '*' || !isVersionRange(range)) {
+    return false;
+  }
+  const named = [...range.matchAll(/\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?/g)].map(([text]) => {
+    const [core = '', pre] = text.split(/-(.*)/, 2);
+    const parts = core.split('.');
+    const full = [parts[0] ?? '0', parts[1] ?? '0', parts[2] ?? '0'].join('.');
+    return pre === undefined ? full : `${full}-${pre}`;
+  });
+  return ['0.0.0', ...named].some((v) => compareSemver(v, version) < 0 && satisfies(v, range));
 }
 
 /**

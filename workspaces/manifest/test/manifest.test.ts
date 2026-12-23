@@ -989,4 +989,77 @@ export class Noted {}
       ],
     );
   });
+  test('[cli-t881] a remote that extends remoteContract.of(<Api>) names its contract, as one that extends it', () => {
+    const dir = makePackage({
+      'namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'order.api.ts': `
+import { Get, HttpApi } from '@leyyo/common-http';
+import { contract, Fqn } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+@Fqn(FQN)
+@HttpApi('/orders')
+export class OrderApi {
+  @Get()
+  list(): Promise<string[]> {
+    return contract();
+  }
+}
+`,
+      'order.remote.ts': `
+import { Remote, remoteContract } from '@leyyo/http';
+import { OrderApi } from './order.api.ts';
+@Remote({ baseUrl: 'http://orders' })
+export class OrderRemote extends remoteContract.of(OrderApi) {}
+`,
+      'plain.remote.ts': `
+import { Remote } from '@leyyo/http';
+import { OrderApi } from './order.api.ts';
+@Remote({ baseUrl: 'http://orders' })
+export class PlainRemote extends OrderApi {}
+`,
+      'calls.remote.ts': `
+import { Get, Timeout } from '@leyyo/common-http';
+import { contract } from '@leyyo/core';
+import { Remote, remoteContract } from '@leyyo/http';
+import { OrderApi } from './order.api.ts';
+class OrderCalls extends OrderApi {
+  @Timeout(10000)
+  override list(): Promise<string[]> {
+    return contract();
+  }
+}
+@Remote({ baseUrl: 'http://orders' })
+export class CallsRemote extends remoteContract.of(OrderCalls) {}
+`,
+      'other.remote.ts': `
+import { Remote } from '@leyyo/http';
+import { OrderApi } from './order.api.ts';
+const wrap = { of: <T>(value: T): T => value };
+@Remote({ baseUrl: 'http://orders' })
+export class OtherRemote extends wrap.of(OrderApi) {}
+`,
+    });
+    const manifest = readManifest(dir);
+    const byName = Object.fromEntries(manifest.entries.map((e) => [e.name, e]));
+    testMatch.like(byName['OrderRemote'], { kind: 'remote', contract: 'OrderApi' });
+    testMatch.like(byName['PlainRemote'], { kind: 'remote', contract: 'OrderApi' });
+    // The class between the two is what the remote names; another call stays as it is written.
+    testMatch.like(byName['CallsRemote'], { kind: 'remote', contract: 'OrderCalls' });
+    testMatch.like(byName['OtherRemote'], { kind: 'remote', contract: 'wrap.of(OrderApi)' });
+    // What is written after `extends` stays in `parent`.
+    assert.equal(byName['OrderRemote']?.parent, 'remoteContract.of(OrderApi)');
+    const parentOf = (cls: string): string | undefined =>
+      manifest.usages?.find((u) => u.class === cls && u.target === 'class')?.parent;
+    assert.equal(parentOf('OrderRemote'), 'OrderApi');
+    assert.equal(parentOf('PlainRemote'), 'OrderApi');
+    assert.equal(parentOf('CallsRemote'), 'OrderCalls');
+    const rows = listOf('remotes', [manifest])?.rows.map((r) => r.slice(1, 3));
+    testMatch.same(rows, [
+      ['CallsRemote', 'OrderCalls'],
+      ['OrderRemote', 'OrderApi'],
+      ['OtherRemote', 'wrap.of(OrderApi)'],
+      ['PlainRemote', 'OrderApi'],
+    ]);
+  });
 });

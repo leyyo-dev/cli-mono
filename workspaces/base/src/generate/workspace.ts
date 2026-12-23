@@ -188,6 +188,15 @@ export class Workspace {
   }
 
   /**
+   * The range the package gives `name`: of its dependencies, else of its peer dependencies, else
+   * of its dev dependencies; `undefined` when it does not depend on it.
+   */
+  rangeOf(name: string): string | undefined {
+    const { dependencies, peerDependencies, devDependencies } = this._json;
+    return dependencies?.[name] ?? peerDependencies?.[name] ?? devDependencies?.[name];
+  }
+
+  /**
    * The FQN prefix of `src/namespace.ts` (`defineNamespace('velo.sales')` → `velo.sales`; for
    * `defineNamespace()` the one derived from the package name, common-220), read
    * by `sourceNames.fqnPrefixOf` of `@leyyo/cli-manifest/names`, as `@leyyo/cli-eslint`,
