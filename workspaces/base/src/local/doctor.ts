@@ -26,6 +26,7 @@ import { unservedControllers } from './unserved-controllers.ts';
 import { memberOnlyClasses } from './member-only-classes.ts';
 import { jsonFile } from './json-file.ts';
 import { readmeGuarantees } from './readme-guarantees.ts';
+import { PLATFORM_PACKAGE, platformPresets, TRUSTED_PROXIES } from './platform-presets.ts';
 import { packageRuntime } from './runtime.ts';
 import { packageStability } from './stability.ts';
 import { transportExceptions, type TransportExceptionEntry } from './transport-exceptions.ts';
@@ -54,6 +55,20 @@ export interface DoctorResult {
    * listed, never failing; missing when there are none.
    */
   readonly transportExceptions?: readonly TransportExceptionEntry[];
+}
+
+/** The environment variables `doctor` reads, by name. */
+type DoctorEnv = Readonly<Record<string, string | undefined>>;
+
+/** Options of `doctor`. */
+export interface DoctorOptions {
+  /** Fixes what it can (`--fix`). */
+  readonly isFix?: boolean;
+  /**
+   * The variables that show the platform the run is on (`FLY_APP_NAME`, ...) and
+   * `CALLER_IP_TRUSTED_PROXIES`; `process.env` by default.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 interface Finding extends DoctorProblem {
@@ -1075,7 +1090,7 @@ function isApplication(json: Json | undefined, isMonorepo: boolean): boolean {
  * `leyyo fill`, `src/assets`), its `types.json`, its `src/leyyo.lazy.gen.ts` and its
  * `src/leyyo.models.gen.ts` (`leyyo gen`).
  */
-function checkApplication(root: string, json: Json): Finding[] {
+function checkApplication(root: string, json: Json, env: DoctorEnv): Finding[] {
   const found: Finding[] = [];
   const gitignore = path.join(root, '.gitignore');
   const lines = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8').split('\n') : [];
@@ -1099,6 +1114,49 @@ function checkApplication(root: string, json: Json): Finding[] {
   );
   found.push(...checkSources(root, '', json, undefined, true));
   found.push(...typesFindings(root));
+  found.push(...platformFindings(root, json, env));
+  return found;
+}
+
+/**
+ * The platform an application deploys to (server-34), by the catalog of `@leyyo/platform`: a
+ * platform with a preset that is seen by a deployment file in the folder or by its variable in the
+ * environment of this run (the check of the start warning `leyyo.platform.preset.missing`), while
+ * no source imports its preset, is a warning; with `@leyyo/platform` among the dependencies,
+ * `--fix` writes the import into the entry (`src/main.ts`). A platform seen, with or without its
+ * preset, is one more warning until `CALLER_IP_TRUSTED_PROXIES` is named in a deployment file or
+ * set in the environment of this run: no preset trusts a proxy, so the caller's address is the
+ * proxy's. Neither fails doctor.
+ */
+function platformFindings(dir: string, json: Json, env: DoctorEnv): Finding[] {
+  const texts = sourceFiles(path.join(dir, 'src')).map((f) => fs.readFileSync(f, 'utf8'));
+  const seen = platformPresets.seen(dir, texts, env);
+  if (seen.length === 0) {
+    return [];
+  }
+  const deps = { ...(json['dependencies'] as Json | undefined) };
+  const isFixable =
+    deps[PLATFORM_PACKAGE] !== undefined && fs.existsSync(path.join(dir, ENTRY_FILE));
+  const found: Finding[] = seen
+    .filter((p) => !p.isImported)
+    .map(({ entry, module, by }) => ({
+      rule: 'leyyo.cli.platform',
+      file: ENTRY_FILE,
+      message: `${entry.name} is seen (${by.join(', ')}), but no source imports ${module}: its proxy writes the client's address into a header of its own (${platformPresets.valuesOf(entry)}), which is never read without the preset, so the caller of every call is the proxy; write import '${module}'; into ${ENTRY_FILE}${isFixable ? '' : ` (leyyo add ${PLATFORM_PACKAGE} adds the dependency first)`}`,
+      isFixable,
+      isWarning: true as const,
+      ...(isFixable ? { fix: () => void entryImports.add(dir, module) } : {}),
+    }));
+  if (!platformPresets.isTrustNamed(dir, seen, env)) {
+    const names = seen.map((p) => p.entry.name).join(', ');
+    found.push({
+      rule: 'leyyo.cli.platform',
+      file: seen.flatMap((p) => p.by).find((b) => fs.existsSync(path.join(dir, b))) ?? ENTRY_FILE,
+      message: `${names}: the platform publishes no address range for its proxy, so its preset trusts none; until the deployment sets ${TRUSTED_PROXIES} to the address the proxy connects from, the caller's address of every call is the proxy's (this reminder ends once ${TRUSTED_PROXIES} is named in a deployment file of the project or set where leyyo doctor runs)`,
+      isFixable: false,
+      isWarning: true,
+    });
+  }
   return found;
 }
 
@@ -1176,9 +1234,10 @@ function typesFindings(dir: string): Finding[] {
  * application against the rules that fit it (`checkApplication`). With `isFix`, fixes what it
  * can and answers the rest. In every package it lists the exceptions of the transport policy
  * (`transportExceptions`), warning of a blank reason and of trusted hosts without one
- * (`leyyo.cli.transport`).
+ * (`leyyo.cli.transport`). An application that deploys to a platform with a preset in the catalog
+ * of `@leyyo/platform` gets the warnings of `leyyo.cli.platform` (server-34).
  */
-export function doctor(root: string, options: { readonly isFix?: boolean } = {}): DoctorResult {
+export function doctor(root: string, options: DoctorOptions = {}): DoctorResult {
   const json = jsonFile.read(path.join(root, 'package.json'));
   const workspaces = (json?.['workspaces'] ?? []) as string[];
   const isMonorepo = workspaces.length > 0;
@@ -1189,7 +1248,7 @@ export function doctor(root: string, options: { readonly isFix?: boolean } = {})
   const rootScripts = isSite ? SITE_SCRIPTS : isMonorepo ? canonical.root : canonical.workspace;
   const findings =
     json !== undefined && isApplication(json, isMonorepo)
-      ? checkApplication(root, json)
+      ? checkApplication(root, json, options.env ?? process.env)
       : [
           ...checkRoot(root, json, isSite),
           ...checkPackage(root, '', isMonorepo, github, rootScripts),

@@ -8,8 +8,16 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
+import { platformCatalog } from '@leyyo/platform';
 import { testKit } from '@leyyo/test';
-import { cli, newProject, NewTemplateItems, type NewTemplate, type Shell } from '@leyyo/cli';
+import {
+  cli,
+  doctor,
+  newProject,
+  NewTemplateItems,
+  type NewTemplate,
+  type Shell,
+} from '@leyyo/cli';
 
 afterEach(() => {
   logger.$testReset();
@@ -208,6 +216,112 @@ describe('new --template', () => {
   });
 });
 
+describe('new --platform (server-34)', () => {
+  const presets = platformCatalog.filter((p) => p.preset !== undefined);
+
+  test('[cli-t885] every preset of the catalog: the import before the setup, the dependency and the README note, with and without a template', () => {
+    const parent = testKit.tempFolder({}).path;
+    testMatch.same(presets.map((p) => p.id).sort(), ['fly', 'heroku', 'railway', 'render']);
+    const cases = [
+      ...presets.map((entry) => ({ entry, template: undefined })),
+      ...(['crud', 'scheduler', 'events'] as const).map((template, i) => ({
+        entry: presets[i % presets.length] ?? presets[0],
+        template,
+      })),
+    ];
+    for (const { entry, template } of cases) {
+      if (entry === undefined) {
+        continue;
+      }
+      const label = `${entry.id} ${template ?? 'app'}`;
+      const module = entry.preset?.module ?? '';
+      const { dir } = newProject(parent, `on-${entry.id}-${template ?? 'app'}`, {
+        shell: new RecordingShell(),
+        platform: entry.id,
+        ...(template === undefined ? {} : { template }),
+      });
+      const read = (file: string): string => fs.readFileSync(path.join(dir, file), 'utf8');
+      const main = read('src/main.ts');
+      // Once, as the last line before the import of the setup.
+      assert.equal(main.split(`import '${module}';`).length, 2, label);
+      assert.ok(main.includes(`import '${module}';\nimport './app-setup.service.ts';\n`), label);
+      assert.ok(main.includes(`// The preset of ${entry.name}:`), label);
+      const json = JSON.parse(read('package.json')) as { dependencies: Record<string, string> };
+      assert.equal(json.dependencies['@leyyo/platform'], '^4.1.50', label);
+      assert.ok(json.dependencies['@leyyo/server-node'] !== undefined, label);
+      testMatch.same(Object.keys(json.dependencies), Object.keys(json.dependencies).sort());
+      if (template !== undefined) {
+        for (const pkg of EXPECTED[template].packages) {
+          assert.ok(json.dependencies[pkg] !== undefined, `${label}: ${pkg}`);
+        }
+      }
+      const readme = read('README.md');
+      assert.ok(readme.includes(`## Deploying to ${entry.name}\n`), label);
+      assert.ok(readme.includes('`CALLER_IP_TRUSTED_PROXIES`'), label);
+      assert.ok(readme.includes("the caller's address of every call is the proxy's"), label);
+      // The header and its source come from the catalog.
+      for (const [key, value] of Object.entries(entry.preset?.values ?? {})) {
+        assert.ok(readme.includes(`${key}=${value}`), label);
+        assert.ok(main.includes(`${key}=${value}`), label);
+      }
+      assert.ok(readme.includes(entry.preset?.source ?? ''), label);
+      assert.ok(readme.endsWith('\n') && !readme.endsWith('\n\n'), label);
+    }
+    // Without a platform nothing of it is written.
+    const plain = newProject(parent, 'plain', { shell: new RecordingShell() }).dir;
+    const all = ['src/main.ts', 'package.json', 'README.md']
+      .map((f) => fs.readFileSync(path.join(plain, f), 'utf8'))
+      .join('\n');
+    assert.doesNotMatch(all, /@leyyo\/platform|CALLER_IP/);
+  });
+
+  test('[cli-t886] an unknown platform is refused with those of the catalog, and so is one with --mono or with a template that starts no server; the flag reaches newProject', async () => {
+    const parent = testKit.tempFolder({}).path;
+    const shell = new RecordingShell();
+    const refused = (options: Parameters<typeof newProject>[2]): DeveloperError => {
+      try {
+        newProject(parent, 'a', { shell, ...options });
+      } catch (e) {
+        return e as DeveloperError;
+      }
+      throw new RangeError('not refused');
+    };
+    // A platform of the catalog without a preset is as unknown as a name it lacks.
+    for (const platform of ['vercel', 'aws-lambda', 'node', '']) {
+      const error = refused({ platform });
+      testMatch.like(error.params, {
+        $code: 'leyyo.cli.new.invalid-option',
+        option: 'platform',
+        value: platform,
+        platforms: presets.map((p) => p.id),
+      });
+      assert.match(String(error.params['fix']), /fly, heroku, railway, render/);
+    }
+    assert.match(String(refused({ platform: 'fly', isMono: true }).params['fix']), /--mono/);
+    const serverless = refused({ platform: 'fly', template: 'serverless' });
+    testMatch.like(serverless.params, {
+      $code: 'leyyo.cli.new.invalid-option',
+      option: 'platform',
+      template: 'serverless',
+    });
+    assert.match(String(serverless.params['hint']), /@leyyo\/server-node/);
+    assert.equal(fs.readdirSync(parent).length, 0);
+    await cli.one(
+      ['new', 'jobs', '--template', 'scheduler', '--platform', 'render', '--no-git'],
+      parent,
+      shell,
+    );
+    const main = fs.readFileSync(path.join(parent, 'jobs', 'src', 'main.ts'), 'utf8');
+    assert.match(main, /import '@leyyo\/platform\/render';\nimport '\.\/app-setup\.service\.ts';/);
+    assert.match(main, /import '\.\/report\.scheduler\.ts';/);
+    await assert.rejects(
+      cli.one(['new', 'x', '--platform', 'vercel', '--no-git'], parent, shell),
+      (e: DeveloperError) => e.params['$code'] === 'leyyo.cli.new.invalid-option',
+    );
+    assert.ok(!fs.existsSync(path.join(parent, 'x')));
+  });
+});
+
 /** The local registry the templates install the `@leyyo` packages from. */
 const REGISTRY = 'http://localhost:4873/';
 const isRegistryUp = await fetch(`${REGISTRY}-/ping`, { signal: AbortSignal.timeout(2000) })
@@ -349,6 +463,66 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
     );
     assert.equal(ran.status, 201);
     testMatch.like(ran.body, { status: 'success', lines: new Date().getUTCHours() + 1 });
+  });
+
+  test('[cli-t887] --platform fly: installed, built and checked; on the platform the start warns of a missing preset only without the import (server-34)', async () => {
+    const parent = testKit.tempFolder({}).path;
+    const { dir } = newProject(parent, 'e2e-fly', { platform: 'fly', isGitInit: false });
+    fs.writeFileSync(path.join(dir, '.npmrc'), `@leyyo:registry=${REGISTRY}\n`);
+    npm(dir, 'install', '--no-audit', '--no-fund');
+    npm(dir, 'run', 'build');
+    npm(dir, 'run', 'check');
+    // The same application without the import of the preset, as an entry of its own.
+    const built = fs.readFileSync(path.join(dir, 'dist', 'main.js'), 'utf8');
+    assert.ok(built.includes("import '@leyyo/platform/fly';"));
+    fs.writeFileSync(
+      path.join(dir, 'dist', 'bare.js'),
+      built.replace("import '@leyyo/platform/fly';", ''),
+    );
+    /** Starts an entry as on Fly.io, answers `GET /hello` and gives what the start wrote. */
+    const started = async (entry: string): Promise<string> => {
+      const port = await freePort();
+      const child = spawn(process.execPath, [path.join('dist', entry)], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          DEPLOY_ENV: 'development',
+          PORT: String(port),
+          FLY_APP_NAME: 'e2e-fly',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let said = '';
+      child.stdout.on('data', (chunk: Buffer) => (said += chunk.toString()));
+      child.stderr.on('data', (chunk: Buffer) => (said += chunk.toString()));
+      try {
+        for (let tries = 0; ; tries++) {
+          try {
+            const response = await fetch(`http://127.0.0.1:${String(port)}/hello`);
+            assert.equal(response.status, 200, said);
+            return said;
+          } catch (e) {
+            if (tries >= 100) {
+              throw e;
+            }
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        }
+      } finally {
+        child.kill();
+      }
+    };
+    const withPreset = await started('main.js');
+    assert.ok(!withPreset.includes('leyyo.platform.preset.missing'), withPreset);
+    const bare = await started('bare.js');
+    assert.ok(bare.includes('leyyo.platform.preset.missing'), bare);
+    // leyyo doctor says of the sources what the start says of the process.
+    const platform = (env: Record<string, string>): string[] =>
+      doctor(dir, { env })
+        .problems.filter((p) => p.rule === 'leyyo.cli.platform')
+        .map((p) => p.message);
+    assert.equal(platform({ FLY_APP_NAME: 'e2e-fly' }).length, 1);
+    assert.match(platform({})[0] ?? '', /CALLER_IP_TRUSTED_PROXIES/);
   });
 
   test('[cli-t829] serverless: installed, built and checked, the built handler answers an event of API Gateway', () => {

@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { DeveloperError, Namespace, namespaceTool } from '@leyyo/core';
 import { packageNamespace } from '@leyyo/cli-manifest';
 import { writeBanners } from '../local/files.ts';
+import { PLATFORM_PACKAGE, platformPresets } from '../local/platform-presets.ts';
 import { packageStability } from '../local/stability.ts';
+import type { PlatformEntry } from '@leyyo/platform';
 import { nodeShell, type Shell } from '../shell.ts';
 import { NewTemplateItems, type NewTemplate } from './new-template.ts';
 
@@ -21,6 +23,15 @@ export interface NewProjectOptions {
    * install or run besides npm.
    */
   readonly template?: NewTemplate;
+  /**
+   * The container platform the application deploys to (server-34; not with `isMono`): a platform
+   * of `platformCatalog` of `@leyyo/platform` that has a preset (`fly`, `heroku`, `railway`,
+   * `render`). `src/main.ts` imports its preset, `@leyyo/platform` joins the dependencies and the
+   * README says what the deployment still sets (`CALLER_IP_TRUSTED_PROXIES`). It goes with every
+   * template whose application runs on the package the platform runs (`@leyyo/server-node`), so
+   * not with `serverless`.
+   */
+  readonly platform?: string;
   /** The npm scope of the packages (`@acme`); none by default. */
   readonly scope?: string;
   /** The GitHub organization of the repository; none by default (no repository fields). */
@@ -100,6 +111,9 @@ interface TemplateSpec {
   /** The values of the placeholders of `AGENTS.md` it sets otherwise. */
   readonly values?: Readonly<Record<string, string>>;
 }
+
+/** The range of `@leyyo/platform` used when the registry cannot be asked. */
+const PLATFORM_RANGE = '^0.1.0';
 
 const HELLO = ['src/hello.controller.ts', 'test/hello.test.ts'];
 const TEMPLATE_SPECS: Readonly<Record<NewTemplate, TemplateSpec>> = {
@@ -349,10 +363,13 @@ function fill(content: string, target: string, values: Readonly<Record<string, s
  * `parent` itself, named after the folder, next to the files there (cli-697). With `template`
  * the application starts with a use case instead of `GET /hello` (cli-420): its files in
  * `src/assets/templates/kinds/<template>/` written over the application template, its packages
- * added at the registry's latest versions.
+ * added at the registry's latest versions. With `platform` (server-34) `src/main.ts` imports the
+ * preset of the platform (`@leyyo/platform/fly`), `@leyyo/platform` joins the dependencies and the
+ * README gets a section on `CALLER_IP_TRUSTED_PROXIES`, with or without a template.
  * @throws {DeveloperError} `leyyo.cli.new.invalid-name` (not kebab-case), `leyyo.cli.new.exists`,
- * `leyyo.cli.new.invalid-option` (a scope, a GitHub organization, an FQN or a template that is not
- * valid, or a template with `isMono`),
+ * `leyyo.cli.new.invalid-option` (a scope, a GitHub organization, an FQN, a template or a platform
+ * that is not valid, a template or a platform with `isMono`, a platform with a template that
+ * starts no server),
  * `leyyo.core.fqn.underivable` (a scope and name that give no namespace).
  */
 export function newProject(
@@ -399,8 +416,21 @@ export function newProject(
       },
     );
   }
-  const spec: TemplateSpec | undefined =
+  const templateSpec: TemplateSpec | undefined =
     template === undefined ? undefined : TEMPLATE_SPECS[template];
+  const platform =
+    options.platform === undefined
+      ? undefined
+      : platformOf(options.platform, isMono, template, templateSpec);
+  // The platform adds its package to what the template changes; its import and README section
+  // are written once the files are there.
+  const spec: TemplateSpec | undefined =
+    platform === undefined
+      ? templateSpec
+      : {
+          ...templateSpec,
+          packages: { ...templateSpec?.packages, [PLATFORM_PACKAGE]: PLATFORM_RANGE },
+        };
   if (options.fqn !== undefined) {
     try {
       // Only checks the prefix (leyyo.core.fqn.invalid); the project defines its namespace itself.
@@ -494,6 +524,15 @@ export function newProject(
   if (spec !== undefined) {
     applyTemplate(dir, spec, asked);
   }
+  if (platform !== undefined) {
+    const main = path.join(dir, 'src', 'main.ts');
+    fs.writeFileSync(main, platformPresets.withImport(fs.readFileSync(main, 'utf8'), platform));
+    const readme = path.join(dir, 'README.md');
+    fs.writeFileSync(
+      readme,
+      `${fs.readFileSync(readme, 'utf8').trimEnd()}\n\n${platformPresets.readmeOf(platform)}`,
+    );
+  }
   if (!isMono && options.fqn === undefined) {
     // The derived namespace is locked from the start (common-220): a later rename of the
     // package fails the build instead of changing every FQN silently.
@@ -530,6 +569,49 @@ export function newProject(
         ]
     ).filter((step) => !(isHere && step.startsWith('cd '))),
   };
+}
+
+/**
+ * The entry of the platform of `leyyo new --platform` in the catalog of `@leyyo/platform`.
+ * @throws {DeveloperError} `leyyo.cli.new.invalid-option` for a platform without a preset in the
+ * catalog (the message lists those with one), with `isMono`, or with a template whose application
+ * does not run on the package the platform runs (`serverless`: a function, no `src/main.ts`).
+ */
+function platformOf(
+  id: string,
+  isMono: boolean,
+  template: NewTemplate | undefined,
+  spec: TemplateSpec | undefined,
+): PlatformEntry {
+  const platforms = platformPresets.ids();
+  const entry = platformPresets.find(id);
+  const isOther =
+    entry?.packageName !== undefined && (spec?.droppedPackages ?? []).includes(entry.packageName);
+  if (entry !== undefined && !isMono && !isOther) {
+    return entry;
+  }
+  const reason =
+    entry === undefined
+      ? {
+          hint: 'A platform names the container platform the new application deploys to; only the platforms of platformCatalog (@leyyo/platform) with a preset can be named.',
+          fix: `Give one of ${platforms.join(', ')}, e.g. --platform=${platforms[0] ?? ''}.`,
+        }
+      : isMono
+        ? {
+            hint: 'A platform preset is imported by an application where it starts; a monorepo has no application.',
+            fix: 'Leave out --mono or --platform.',
+          }
+        : {
+            hint: `${entry.name} runs an application of ${entry.packageName ?? ''} in a container; the template ${template ?? ''} writes none (it leaves that package out), so there is no entry module to import the preset.`,
+            fix: 'Leave out --platform, or pick a template that starts a server (none, crud, scheduler, events).',
+          };
+  throw new DeveloperError('leyyo.cli.new.invalid-option', `--platform is not valid: "${id}"`, {
+    option: 'platform',
+    value: id,
+    platforms,
+    ...(template === undefined ? {} : { template }),
+    ...reason,
+  });
 }
 
 /** What a new application without a template does next, after `npm install`. */

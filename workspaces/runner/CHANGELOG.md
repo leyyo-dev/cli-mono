@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.97 (2026-12-23)
+
+cli: leyyo new --platform writes the platform preset; leyyo doctor warns of a missing preset and of CALLER_IP_TRUSTED_PROXIES (server-34)
+
 ## 2.0.96 (2026-12-23)
 
 cli: leyyo g remote writes extends remoteContract.of(XApi); the manifest reads the contract through it (cli-879)

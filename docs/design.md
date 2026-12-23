@@ -584,3 +584,50 @@ without extra fields they are aliases, and `leyyo gen` writes them into one gene
   after the lock and the process exits after it, so a read recorded as missing stops no `setFqn`.
 - `@leyyo/core` 2.0.263 does not export `knownFqns`, so the catalog has no `fqns` on it; the task
   takes them when the core of the application has the function, without a change here.
+
+## The platform catalog in the CLI (2026-12-23)
+
+server-34, the CLI part: `leyyo new --platform` and the platform check of `leyyo doctor`.
+
+- **One catalog, imported.** `@leyyo/cli` has `@leyyo/platform` as a peer dependency and reads
+  `platformCatalog` and `platformCheck` from it (`platformPresets` of
+  `workspaces/base/src/local/platform-presets.ts`): the platforms with a preset, their names, the
+  preset modules, their values and sources, and the variable that shows a platform. The CLI has no
+  lifecycle, so the start extension that `@leyyo/platform` adds on import never runs in it.
+  (Decided by the agent of server-34: the CLI's own copy of the catalog is read, not the copy
+  installed in the project; `leyyo new` has no project to read one from, and one source for both
+  commands keeps them saying the same. `@leyyo/platform` needs `@leyyo/core` `^2.0.257`, so the
+  lock of this repository moved the core from 2.0.247 to 2.0.267.)
+- **Deployment files are the CLI's own.** The catalog names the variable a running instance has
+  (`FLY_APP_NAME`), which a project folder on a developer machine does not; it names no file. The
+  file names live in `DEPLOY_FILES` by catalog id (`fly.toml`; `Procfile`, `heroku.yml`;
+  `railway.json`, `railway.toml`; `render.yaml`) until `PlatformEntry` carries them
+  (leyyo/server-mono); cli-t889 fails when the catalog gets a preset whose id has no file here.
+  A `Procfile` is read by other platforms too (Railway, Dokku); it is taken as Heroku's, and the
+  finding is only a warning. (Decided by the agent of server-34.)
+- **Three signs of a platform.** A deployment file, the platform's variable in the environment
+  of the run (`platformCheck.detect`, exactly the check of the start warning; true in a build on
+  the platform) and the import of a preset. The first two without the import are the warning
+  "preset missing"; any of the three is the reminder of `CALLER_IP_TRUSTED_PROXIES`.
+- **Warnings, both.** The start warns and stops nothing; doctor does the same. The reminder ends
+  when the variable is named in a deployment file of the platform seen or set where doctor runs.
+  A deployment that sets it in the platform's dashboard or secret store keeps the reminder, which
+  is why it cannot be an error. (Decided by the agent of server-34; a way to switch it off in the
+  project is not built.)
+- **`--fix` writes only the import.** Only when `@leyyo/platform` is among the dependencies; it
+  never adds a dependency (that needs an install) and never writes `CALLER_IP_TRUSTED_PROXIES`.
+- **`leyyo new --platform`.** The platforms are the entries of the catalog with a preset; the
+  import goes before `./app-setup.service.ts` in `src/main.ts`, the package into the dependencies
+  with those of the template, a section into the README of the application or of the template.
+  A template that leaves out the package the platform runs (`packageName` of the entry:
+  `serverless` drops `@leyyo/server-node`) is refused, as is `--mono`. No deployment file
+  (`fly.toml`, a Dockerfile) is written.
+- **What holds per server provider.** Every template attaches `NodeHttpProvider` of
+  `@leyyo/server-node`, the only provider that imports `@leyyo/platform`, so the start warning
+  runs in a generated application. A preset module itself imports only `@leyyo/core` and gives
+  its values to `config.preset`, whatever the provider; with `@leyyo/server-express`, `-fastify`,
+  `-koa`, `-hono` or `-elysia` the start warning does not run unless the application imports
+  `@leyyo/platform` itself, and the check of `leyyo doctor`, which reads the sources and the
+  folder, is the same for all. The header a preset names is read by `@leyyo/caller-ip`, which no
+  template installs. Whether those providers import `@leyyo/platform`, and whether a preset names
+  more than the client header, are open (the user's, server-34).

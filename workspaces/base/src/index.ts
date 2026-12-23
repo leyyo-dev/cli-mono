@@ -47,7 +47,12 @@ export {
   type UpdateOptions,
 } from './local/deps.ts';
 export { codemods, type Codemod, type Codemods } from './local/codemods.ts';
-export { doctor, type DoctorProblem, type DoctorResult } from './local/doctor.ts';
+export {
+  doctor,
+  type DoctorOptions,
+  type DoctorProblem,
+  type DoctorResult,
+} from './local/doctor.ts';
 export {
   packageSearch,
   type PackageSearch,

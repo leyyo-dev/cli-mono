@@ -31,6 +31,7 @@ import { idCounter } from './local/ids.ts';
 import { hubSigner } from './local/hub-sign.ts';
 import { copyAssets, packageDirs, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
+import { platformPresets } from './local/platform-presets.ts';
 import { newProject } from './new/new-project.ts';
 import type { NewTemplate } from './new/new-template.ts';
 import {
@@ -151,6 +152,7 @@ const VALUE_FLAGS = new Set([
   'root',
   'key-file',
   'template',
+  'platform',
 ]);
 
 /** Where a command runs: the folder, the shell, and the cluster and project when it needs them. */
@@ -830,7 +832,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   doctor: {
     description:
-      'Checks the project against the mechanical rules (keywords, the stability of a published package, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard; README promises without a test id are warnings; lists the transport exceptions: *_INSECURE_REASON keys, insecure options, TRANSPORT_TRUSTED_HOSTS) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; an application of leyyo new gets the rules that fit it (.gitignore, .nvmrc, its sources, types.json of leyyo gen) and keeps its own scripts; --fix fixes what it can',
+      'Checks the project against the mechanical rules (keywords, the stability of a published package, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard; README promises without a test id are warnings; lists the transport exceptions: *_INSECURE_REASON keys, insecure options, TRANSPORT_TRUSTED_HOSTS) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; an application of leyyo new gets the rules that fit it (.gitignore, .nvmrc, its sources, types.json of leyyo gen, and, when it deploys to a platform with a preset in the catalog of @leyyo/platform, seen by fly.toml, Procfile, heroku.yml, railway.json, railway.toml or render.yaml or by the variable of the platform, warnings for a preset no source imports and for CALLER_IP_TRUSTED_PROXIES, without which the caller is the proxy) and keeps its own scripts; --fix fixes what it can',
     run: async (ctx, parsed) => {
       const isFix = parsed.flags['fix'] === 'true';
       const checked = doctor(ctx.root, { isFix });
@@ -973,8 +975,7 @@ const ONE: Readonly<Record<string, Command>> = {
     },
   },
   new: {
-    description:
-      'Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --template starts it with a use case instead (crud: an entity on SQLite with its routes; scheduler: a timed job and a route that runs it; serverless: a function on AWS Lambda; events: an event published to NATS and its listener, which needs the container ly-nats running); --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--template crud|scheduler|serverless|events] [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]',
+    description: `Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --template starts it with a use case instead (crud: an entity on SQLite with its routes; scheduler: a timed job and a route that runs it; serverless: a function on AWS Lambda; events: an event published to NATS and its listener, which needs the container ly-nats running); --platform imports the preset of the container platform it deploys to (a platform of the catalog of @leyyo/platform with a preset: the header its proxy writes the client address into) and notes CALLER_IP_TRUSTED_PROXIES in the README, with any template but serverless; --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--template crud|scheduler|serverless|events] [--platform ${platformPresets.ids().join('|')}] [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]`,
     run: (ctx, parsed) => {
       const { flags } = parsed;
       const pick = (key: string): Record<string, string> => {
@@ -990,6 +991,8 @@ const ONE: Readonly<Record<string, Command>> = {
         ...(flags['doc'] === undefined ? {} : { description: flags['doc'] }),
         // Checked by newProject, which names the templates when the value is none of them.
         ...(flags['template'] === undefined ? {} : { template: flags['template'] as NewTemplate }),
+        // Checked by newProject too, which names the platforms of the catalog that have a preset.
+        ...pick('platform'),
         isMono: flags['mono'] === 'true',
         isGitInit: flags['no-git'] !== 'true',
         isBanner: flags['no-banner'] !== 'true',

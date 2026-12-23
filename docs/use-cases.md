@@ -1180,6 +1180,51 @@ export class OrderRemote extends remoteContract.of(OrderApi) {}
 
 **cli-u879** cli-t880, cli-t881
 
+## A new application knows the platform it deploys to (2026-12-23)
+
+**Situation.** An application goes to Fly.io, Heroku, Railway or Render. Each puts a proxy in
+front of it and writes the client's address into a header of its own (`Fly-Client-IP`,
+`X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`). Nothing fails when the application does not
+know it: every call simply comes from one address, the proxy's, and the rate limit, the IP rules
+and the access log are wrong from the first deployment on. The developer finds out in production.
+
+**In NestJS.** `nest new` knows no platform. The developer sets `trust proxy` of Express (or
+`trustProxy` of Fastify) from the platform's docs or a blog post; `app.set('trust proxy', true)`,
+the usual answer, believes the header from any client that reaches the application. Nothing
+checks the project against the platform it deploys to.
+
+**What Leyyo offers.** `leyyo new my-api --platform fly` (with any template that starts a server)
+writes `import '@leyyo/platform/fly';` into `src/main.ts`, adds `@leyyo/platform` to the
+dependencies and a section to the README: the preset names the header for `@leyyo/caller-ip` and
+trusts no proxy, because none of these platforms publishes the addresses of its proxy, so the
+deployment sets `CALLER_IP_TRUSTED_PROXIES`. The platforms are those of `platformCatalog` of
+`@leyyo/platform` with a preset; another name is refused with the list.
+
+`leyyo doctor` runs on an existing application the check its start runs
+(`leyyo.platform.preset.missing`), before the deployment: a `fly.toml`, a `Procfile`, a
+`railway.json` or a `render.yaml` in the folder, or the platform's variable where doctor runs
+(a build on the platform), without the import of the preset, is a warning that `--fix` repairs.
+A second warning reminds that the caller's address is the proxy's until
+`CALLER_IP_TRUSTED_PROXIES` is named in the deployment file or set where doctor runs.
+
+```bash
+leyyo new my-api --platform fly
+cd my-api && npm install && npx leyyo doctor
+# leyyo.cli.platform src/main.ts Fly.io: the platform publishes no address range for its proxy ...
+```
+
+**What it brings.**
+
+- The wrong caller address is said on the developer's machine and in CI, not found in production.
+- The header comes from the platform's own documentation through one catalog, which the start
+  warning, the CLI and the docs read; the CLI repeats none of it.
+- No preset and no command trusts a guessed range: the one value that decides whom to believe is
+  left to the deployment, and the reminder stays until it is named.
+- Both warnings never fail `leyyo doctor`: a project that sets the variable in the platform's
+  dashboard, which doctor cannot see, is not blocked.
+
+**cli-u895** cli-t885, cli-t886, cli-t887, cli-t888, cli-t889, cli-t890, cli-t891, cli-t892
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

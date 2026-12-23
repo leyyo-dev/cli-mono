@@ -112,6 +112,16 @@ registry:
   `test/new-templates.test.ts` makes each template, installs it from the local registry
   (`http://localhost:4873`), builds it, runs its `npm run check` and answers one request with the
   built application (cli-t827 to cli-t829; skipped when the registry does not answer).
+  `platform` (`leyyo new --platform`, server-34) is the id of a platform of `platformCatalog` of
+  `@leyyo/platform` that has a preset (`platformPresets` of `local/platform-presets.ts` reads the
+  catalog; the CLI keeps no list of platforms): `src/main.ts` imports the preset before
+  `./app-setup.service.ts`, `@leyyo/platform` joins the dependencies at the registry's latest
+  version and the README gets the section `Deploying to <platform>` on
+  `CALLER_IP_TRUSTED_PROXIES`. It goes with every template whose application keeps the package
+  the platform runs (`packageName` of the entry, `@leyyo/server-node`), so not with `serverless`;
+  that, `isMono` and a platform without a preset are `leyyo.cli.new.invalid-option`, naming the
+  platforms (cli-t885, cli-t886; cli-t887 installs, builds and checks one and starts it with the
+  platform's variable set).
   An application gets a `.env` (ignored by git) with `IS_LOCAL=true`, so its first `npm run dev`
   writes text log lines and Node says nothing of a missing `.env`; `leyyo new .` keeps a `.env`
   the folder has (cli-t740).
@@ -153,6 +163,17 @@ registry:
   missing or out of date (also a module edited by hand) is a warning under `leyyo.cli.gen`; a stale
   lazy module would start the `@Lazy()` classes by their old declaration, a stale models module
   types the lookups and refs wrong. `isFix` writes them with one run of `leyyo gen`.
+  An application that deploys to a platform with a preset in `platformCatalog` of
+  `@leyyo/platform` gets the warnings of `leyyo.cli.platform` (server-34): the platform is seen by
+  a deployment file in the folder (`DEPLOY_FILES` of `local/platform-presets.ts`: `fly.toml`,
+  `Procfile`, `heroku.yml`, `railway.json`, `railway.toml`, `render.yaml`; the catalog names no
+  file yet), by its variable in `env` (`platformCheck.detect`, the check behind the start warning
+  `leyyo.platform.preset.missing`; `process.env` by default) or by the import of its preset. A
+  platform seen whose preset no source imports is a warning, fixed by `isFix` (the import written
+  into `src/main.ts`) once `@leyyo/platform` is a dependency; a platform seen is one more warning
+  until `CALLER_IP_TRUSTED_PROXIES` is named in one of its deployment files or set in `env`, since
+  no preset trusts a proxy and the caller's address is the proxy's until then. A dashboard or a
+  secret store of the platform is not seen, so there the reminder stays.
 - `readmeGuarantees.find(text)` (and `findIn(dir)`) is the promise check of `doctor`
   (common-1598): a README sentence that says what a library `never` or `always` does, or that
   something runs `once` (`exactly once`, `at most once`, `runs once`, `once per ...`), names the
