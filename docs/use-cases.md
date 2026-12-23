@@ -1259,7 +1259,19 @@ leyyo dev
   set in `.env` (a staging service) stays and is reported.
 - Two services on one port are an error that names both, before a container or a process starts.
 - A service that ends is reported with its exit code; the others keep running. Ctrl-C stops them
-  all, each given time to drain; the containers stay for the next run.
+  all, each given time to drain; the containers stay for the next run. `--restart` starts a
+  service that failed again, after 1 s, 2 s, 4 s ... up to 30 s; without it nothing is started
+  again, so a broken script shows its error once instead of in a loop.
+- A service starts after the services it calls answer on their ports, so the web API's first
+  call does not meet an orders service that still boots. The order is read from the same
+  remotes as the addresses; a cycle and a service that is slow to answer are warnings, never a
+  stop.
+- Each process gets `OTEL_SERVICE_NAME` (its package name without the scope), so the traces of
+  the dashboard carry the names of the services, not one name for all.
+- A service the web API calls that is not part of the run (billing lives in another
+  repository) is named in the start summary with the variable to set
+  (`not in the run; no address given  service=web key=BILLING_REMOTE_BASE_URL`), instead of a
+  first call that fails against an empty address.
 - Inside the folder of one application, with `-w` or with one name, `leyyo dev` runs that one
   service as before.
 
@@ -1273,7 +1285,7 @@ leyyo dev
 - Nothing new to keep: no compose file of the services, no process file, no second list of who
   calls whom beside the remotes.
 
-**cli-u908** cli-t896, cli-t897, cli-t898, cli-t899, cli-t900, cli-t901, cli-t902, cli-t903, cli-t904, cli-t905, cli-t906, cli-t907
+**cli-u908** cli-t896, cli-t897, cli-t898, cli-t899, cli-t900, cli-t901, cli-t902, cli-t903, cli-t904, cli-t905, cli-t906, cli-t907, cli-t909, cli-t910, cli-t911, cli-t912, cli-t913, cli-t914, cli-t915, cli-t916, cli-t917
 
 ## At parity with NestJS
 

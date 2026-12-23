@@ -10,6 +10,7 @@ import { testKit } from '@leyyo/test';
 import {
   cli,
   devServices,
+  serviceOrder,
   serviceRunner,
   type DevProbe,
   type DevServicesOptions,
@@ -753,6 +754,527 @@ describe('leyyo dev of several services (cli-22)', () => {
           'CliCommandError',
         );
         assert.ok(fs.existsSync(path.join(dirOf('web'), 'ran-web')));
+      } finally {
+        process.env['HOME'] = before;
+      }
+    },
+  );
+});
+
+/** A probe whose ports the test opens; it records what was asked and sleeps a few ms at most. */
+class PortProbe implements DevProbe {
+  readonly open = new Set<number>();
+  readonly asked: number[] = [];
+
+  isOpen(port: number): Promise<boolean> {
+    this.asked.push(port);
+    return Promise.resolve(this.open.has(port));
+  }
+
+  sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, Math.min(ms, 5)));
+  }
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The processes a service was started as, in their order. */
+const startsOf = (terminal: FakeTerminal, name: string): FakeChild[] =>
+  terminal.children.filter((c) => c.spec.name === name);
+
+describe('the start order and the restarts of the runner (cli-22)', () => {
+  test('[cli-t909] the order of the services: a caller after those it calls; a name outside the run and a call to itself are left out; a cycle is named as a closed path and its members wait for none of it, the others keep their order', () => {
+    const plain = serviceOrder.of(
+      new Map([
+        ['orders', []],
+        ['billing', ['orders', 'billing', 'ledger']],
+        ['web', ['orders', 'billing', 'orders']],
+      ]),
+    );
+    testMatch.same(
+      [...plain.after],
+      [
+        ['orders', []],
+        ['billing', ['orders']],
+        ['web', ['orders', 'billing']],
+      ],
+    );
+    testMatch.same(plain.cycles, []);
+
+    // web -> orders -> billing -> web is a cycle; gateway calls web and still waits for it.
+    const cyclic = serviceOrder.of(
+      new Map([
+        ['gateway', ['web']],
+        ['web', ['orders', 'db-admin']],
+        ['orders', ['billing']],
+        ['billing', ['web', 'db-admin']],
+        ['db-admin', []],
+      ]),
+    );
+    testMatch.same(cyclic.cycles, [['web', 'orders', 'billing', 'web']]);
+    testMatch.same(
+      [...cyclic.after],
+      [
+        ['gateway', ['web']],
+        ['web', ['db-admin']],
+        ['orders', []],
+        ['billing', ['db-admin']],
+        ['db-admin', []],
+      ],
+    );
+    // Two cycles are two findings.
+    const two = serviceOrder.of(
+      new Map([
+        ['a', ['b']],
+        ['b', ['a']],
+        ['c', ['d', 'a']],
+        ['d', ['c']],
+      ]),
+    );
+    testMatch.same([...two.cycles].sort(), [
+      ['a', 'b', 'a'],
+      ['c', 'd', 'c'],
+    ]);
+    testMatch.same(two.after.get('c'), ['a']);
+  });
+
+  test('[cli-t910] a service with after starts only once the port of each service it waits for answers; one nobody waits for is never asked; a stop while it waits ends the run without starting it', async () => {
+    const terminal = new FakeTerminal();
+    const probe = new PortProbe();
+    const specs: ServiceSpec[] = [
+      { ...spec('web'), after: ['orders', 'billing', 'nope'], port: 8042 },
+      { ...spec('orders'), port: 8041 },
+      { ...spec('billing'), after: ['orders'], port: 8043 },
+    ];
+    const run = serviceRunner.run(specs, terminal.options({ probe, readyStepMs: 5 }));
+    await pause(40);
+    testMatch.same(
+      terminal.children.map((c) => c.spec.name),
+      ['orders'],
+    );
+    probe.open.add(8041);
+    assert.ok(await waitFor(() => terminal.children.length === 2));
+    await pause(40);
+    // web still waits for billing.
+    testMatch.same(
+      terminal.children.map((c) => c.spec.name),
+      ['orders', 'billing'],
+    );
+    probe.open.add(8043);
+    assert.ok(await waitFor(() => terminal.children.length === 3));
+    // The port of web, which nobody waits for, was never asked.
+    assert.ok(!probe.asked.includes(8042));
+    for (const child of terminal.children) {
+      child.end(0);
+    }
+    const result = await run;
+    testMatch.same(result.exits.map((e) => e.name).sort(), ['billing', 'orders', 'web']);
+    testMatch.same(
+      [result.notReady, result.notStarted, result.cycles],
+      [undefined, undefined, undefined],
+    );
+
+    // Ctrl-C while web waits: orders is stopped, web is never started, the run ends.
+    const second = new FakeTerminal();
+    const stopped = serviceRunner.run(
+      [
+        { ...spec('web'), after: ['orders'] },
+        { ...spec('orders'), port: 8041 },
+      ],
+      second.options({ probe: new PortProbe(), readyStepMs: 5 }),
+    );
+    await pause(30);
+    second.signals.emit('SIGINT');
+    const ended = await stopped;
+    await pause(30);
+    testMatch.same(
+      second.children.map((c) => c.spec.name),
+      ['orders'],
+    );
+    testMatch.same(ended.notStarted, ['web']);
+    testMatch.same(ended.exits, [{ name: 'orders', code: 130, signal: null, isFailed: false }]);
+    assert.equal(ended.stoppedBy, 'SIGINT');
+    assert.equal(ended.notReady, undefined);
+  });
+
+  test('[cli-t911] a service that does not answer in time, or that ended before it did, is a warning and those that wait for it start anyway; one without a port counts as ready once started; services that wait for each other start together and the cycle is named', async () => {
+    const late = new FakeTerminal();
+    const probe = new PortProbe();
+    const slow = serviceRunner.run(
+      [
+        { ...spec('web'), after: ['orders'] },
+        { ...spec('orders'), port: 8041 },
+      ],
+      late.options({ probe, readyStepMs: 5, readyTimeoutMs: 30 }),
+    );
+    assert.ok(await waitFor(() => late.children.length === 2));
+    assert.ok(probe.asked.length >= 2);
+    for (const child of late.children) {
+      child.end(0);
+    }
+    const result = await slow;
+    testMatch.same(result.notReady, ['orders']);
+    testMatch.same(
+      result.exits.map((e) => e.isFailed),
+      [false, false],
+    );
+
+    // orders crashes while web waits: web starts, the failure stays the one of orders.
+    const crashed = new FakeTerminal();
+    const second = serviceRunner.run(
+      [
+        { ...spec('web'), after: ['orders'] },
+        { ...spec('orders'), port: 8041 },
+      ],
+      crashed.options({ probe: new PortProbe(), readyStepMs: 5, readyTimeoutMs: 60_000 }),
+    );
+    await pause(20);
+    crashed.child('orders').end(1);
+    assert.ok(await waitFor(() => crashed.children.length === 2));
+    crashed.child('web').end(0);
+    const afterCrash = await second;
+    testMatch.same(afterCrash.notReady, ['orders']);
+    testMatch.same(
+      afterCrash.exits.map((e) => [e.name, e.isFailed]),
+      [
+        ['orders', true],
+        ['web', false],
+      ],
+    );
+
+    // No port: nothing to ask, ready as soon as it was started.
+    const blind = new FakeTerminal();
+    const asked = new PortProbe();
+    const third = serviceRunner.run(
+      [{ ...spec('web'), after: ['orders'] }, spec('orders')],
+      blind.options({ probe: asked }),
+    );
+    assert.ok(await waitFor(() => blind.children.length === 2));
+    testMatch.same(asked.asked, []);
+    blind.child('orders').end(0);
+    blind.child('web').end(0);
+    assert.equal((await third).notReady, undefined);
+
+    // A cycle: both start at once, no port is waited for.
+    const cyclic = new FakeTerminal();
+    const fourth = serviceRunner.run(
+      [
+        { ...spec('web'), after: ['orders'], port: 8042 },
+        { ...spec('orders'), after: ['web'], port: 8041 },
+      ],
+      cyclic.options({ probe: new PortProbe() }),
+    );
+    testMatch.same(
+      cyclic.children.map((c) => c.spec.name),
+      ['web', 'orders'],
+    );
+    cyclic.child('orders').end(0);
+    cyclic.child('web').end(0);
+    testMatch.same((await fourth).cycles, [['web', 'orders', 'web']]);
+  });
+
+  test('[cli-t912] with isRestart a service that failed is started again, each wait twice the one before up to the longest; one that ended with 0 or could not be started is not; the last end counts and carries the restarts', async () => {
+    const terminal = new FakeTerminal();
+    const run = serviceRunner.run(
+      [spec('orders'), spec('web'), spec('jobs')],
+      terminal.options({ isRestart: true, restartBaseMs: 40, restartMaxMs: 100 }),
+    );
+    terminal.child('web').end(0);
+    terminal.child('jobs').emit('error', new TypeError('spawn npm ENOENT'));
+    // 40 ms, 80 ms, then 100 ms (160 without the limit).
+    const waits: number[] = [];
+    for (const count of [1, 2, 3]) {
+      const endedAt = Date.now();
+      startsOf(terminal, 'orders')[count - 1]?.end(3);
+      assert.ok(await waitFor(() => startsOf(terminal, 'orders').length === count + 1));
+      waits.push(Date.now() - endedAt);
+    }
+    assert.ok((waits[0] ?? 0) >= 38, `first wait ${String(waits[0])}`);
+    assert.ok((waits[1] ?? 0) >= 78, `second wait ${String(waits[1])}`);
+    assert.ok((waits[2] ?? 0) >= 98, `third wait ${String(waits[2])}`);
+    // Only orders was started again.
+    assert.equal(startsOf(terminal, 'web').length, 1);
+    assert.equal(startsOf(terminal, 'jobs').length, 1);
+    startsOf(terminal, 'orders')[3]?.end(0);
+    const result = await run;
+    // jobs, whose pipes stay open, is given its time to hand over its last lines.
+    testMatch.same(
+      [...result.exits].sort((a, b) => a.name.localeCompare(b.name)),
+      [
+        { name: 'jobs', code: 127, signal: null, isFailed: true },
+        { name: 'orders', code: 0, signal: null, isFailed: false, restarts: 3 },
+        { name: 'web', code: 0, signal: null, isFailed: false },
+      ],
+    );
+
+    // The longest wait holds from the first crash on when it is below the first wait.
+    const capped = new FakeTerminal();
+    const second = serviceRunner.run(
+      [spec('orders')],
+      capped.options({ isRestart: true, restartBaseMs: 5000, restartMaxMs: 10 }),
+    );
+    const endedAt = Date.now();
+    capped.child('orders').end(1);
+    assert.ok(await waitFor(() => capped.children.length === 2));
+    assert.ok(Date.now() - endedAt < 4000);
+    capped.children[1]?.end(0);
+    await second;
+
+    // Without isRestart nothing is started again.
+    const plain = new FakeTerminal();
+    const third = serviceRunner.run([spec('orders')], plain.options());
+    plain.child('orders').end(3);
+    testMatch.same((await third).exits, [
+      { name: 'orders', code: 3, signal: null, isFailed: true },
+    ]);
+    assert.equal(plain.children.length, 1);
+  });
+
+  test('[cli-t913] a service that stayed up long enough waits the first wait again after its next crash; a stop while a service waits to be started again ends the run, and its failure stays', async () => {
+    const terminal = new FakeTerminal();
+    const run = serviceRunner.run(
+      [spec('orders')],
+      terminal.options({
+        isRestart: true,
+        restartBaseMs: 500,
+        restartMaxMs: 60_000,
+        restartResetMs: 100,
+      }),
+    );
+    terminal.child('orders').end(1);
+    assert.ok(await waitFor(() => terminal.children.length === 2));
+    // Up for longer than restartResetMs: the next wait is 500 ms again, not 1000 ms.
+    await pause(150);
+    const endedAt = Date.now();
+    terminal.children[1]?.end(1);
+    assert.ok(await waitFor(() => terminal.children.length === 3));
+    const waited = Date.now() - endedAt;
+    assert.ok(waited >= 490 && waited < 950, `waited ${String(waited)} ms`);
+    // It crashes at once: 1000 ms now; the developer stops before it is over.
+    terminal.children[2]?.end(2);
+    await pause(100);
+    terminal.signals.emit('SIGINT');
+    const result = await run;
+    assert.equal(terminal.children.length, 3);
+    testMatch.same(result.exits, [
+      { name: 'orders', code: 2, signal: null, isFailed: true, restarts: 2 },
+    ]);
+    assert.equal(result.stoppedBy, 'SIGINT');
+    await pause(50);
+    assert.equal(terminal.children.length, 3);
+  });
+});
+
+describe('leyyo dev of several services: order, names and addresses outside the run (cli-22)', () => {
+  test('[cli-t914] a service starts after the services it was given the address of answer on their ports; an address the developer kept and isOrdered false make no order; two that call each other are named and start together', async () => {
+    const seeds = {
+      web: { sources: CALLS_ORDERS, env: 'PORT=8042\n' },
+      orders: { sources: SERVES_ORDERS, env: 'PORT=8041\n' },
+    };
+    const { root, home } = makeMono(seeds);
+    const shell = new DockerShell();
+    const terminal = new FakeTerminal();
+    const probe = new PortProbe();
+    // The containers are asked through the same probe: none is needed here.
+    const options = optionsOf(home, terminal, { isDashboard: false, probe });
+    const run = devServices.run(shell, root, options);
+    assert.ok(await waitFor(() => terminal.children.length === 1));
+    await pause(40);
+    testMatch.same(
+      terminal.children.map((c) => c.spec.name),
+      ['orders'],
+    );
+    testMatch.like(terminal.child('orders').spec, { port: 8041, after: [] });
+    probe.open.add(8041);
+    assert.ok(await waitFor(() => terminal.children.length === 2));
+    testMatch.like(terminal.child('web').spec, { port: 8042, after: ['orders'] });
+    for (const child of terminal.children) {
+      child.end(0);
+    }
+    const result = await run;
+    testMatch.same(
+      result.services.map((s) => [s.name, s.after]),
+      [
+        ['web', ['orders']],
+        ['orders', []],
+      ],
+    );
+    testMatch.same([result.cycles, result.notReady], [[], []]);
+
+    const dry = (
+      mono: { root: string; home: string },
+      more: DevServicesOptions = {},
+    ): ReturnType<typeof devServices.run> =>
+      devServices.run(
+        shell,
+        mono.root,
+        optionsOf(mono.home, terminal, { isDryRun: true, isDashboard: false, ...more }),
+      );
+    // --no-wait: the address is still given, the order is not.
+    const unordered = await dry({ root, home }, { isOrdered: false });
+    testMatch.same(
+      unordered.services.map((s) => [s.after, Object.keys(s.addresses)]),
+      [
+        [[], ['ORDER_REMOTE_BASE_URL']],
+        [[], []],
+      ],
+    );
+    // web points at another orders service: it does not wait for the one of the run.
+    const pinned = await dry(
+      makeMono({
+        ...seeds,
+        web: { ...seeds.web, env: 'PORT=8042\nORDER_REMOTE_BASE_URL=https://orders.example\n' },
+      }),
+    );
+    testMatch.same(pinned.services[0]?.after, []);
+    // web calls orders by its remote, orders calls web by calls of its leyyo.dev.
+    const cyclic = await dry(
+      makeMono({
+        ...seeds,
+        orders: { ...seeds.orders, leyyoDev: { calls: { WEB_URL: 'web' } } },
+        jobs: { env: 'PORT=8043\n', leyyoDev: { calls: { ORDERS_URL: 'orders' } } },
+      }),
+    );
+    testMatch.same(cyclic.cycles, [['web', 'orders', 'web']]);
+    testMatch.same(
+      cyclic.services.map((s) => [s.name, s.after]),
+      [
+        ['web', []],
+        ['orders', []],
+        ['jobs', ['orders']],
+      ],
+    );
+  });
+
+  test('[cli-t915] every process gets OTEL_SERVICE_NAME: its package name without the scope, the one of its .env when that sets it; a name the shell sets for all is not passed on', async () => {
+    const { root, home } = makeMono({
+      orders: { env: 'PORT=8041\n', name: '@acme/order-service' },
+      web: { env: 'PORT=8042\nOTEL_SERVICE_NAME=storefront\n' },
+      jobs: { env: 'PORT=8043\nOTEL_SERVICE_NAME=\n', name: 'jobs-runner' },
+    });
+    const shell = new DockerShell();
+    const terminal = new FakeTerminal();
+    const before = process.env['OTEL_SERVICE_NAME'];
+    process.env['OTEL_SERVICE_NAME'] = 'from-the-shell';
+    try {
+      const result = await ran(
+        shell,
+        root,
+        optionsOf(home, terminal, { isDashboard: false }),
+        terminal,
+        3,
+      );
+      testMatch.same(
+        terminal.children.map((c) => [c.spec.name, c.spec.env['OTEL_SERVICE_NAME']]),
+        [
+          ['orders', 'order-service'],
+          ['web', 'storefront'],
+          ['jobs', 'jobs-runner'],
+        ],
+      );
+      testMatch.same(
+        result.services.map((s) => s.serviceName),
+        ['order-service', 'storefront', 'jobs-runner'],
+      );
+    } finally {
+      if (before === undefined) {
+        delete process.env['OTEL_SERVICE_NAME'];
+      } else {
+        process.env['OTEL_SERVICE_NAME'] = before;
+      }
+    }
+  });
+
+  test('[cli-t916] a remote whose contract no service of the run serves and a calls entry of a service outside the run get no address; each is named with the variable to set and whether the developer set it; the addresses given are http', async () => {
+    const shell = new DockerShell();
+    const terminal = new FakeTerminal();
+    const { root, home } = makeMono({
+      web: {
+        sources: CALLS_ORDERS,
+        env: 'PORT=8042\nBILLING_URL=https://billing.staging.example\n',
+        leyyoDev: {
+          calls: { BILLING_URL: '@acme/billing', LEDGER_URL: 'ledger', JOBS_URL: 'jobs' },
+        },
+      },
+      jobs: { env: 'PORT=8043\n' },
+    });
+    const result = await ran(
+      shell,
+      root,
+      optionsOf(home, terminal, { isDashboard: false }),
+      terminal,
+      2,
+    );
+    const [web, jobs] = result.services;
+    testMatch.same(web?.addresses, { JOBS_URL: 'http://127.0.0.1:8043' });
+    testMatch.same(web?.outsideAddresses, [
+      { key: 'ORDER_REMOTE_BASE_URL', remote: 'OrderRemote', contract: 'OrderApi', isSet: false },
+      { key: 'BILLING_URL', calls: '@acme/billing', isSet: true },
+      { key: 'LEDGER_URL', calls: 'ledger', isSet: false },
+    ]);
+    testMatch.same(jobs?.outsideAddresses, []);
+    const { env } = terminal.child('web').spec;
+    testMatch.same(
+      [env['ORDER_REMOTE_BASE_URL'], env['LEDGER_URL'], env['JOBS_URL']],
+      [undefined, undefined, 'http://127.0.0.1:8043'],
+    );
+
+    // calls names the service of the run for the remote's variable: no longer outside.
+    const named = makeMono({
+      web: {
+        sources: CALLS_ORDERS,
+        env: 'PORT=8042\n',
+        leyyoDev: { calls: { ORDER_REMOTE_BASE_URL: 'legacy' } },
+      },
+      legacy: { env: 'PORT=8044\n' },
+    });
+    const dry = await devServices.run(
+      shell,
+      named.root,
+      optionsOf(named.home, terminal, { isDryRun: true, isDashboard: false }),
+    );
+    testMatch.same(dry.services[0]?.outsideAddresses, []);
+    testMatch.same(dry.services[0]?.addresses, { ORDER_REMOTE_BASE_URL: 'http://127.0.0.1:8044' });
+    // --stop reads no addresses.
+    const stopped = await devServices.run(
+      shell,
+      root,
+      optionsOf(home, terminal, { isStop: true, isDashboard: false }),
+    );
+    testMatch.same(
+      stopped.services.map((s) => [s.outsideAddresses, s.after]),
+      [
+        [[], []],
+        [[], []],
+      ],
+    );
+  });
+
+  test(
+    '[cli-t917] the command: --restart starts a dev script that failed again and the command succeeds once it ends with 0; without it the command fails; --no-wait starts a caller without waiting (real npm processes)',
+    { timeout: 60_000 },
+    async () => {
+      // The first run of the script fails, the second succeeds.
+      const flaky = `node -e "const fs=require('node:fs');if(fs.existsSync('ran')){fs.writeFileSync('again',String(process.env.OTEL_SERVICE_NAME))}else{fs.writeFileSync('ran','');process.exit(5)}"`;
+      const { root, home, dirOf } = makeMono({
+        orders: { env: 'PORT=8041\n', scripts: { dev: flaky } },
+        web: {
+          env: 'PORT=8042\n',
+          scripts: { dev: 'node -e "process.exit(0)"' },
+          leyyoDev: { calls: { ORDERS_URL: 'orders' } },
+        },
+      });
+      const shell = new DockerShell();
+      const before = process.env['HOME'];
+      process.env['HOME'] = home;
+      try {
+        await cli.one(['dev', '--no-dashboard', '--restart', '--no-wait'], root, shell);
+        assert.equal(fs.readFileSync(path.join(dirOf('orders'), 'again'), 'utf8'), 'orders');
+        fs.rmSync(path.join(dirOf('orders'), 'ran'));
+        assert.equal(
+          await keyOf(() => cli.one(['dev', '--no-dashboard', '--no-wait'], root, shell)),
+          'CliCommandError',
+        );
       } finally {
         process.env['HOME'] = before;
       }

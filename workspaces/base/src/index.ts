@@ -169,6 +169,7 @@ export {
 } from './local/dev.ts';
 export {
   devServices,
+  type DevOutsideAddress,
   type DevServiceResult,
   type DevServices,
   type DevServicesOptions,
@@ -184,6 +185,7 @@ export {
   type ServiceSignals,
   type ServiceSpec,
 } from './local/service-runner.ts';
+export { serviceOrder, type ServiceOrder, type ServiceOrderResult } from './local/service-order.ts';
 export {
   DEV_USER_FILE,
   loadDevCatalog,

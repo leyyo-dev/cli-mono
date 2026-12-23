@@ -17,6 +17,7 @@ import {
   type ServiceRunnerOptions,
   type ServiceSpec,
 } from './service-runner.ts';
+import { serviceOrder } from './service-order.ts';
 import { type App, appsOf, pickApp, requireScripts, startEnvOf } from './start.ts';
 
 const log = logger.named('leyyo.cli.Dev');
@@ -24,12 +25,39 @@ const log = logger.named('leyyo.cli.Dev');
 /** The host of a service on the developer machine, as `{{host}}` of the catalog. */
 const LOCAL_HOST = '127.0.0.1';
 
+/** The variable the OpenTelemetry SDKs read the name of a service from. */
+const OTEL_SERVICE_NAME = 'OTEL_SERVICE_NAME';
+
 /** What `leyyo dev` of several services was given. */
 export interface DevServicesOptions extends Omit<DevOptions, 'workspace'> {
   /** The services to run (folder or package names); every application of the project without it. */
   readonly names?: readonly string[];
   /** How the services run; tests give fake processes and signals. */
   readonly runner?: ServiceRunnerOptions;
+  /**
+   * Starts a service after the services it calls answer on their ports; `true` by default.
+   * With `false` all start at once.
+   */
+  readonly isOrdered?: boolean;
+  /**
+   * Starts a service again when its `dev` script ended with another code than 0, after a wait
+   * that doubles per crash (`isRestart` of the runner); `false` by default.
+   */
+  readonly isRestart?: boolean;
+}
+
+/** An address a service reads that no service of the run answers at. */
+export interface DevOutsideAddress {
+  /** The variable the developer sets (in the `.env` of the caller) to reach it. */
+  readonly key: string;
+  /** The remote that reads the variable, when the sources show one. */
+  readonly remote?: string;
+  /** The contract the remote calls. */
+  readonly contract?: string;
+  /** The service `calls` of `leyyo.dev` names for the variable. */
+  readonly calls?: string;
+  /** Whether the `.env` of the caller or the shell sets the variable. */
+  readonly isSet: boolean;
 }
 
 /** One service of the run: where it listens and the addresses it was given. */
@@ -47,6 +75,15 @@ export interface DevServiceResult {
   readonly addresses: Readonly<Record<string, string>>;
   /** The variables of an address its `.env` or the shell sets already; left as they are. */
   readonly keptAddresses: readonly string[];
+  /**
+   * The addresses it reads that no service of the run answers at (a service of another
+   * repository, one left out of the run): the runner gives none, the developer sets the variable.
+   */
+  readonly outsideAddresses: readonly DevOutsideAddress[];
+  /** The services of the run it starts after: those it was given the address of. */
+  readonly after: readonly string[];
+  /** Its `OTEL_SERVICE_NAME`: the one of its `.env`, else its package name without the scope. */
+  readonly serviceName: string;
   /** What `leyyo dev` did for its servers and its `.env`. */
   readonly prepared: DevResult;
 }
@@ -60,6 +97,22 @@ export interface DevServicesResult {
   readonly failed: readonly string[];
   /** The signal that stopped the run, when one did. */
   readonly stoppedBy?: NodeJS.Signals;
+  /**
+   * The services that call each other in a cycle, each cycle as a closed path
+   * (`['web', 'orders', 'web']`); they start together.
+   */
+  readonly cycles: readonly (readonly string[])[];
+  /** The services others waited for that were not ready in time; the others started anyway. */
+  readonly notReady: readonly string[];
+}
+
+/** What a service reads of the others: the addresses given, kept and outside the run. */
+interface Addresses {
+  readonly given: Record<string, string>;
+  readonly kept: string[];
+  readonly outside: DevOutsideAddress[];
+  /** The names of the services whose address was given. */
+  readonly callees: string[];
 }
 
 /** A service being read: its application, its sources and its plan. */
@@ -100,7 +153,15 @@ export interface DevServices {
  *   (`() => config.get(OrderRemoteConfig).baseUrl`) gets the URL of the one service of the run
  *   whose controller serves its contract, in the variable of that field
  *   (`ORDER_REMOTE_BASE_URL`); `calls` of `leyyo.dev` names what cannot be read so. A variable
- *   the `.env` of the caller or the shell sets already is left as it is.
+ *   the `.env` of the caller or the shell sets already is left as it is. The addresses are
+ *   `http://`: a leyyo server has no setting that makes it serve TLS in development. A remote
+ *   or a `calls` entry that no service of the run answers gets no address and is named in the
+ *   summary with the variable to set.
+ * - Order: a service starts after the services it was given the address of answer on their
+ *   ports (`serviceOrder`, `after` of the runner); a cycle is a warning and its members start
+ *   together; `isOrdered: false` starts all at once.
+ * - `OTEL_SERVICE_NAME` of each process is its package name without the scope (what
+ *   `systemInfo.serviceName` of `@leyyo/core` is), unless its `.env` sets the variable.
  */
 class DevServicesImpl implements DevServices {
   async run(
@@ -115,6 +176,14 @@ class DevServicesImpl implements DevServices {
     }
     this._checkServers(services);
     const addresses = new Map(services.map((s) => [s.name, this._addressesOf(s, services)]));
+    const order = serviceOrder.of(
+      new Map(
+        services.map((s) => [
+          s.name,
+          options.isOrdered === false ? [] : (addresses.get(s.name)?.callees ?? []),
+        ]),
+      ),
+    );
 
     // One container per server: what an earlier service made ready is used by the later ones.
     const ready = new Set<string>();
@@ -122,49 +191,124 @@ class DevServicesImpl implements DevServices {
     for (const service of services) {
       log.info(isStop ? 'service' : 'preparing', { service: service.name, port: service.port });
       const prepared = await devPrepare(shell, service.plan, options, ready);
-      const { given, kept } = addresses.get(service.name) ?? { given: {}, kept: [] };
+      const read = addresses.get(service.name);
       results.push({
         name: service.name,
         dir: service.app.dir,
         port: service.port,
         url: service.url,
-        addresses: isStop ? {} : given,
-        keptAddresses: isStop ? [] : kept,
+        addresses: isStop ? {} : (read?.given ?? {}),
+        keptAddresses: isStop ? [] : (read?.kept ?? []),
+        outsideAddresses: isStop ? [] : (read?.outside ?? []),
+        after: isStop ? [] : (order.after.get(service.name) ?? []),
+        serviceName: this._serviceNameOf(service),
         prepared,
       });
     }
-    if (isStop || options.isDryRun === true) {
-      for (const result of isStop ? [] : results) {
-        for (const [key, value] of Object.entries(result.addresses)) {
-          log.info('would give', { service: result.name, key, value });
-        }
-      }
-      return { services: results, exits: [], failed: [] };
+    if (isStop) {
+      return { services: results, exits: [], failed: [], cycles: [], notReady: [] };
+    }
+    const isDryRun = options.isDryRun === true;
+    this._summarize(results, order.cycles, isDryRun);
+    if (isDryRun) {
+      return { services: results, exits: [], failed: [], cycles: order.cycles, notReady: [] };
     }
 
-    const specs = results.map((result): ServiceSpec => {
-      for (const [key, value] of Object.entries(result.addresses)) {
-        log.info('address', { service: result.name, key, value });
-      }
-      return {
-        name: result.name,
-        command: 'npm',
-        args: ['run', 'dev'],
-        cwd: result.dir,
-        env: startEnvOf({
-          ...(options.isMigrate === true ? { isMigrate: true } : {}),
-          ...(options.isSeed === true ? { isSeed: true } : {}),
-          env: { ...result.prepared.serviceEnv, ...result.addresses },
-        }) ?? { ...process.env },
-      };
+    const specs = results.map((result): ServiceSpec => ({
+      name: result.name,
+      command: 'npm',
+      args: ['run', 'dev'],
+      cwd: result.dir,
+      env: startEnvOf({
+        ...(options.isMigrate === true ? { isMigrate: true } : {}),
+        ...(options.isSeed === true ? { isSeed: true } : {}),
+        env: {
+          ...result.prepared.serviceEnv,
+          [OTEL_SERVICE_NAME]: result.serviceName,
+          ...result.addresses,
+        },
+      }) ?? { ...process.env },
+      after: result.after,
+      port: result.port,
+    }));
+    const ran = await serviceRunner.run(specs, {
+      ...(options.probe === undefined ? {} : { probe: options.probe }),
+      ...(options.isRestart === true ? { isRestart: true } : {}),
+      ...options.runner,
     });
-    const ran = await serviceRunner.run(specs, options.runner);
     return {
       services: results,
       exits: ran.exits,
       failed: ran.exits.filter((e) => e.isFailed).map((e) => e.name),
       ...(ran.stoppedBy === undefined ? {} : { stoppedBy: ran.stoppedBy }),
+      cycles: order.cycles,
+      notReady: ran.notReady ?? [],
     };
+  }
+
+  /**
+   * The start summary: what each service is given, what it waits for, the addresses outside the
+   * run with the variable to set, and the cycles.
+   */
+  private _summarize(
+    results: readonly DevServiceResult[],
+    cycles: readonly (readonly string[])[],
+    isDryRun: boolean,
+  ): void {
+    for (const result of results) {
+      const service = result.name;
+      for (const [key, value] of Object.entries(result.addresses)) {
+        log.info(isDryRun ? 'would give' : 'address', { service, key, value });
+      }
+      log.info(isDryRun ? 'would give' : 'service name', {
+        service,
+        key: OTEL_SERVICE_NAME,
+        value: result.serviceName,
+      });
+      if (result.after.length > 0) {
+        log.info(isDryRun ? 'would start after' : 'starts after', {
+          service,
+          after: result.after,
+          note: 'once each answers on its port',
+        });
+      }
+      for (const outside of result.outsideAddresses) {
+        const what = {
+          service,
+          key: outside.key,
+          ...(outside.remote === undefined ? {} : { remote: outside.remote }),
+          ...(outside.contract === undefined ? {} : { contract: outside.contract }),
+          ...(outside.calls === undefined ? {} : { calls: outside.calls }),
+        };
+        if (outside.isSet) {
+          log.info('not in the run; the address the developer set is used', what);
+        } else {
+          log.warn('not in the run; no address given', {
+            ...what,
+            fix: `Set ${outside.key}=<the address of the service> in ${path.join(result.dir, '.env')}, or add the service to the run.`,
+          });
+        }
+      }
+    }
+    for (const cycle of cycles) {
+      log.warn('the services call each other; they start together', {
+        cycle: cycle.join(' -> '),
+        note: 'no order holds for a cycle; a first call may meet a service that still starts',
+      });
+    }
+  }
+
+  /**
+   * The `OTEL_SERVICE_NAME` of a service: the one its `.env` sets, else its package name without
+   * the scope (as `systemInfo.serviceName`), else its name in the run.
+   */
+  private _serviceNameOf(service: Service): string {
+    const own = envValuesOf(service.plan.envText)[OTEL_SERVICE_NAME];
+    if (own !== undefined && own !== '') {
+      return own;
+    }
+    const name = service.app.json.name?.replace(/^@[^/]+\//, '');
+    return name === undefined || name === '' ? service.name : name;
   }
 
   /** The services of the run, read: those named, else every application of the project. */
@@ -280,11 +424,12 @@ class DevServicesImpl implements DevServices {
    * The addresses a service gets: of the services its remotes call and of `calls` of its
    * `leyyo.dev`; `kept` are the variables its `.env` or the shell sets to something else.
    */
-  private _addressesOf(
-    caller: Service,
-    services: readonly Service[],
-  ): { given: Record<string, string>; kept: string[] } {
+  private _addressesOf(caller: Service, services: readonly Service[]): Addresses {
+    const own = envValuesOf(caller.plan.envText);
+    const setOf = (key: string): string | undefined =>
+      [own[key], process.env[key]].find((v) => v !== undefined && v !== '');
     const wanted = new Map<string, Service>();
+    const outside = new Map<string, DevOutsideAddress>();
     for (const remote of caller.manifest.entries.filter((e) => e.kind === 'remote')) {
       const read = remote.baseUrlConfig;
       if (remote.contract === undefined || read === undefined) {
@@ -299,7 +444,17 @@ class DevServicesImpl implements DevServices {
       // A service that serves the contract itself still calls the other one that does.
       const others = serving.filter((s) => s !== caller);
       const [callee, ...more] = others.length > 0 ? others : serving;
-      if (key === undefined || callee === undefined) {
+      if (key === undefined) {
+        continue;
+      }
+      if (callee === undefined) {
+        // No service of the run serves the contract: another repository, or left out.
+        outside.set(key, {
+          key,
+          remote: remote.name,
+          contract: remote.contract,
+          isSet: setOf(key) !== undefined,
+        });
         continue;
       }
       if (more.length > 0) {
@@ -320,21 +475,23 @@ class DevServicesImpl implements DevServices {
           s.name === target || s.app.json.name === target || path.basename(s.app.dir) === target,
       );
       if (callee === undefined) {
-        log.info('a called service is not part of this run', {
-          service: caller.name,
+        wanted.delete(key);
+        outside.set(key, {
+          ...outside.get(key),
           key,
           calls: target,
+          isSet: setOf(key) !== undefined,
         });
-        wanted.delete(key);
         continue;
       }
+      outside.delete(key);
       wanted.set(key, callee);
     }
-    const own = envValuesOf(caller.plan.envText);
     const given: Record<string, string> = {};
     const kept: string[] = [];
+    const callees = new Set<string>();
     for (const [key, callee] of wanted) {
-      const set = [own[key], process.env[key]].find((v) => v !== undefined && v !== '');
+      const set = setOf(key);
       if (set !== undefined && set !== callee.url) {
         kept.push(key);
         log.info('kept', {
@@ -345,8 +502,9 @@ class DevServicesImpl implements DevServices {
         continue;
       }
       given[key] = callee.url;
+      callees.add(callee.name);
     }
-    return { given, kept };
+    return { given, kept, outside: [...outside.values()], callees: [...callees] };
   }
 }
 

@@ -130,10 +130,73 @@ server, each service on its own port, addresses to the callers, merged lines, a 
 - **Playbooks.** A playbook (leyyo/playbook-mono) is a monorepo whose workspaces are
   applications, so the same code runs it; nothing is written for it. Its applications need a
   `dev` script each (`leyyo.cli.start.no-script` names the one without).
-- **Not built.** No readiness order between services (a caller starts while its callee still
-  boots; remotes retry or fail a first call), no restart of a failed service by the runner, no
-  `OTEL_SERVICE_NAME` per service, no addresses for a service outside the run (another
-  repository), no TLS addresses.
+- **Not built on 2026-12-23, first round.** A readiness order, a restart, `OTEL_SERVICE_NAME`
+  and the services outside the run: the next section. Still not built: an address the runner
+  finds for a service of another repository, and `https` addresses.
+
+## `leyyo dev`: order, restart, service names, services outside the run (2026-12-23)
+
+leyyo/common-mono todo cli-22, what was left and needs no outside decision. Every decision here
+is by proposal, by the session that works the todo, not by the user yet.
+
+- **The order comes from the calls, no new field.** The manifest has no `needs` or `depends` of
+  an application; what exists is what the addresses already use: the remotes (`remoteContract`,
+  `baseUrlConfig`) and `calls` of `leyyo.dev`. A service starts after the services it was
+  _given_ the address of. An address the developer kept points elsewhere, so it gives no order.
+  A second list of "who waits for whom" beside the remotes would go stale; `calls` is the one
+  place for what the code does not show.
+- **Ready is the port.** `leyyo dev` knows the port of each service and nothing else: a leyyo
+  application has no health path the CLI could read from its manifest, and asking a guessed
+  path would fail on services that have none. A TCP connection to `127.0.0.1:<port>` is the
+  probe the containers already use (`DevProbe`). Its weakness: a port something else holds
+  counts as ready at once, and a server that listens before its connections are up is ready too
+  early; the remotes' own retries cover that gap as they covered all of it before.
+- **A wait never stops the run.** One minute per service (`readyTimeoutMs`), then a warning and
+  the callers start anyway; the same when the service ended before it answered. A container
+  that does not come up is an error (`DevNotReadyError`) because nothing works without it; a
+  slow sibling service is the state the developer is there to look at. One minute, not the two
+  of a container: a `dev` script that has not opened its port by then is usually broken, and
+  the price of being wrong is one warning line.
+- **A cycle is named, never refused.** Two services that call each other are a legal design
+  (each serves a contract the other reads). `serviceOrder` finds the strongly connected groups,
+  names one closed path of each (`web -> orders -> web`) and drops the waits inside the group
+  only, so a gateway outside the cycle still starts after it. `--no-wait` turns the order off
+  for a developer who wants the old start.
+- **The order lives in the runner, the reading in `devServices`.** A spec carries `after` and
+  `port`; the runner waits and spawns. `devServices` computes the same order for the summary and
+  the dry run, so `--dry-run` says who would wait for whom. The runner runs `serviceOrder` again
+  on what it is given: a cycle handed to it directly must not hang it.
+- **No restart by default; `--restart` with a doubling wait.** A `dev` script is a watch that
+  keeps running when its server crashes and starts it again on the next change, so the script
+  itself ends only when it cannot run at all (a missing script, a broken `leyyo gen`). Starting
+  that again at once hides the error under a loop of new lines; today's rule "a failed service
+  does not stop the others" stays the default. `--restart` is for the case the developer knows
+  is passing (a server that was not up yet): 1 s, 2 s, 4 s, ... up to 30 s, back to 1 s after a
+  minute up. The two never compete: the watch restarts the server on a file change and the
+  runner never sees it; the runner restarts the watch process only when it ended with another
+  code than 0. An end with 0 is an end, and a process that could not be spawned (127) is not
+  tried again. The exit of a restarted service is its last one; a stop during a wait leaves it
+  failed, so the command still fails as it would have without the flag.
+- **No restart key.** The runner does not read stdin (the services are spawned with stdin
+  ignored and the terminal stays in cooked mode for Ctrl-C). A key or a prompt would need raw
+  mode, which changes how Ctrl-C arrives; not worth it while saving a file restarts a service.
+- **`OTEL_SERVICE_NAME` is the package name without the scope.** That is what
+  `systemInfo.serviceName` of `@leyyo/core` is and what leyyo's OTLP log exporter
+  (leyyo/log-mono, `workspaces/otel`) puts into `service.name`, so the leyyo telemetry and any
+  OpenTelemetry SDK that reads the variable agree. The `.env` of the service wins. A value of the shell does not: it would give every
+  service of the run one name, the one thing the variable must prevent; the developer who wants
+  another name writes it into that service's `.env`. One service alone (`leyyo dev` in its
+  folder) is not given the variable: its code path is the one of v1, unchanged.
+- **Outside the run: named, not guessed.** A remote whose contract no service of the run serves
+  and a `calls` entry without a service of the run get no address; the runner cannot know where
+  another repository's service listens. Before, a `calls` entry outside the run was one info
+  line and such a remote was silent. Now both are in the start summary with the variable to set
+  (a warning when it is unset, a plain line when the developer set it) and in
+  `outsideAddresses`. A registry of services across repositories was not built: it is a
+  decision of its own (where it lives, who writes it).
+- **`http://` only.** No config section of `@leyyo/server` says "serve TLS", so there is no
+  setting to read `https` from; the runner hands out `http://127.0.0.1:<port>`. A service that
+  serves TLS locally is reached by the value the developer sets, which is kept.
 
 ## Editor support: `@leyyo/cli-eslint`, `@leyyo/cli-schemas`, `leyyo editor` (2026-11-18)
 

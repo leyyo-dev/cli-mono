@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.99 (2026-12-23)
+
+leyyo dev: services start in the order of their calls; --restart, --no-wait; OTEL_SERVICE_NAME per service; remotes outside the run are named (cli-22)
+
 ## 2.0.98 (2026-12-23)
 
 cli: leyyo dev runs several services of a monorepo, with their servers once, each other's addresses and prefixed logs (cli-22)
