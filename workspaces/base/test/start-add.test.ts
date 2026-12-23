@@ -212,6 +212,39 @@ describe('add', () => {
     });
   });
 
+  test('[cli-t930] @leyyo/platform added to an application is noted with what makes a preset work: its import, @leyyo/caller-ip and CALLER_IP_TRUSTED_PROXIES; a component gets no note', () => {
+    const root = makeRepo({ api: {} });
+    const shell = new RegistryShell({ '@leyyo/platform': '0.1.1', '@leyyo/caller-ip': '2.0.18' });
+    const [note, ...rest] = addPackage(shell, root, '@leyyo/platform', {
+      workspace: 'api',
+      isInstall: false,
+    }).notes;
+    testMatch.same(rest, []);
+    // The preset modules are the catalog's.
+    assert.match(
+      note ?? '',
+      /one of @leyyo\/platform\/fly, @leyyo\/platform\/heroku, @leyyo\/platform\/railway, @leyyo\/platform\/render\)/,
+    );
+    assert.match(
+      note ?? '',
+      /only @leyyo\/caller-ip reads the header a preset names \(leyyo add @leyyo\/caller-ip\)/,
+    );
+    assert.match(note ?? '', /pipeline\.use\(registry\.get\(CallerIp\)\)/);
+    assert.match(note ?? '', /set CALLER_IP_TRUSTED_PROXIES in the deployment/);
+    // With the reader among the dependencies its install is not named.
+    const both = addPackage(shell, root, ['@leyyo/caller-ip', '@leyyo/platform'], {
+      workspace: 'api',
+      isInstall: false,
+    }).notes;
+    assert.equal(both.length, 1);
+    assert.doesNotMatch(both[0] ?? '', /leyyo add/);
+    // A component imports no preset; the application that uses it does.
+    testMatch.same(
+      addPackage(shell, root, '@leyyo/platform', { workspace: 'base', isInstall: false }).notes,
+      [],
+    );
+  });
+
   test('[cli-t654] a GraphQL host package gets its import in the entry of an app, once; a component gets none (graphql-235)', async () => {
     const root = makeRepo({ api: {} });
     const main = path.join(root, 'workspaces/api/src/main.ts');

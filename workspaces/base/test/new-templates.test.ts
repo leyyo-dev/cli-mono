@@ -247,10 +247,18 @@ describe('new --platform (server-34)', () => {
       const main = read('src/main.ts');
       // Once, as the last line before the import of the setup.
       assert.equal(main.split(`import '${module}';`).length, 2, label);
-      assert.ok(main.includes(`import '${module}';\nimport './app-setup.service.ts';\n`), label);
+      assert.ok(
+        main.includes(`import './caller-ip.ts';\nimport './app-setup.service.ts';\n`),
+        label,
+      );
+      assert.ok(
+        main.indexOf(`import '${module}';`) < main.indexOf("import './caller-ip.ts';"),
+        label,
+      );
       assert.ok(main.includes(`// The preset of ${entry.name}:`), label);
       const json = JSON.parse(read('package.json')) as { dependencies: Record<string, string> };
       assert.equal(json.dependencies['@leyyo/platform'], '^4.1.50', label);
+      assert.equal(json.dependencies['@leyyo/caller-ip'], '^4.1.50', label);
       assert.ok(json.dependencies['@leyyo/server-node'] !== undefined, label);
       testMatch.same(Object.keys(json.dependencies), Object.keys(json.dependencies).sort());
       if (template !== undefined) {
@@ -275,7 +283,7 @@ describe('new --platform (server-34)', () => {
     const all = ['src/main.ts', 'package.json', 'README.md']
       .map((f) => fs.readFileSync(path.join(plain, f), 'utf8'))
       .join('\n');
-    assert.doesNotMatch(all, /@leyyo\/platform|CALLER_IP/);
+    assert.doesNotMatch(all, /@leyyo\/platform|CALLER_IP|caller-ip/);
   });
 
   test('[cli-t886] an unknown platform is refused with those of the catalog, and so is one with --mono or with a template that starts no server; the flag reaches newProject', async () => {
@@ -315,7 +323,10 @@ describe('new --platform (server-34)', () => {
       shell,
     );
     const main = fs.readFileSync(path.join(parent, 'jobs', 'src', 'main.ts'), 'utf8');
-    assert.match(main, /import '@leyyo\/platform\/render';\nimport '\.\/app-setup\.service\.ts';/);
+    assert.match(
+      main,
+      /import '@leyyo\/platform\/render';\n(\/\/[^\n]*\n)+import '\.\/caller-ip\.ts';\nimport '\.\/app-setup\.service\.ts';/,
+    );
     assert.match(main, /import '\.\/report\.scheduler\.ts';/);
     await assert.rejects(
       cli.one(['new', 'x', '--platform', 'vercel', '--no-git'], parent, shell),
@@ -483,7 +494,7 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
       built.replace("import '@leyyo/platform/fly';", ''),
     );
     /** Starts an entry as on Fly.io, answers `GET /hello` and gives what the start wrote. */
-    const started = async (entry: string): Promise<string> => {
+    const started = async (entry: string, more: Record<string, string> = {}): Promise<string> => {
       const port = await freePort();
       const child = spawn(process.execPath, [path.join('dist', entry)], {
         cwd: dir,
@@ -492,6 +503,7 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
           DEPLOY_ENV: 'development',
           PORT: String(port),
           FLY_APP_NAME: 'e2e-fly',
+          ...more,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
@@ -517,6 +529,17 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
     };
     const withPreset = await started('main.js');
     assert.ok(!withPreset.includes('leyyo.platform.preset.missing'), withPreset);
+    // The template adds the reader of the header (cli-925); only the deployment's part is left.
+    assert.ok(!withPreset.includes('leyyo.platform.preset.unread'), withPreset);
+    assert.ok(withPreset.includes('leyyo.platform.proxy.untrusted'), withPreset);
+    const trusted = await started('main.js', { CALLER_IP_TRUSTED_PROXIES: '10.0.0.0/8' });
+    assert.ok(!trusted.includes('leyyo.platform.'), trusted);
+    // The default of src/caller-ip.ts reaches the build: the lookup of the country is off.
+    assert.ok(
+      fs
+        .readFileSync(path.join(dir, 'dist', 'caller-ip.js'), 'utf8')
+        .includes("config.preset({ CALLER_IP_GEO: 'false' });"),
+    );
     const bare = await started('bare.js');
     assert.ok(bare.includes('leyyo.platform.preset.missing'), bare);
     // leyyo doctor says of the sources what the start says of the process.

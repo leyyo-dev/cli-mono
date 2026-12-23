@@ -35,15 +35,28 @@ function found(root: string, env: Record<string, string> = {}): DoctorProblem[] 
   return doctor(root, { env }).problems.filter((p) => p.rule === 'leyyo.cli.platform');
 }
 
-/** Adds `@leyyo/platform` to the dependencies of the application. */
-function depend(root: string): void {
+/** Adds a package (`@leyyo/platform` by default) to the dependencies of the application. */
+function depend(root: string, name = '@leyyo/platform', range = '^0.1.1'): void {
   const file = path.join(root, 'package.json');
   const json = JSON.parse(fs.readFileSync(file, 'utf8')) as {
     dependencies: Record<string, string>;
   };
-  json.dependencies['@leyyo/platform'] = '^0.1.0';
+  json.dependencies[name] = range;
   fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
 }
+
+/** Removes a package from the dependencies of the application. */
+function undepend(root: string, name: string): void {
+  const file = path.join(root, 'package.json');
+  const json = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+    dependencies: Record<string, string | undefined>;
+  };
+  json.dependencies[name] = undefined;
+  fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+}
+
+/** A source that adds the reader of a preset's header, as `leyyo new --platform` writes it. */
+const READER = "import { CallerIp } from '@leyyo/caller-ip';\n";
 
 const TRUSTED = 'CALLER_IP_TRUSTED_PROXIES';
 
@@ -74,7 +87,12 @@ describe('doctor on the platform of an application (server-34)', { timeout: 30_0
       ['src/main.ts'],
     );
     assert.match(fs.readFileSync(main, 'utf8'), /\nimport '@leyyo\/platform\/fly';\n/);
-    // Only the reminder is left.
+    // The import is there: what is left is its reader (cli-t927) and the reminder.
+    testMatch.same(
+      found(root).map((p) => p.file),
+      ['src/main.ts', 'fly.toml'],
+    );
+    fs.writeFileSync(path.join(root, 'src', 'caller-ip.ts'), READER);
     testMatch.same(
       found(root).map((p) => p.file),
       ['fly.toml'],
@@ -82,15 +100,15 @@ describe('doctor on the platform of an application (server-34)', { timeout: 30_0
   });
 
   test('[cli-t889] every preset of the catalog is seen by its deployment file; an import anywhere in the sources counts, a type import does not', () => {
-    const files: Readonly<Record<string, string>> = {
+    const presets = platformCatalog.filter((p) => p.preset !== undefined);
+    // The files are the catalog's (deployFiles of the entry, cli-925); the first of each here.
+    const files = Object.fromEntries(presets.map((p) => [p.id, p.deployFiles?.[0] ?? '']));
+    testMatch.same(files, {
       fly: 'fly.toml',
       heroku: 'Procfile',
       railway: 'railway.json',
       render: 'render.yaml',
-    };
-    const presets = platformCatalog.filter((p) => p.preset !== undefined);
-    // A platform that gets a preset in the catalog needs its deployment file named in the CLI.
-    testMatch.same(presets.map((p) => p.id).sort(), Object.keys(files).sort());
+    });
     for (const entry of presets) {
       const root = app();
       const module = entry.preset?.module ?? '';
@@ -100,7 +118,7 @@ describe('doctor on the platform of an application (server-34)', { timeout: 30_0
       assert.ok(missing?.message.includes(`import '${module}';`), entry.id);
       fs.writeFileSync(path.join(root, 'src', 'deploy.ts'), `import type {} from '${module}';\n`);
       assert.equal(found(root).length, 2, entry.id);
-      fs.writeFileSync(path.join(root, 'src', 'deploy.ts'), `import '${module}';\n`);
+      fs.writeFileSync(path.join(root, 'src', 'deploy.ts'), `import '${module}';\n${READER}`);
       // The reminder only.
       testMatch.same(
         found(root).map((p) => p.file),
@@ -170,5 +188,122 @@ describe('doctor on the platform of an application (server-34)', { timeout: 30_0
     testMatch.same(problems, []);
     assert.equal(found(root).length, 2);
     await cli.one(['doctor'], root, quiet);
+  });
+
+  test('[cli-t927] a preset imported while no source imports @leyyo/caller-ip is the warning of leyyo.platform.preset.unread, with what to do; never fixed', () => {
+    const root = app();
+    depend(root);
+    const deploy = path.join(root, 'src', 'deploy.ts');
+    fs.writeFileSync(deploy, "import '@leyyo/platform/railway';\n");
+    const unread = (): DoctorProblem[] =>
+      found(root, { [TRUSTED]: '10.0.0.0/8' }).filter((p) =>
+        p.message.includes('leyyo.platform.preset.unread'),
+      );
+    const [first, ...rest] = unread();
+    testMatch.same(rest, []);
+    testMatch.like(first, { file: 'src/main.ts', isFixable: false, isWarning: true });
+    assert.match(first?.message ?? '', /^@leyyo\/platform\/railway is imported, but no source/);
+    // The header comes from the preset of the catalog.
+    assert.match(first?.message ?? '', /CALLER_IP_CLIENT_HEADER=X-Real-IP/);
+    // Not installed: the install comes first.
+    assert.match(first?.message ?? '', /@leyyo\/caller-ip is not among the dependencies/);
+    assert.match(first?.message ?? '', /run leyyo add @leyyo\/caller-ip, then add its reader/);
+    assert.match(first?.message ?? '', /pipeline\.use\(registry\.get\(CallerIp\)\)/);
+    assert.match(first?.message ?? '', /or remove the import of the preset/);
+    // --fix writes nothing for it.
+    const before = fs.readFileSync(path.join(root, 'src', 'main.ts'), 'utf8');
+    doctor(root, { isFix: true, env: { [TRUSTED]: '10.0.0.0/8' } });
+    assert.equal(fs.readFileSync(path.join(root, 'src', 'main.ts'), 'utf8'), before);
+    assert.equal(unread().length, 1);
+    // Installed, but no source loads it: only the reader is asked for.
+    depend(root, '@leyyo/caller-ip', '^2.0.18');
+    assert.doesNotMatch(unread()[0]?.message ?? '', /leyyo add|not among the dependencies/);
+    assert.match(unread()[0]?.message ?? '', /add its reader for every call/);
+    // A type import loads nothing; an import anywhere in the sources does.
+    fs.writeFileSync(
+      path.join(root, 'src', 'address.ts'),
+      "import type { IpKind } from '@leyyo/caller-ip';\n",
+    );
+    assert.equal(unread().length, 1);
+    fs.writeFileSync(path.join(root, 'src', 'address.ts'), READER);
+    testMatch.same(found(root, { [TRUSTED]: '10.0.0.0/8' }), []);
+    // Without an imported preset there is nothing to read: a platform only seen is "missing".
+    fs.rmSync(path.join(root, 'src', 'address.ts'));
+    fs.writeFileSync(deploy, '');
+    fs.writeFileSync(path.join(root, 'railway.toml'), '');
+    testMatch.same(unread(), []);
+    assert.match(found(root)[0]?.message ?? '', /leyyo\.platform\.preset\.missing at the start/);
+  });
+
+  test('[cli-t928] the reminder of CALLER_IP_TRUSTED_PROXIES names leyyo.platform.proxy.untrusted and what the deployment sets', () => {
+    const root = app('render');
+    const [reminder, ...rest] = found(root);
+    testMatch.same(rest, []);
+    assert.match(reminder?.message ?? '', /^Render: /);
+    assert.match(reminder?.message ?? '', /leyyo\.platform\.proxy\.untrusted at the start/);
+    assert.match(
+      reminder?.message ?? '',
+      /set CALLER_IP_TRUSTED_PROXIES in the deployment to the address or range the proxy connects from/,
+    );
+    assert.match(reminder?.message ?? '', /never the whole private range of the platform/);
+    // Both warnings of the start, each once, when the reader is gone too.
+    fs.rmSync(path.join(root, 'src', 'caller-ip.ts'));
+    const main = path.join(root, 'src', 'main.ts');
+    fs.writeFileSync(main, fs.readFileSync(main, 'utf8').replace("import './caller-ip.ts';\n", ''));
+    undepend(root, '@leyyo/caller-ip');
+    const keys = found(root).map(
+      (p) => /leyyo\.platform\.[a-z.]+(?= at the start)/.exec(p.message)?.[0],
+    );
+    testMatch.same(keys, ['leyyo.platform.preset.unread', 'leyyo.platform.proxy.untrusted']);
+    // Named in the deployment: only the unread preset is left.
+    fs.writeFileSync(path.join(root, 'render.yaml'), `envVars:\n  - key: ${TRUSTED}\n`);
+    testMatch.same(
+      found(root).map((p) => /leyyo\.platform\.[a-z.]+(?= at the start)/.exec(p.message)?.[0]),
+      ['leyyo.platform.preset.unread'],
+    );
+  });
+
+  test('[cli-t929] an application of leyyo new --platform reads the header of its preset: the dependency, src/caller-ip.ts and its import, so doctor has no unread preset', () => {
+    for (const entry of platformCatalog.filter((p) => p.preset !== undefined)) {
+      const root = app(entry.id);
+      const json = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+        dependencies: Record<string, string>;
+      };
+      // The registry is not asked here: the ranges of the CLI.
+      assert.equal(json.dependencies['@leyyo/caller-ip'], '^2.0.18', entry.id);
+      assert.equal(json.dependencies['@leyyo/platform'], '^0.1.1', entry.id);
+      testMatch.same(Object.keys(json.dependencies), Object.keys(json.dependencies).sort());
+      const reader = fs.readFileSync(path.join(root, 'src', 'caller-ip.ts'), 'utf8');
+      assert.ok(reader.includes("import { CallerIp } from '@leyyo/caller-ip';\n"), entry.id);
+      assert.ok(reader.includes('\npipeline.use(registry.get(CallerIp));\n'), entry.id);
+      // The lookup that loads about 100 MB is off by default, under the environment.
+      assert.ok(reader.includes("\nconfig.preset({ CALLER_IP_GEO: 'false' });\n"), entry.id);
+      assert.ok(reader.indexOf('config.preset(') < reader.indexOf('pipeline.use('), entry.id);
+      assert.ok(reader.includes(`the preset of ${entry.name} names`), entry.id);
+      const main = fs.readFileSync(path.join(root, 'src', 'main.ts'), 'utf8');
+      // The preset, then its reader, then the setup.
+      assert.match(
+        main,
+        new RegExp(
+          `import '${entry.preset?.module ?? ''}';\\n(//[^\\n]*\\n)+import './caller-ip\\.ts';\\nimport './app-setup\\.service\\.ts';\\n`,
+        ),
+        entry.id,
+      );
+      const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+      assert.ok(readme.includes('`src/caller-ip.ts` adds `CallerIp`'), entry.id);
+      assert.ok(readme.includes('`leyyo.platform.preset.unread`'), entry.id);
+      assert.ok(readme.includes('`leyyo.platform.proxy.untrusted`'), entry.id);
+      assert.ok(readme.includes('gives `CALLER_IP_GEO=false` as a default'), entry.id);
+      assert.ok(readme.includes('set `CALLER_IP_GEO=true` in the deployment'), entry.id);
+      assert.ok(readme.includes('about 100 MB of memory'), entry.id);
+      testMatch.same(
+        found(root).filter((p) => p.message.includes('preset.unread')),
+        [],
+      );
+    }
+    // Without a platform nothing of it is written.
+    const plain = app();
+    assert.ok(!fs.existsSync(path.join(plain, 'src', 'caller-ip.ts')));
+    assert.doesNotMatch(fs.readFileSync(path.join(plain, 'package.json'), 'utf8'), /caller-ip/);
   });
 });

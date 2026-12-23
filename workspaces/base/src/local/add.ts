@@ -5,6 +5,12 @@ import { Workspace } from '../generate/workspace.ts';
 import type { Shell } from '../shell.ts';
 import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
 import { jsonFile } from './json-file.ts';
+import {
+  HEADER_READER,
+  PLATFORM_PACKAGE,
+  platformPresets,
+  TRUSTED_PROXIES,
+} from './platform-presets.ts';
 
 /** A dependency `addPackage` wrote. */
 export interface AddedDependency {
@@ -87,6 +93,22 @@ function providersOf(dir: string | undefined): string[] {
 }
 
 /**
+ * What an application does once `@leyyo/platform` is added (cli-925): the package only holds the
+ * catalog and the presets, so the note names the import of a preset and its reader,
+ * `@leyyo/caller-ip`, with the install when the application lacks it.
+ */
+function platformNote(json: Json): string {
+  const isRead = ['dependencies', 'devDependencies'].some(
+    (kind) => (json[kind] as Json | undefined)?.[HEADER_READER] !== undefined,
+  );
+  const modules = platformPresets
+    .ids()
+    .map((id) => platformPresets.find(id)?.preset?.module ?? '')
+    .join(', ');
+  return `import the preset of the platform the application deploys to in its entry (one of ${modules}); only ${HEADER_READER} reads the header a preset names${isRead ? '' : ` (leyyo add ${HEADER_READER})`}: add its reader for every call (import { CallerIp } from '${HEADER_READER}'; pipeline.use(registry.get(CallerIp));) and set ${TRUSTED_PROXIES} in the deployment; leyyo doctor checks all three`;
+}
+
+/**
  * Adds packages to the package of `pwd` (`-w` at a monorepo root): to a published component as
  * a peer and a dev dependency (`one`), to anything else as a dependency, with `^<latest>` of the
  * registry unless the name carries a range (`@leyyo/log-pino@^4.1.0`). `specs` is one name or
@@ -95,7 +117,9 @@ function providersOf(dir: string | undefined): string[] {
  * A provider is noted with the line that attaches it. A host package that only an import loads
  * (`@leyyo/graphql-http`, `@leyyo/graphql-ws`) gets `import '<name>';` in the entry of an
  * application (`src/main.ts`, after its last import), also when it was a dependency already; a
- * component gets none, the application that uses it imports the host.
+ * component gets none, the application that uses it imports the host. `@leyyo/platform` added to
+ * an application is noted with what makes a preset work: its import, `@leyyo/caller-ip` and
+ * `CALLER_IP_TRUSTED_PROXIES` (cli-925).
  * @throws {DeveloperError} `leyyo.cli.add.invalid-name` (also for no name at all),
  * `leyyo.cli.add.not-found` (not in the registry), and the errors of finding the workspace.
  */
@@ -203,6 +227,9 @@ export function addPackage(
           `load the host at start: write import '${name}'; into the entry of the application`,
       ),
     );
+  }
+  if (!workspace.isPublished && parsed.some(([name]) => name === PLATFORM_PACKAGE)) {
+    notes.push(platformNote(jsonFile.read(file) ?? {}));
   }
   return { workspace: workspace.name, added, imported, notes };
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DeveloperError, Namespace, namespaceTool } from '@leyyo/core';
 import { packageNamespace } from '@leyyo/cli-manifest';
 import { writeBanners } from '../local/files.ts';
-import { PLATFORM_PACKAGE, platformPresets } from '../local/platform-presets.ts';
+import { HEADER_READER, PLATFORM_PACKAGE, platformPresets } from '../local/platform-presets.ts';
 import { packageStability } from '../local/stability.ts';
 import type { PlatformEntry } from '@leyyo/platform';
 import { nodeShell, type Shell } from '../shell.ts';
@@ -112,8 +112,14 @@ interface TemplateSpec {
   readonly values?: Readonly<Record<string, string>>;
 }
 
-/** The range of `@leyyo/platform` used when the registry cannot be asked. */
-const PLATFORM_RANGE = '^0.1.0';
+/**
+ * The range of `@leyyo/platform` used when the registry cannot be asked: the first version whose
+ * start check gives `leyyo.platform.proxy.untrusted` and `leyyo.platform.preset.unread`.
+ */
+const PLATFORM_RANGE = '^0.1.1';
+
+/** The range of `@leyyo/caller-ip` used when the registry cannot be asked. */
+const HEADER_READER_RANGE = '^2.0.18';
 
 const HELLO = ['src/hello.controller.ts', 'test/hello.test.ts'];
 const TEMPLATE_SPECS: Readonly<Record<NewTemplate, TemplateSpec>> = {
@@ -422,14 +428,20 @@ export function newProject(
     options.platform === undefined
       ? undefined
       : platformOf(options.platform, isMono, template, templateSpec);
-  // The platform adds its package to what the template changes; its import and README section
-  // are written once the files are there.
+  // The platform adds its package and the reader of its header to what the template changes; its
+  // imports, the module that adds the reader and the README section are written once the files
+  // are there.
   const spec: TemplateSpec | undefined =
     platform === undefined
       ? templateSpec
       : {
           ...templateSpec,
-          packages: { ...templateSpec?.packages, [PLATFORM_PACKAGE]: PLATFORM_RANGE },
+          packages: {
+            ...templateSpec?.packages,
+            [PLATFORM_PACKAGE]: PLATFORM_RANGE,
+            // The only reader of the header the preset names (cli-925).
+            [HEADER_READER]: HEADER_READER_RANGE,
+          },
         };
   if (options.fqn !== undefined) {
     try {
@@ -527,6 +539,8 @@ export function newProject(
   if (platform !== undefined) {
     const main = path.join(dir, 'src', 'main.ts');
     fs.writeFileSync(main, platformPresets.withImport(fs.readFileSync(main, 'utf8'), platform));
+    const reader = platformPresets.readerFile(platform);
+    fs.writeFileSync(path.join(dir, reader.file), reader.text);
     const readme = path.join(dir, 'README.md');
     fs.writeFileSync(
       readme,

@@ -729,13 +729,9 @@ server-34, the CLI part: `leyyo new --platform` and the platform check of `leyyo
   installed in the project; `leyyo new` has no project to read one from, and one source for both
   commands keeps them saying the same. `@leyyo/platform` needs `@leyyo/core` `^2.0.257`, so the
   lock of this repository moved the core from 2.0.247 to 2.0.267.)
-- **Deployment files are the CLI's own.** The catalog names the variable a running instance has
-  (`FLY_APP_NAME`), which a project folder on a developer machine does not; it names no file. The
-  file names live in `DEPLOY_FILES` by catalog id (`fly.toml`; `Procfile`, `heroku.yml`;
-  `railway.json`, `railway.toml`; `render.yaml`) until `PlatformEntry` carries them
-  (leyyo/server-mono); cli-t889 fails when the catalog gets a preset whose id has no file here.
-  A `Procfile` is read by other platforms too (Railway, Dokku); it is taken as Heroku's, and the
-  finding is only a warning. (Decided by the agent of server-34.)
+- **Deployment files come from the catalog** (cli-925, below; until then the CLI kept them in a
+  table of its own, `DEPLOY_FILES`). A `Procfile` is read by other platforms too (Railway,
+  Dokku); the catalog gives it to Heroku, and the finding is only a warning.
 - **Three signs of a platform.** A deployment file, the platform's variable in the environment
   of the run (`platformCheck.detect`, exactly the check of the start warning; true in a build on
   the platform) and the import of a preset. The first two without the import are the warning
@@ -753,15 +749,87 @@ server-34, the CLI part: `leyyo new --platform` and the platform check of `leyyo
   A template that leaves out the package the platform runs (`packageName` of the entry:
   `serverless` drops `@leyyo/server-node`) is refused, as is `--mono`. No deployment file
   (`fly.toml`, a Dockerfile) is written.
-- **What holds per server provider.** Every template attaches `NodeHttpProvider` of
-  `@leyyo/server-node`, the only provider that imports `@leyyo/platform`, so the start warning
-  runs in a generated application. A preset module itself imports only `@leyyo/core` and gives
-  its values to `config.preset`, whatever the provider; with `@leyyo/server-express`, `-fastify`,
-  `-koa`, `-hono` or `-elysia` the start warning does not run unless the application imports
-  `@leyyo/platform` itself, and the check of `leyyo doctor`, which reads the sources and the
-  folder, is the same for all. The header a preset names is read by `@leyyo/caller-ip`, which no
-  template installs. Whether those providers import `@leyyo/platform`, and whether a preset names
-  more than the client header, are open (the user's, server-34).
+- **What holds per server provider.** `@leyyo/platform` is a peer dependency of `@leyyo/server`,
+  which imports it (leyyo/server-mono, decided by the user, 2026-12-23), so the start check runs
+  with every server package (`@leyyo/server-node`, `-express`, `-fastify`, `-koa`, `-hono`,
+  `-elysia`, `-fetch`, the clouds) and none imports it itself; until then only
+  `@leyyo/server-node` did. A preset module itself imports only `@leyyo/core` and gives its values
+  to `config.preset`, whatever the provider, and the check of `leyyo doctor`, which reads the
+  sources and the folder, is the same for all. A preset names only the client header, for good
+  (the user, 2026-12-23). `leyyo new --platform` still asks for a template that keeps
+  `packageName` of the entry (`@leyyo/server-node`): that is the package the catalog runs a
+  container platform with, not the package that brings the check.
+
+## The catalog's deployment files, the two start warnings and the reader of a preset (2026-12-23, todo cli-925)
+
+`@leyyo/platform` 0.1.1 (leyyo/server-mono) carries `PlatformEntry.deployFiles` and gives two
+more start warnings, `leyyo.platform.proxy.untrusted` and `leyyo.platform.preset.unread`.
+
+- **One source of the deployment files.** `platformPresets` reads `deployFiles` of the entry;
+  `DEPLOY_FILES` is gone and the CLI names no file. The peer and dev range of `@leyyo/platform`
+  in `@leyyo/cli` is `^0.1.1`, the first version with the field (with 0.1.0 no file would show a
+  platform, silently).
+- **Read from the CLI's own copy, not from the project's** (decided by the agent of cli-925, as
+  the agent of server-34 decided for the rest of the catalog): `@leyyo/platform` stays a peer
+  dependency of `@leyyo/cli`, imported. `leyyo new` has no project to read a copy from; doctor
+  runs on projects without `node_modules` (CI before the install, a fresh clone) and on projects
+  without `@leyyo/platform`, exactly the ones the "preset missing" warning is for; and one copy
+  for `new`, `doctor` and `add` keeps them saying the same. The cost: a platform added to a newer
+  catalog is seen by doctor only after the CLI is updated; the start check of the application
+  always uses the application's copy.
+- **Doctor names the start warnings.** The rule stays `leyyo.cli.platform` (one family, all
+  warnings); each message carries the key of the start warning it stands for and what to do.
+  What doctor can know statically:
+  - `leyyo.platform.preset.unread`: a source imports a preset and no source imports
+    `@leyyo/caller-ip` (the start asks whether the package is loaded in the process). The
+    message adds `leyyo add @leyyo/caller-ip` when the package is not among the dependencies.
+    A type import does not count. Not seen: a `@leyyo/caller-ip` loaded only by another package
+    (none of leyyo's does today), so such a project would get a false warning; it is a warning.
+  - `leyyo.platform.proxy.untrusted`: `CALLER_IP_TRUSTED_PROXIES` neither named in a deployment
+    file of a platform seen nor set where doctor runs (unchanged). The start also accepts a
+    value of the loaded config (a config file, a `config.preset`); doctor does not look for
+    one: the key is named in a comment of the generated `src/main.ts`, so a search of the
+    sources would end the reminder at once. The reminder is also given for a platform whose
+    preset is not imported yet, where the start says only "missing".
+  - Neither is fixed by `--fix`: where the reader goes (every call, or some controllers) and the
+    address of the proxy are the application's and the deployment's.
+- **`leyyo new --platform` installs and adds the reader** (a proposal of the agent of cli-925,
+  taken by it, not by the user; to be confirmed). Until now no template installed
+  `@leyyo/caller-ip`, so every generated application imported a preset that nothing read and, with
+  `@leyyo/platform` 0.1.1, started on its platform with `leyyo.platform.preset.unread`. Now
+  `@leyyo/caller-ip` joins the dependencies and `src/caller-ip.ts` holds
+  `pipeline.use(registry.get(CallerIp))`, imported in `src/main.ts` after the preset and before
+  the setup.
+  - For every call, not per controller: the address feeds the rate limit, the IP rules and the
+    access log, which are not a controller's business.
+  - A module of its own, not lines in `src/main.ts`: the entry stays a list of imports, and the
+    reader is removed by deleting one file and one import.
+  - Only with `--platform`: an application without a proxy in front has no header to read, and
+    the plain template stays without the package.
+  - **The country and time zone lookup is off in the generated application** (asked by the
+    coordinator of the session, 2026-12-23; how is the agent's proposal, to be confirmed):
+    `@leyyo/caller-ip` looks them up by default, and the data (geoip-lite) takes about 100 MB on
+    the first lookup, which a new application on a small instance must not load unasked.
+    `src/caller-ip.ts` calls `config.preset({ CALLER_IP_GEO: 'false' })`. With `geo` off the
+    enricher never calls `ipResolver.locate`, the only place that imports geoip-lite (a dynamic
+    import; the top of the package has only its types), so no address data is loaded at all
+    (read in leyyo/caller-mono, `enricher.ts`, `ip-resolver.ts`; caller-t136).
+    - In code, not in `.env`: the template's `.env` is the settings of the machine, ignored by
+      git and never deployed, and the template writes no deployment file (`fly.toml`), so a line
+      there would leave the deployment on the default. A `config.preset` is committed, stands
+      under every source and is what a preset of `@leyyo/platform` itself uses; the environment
+      of a deployment (`CALLER_IP_GEO=true`) wins over it.
+    - The generated README says that it is off, how to turn it on and what it costs.
+  - The alternative, dropping the preset import from the template until the developer asks for
+    the address, was not taken: `--platform` exists to get the caller's address right.
+- **`leyyo add @leyyo/platform`** in an application gives a note: the preset to import, its
+  reader (with `leyyo add @leyyo/caller-ip` when missing) and `CALLER_IP_TRUSTED_PROXIES`. The
+  peers are followed from the installed package as before, so `leyyo add @leyyo/server` brings
+  `@leyyo/platform` and `leyyo add @leyyo/server-node` no longer names it; nothing in the code
+  named the old peer.
+- Tests: cli-t926 (a mocked catalog: other files, and none), cli-t927, cli-t928 (doctor),
+  cli-t929 (the template), cli-t930 (`leyyo add`); cli-t887 starts the generated application as
+  on Fly.io and finds `proxy.untrusted`, no `preset.unread`, and neither once the key is set.
 
 ## What a generated remote takes plain (2026-12-23, todo cli-884)
 

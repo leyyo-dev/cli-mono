@@ -26,7 +26,12 @@ import { unservedControllers } from './unserved-controllers.ts';
 import { memberOnlyClasses } from './member-only-classes.ts';
 import { jsonFile } from './json-file.ts';
 import { readmeGuarantees } from './readme-guarantees.ts';
-import { PLATFORM_PACKAGE, platformPresets, TRUSTED_PROXIES } from './platform-presets.ts';
+import {
+  HEADER_READER,
+  PLATFORM_PACKAGE,
+  platformPresets,
+  TRUSTED_PROXIES,
+} from './platform-presets.ts';
 import { packageRuntime } from './runtime.ts';
 import { packageStability } from './stability.ts';
 import { transportExceptions, type TransportExceptionEntry } from './transport-exceptions.ts';
@@ -1119,14 +1124,19 @@ function checkApplication(root: string, json: Json, env: DoctorEnv): Finding[] {
 }
 
 /**
- * The platform an application deploys to (server-34), by the catalog of `@leyyo/platform`: a
- * platform with a preset that is seen by a deployment file in the folder or by its variable in the
- * environment of this run (the check of the start warning `leyyo.platform.preset.missing`), while
- * no source imports its preset, is a warning; with `@leyyo/platform` among the dependencies,
- * `--fix` writes the import into the entry (`src/main.ts`). A platform seen, with or without its
- * preset, is one more warning until `CALLER_IP_TRUSTED_PROXIES` is named in a deployment file or
- * set in the environment of this run: no preset trusts a proxy, so the caller's address is the
- * proxy's. Neither fails doctor.
+ * The platform an application deploys to (server-34, cli-925), by the catalog of
+ * `@leyyo/platform`; every finding is a warning and none fails doctor. Each says of the sources
+ * and the folder what a start warning of `platformCheck.check` says of the running process:
+ * - `leyyo.platform.preset.missing`: a platform with a preset is seen by a deployment file in the
+ *   folder (`deployFiles` of its entry) or by its variable in the environment of this run, while
+ *   no source imports its preset. With `@leyyo/platform` among the dependencies, `--fix` writes
+ *   the import into the entry (`src/main.ts`).
+ * - `leyyo.platform.preset.unread`: a source imports a preset while none loads
+ *   `@leyyo/caller-ip`, the only reader of the header it names; the message says whether the
+ *   package is among the dependencies. Never fixed: where the reader goes is the application's.
+ * - `leyyo.platform.proxy.untrusted`: a platform is seen, with or without its preset, while
+ *   `CALLER_IP_TRUSTED_PROXIES` is neither named in a deployment file nor set in the environment
+ *   of this run: no preset trusts a proxy, so the caller's address is the proxy's.
  */
 function platformFindings(dir: string, json: Json, env: DoctorEnv): Finding[] {
   const texts = sourceFiles(path.join(dir, 'src')).map((f) => fs.readFileSync(f, 'utf8'));
@@ -1142,17 +1152,30 @@ function platformFindings(dir: string, json: Json, env: DoctorEnv): Finding[] {
     .map(({ entry, module, by }) => ({
       rule: 'leyyo.cli.platform',
       file: ENTRY_FILE,
-      message: `${entry.name} is seen (${by.join(', ')}), but no source imports ${module}: its proxy writes the client's address into a header of its own (${platformPresets.valuesOf(entry)}), which is never read without the preset, so the caller of every call is the proxy; write import '${module}'; into ${ENTRY_FILE}${isFixable ? '' : ` (leyyo add ${PLATFORM_PACKAGE} adds the dependency first)`}`,
+      message: `${entry.name} is seen (${by.join(', ')}), but no source imports ${module}: its proxy writes the client's address into a header of its own (${platformPresets.valuesOf(entry)}), which is never read without the preset, so the caller of every call is the proxy (leyyo.platform.preset.missing at the start); write import '${module}'; into ${ENTRY_FILE}${isFixable ? '' : ` (leyyo add ${PLATFORM_PACKAGE} adds the dependency first)`}`,
       isFixable,
       isWarning: true as const,
       ...(isFixable ? { fix: () => void entryImports.add(dir, module) } : {}),
     }));
+  const imported = seen.filter((p) => p.isImported);
+  if (imported.length > 0 && !platformPresets.isRead(texts)) {
+    const isInstalled = deps[HEADER_READER] !== undefined;
+    const modules = imported.map((p) => p.module).join(', ');
+    const values = imported.map((p) => platformPresets.valuesOf(p.entry)).join(', ');
+    found.push({
+      rule: 'leyyo.cli.platform',
+      file: ENTRY_FILE,
+      message: `${modules} is imported, but no source imports ${HEADER_READER}, the only reader of the header it names (${values})${isInstalled ? '' : `, and ${HEADER_READER} is not among the dependencies`}: the preset changes nothing and the caller of every call stays the proxy (leyyo.platform.preset.unread at the start); ${isInstalled ? '' : `run leyyo add ${HEADER_READER}, then `}add its reader for every call before the start (import { CallerIp } from '${HEADER_READER}'; pipeline.use(registry.get(CallerIp));) or put @CallerIp() on the controllers that need the address, or remove the import of the preset when the application does not need the caller's address`,
+      isFixable: false,
+      isWarning: true,
+    });
+  }
   if (!platformPresets.isTrustNamed(dir, seen, env)) {
     const names = seen.map((p) => p.entry.name).join(', ');
     found.push({
       rule: 'leyyo.cli.platform',
       file: seen.flatMap((p) => p.by).find((b) => fs.existsSync(path.join(dir, b))) ?? ENTRY_FILE,
-      message: `${names}: the platform publishes no address range for its proxy, so its preset trusts none; until the deployment sets ${TRUSTED_PROXIES} to the address the proxy connects from, the caller's address of every call is the proxy's (this reminder ends once ${TRUSTED_PROXIES} is named in a deployment file of the project or set where leyyo doctor runs)`,
+      message: `${names}: the platform publishes no address range for its proxy, so its preset trusts none; until the deployment sets ${TRUSTED_PROXIES}, the header of the preset is ignored and the caller's address of every call is the proxy's (leyyo.platform.proxy.untrusted at the start, on the platform); set ${TRUSTED_PROXIES} in the deployment to the address or range the proxy connects from, as the application sees it (the peer of a request that came through the proxy), never the whole private range of the platform (this reminder ends once ${TRUSTED_PROXIES} is named in a deployment file of the project or set where leyyo doctor runs)`,
       isFixable: false,
       isWarning: true,
     });

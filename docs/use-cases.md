@@ -1199,18 +1199,24 @@ the usual answer, believes the header from any client that reaches the applicati
 checks the project against the platform it deploys to.
 
 **What Leyyo offers.** `leyyo new my-api --platform fly` (with any template that starts a server)
-writes `import '@leyyo/platform/fly';` into `src/main.ts`, adds `@leyyo/platform` to the
-dependencies and a section to the README: the preset names the header for `@leyyo/caller-ip` and
+writes `import '@leyyo/platform/fly';` into `src/main.ts`, adds `@leyyo/platform` and
+`@leyyo/caller-ip` to the dependencies, `src/caller-ip.ts` (the reader of the header, added for
+every call, with its country lookup and its 100 MB of address data off by default) and a section
+to the README: the preset names the header for `@leyyo/caller-ip` and
 trusts no proxy, because none of these platforms publishes the addresses of its proxy, so the
 deployment sets `CALLER_IP_TRUSTED_PROXIES`. The platforms are those of `platformCatalog` of
 `@leyyo/platform` with a preset; another name is refused with the list.
 
-`leyyo doctor` runs on an existing application the check its start runs
-(`leyyo.platform.preset.missing`), before the deployment: a `fly.toml`, a `Procfile`, a
-`railway.json` or a `render.yaml` in the folder, or the platform's variable where doctor runs
-(a build on the platform), without the import of the preset, is a warning that `--fix` repairs.
-A second warning reminds that the caller's address is the proxy's until
-`CALLER_IP_TRUSTED_PROXIES` is named in the deployment file or set where doctor runs.
+`leyyo doctor` runs on an existing application the checks its start runs, before the deployment,
+and names the start warning each stands for. A deployment file of the platform in the folder
+(`deployFiles` of its entry in the catalog: a `fly.toml`, a `Procfile`, a `railway.json`, a
+`render.yaml`), or the platform's variable where doctor runs (a build on the platform), without
+the import of the preset, is `leyyo.platform.preset.missing`, which `--fix` repairs. A preset
+imported while no source imports `@leyyo/caller-ip` is `leyyo.platform.preset.unread`: the preset
+changes nothing, and doctor says to install the package (when it is not a dependency) and to add
+its reader, or to remove the preset. A last warning, `leyyo.platform.proxy.untrusted`, reminds
+that the caller's address is the proxy's until `CALLER_IP_TRUSTED_PROXIES` is named in the
+deployment file or set where doctor runs, and says what to set it to.
 
 ```bash
 leyyo new my-api --platform fly
@@ -1225,10 +1231,12 @@ cd my-api && npm install && npx leyyo doctor
   warning, the CLI and the docs read; the CLI repeats none of it.
 - No preset and no command trusts a guessed range: the one value that decides whom to believe is
   left to the deployment, and the reminder stays until it is named.
-- Both warnings never fail `leyyo doctor`: a project that sets the variable in the platform's
+- A preset that nothing reads is said before the first deployment too: the generated application
+  reads it from the start, and an application that got its preset by hand is told what is missing.
+- The warnings never fail `leyyo doctor`: a project that sets the variable in the platform's
   dashboard, which doctor cannot see, is not blocked.
 
-**cli-u895** cli-t885, cli-t886, cli-t887, cli-t888, cli-t889, cli-t890, cli-t891, cli-t892
+**cli-u895** cli-t885, cli-t886, cli-t887, cli-t888, cli-t889, cli-t890, cli-t891, cli-t892, cli-t926, cli-t927, cli-t928, cli-t929, cli-t930
 
 ## The services of a monorepo run together with one command (2026-12-23)
 

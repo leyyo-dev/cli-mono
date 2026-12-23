@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.158 (2026-12-23)
+
+platform deploy files from the catalog; doctor names the platform warnings; the platform template adds the caller-ip reader with the lookup off (cli-925)
+
 ## 2.0.157 (2026-12-23)
 
 Unbranded strips only the Format brands; a project's own brands stay (cli-884)

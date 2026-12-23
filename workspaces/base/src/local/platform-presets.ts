@@ -13,18 +13,22 @@ export const PLATFORM_PACKAGE = '@leyyo/platform';
 export const TRUSTED_PROXIES = 'CALLER_IP_TRUSTED_PROXIES';
 
 /**
- * The deployment files that show a platform in a project folder, by the id of its entry in
- * `platformCatalog`. The catalog names the variable a platform sets in a running instance
- * (`variable`), which a project folder on a developer machine does not have; it names no file
- * yet, so the file names are the CLI's own (server-34). An id the catalog lacks, or one without a
- * preset there, is never looked for.
+ * The package that reads the header a preset names (`CALLER_IP_CLIENT_HEADER`, ...); nothing else
+ * does, so a preset without it changes nothing (`leyyo.platform.preset.unread` at the start).
  */
-const DEPLOY_FILES: Readonly<Record<string, readonly string[]>> = {
-  fly: ['fly.toml'],
-  heroku: ['Procfile', 'heroku.yml'],
-  railway: ['railway.json', 'railway.toml'],
-  render: ['render.yaml'],
-};
+export const HEADER_READER = '@leyyo/caller-ip';
+
+/**
+ * The module `leyyo new --platform` writes next to the entry: it adds the reader of the preset's
+ * header for every call.
+ */
+const READER_FILE = 'src/caller-ip.ts';
+
+/**
+ * The key of `@leyyo/caller-ip` that turns its country and time zone lookup on or off; the data of
+ * the lookup (geoip-lite, about 100 MB) is imported only by the first lookup.
+ */
+const GEO_KEY = 'CALLER_IP_GEO';
 
 /** The environment variables a check reads, by name. */
 type PlatformEnv = Readonly<Record<string, string | undefined>>;
@@ -44,12 +48,20 @@ interface SeenPlatform {
   readonly isImported: boolean;
 }
 
+/** A file `leyyo new --platform` writes, relative to the application. */
+interface PlatformFile {
+  /** Its path: `src/caller-ip.ts`. */
+  readonly file: string;
+  /** Its text. */
+  readonly text: string;
+}
+
 /**
  * The presets of `platformCatalog` of `@leyyo/platform` for the CLI (server-34): the platforms
  * `leyyo new --platform` takes, the import and the README section it writes, and the platforms
  * `leyyo doctor` sees a project deploy to. The platforms, their names, their preset modules, the
- * values of a preset and the variable that shows a platform all come from the catalog; nothing of
- * its table is repeated here.
+ * values of a preset, the variable that shows a platform and its deployment files (`deployFiles`
+ * of `PlatformEntry`, cli-925) all come from the catalog; nothing of its table is repeated here.
  */
 export interface PlatformPresets {
   /** The ids of the platforms of the catalog that have a preset: `fly`, `heroku`, ... */
@@ -57,8 +69,8 @@ export interface PlatformPresets {
   /** The entry of a platform with a preset by its id; `undefined` for another. */
   find(id: string): PlatformEntry | undefined;
   /**
-   * The platforms with a preset that the project in `dir` deploys to: one whose deployment file is
-   * in the folder, whose variable is set in `env` (`platformCheck.detect` of `@leyyo/platform`,
+   * The platforms with a preset that the project in `dir` deploys to: one whose deployment file
+   * (`deployFiles` of its entry) is in the folder, whose variable is set in `env` (`platformCheck.detect` of `@leyyo/platform`,
    * the check of the start warning `leyyo.platform.preset.missing`), or whose preset a source
    * imports. `sources` are the texts of the project's source files.
    */
@@ -69,13 +81,27 @@ export interface PlatformPresets {
    * `envVars` of `render.yaml`).
    */
   isTrustNamed(dir: string, platforms: readonly SeenPlatform[], env: PlatformEnv): boolean;
+  /**
+   * Whether the project reads the header of a preset: a source loads `@leyyo/caller-ip`, the only
+   * reader (what the start asks of the process for `leyyo.platform.preset.unread`). `sources` are
+   * the texts of the project's source files.
+   */
+  isRead(sources: readonly string[]): boolean;
   /** The values a preset gives, as text: `CALLER_IP_CLIENT_HEADER=Fly-Client-IP`. */
   valuesOf(entry: PlatformEntry): string;
   /**
    * The entry module of an application (`src/main.ts` of `leyyo new`) with the import of the
-   * preset, before the import of its setup (`./app-setup.service.ts`), else after its last import.
+   * preset and of the module that adds its reader (`readerFile`), before the import of its setup
+   * (`./app-setup.service.ts`), else after its last import.
    */
   withImport(text: string, entry: PlatformEntry): string;
+  /**
+   * The module of a new application on the platform that adds `CallerIp` of `@leyyo/caller-ip`
+   * for every call (`src/caller-ip.ts`): the reader of the header the preset names. It gives
+   * `CALLER_IP_GEO=false` as a default (`config.preset`), so a new application loads no address
+   * data; the environment of a deployment turns the lookup on.
+   */
+  readerFile(entry: PlatformEntry): PlatformFile;
   /** The README section of a new application on the platform, with the note on the proxies. */
   readmeOf(entry: PlatformEntry): string;
 }
@@ -115,6 +141,10 @@ class PlatformPresetsImpl implements PlatformPresets {
       .some((file) => fs.readFileSync(path.join(dir, file), 'utf8').includes(TRUSTED_PROXIES));
   }
 
+  isRead(sources: readonly string[]): boolean {
+    return sources.some((text) => entryImports.loads(text, HEADER_READER));
+  }
+
   valuesOf(entry: PlatformEntry): string {
     return Object.entries(entry.preset?.values ?? {})
       .map(([key, value]) => `${key}=${value}`)
@@ -131,12 +161,37 @@ class PlatformPresetsImpl implements PlatformPresets {
       `// (${this.valuesOf(entry)}). It trusts no proxy: the deployment sets`,
       `// ${TRUSTED_PROXIES}, see README.md.`,
       `import '${module}';`,
+      `// The reader of that header, added for every call: without ${HEADER_READER} the preset`,
+      '// changes nothing.',
+      `import './${path.basename(READER_FILE)}';`,
       '',
     ].join('\n');
     const setup = /^import '\.\/app-setup\.service\.ts';$/m.exec(text);
-    return setup === null
-      ? (entryImports.withImport(text, module) ?? text)
-      : `${text.slice(0, setup.index)}${lines}${text.slice(setup.index)}`;
+    if (setup !== null) {
+      return `${text.slice(0, setup.index)}${lines}${text.slice(setup.index)}`;
+    }
+    const withPreset = entryImports.withImport(text, module) ?? text;
+    return entryImports.withImport(withPreset, `./${path.basename(READER_FILE)}`) ?? withPreset;
+  }
+
+  readerFile(entry: PlatformEntry): PlatformFile {
+    const text = [
+      `// Reads the caller's address for every call (caller.ip of @leyyo/caller): ${HEADER_READER} is`,
+      `// the only reader of the header the preset of ${entry.name} names`,
+      `// (${this.valuesOf(entry)}). It believes that header only from the`,
+      `// addresses of ${TRUSTED_PROXIES}, which the deployment sets (README.md).`,
+      "import { config, pipeline, registry } from '@leyyo/core';",
+      `import { CallerIp } from '${HEADER_READER}';`,
+      '',
+      `// The country and time zone of the address are not looked up: the data of that lookup takes`,
+      `// about 100 MB of memory, loaded on the first call. A default under every source: ${GEO_KEY}=true`,
+      '// in the deployment turns the lookup on (README.md).',
+      `config.preset({ ${GEO_KEY}: 'false' });`,
+      '',
+      'pipeline.use(registry.get(CallerIp));',
+      '',
+    ].join('\n');
+    return { file: READER_FILE, text };
   }
 
   readmeOf(entry: PlatformEntry): string {
@@ -144,9 +199,11 @@ class PlatformPresetsImpl implements PlatformPresets {
     return [
       `## Deploying to ${entry.name}`,
       '',
-      `\`${ENTRY_FILE}\` imports \`${module}\`, the preset of ${entry.name}: it gives \`@leyyo/caller-ip\`, the package that resolves the caller's address, the header the platform's proxy writes the client's address into (\`${this.valuesOf(entry)}\`, from ${entry.preset?.source ?? entry.docs}).`,
+      `\`${ENTRY_FILE}\` imports \`${module}\`, the preset of ${entry.name}: it gives \`${HEADER_READER}\`, the package that resolves the caller's address, the header the platform's proxy writes the client's address into (\`${this.valuesOf(entry)}\`, from ${entry.preset?.source ?? entry.docs}). \`${READER_FILE}\` adds \`CallerIp\` of \`${HEADER_READER}\` for every call: it is the only reader of that header, and services read \`caller.ip\` of \`@leyyo/caller\`. Without it the start warns \`leyyo.platform.preset.unread\`.`,
       '',
-      `The preset trusts no proxy: ${entry.name} publishes no address range for its proxy. Set \`${TRUSTED_PROXIES}\` in the deployment to the address the proxy connects from (the peer of a request, as the deployment sees it). Until then that header is not believed, and the caller's address of every call is the proxy's. \`leyyo doctor\` reminds of it.`,
+      `The preset trusts no proxy: ${entry.name} publishes no address range for its proxy. Set \`${TRUSTED_PROXIES}\` in the deployment to the address the proxy connects from (the peer of a request, as the deployment sees it). Until then that header is not believed, and the caller's address of every call is the proxy's: the start warns \`leyyo.platform.proxy.untrusted\`, and \`leyyo doctor\` reminds of it.`,
+      '',
+      `\`${HEADER_READER}\` can also look up the country and time zone of the address (\`caller.country\`, \`caller.timeZone\`). The lookup is off here: \`${READER_FILE}\` gives \`${GEO_KEY}=false\` as a default (\`config.preset\`), so the application loads no address data. To turn it on, set \`${GEO_KEY}=true\` in the deployment (the environment wins over the default) or remove that line; the data then takes about 100 MB of memory, loaded on the first call, which a small instance (256 MB) may not have.`,
       '',
     ].join('\n');
   }
@@ -158,7 +215,7 @@ class PlatformPresetsImpl implements PlatformPresets {
 
   /** The deployment files of a platform that the folder has. */
   private _filesOf(dir: string, entry: PlatformEntry): string[] {
-    return (DEPLOY_FILES[entry.id] ?? []).filter((file) => {
+    return (entry.deployFiles ?? []).filter((file) => {
       const full = path.join(dir, file);
       return fs.existsSync(full) && fs.statSync(full).isFile();
     });
