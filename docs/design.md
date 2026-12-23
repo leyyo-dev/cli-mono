@@ -903,19 +903,16 @@ and every such check asks it.
   only when its text holds the key and `preset(`.
 - **"Not seen statically", never "missing"** (decided by proposal (2026-12-23)). `unread` of the
   answer names the sources only a run shows: a `config.preset(...)` of `config` whose values or
-  keys are not written out, a config file with values by section path, `config.useSources(...)`
+  keys are not written out, a config file with a value by a section path or a config key that
+  no manifest names, `config.useSources(...)`
   in the sources, a config package in the tree (`@leyyo/app-config*`). With one of them, the
   reminder of the platform reads "`CALLER_IP_TRUSTED_PROXIES` is not seen statically" and lists
   them; without, it is the reminder as before (a dashboard or a secret store of the platform can
   never be seen, which is why it stayed a warning). The budget finding of the baggage header,
   judged against a `PROPAGATION_MAX_BYTES` a run may read otherwise, adds what it counted with
   and why.
-- **Config files: the flat keys only** (decided by proposal (2026-12-23)). A value by section
-  path (`{ "mrp.work-orders": { "timeout": 34 } }`) fills a `@ConfigKey` field of the section
-  with that path; the manifest carries the environment key of a config field (`env`), not the
-  path of its section nor its `@ConfigKey` name, so doctor cannot say which key such a value
-  fills. A file that has one is an `unread` source. Mapping them needs both in the manifest
-  (`@leyyo/cli-build`); not built.
+- **Config files: the flat keys, and the values by section path** (2026-12-24; until then the
+  flat keys only). See "Config values by section path" below.
 - **`.env` does not name the key for a deployment** (decided by proposal (2026-12-23)). `.env`
   is ignored by git and never deployed (cli-925), so a `CALLER_IP_TRUSTED_PROXIES` there keeps
   the platform reminder, which says where it is named. A config file and a preset travel with
@@ -956,6 +953,76 @@ and every such check asks it.
   statically), cli-t973 (the reader through a package), cli-t974 (a preset module and the GraphQL
   host through a package), cli-t975 (the budget and the call level rules), cli-t976 (transport
   exceptions in a preset).
+
+### Config values by section path (2026-12-24, todo common-2069)
+
+A config file has the shape of a config server: `{ "mrp.work-orders": { "timeout": 34 } }` gives
+`timeout` to the section whose `@Config` has `path: 'mrp.work-orders'`, and only to a field of it
+marked `@ConfigKey`. Until now the manifest carried the environment key of a field (`env`) and
+nothing of this, so such a file was a source "only a run shows".
+
+- **What the core does** (`@leyyo/core`, `config/engine.ts` and `sources.ts`; read, not changed):
+  `flattenConfig` reads one level, the root key is the path and the keys below it the config
+  keys, and a deeper object is the value of its key, never a deeper path; the key of a field is
+  the name written in `@ConfigKey('max-batch')`, else the field's name in `keyCase` of its
+  `@Config`, else in the one of `config.configure({ keyCase })` (`as-is` by default: `maxBatch`);
+  only the section's own fields have one, not those of a nested section; a list stays a JSON
+  array; a section without a `path` reads nothing by path.
+- **What the manifest carries, and nothing more**: of a config entry `configPath` (its `path`;
+  `path` of an entry is already the one of a contract or controller) and `keyCase` when written;
+  of a field `isConfigKey` (it has `@ConfigKey`) and `configKey` (the key, when written as a
+  string, also as `{ name }`). A `forkConfig` section takes `path` and `keyCase` from its own
+  options and the marks from the fields of its base. A key that is not written out as a string
+  (`@ConfigKey(NAME)`) is not carried at all: the field's name would be the wrong key.
+- **The format stays `version: 1`** (decided by proposal (2026-12-24)). The four fields are
+  optional additions, no reader compares the version, and the manifests of every published
+  package are read as they are. A manifest of the older writer has none of them: its sections
+  have no known path, so a value by their path stays "not seen statically", never an error.
+- **Where the sections come from** (`staticProject`): the project's own from its sources
+  (`readManifest`), a linked package from its sources, an installed one from its
+  `dist/leyyo.manifest.json`, over the whole dependency tree (`dependencies` and
+  `peerDependencies`, as for the presets). They are read only when a file of `config/` holds an
+  object, so a project without such a file pays nothing. The key case of the application is
+  read from a `config.configure({ keyCase: '...' })` of its sources (decided by proposal
+  (2026-12-24): a literal only; a computed one counts as `as-is`, and a key that then matches no
+  field keeps the file unread).
+- **Its place**: `kind: 'config-file'`, `file` the file, and `path` the path and the key as the
+  core names it in its report, `mrp.work-orders.timeout` (decided by proposal (2026-12-24): the
+  core's own form rather than a JSONPath, whose brackets a dotted path would need).
+- **Which wins**, by the core's rule ("a field's value under the section's path wins over its
+  environment keys when its layer is higher"): `default.json` and the file of the environment
+  are one source, so in them the flat key stands over the value by path, also the flat key of
+  `default.json` over a value by path of `production.json`; by path, the file of the
+  environment stands over `default.json`. The variables of the run, `.env` and a fixed preset
+  stand over it, a plain preset under it.
+- **The value**: a text, a number or a boolean as it is, a list of them joined by commas (as the
+  environment would give it); a flat key may be a list too now. A blank text is unset. Anything
+  else (an object) gives the key without a value, said in `doubts`.
+- **`unread`** names a file only for what could not be mapped: "gives values by a section path
+  no manifest names (`a`, `b`)" and "gives `path.key`, which no `@ConfigKey` of the section is
+  seen to read". A file whose every value is mapped is not named.
+- **The three keys today**: `CallerIpConfig` (`@leyyo/caller-ip`), `PropagationConfig` and
+  `LogConfig` (`@leyyo/core`) have no `path` and no `@ConfigKey`, so no file fills
+  `CALLER_IP_TRUSTED_PROXIES`, `PROPAGATION_MAX_BYTES` or `LOG_LEVELS_CALL` by section path at a
+  run either; a file that tries names a path no manifest has and stays unread. The tests map
+  them through sections of a company package with the same keys.
+- **One reading per run** (`staticProject.share(work)`): while `work` runs, the dependency tree,
+  the sources, the presets, the parsed code of the packages, the config files, `.env` and the
+  manifests of a project are read once, whatever is asked; `doctor` collects its findings inside
+  one and fixes after it, so a fix is never judged by an older reading. Nothing is kept after
+  `work` (no cache across runs: the next run reads again), and a question outside a `share`
+  reads anew. Measured on this repo (9 workspaces; 18 `config` questions per run, two keys in
+  each package, and 28 `presets`), four runs with and four without the one reading, by turns in
+  one process (the machine under other work, load average 11 to 15): `staticProject` took 189
+  to 227 ms of a run without it and 64 to 115 ms with it; the run itself 11.4 to 11.7 s and
+  10.9 to 11.7 s. So the helper was about 2% of a run and is about 1% now: the run time of
+  doctor is not its; the sources read with ts-morph are (not measured further).
+- Tests: cli-t977 (the extractor), cli-t978 (the three keys through their checks), cli-t979
+  (which wins, what stays unread, the key cases, older manifests), cli-t980 (a package built by
+  `leyyo-build` in the test, the application's own section, the installed `@leyyo/core`),
+  cli-t981 (`share`).
+- Not done: `dependencyManifests` of `@leyyo/cli-manifest` still throws on a manifest that is
+  no JSON (`staticProject` skips it); a value with `${VAR}` is given as written.
 
 ## What a generated remote takes plain (2026-12-23, todo cli-884)
 

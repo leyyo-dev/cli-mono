@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.69 (2026-12-24)
+
+the manifest carries a config section's path and keys; doctor maps a config-file value by section path and reads a project once per run (common-2069)
+
 ## 2.0.68 (2026-12-23)
 
 ranges raised

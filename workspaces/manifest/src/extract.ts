@@ -333,6 +333,40 @@ interface ClassObjects {
   readonly members: string[];
 }
 
+/**
+ * `@ConfigKey` of a property as the manifest carries it: that it has one, and its key when it is
+ * written as a string (`@ConfigKey('max-batch')`, `@ConfigKey({ name: 'max-batch' })`). A name
+ * that is not written out (a constant) is left out with the mark: the field's name is not its key.
+ */
+function configKeyOf(
+  property: PropertyDeclaration,
+): Pick<ManifestField, 'isConfigKey' | 'configKey'> {
+  const decorator = property.getDecorator('ConfigKey');
+  if (decorator === undefined) {
+    return {};
+  }
+  const [first] = decorator.getArguments();
+  const named = Node.isObjectLiteralExpression(first) ? first.getProperty('name') : first;
+  if (named === undefined) {
+    return { isConfigKey: true };
+  }
+  const name = stringOf(Node.isPropertyAssignment(named) ? named.getInitializer() : named);
+  return name === undefined ? {} : { isConfigKey: true, configKey: name };
+}
+
+/**
+ * `path` and `keyCase` of the options of a config section (`@Config`, `forkConfig`), when they
+ * are written as strings.
+ */
+function sectionPathOf(options: Node | undefined): Pick<ManifestEntry, 'configPath' | 'keyCase'> {
+  const configPath = stringOf(propOf(options, 'path'));
+  const keyCase = stringOf(propOf(options, 'keyCase'));
+  return {
+    ...(configPath === undefined ? {} : { configPath }),
+    ...(keyCase === undefined ? {} : { keyCase }),
+  };
+}
+
 /** `orderId` → `ORDER_ID`. */
 function upperSnake(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
@@ -958,6 +992,7 @@ class Extractor {
           ...(prefix === undefined
             ? {}
             : { env: prefix === '' ? upperSnake(name) : `${prefix}_${upperSnake(name)}` }),
+          ...configKeyOf(p),
         },
       ];
     });
@@ -1383,6 +1418,7 @@ class Extractor {
           ...entry,
           fqn: this._fqn(fqnArg, name),
           ...(prefix === undefined ? {} : { prefix }),
+          ...sectionPathOf(options),
           fields: this._fields(cls, prefix),
         };
         break;
@@ -2195,6 +2231,7 @@ class Extractor {
         ...(fields === undefined ? {} : { parent: this._ref(fields) ?? fields.getText() }),
         ...(prefix === undefined ? {} : { prefix }),
         ...(fallback === undefined ? {} : { fallback }),
+        ...sectionPathOf(options),
         isFork: true,
         fields:
           base !== undefined && Node.isClassDeclaration(base) ? this._fields(base, prefix) : [],

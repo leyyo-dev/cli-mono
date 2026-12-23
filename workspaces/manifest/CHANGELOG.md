@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.108 (2026-12-24)
+
+the manifest carries a config section's path and keys; doctor maps a config-file value by section path and reads a project once per run (common-2069)
+
 ## 2.0.107 (2026-12-23)
 
 manifest: references follow one rule (Name, ns.Name, @package/Name); the build also writes dist/leyyo.summary.json

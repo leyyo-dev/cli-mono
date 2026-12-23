@@ -48,7 +48,9 @@ with it, so `@leyyo/build` needs neither the engine of the CLI nor its dependenc
 and answers what it defines:
 
 - classes with a role: errors (their parent, a reference, see "References"; message and params), DTOs, config sections (their
-  keys `<PREFIX>_<FIELD>`, types, defaults and secrets), settings, contracts (their routes),
+  keys `<PREFIX>_<FIELD>`, types, defaults and secrets; their `configPath` and `keyCase`, and of
+  a `@ConfigKey` field `isConfigKey` and the written `configKey`, so a value a config file gives
+  by section path can be mapped to its key; cli-t977), settings, contracts (their routes),
   controllers (their routes, with those of the rules they extend: `extends Crud({ ... })` or
   `extends rules(Crud(...), Counted(...))` follow each `defineRule`; cli-t760), remotes (their contract, written as `extends OrderApi` or as
   `extends remoteContract.of(OrderApi)`; cli-t881), services (their hooks), hosts, overriders, providers (their area and

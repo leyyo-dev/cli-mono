@@ -1231,11 +1231,21 @@ gives the address of its proxy once, in the library every service installs, gets
 any of them. The reader counts when another package brings `@leyyo/caller-ip`
 (`@leyyo/caller-limit`, a company library) and a source imports that package; a preset counts
 when a library imports it. What doctor cannot know without a run, it says as such: with a
-`config.preset(companyValues())`, a config file by section path, own config sources or a config
-package in the project, the reminder reads "`CALLER_IP_TRUSTED_PROXIES` is not seen statically"
+`config.preset(companyValues())`, own config sources, a config package or a config file whose
+section path no manifest names in the project, the reminder reads "`CALLER_IP_TRUSTED_PROXIES` is not seen statically"
 and names that source, never "missing". The same reading serves the other checks of doctor that
 ask for a config key or a loaded package: the GraphQL host, `PROPAGATION_MAX_BYTES` of the
 baggage budget, `LOG_LEVELS_CALL` and the transport exceptions.
+
+- A team that keeps its values in `config/production.json` in the shape of its config server,
+  `{ "acme.net": { "trusted-proxies": ["10.0.0.0/8"] } }`, is read as well: the manifest of the
+  package that declares the section carries its path and the key of each `@ConfigKey` field, so
+  doctor names the key such a value fills, with the file and `acme.net.trusted-proxies` as its
+  place, and no longer answers "not seen statically" for a file it can read whole (cli-t977,
+  cli-t978, cli-t979, cli-t980). A path no manifest names still does: a package built before
+  the manifest carried paths shows that until its next build.
+- One run of doctor reads each package once, whatever number of keys its checks ask for
+  (cli-t981).
 
 ```bash
 leyyo new my-api --platform fly

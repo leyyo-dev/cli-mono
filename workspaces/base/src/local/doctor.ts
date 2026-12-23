@@ -1321,6 +1321,27 @@ function typesFindings(dir: string): Finding[] {
  * of `@leyyo/platform` gets the warnings of `leyyo.cli.platform` (server-34).
  */
 export function doctor(root: string, options: DoctorOptions = {}): DoctorResult {
+  // One reading of each package for every check that asks `staticProject`; the fixes run after
+  // it, so nothing they write is read from an older reading.
+  const { findings, exceptions } = staticProject.share(() => findingsOf(root, options));
+  const fixed: DoctorProblem[] = [];
+  const problems: DoctorProblem[] = [];
+  for (const { fix, ...problem } of findings) {
+    if (options.isFix === true && fix !== undefined) {
+      fix();
+      fixed.push(problem);
+    } else {
+      problems.push(problem);
+    }
+  }
+  return { problems, fixed, ...(exceptions.length > 0 ? { transportExceptions: exceptions } : {}) };
+}
+
+/** The findings of `doctor` before anything is fixed, and the exceptions of the transport policy. */
+function findingsOf(
+  root: string,
+  options: DoctorOptions,
+): { findings: Finding[]; exceptions: TransportExceptionEntry[] } {
   const json = jsonFile.read(path.join(root, 'package.json'));
   const workspaces = (json?.['workspaces'] ?? []) as string[];
   const isMonorepo = workspaces.length > 0;
@@ -1355,18 +1376,7 @@ export function doctor(root: string, options: DoctorOptions = {}): DoctorResult 
       })),
     ),
   );
-  const exceptions = transport.flatMap((t) => t.exceptions);
-  const fixed: DoctorProblem[] = [];
-  const problems: DoctorProblem[] = [];
-  for (const { fix, ...problem } of findings) {
-    if (options.isFix === true && fix !== undefined) {
-      fix();
-      fixed.push(problem);
-    } else {
-      problems.push(problem);
-    }
-  }
-  return { problems, fixed, ...(exceptions.length > 0 ? { transportExceptions: exceptions } : {}) };
+  return { findings, exceptions: transport.flatMap((t) => t.exceptions) };
 }
 
 /**

@@ -55,6 +55,22 @@ the manifest it has just built, never the other way (cli-t950, cli-t951):
 | `namespace` | `namespace` of the manifest (`prefix`, and `derivedFrom` of a derived one), if any |
 | `project`   | `project` of the manifest, if any                                                  |
 
+The manifest itself carries, of a config section, what a tool needs to say which key a value of
+a config file fills without running the package (`leyyo doctor`, cli-t977, cli-t980):
+
+| Field of the manifest            | Value                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------- |
+| `entries[].prefix`               | the prefix of the section (`MRP_ORDERS`)                                              |
+| `entries[].configPath`           | `path` of `@Config` or `forkConfig`: the root key of the section in a config file     |
+| `entries[].keyCase`              | `keyCase` of the section, when written (`as-is`, `kebab`, `snake`, `upper-snake`)     |
+| `entries[].fields[].env`         | the environment key of the field (`MRP_ORDERS_TIMEOUT_MS`)                            |
+| `entries[].fields[].isConfigKey` | `true` on a field marked `@ConfigKey`: it is read below the path                      |
+| `entries[].fields[].configKey`   | its key below the path when written (`@ConfigKey('timeout')`, `@ConfigKey({ name })`) |
+
+`configPath`, `keyCase`, `isConfigKey` and `configKey` are written since 2026-12-24 and only
+when the source has them; `version` of the manifest stays `1`. A manifest built before has
+none: a reader takes its sections as having no known path, never as an error.
+
 The rule: a running service reads only the summary at its start; the details of the manifest are
 read only when a developer asks for them (`leyyo doctor`, `leyyo gen`, `leyyo search`, a site, an
 agent). The manifest keeps everything it had, these keys too, and the tools keep reading the

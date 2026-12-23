@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Writable } from 'node:stream';
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
+import { runBuild } from '@leyyo/build';
+import { installedDir, MANIFEST_FILE, type Manifest } from '@leyyo/cli-manifest';
 import {
   doctor,
   newProject,
@@ -67,10 +70,9 @@ function install(
 function depend(root: string, name: string): void {
   const file = path.join(root, 'package.json');
   const json = JSON.parse(fs.readFileSync(file, 'utf8')) as {
-    dependencies: Record<string, string>;
+    dependencies?: Record<string, string>;
   };
-  json.dependencies[name] = '^1.0.0';
-  write(file, json);
+  write(file, { ...json, dependencies: { ...json.dependencies, [name]: '^1.0.0' } });
 }
 
 /** The findings of the platform check, with the variables of the run given. */
@@ -109,6 +111,47 @@ function library(): { root: string; base: string } {
   );
   return { root, base };
 }
+
+/** A config section as a manifest carries it: its prefix, its path and its `@ConfigKey` fields. */
+function section(
+  prefix: string,
+  configPath: string | undefined,
+  fields: Readonly<Record<string, string | true | false>>,
+  keyCase?: string,
+): object {
+  return {
+    kind: 'config',
+    name: `${prefix}Config`,
+    prefix,
+    ...(configPath === undefined ? {} : { configPath }),
+    ...(keyCase === undefined ? {} : { keyCase }),
+    fields: Object.entries(fields).map(([name, key]) => ({
+      name,
+      env: `${prefix}_${name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()}`,
+      ...(key === false ? {} : { isConfigKey: true }),
+      ...(typeof key === 'string' ? { configKey: key } : {}),
+    })),
+  };
+}
+
+/** Installs a leyyo package whose built manifest holds `entries`, as a dependency of the project. */
+function installSections(root: string, name: string, entries: readonly object[]): void {
+  install(root, name, ['@leyyo/core'], {
+    [MANIFEST_FILE]: JSON.stringify({ version: 1, package: { name }, entries, classes: {} }),
+  });
+  depend(root, name);
+}
+
+/**
+ * The sections of the three keys with a path, as a company package would declare them. The
+ * sections of `@leyyo/caller-ip` and `@leyyo/core` have no path today, so no file fills their
+ * keys by section path; these stand in for them.
+ */
+const PATH_SECTIONS: readonly object[] = [
+  section('CALLER_IP', 'caller.ip', { trustedProxies: true, geo: false }),
+  section('PROPAGATION', 'core.propagation', { maxBytes: 'max-bytes' }),
+  section('LOG_LEVELS', 'log.levels', { call: true }),
+];
 
 describe(
   'doctor on what a project shows without running (common-2069)',
@@ -204,7 +247,10 @@ describe(
       // Which key a value by section path fills is the loaded section's knowledge.
       const file = path.join(root, 'config/default.json');
       write(file, { 'leyyo.caller.ip': { 'trusted-proxies': '10.0.0.0/8' } });
-      assert.match(unseen(), /config\/default\.json gives values by section path/);
+      assert.match(
+        unseen(),
+        /config\/default\.json gives values by a section path no manifest names \(leyyo\.caller\.ip\)/,
+      );
       fs.rmSync(file);
       // A config package gives values while running.
       install(root, '@leyyo/app-config', ['@leyyo/core']);
@@ -362,6 +408,305 @@ export class OrdersResolver {
           'leyyo.log.call-rule-local workspaces/base/src/levels.ts',
         ],
       );
+    });
+
+    test('[cli-t978] a value a config file gives by section path fills the key the manifests map it to: CALLER_IP_TRUSTED_PROXIES ends the reminder, PROPAGATION_MAX_BYTES sets the budget, LOG_LEVELS_CALL is judged, each with its file and path', () => {
+      const root = app('fly');
+      installSections(root, '@acme/net', PATH_SECTIONS);
+      const file = path.join(root, 'config/default.json');
+      assert.equal(platform(root).length, 1);
+      write(file, { 'caller.ip': { trustedProxies: ['10.0.0.0/8', '172.16.0.0/12'] } });
+      testMatch.same(platform(root), []);
+      testMatch.same(staticProject.config(root, TRUSTED, {}), {
+        key: TRUSTED,
+        places: [
+          {
+            kind: 'config-file',
+            file: 'config/default.json',
+            path: 'caller.ip.trustedProxies',
+            value: '10.0.0.0/8,172.16.0.0/12',
+            isShipped: true,
+          },
+        ],
+        value: '10.0.0.0/8,172.16.0.0/12',
+        unread: [],
+        doubts: [],
+      });
+      // A blank text is unset to the core; the file of the environment of a deployment counts.
+      write(file, { 'caller.ip': { trustedProxies: ' ' } });
+      assert.equal(platform(root).length, 1);
+      assert.doesNotMatch(platform(root)[0]?.message ?? '', /not seen statically/);
+      fs.rmSync(file);
+      write(path.join(root, 'config/production.json'), {
+        'caller.ip': { trustedProxies: '10.0.0.0/8' },
+      });
+      testMatch.same(platform(root), []);
+      testMatch.like(staticProject.config(root, TRUSTED, {}), {
+        value: undefined,
+        places: [{ path: 'caller.ip.trustedProxies', environment: 'production' }],
+      });
+      // One level only, as flattenConfig of the core reads: `caller` is no path of a section.
+      write(path.join(root, 'config/production.json'), {
+        caller: { ip: { trustedProxies: ['10.0.0.0/8'] } },
+      });
+      assert.match(
+        platform(root)[0]?.message ?? '',
+        /config\/production\.json gives values by a section path no manifest names \(caller\)/,
+      );
+
+      const { root: mono, base } = library();
+      installSections(base, '@acme/net', PATH_SECTIONS);
+      const found = (prefix: string): DoctorProblem[] =>
+        doctor(mono).problems.filter((p) => p.rule.startsWith(prefix));
+      const budget = (): DoctorProblem[] =>
+        found('leyyo.core.').filter((p) => p.rule === 'leyyo.core.propagation.over-budget');
+      testMatch.same(budget(), []);
+      write(path.join(base, 'config/default.json'), {
+        'core.propagation': { 'max-bytes': 100 },
+        'log.levels': { call: 'shop.id:7=debug' },
+      });
+      const [over] = budget();
+      assert.match(over?.message ?? '', /past PROPAGATION_MAX_BYTES 100: /);
+      assert.doesNotMatch(over?.message ?? '', /not seen statically/);
+      testMatch.same(
+        found('leyyo.log.').map((p) => `${p.rule} ${p.file}`),
+        ['leyyo.log.call-rule-local workspaces/base/config/default.json'],
+      );
+      testMatch.like(staticProject.config(base, 'LOG_LEVELS_CALL', {}).places, [
+        { file: 'config/default.json', path: 'log.levels.call', value: 'shop.id:7=debug' },
+      ]);
+    });
+
+    test('[cli-t979] by section path a value stands as in the core: under the flat key of the files of the run, under the environment, over a preset, under a fixed one; a path or a key no manifest names keeps the file unread, an older manifest too', () => {
+      const root = app('fly');
+      const KEY = 'PROPAGATION_MAX_BYTES';
+      installSections(root, '@acme/net', PATH_SECTIONS);
+      const defaults = path.join(root, 'config/default.json');
+      const production = path.join(root, 'config/production.json');
+      const read = (env: Record<string, string> = {}): unknown[] => {
+        const given = staticProject.config(root, KEY, env);
+        return [given.value, ...given.places.map((p) => p.path ?? p.file)];
+      };
+      // One file: the flat key stands over the value by path (the same source to the core).
+      write(defaults, { [KEY]: 1, 'core.propagation': { 'max-bytes': 2 } });
+      testMatch.same(read(), ['1', 'config/default.json', 'core.propagation.max-bytes']);
+      // The files of the run are one source: the flat key of default.json stands over a value
+      // by path of the file of the environment; by path, the file of the environment wins.
+      write(production, { 'core.propagation': { 'max-bytes': 3 } });
+      const run = { DEPLOY_ENV: 'production' };
+      testMatch.same(read(run), [
+        '1',
+        'config/default.json',
+        'core.propagation.max-bytes',
+        'core.propagation.max-bytes',
+      ]);
+      write(defaults, { 'core.propagation': { 'max-bytes': 2 } });
+      testMatch.same(read(run)[0], '3');
+      testMatch.same(read()[0], '2');
+      testMatch.same(staticProject.config(root, KEY, {}).doubts, [
+        'config/production.json gives PROPAGATION_MAX_BYTES for the environment production',
+      ]);
+      fs.rmSync(production);
+      // The environment and .env over it, a preset under it, a fixed preset over all.
+      testMatch.same(read({ [KEY]: '4' })[0], '4');
+      write(path.join(root, '.env'), `${KEY}=5\n`);
+      testMatch.same(read()[0], '5');
+      fs.rmSync(path.join(root, '.env'));
+      const limits = path.join(root, 'src/limits.ts');
+      write(limits, `${PRESET}config.preset({ ${KEY}: 6 });\n`);
+      testMatch.same(read(), ['2', 'core.propagation.max-bytes', 'src/limits.ts:2']);
+      write(limits, `${PRESET}config.preset({ ${KEY}: 6 }, { isFixed: true });\n`);
+      testMatch.same(read(), ['6', 'src/limits.ts:2', 'core.propagation.max-bytes']);
+      fs.rmSync(limits);
+      // A value that is no text, number, boolean or list of them gives the key, not its value.
+      write(defaults, { 'core.propagation': { 'max-bytes': { soft: 2 } } });
+      testMatch.like(staticProject.config(root, KEY, {}), {
+        value: undefined,
+        places: [{ path: 'core.propagation.max-bytes', value: undefined }],
+        unread: [],
+        doubts: ['config/default.json gives PROPAGATION_MAX_BYTES a value that is not written out'],
+      });
+
+      // Every value mapped: the file is read. A key the section has not, a path no section has.
+      const unread = (values: object): readonly string[] => {
+        write(defaults, values);
+        return staticProject.config(root, KEY, {}).unread;
+      };
+      testMatch.same(
+        unread({ 'caller.ip': { trustedProxies: 'a' }, 'log.levels': { call: 'x:1=debug' } }),
+        [],
+      );
+      testMatch.same(unread({ 'caller.ip': { geo: true, 'trusted-proxies': 'a' } }), [
+        'config/default.json gives caller.ip.geo, which no @ConfigKey of the section is seen to read',
+        'config/default.json gives caller.ip.trusted-proxies, which no @ConfigKey of the section is seen to read',
+      ]);
+      testMatch.same(
+        unread({
+          'mrp.orders': { timeout: 3 },
+          'mrp.plants': {},
+          'log.levels': { call: 'x:1=debug' },
+        }),
+        [
+          'config/default.json gives values by a section path no manifest names (mrp.orders, mrp.plants)',
+        ],
+      );
+      // A field without a written key takes the key case of its section, else of the application.
+      installSections(root, '@acme/mrp', [
+        section('MRP', 'mrp.orders', { maxBatch: true, timeoutMs: true }, 'kebab'),
+        section('PLANT', 'mrp.plants', { maxBatch: true }),
+      ]);
+      testMatch.same(
+        unread({ 'mrp.orders': { 'max-batch': 3 }, 'mrp.plants': { maxBatch: 4 } }),
+        [],
+      );
+      testMatch.same(staticProject.config(root, 'PLANT_MAX_BATCH', {}).value, '4');
+      testMatch.same(staticProject.config(root, 'MRP_MAX_BATCH', {}).value, '3');
+      write(limits, `${PRESET}config.configure({ keyCase: 'snake' });\n`);
+      testMatch.same(
+        unread({ 'mrp.orders': { 'max-batch': 3 }, 'mrp.plants': { max_batch: 4 } }),
+        [],
+      );
+      testMatch.same(staticProject.config(root, 'PLANT_MAX_BATCH', {}).value, '4');
+      fs.rmSync(limits);
+      // A manifest written before the path was carried, and one that is no JSON: never an error,
+      // the file stays a source that only a run shows.
+      installSections(root, '@acme/mrp', [section('MRP', undefined, { maxBatch: false })]);
+      testMatch.same(unread({ 'mrp.orders': { 'max-batch': 3 } }), [
+        'config/default.json gives values by a section path no manifest names (mrp.orders)',
+      ]);
+      assert.match(
+        platform(root)[0]?.message ?? '',
+        /^Fly\.io: CALLER_IP_TRUSTED_PROXIES is not seen statically: .*\(config\/default\.json gives values by a section path no manifest names \(mrp\.orders\)\)/,
+      );
+      write(path.join(root, 'node_modules/@acme/mrp', MANIFEST_FILE), '{ "entries": [');
+      assert.equal(unread({ 'mrp.orders': { 'max-batch': 3 } }).length, 1);
+    });
+
+    test('[cli-t980] read from packages as they are built: a package built by leyyo-build in the folder of the test maps its paths, its own sections are read from the sources, and the installed @leyyo/core is read as it is', () => {
+      const root = app('fly');
+      // A company package with a section of the key, built here by the writer of this repo.
+      const built = testKit.tempFolder({
+        'package.json': JSON.stringify({
+          name: '@acme/net',
+          version: '1.0.0',
+          keywords: ['x-be-component'],
+          files: ['dist'],
+          peerDependencies: { '@leyyo/core': '*' },
+        }),
+        'src/namespace.ts':
+          "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.net');\n",
+        'src/config/proxies.config.ts': [
+          "import { Config, ConfigKey, Field } from '@leyyo/core';",
+          "import { FQN } from '../namespace.ts';",
+          '',
+          "@Config(FQN.of('ProxiesConfig'), { prefix: 'CALLER_IP', path: 'acme.net', keyCase: 'kebab' })",
+          'export class ProxiesConfig {',
+          "  @ConfigKey() @Field('leyyo.core.PlainText[]') trustedProxies: string[] = [];",
+          '}',
+          '',
+        ].join('\n'),
+      }).path;
+      let printed = '';
+      const out = new Writable({
+        write(chunk: Buffer, _encoding, done) {
+          printed += chunk.toString();
+          done();
+        },
+      });
+      assert.equal(runBuild(['manifest'], built, out), 0, printed);
+      const manifest = JSON.parse(
+        fs.readFileSync(path.join(built, MANIFEST_FILE), 'utf8'),
+      ) as Manifest;
+      testMatch.like(
+        manifest.entries.find((e) => e.kind === 'config'),
+        {
+          configPath: 'acme.net',
+          keyCase: 'kebab',
+          fields: [{ name: 'trustedProxies', env: TRUSTED, isConfigKey: true }],
+        },
+      );
+      // Installed as npm would: the package.json and the dist, no sources.
+      const installed = path.join(root, 'node_modules/@acme/net');
+      fs.mkdirSync(installed, { recursive: true });
+      fs.cpSync(path.join(built, 'package.json'), path.join(installed, 'package.json'));
+      fs.cpSync(path.join(built, 'dist'), path.join(installed, 'dist'), { recursive: true });
+      depend(root, '@acme/net');
+      // The core this repo runs with, as it was published: its sections name no path.
+      const core = fs.realpathSync(installedDir(import.meta.dirname, '@leyyo/core') ?? '');
+      assert.ok(fs.existsSync(path.join(core, MANIFEST_FILE)), core);
+      fs.mkdirSync(path.join(root, 'node_modules/@leyyo'), { recursive: true });
+      fs.symlinkSync(core, path.join(root, 'node_modules/@leyyo/core'), 'dir');
+      const file = path.join(root, 'config/default.json');
+      write(file, { 'acme.net': { 'trusted-proxies': ['10.0.0.0/8'] } });
+      testMatch.same(platform(root), []);
+      testMatch.like(staticProject.config(root, TRUSTED, {}), {
+        value: '10.0.0.0/8',
+        places: [{ file: 'config/default.json', path: 'acme.net.trusted-proxies' }],
+        unread: [],
+      });
+      // A section of the application itself is read from its sources, nothing built.
+      write(
+        path.join(root, 'src/config/limits.config.ts'),
+        [
+          "import { Config, ConfigKey, Field } from '@leyyo/core';",
+          "import { FQN } from '../namespace.ts';",
+          '',
+          "@Config(FQN.of('LimitsConfig'), { prefix: 'SHOP_LIMITS', path: 'shop.limits' })",
+          'export class LimitsConfig {',
+          "  @ConfigKey('max-bytes') @Field('integer') maxBytes = 4096;",
+          '}',
+          '',
+        ].join('\n'),
+      );
+      write(file, {
+        'shop.limits': { 'max-bytes': 512 },
+        'leyyo.core.propagation': { maxBytes: 1 },
+      });
+      const given = staticProject.config(root, 'SHOP_LIMITS_MAX_BYTES', {});
+      testMatch.like(given, { value: '512', places: [{ path: 'shop.limits.max-bytes' }] });
+      // No section of the installed core has that path: no key is filled, the file stays unread.
+      testMatch.same(given.unread, [
+        'config/default.json gives values by a section path no manifest names (leyyo.core.propagation)',
+      ]);
+      testMatch.same(staticProject.config(root, 'PROPAGATION_MAX_BYTES', {}).places, []);
+    });
+
+    test('[cli-t981] inside staticProject.share a project is read once, whatever is asked; after it and between two runs of doctor the files are read again', () => {
+      const root = app('fly');
+      installSections(root, '@acme/net', PATH_SECTIONS);
+      const file = path.join(root, 'config/default.json');
+      const company = path.join(root, 'src/company.ts');
+      const valueOf = (key: string): string | undefined =>
+        staticProject.config(root, key, {}).value;
+      write(file, { [TRUSTED]: 'a', 'core.propagation': { 'max-bytes': 1 } });
+      const presets = staticProject.presets(root).entries.length;
+      const seen = staticProject.share(() => {
+        const first = [valueOf(TRUSTED), valueOf('PROPAGATION_MAX_BYTES')];
+        // What changes while it runs is not read: the files, the sources, the tree.
+        write(file, { [TRUSTED]: 'b', 'core.propagation': { 'max-bytes': 2 } });
+        write(company, `${PRESET}config.preset({ LOG_LEVELS_CALL: 'shop:1=trace' });\n`);
+        fs.rmSync(path.join(root, 'node_modules'), { recursive: true });
+        const usage = staticProject.share(() => staticProject.presets(root).entries.length);
+        return [...first, valueOf(TRUSTED), valueOf('PROPAGATION_MAX_BYTES'), usage];
+      });
+      testMatch.same(seen, ['a', '1', 'a', '1', presets]);
+      // After it nothing is kept: the tree is gone, so the path names no section.
+      testMatch.same(valueOf(TRUSTED), 'b');
+      testMatch.same(valueOf('PROPAGATION_MAX_BYTES'), undefined);
+      assert.equal(staticProject.presets(root).entries.length, presets + 1);
+      // A share that throws keeps nothing either.
+      assert.throws(() =>
+        staticProject.share(() => {
+          valueOf(TRUSTED);
+          throw new RangeError('stop');
+        }),
+      );
+      write(file, { [TRUSTED]: 'c' });
+      testMatch.same(valueOf(TRUSTED), 'c');
+      // Two runs of doctor: the second sees what changed after the first.
+      testMatch.same(platform(root), []);
+      fs.rmSync(file);
+      assert.equal(platform(root).length, 1);
     });
 
     test('[cli-t976] the transport exceptions given in a config.preset are listed like those of the env and config files, a blank reason warned of', () => {

@@ -347,6 +347,67 @@ export const SftpConfig: ConfigClass<SftpFields> = forkConfig(SftpFields, SFTP_C
       ['BUCKET_SFTP_HOST', 'BUCKET_SFTP_PORT'],
     );
   });
+
+  test('[cli-t977] a config section carries its path and key case, its @ConfigKey fields their mark and written key; a fork takes them from its own options, a section without them carries none', () => {
+    const dir = makePackage({
+      'config/work-orders.config.ts': `
+import { Config, ConfigKey, Field, forkConfig } from '@leyyo/core';
+const NAME = 'computed';
+@Config('velo.mrp.WorkOrdersConfig', { prefix: 'MRP_ORDERS', path: 'mrp.work-orders', keyCase: 'kebab' })
+export class WorkOrdersConfig {
+  @ConfigKey() @Field('integer') maxBatch = 10;
+  @ConfigKey('timeout') @Field('integer') timeoutMs = 34;
+  @ConfigKey({ name: 'retry-count', validate: (v) => Number(v) < 9 }) @Field('integer') retries = 3;
+  @ConfigKey({ validate: (v) => v !== '' }) @Field('leyyo.core.PlainText') zone = 'a';
+  @ConfigKey(NAME) @Field('leyyo.core.PlainText') label = '';
+  @Field('leyyo.core.PlainText') host = 'localhost';
+}
+export const PlantOrdersConfig = forkConfig(WorkOrdersConfig, 'velo.mrp.PlantOrdersConfig', {
+  prefix: 'MRP_PLANT',
+  path: 'mrp.plant-orders',
+});
+@Config('velo.mrp.PlainConfig', { prefix: 'MRP_PLAIN' })
+export class PlainConfig {
+  @Field('integer') size = 1;
+}
+`,
+    });
+    const entries = readManifest(dir).entries.filter((e) => e.kind === 'config');
+    const keysOf = (name: string): unknown =>
+      entries
+        .find((e) => e.name === name)
+        ?.fields?.map((f) => [f.name, f.env, f.isConfigKey, f.configKey]);
+    testMatch.like(
+      entries.find((e) => e.name === 'WorkOrdersConfig'),
+      { configPath: 'mrp.work-orders', keyCase: 'kebab' },
+    );
+    testMatch.same(keysOf('WorkOrdersConfig'), [
+      ['maxBatch', 'MRP_ORDERS_MAX_BATCH', true, undefined],
+      ['timeoutMs', 'MRP_ORDERS_TIMEOUT_MS', true, 'timeout'],
+      ['retries', 'MRP_ORDERS_RETRIES', true, 'retry-count'],
+      ['zone', 'MRP_ORDERS_ZONE', true, undefined],
+      // A key that is not written out is not carried: the field's name is not its key.
+      ['label', 'MRP_ORDERS_LABEL', undefined, undefined],
+      ['host', 'MRP_ORDERS_HOST', undefined, undefined],
+    ]);
+    // The fork: the fields of its base under its own prefix and path; no key case of its own.
+    const fork = entries.find((e) => e.name === 'PlantOrdersConfig');
+    testMatch.like(fork, { configPath: 'mrp.plant-orders', isFork: true });
+    assert.equal(fork?.keyCase, undefined);
+    testMatch.same(
+      fork?.fields?.filter((f) => f.isConfigKey === true).map((f) => [f.env, f.configKey]),
+      [
+        ['MRP_PLANT_MAX_BATCH', undefined],
+        ['MRP_PLANT_TIMEOUT_MS', 'timeout'],
+        ['MRP_PLANT_RETRIES', 'retry-count'],
+        ['MRP_PLANT_ZONE', undefined],
+      ],
+    );
+    const plain = entries.find((e) => e.name === 'PlainConfig');
+    assert.equal(plain?.configPath, undefined);
+    assert.equal(plain?.keyCase, undefined);
+    assert.ok(!JSON.stringify(plain).includes('onfigKey'), JSON.stringify(plain));
+  });
 });
 
 describe('listings', () => {

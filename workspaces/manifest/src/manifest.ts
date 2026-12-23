@@ -38,6 +38,18 @@ export interface ManifestField {
   /** The environment key of a config field: `<PREFIX>_<FIELD>` (`env.3.3`). */
   readonly env?: string;
   /**
+   * A config field marked `@ConfigKey`: a config file or a config server gives it under the
+   * `configPath` of its section (`{ "mrp.work-orders": { "timeout": 34 } }`). Missing on the others
+   * and in older manifests.
+   */
+  readonly isConfigKey?: true;
+  /**
+   * The key of such a field below the path when it is written (`@ConfigKey('max-batch')`,
+   * `@ConfigKey({ name: 'max-batch' })`); without it the key is the field's name in the
+   * `keyCase` of its section, else in the one of the application (`config.configure`).
+   */
+  readonly configKey?: string;
+  /**
    * The bounds of the value (cli-727). Of a context field (`defineAslRules`): its `maxLength` and
    * `maxItems`, which hold at every level outside a DTO. Of a DTO's field: its rules, by scope
    * (`@MaxLength(64)`, `@MaxItems.items(5)`, `PlainText<{ max: 64 }>`), as `baggageBudget` of
@@ -285,6 +297,17 @@ export interface ManifestEntry {
   readonly values?: readonly string[];
   /** The prefix of a config section. */
   readonly prefix?: string;
+  /**
+   * The path of a config section (`@Config(..., { path: 'mrp.work-orders' })`): the root key of
+   * its `@ConfigKey` fields in a config file and a config server. Missing without one and in
+   * older manifests.
+   */
+  readonly configPath?: string;
+  /**
+   * How a config section turns the name of a `@ConfigKey()` field without a name into its key
+   * (`keyCase` of `@Config`: `as-is`, `kebab`, `snake`, `upper-snake`), when it is written.
+   */
+  readonly keyCase?: string;
   /** The section whose keys a forked config section falls back to (`forkConfig`'s `fallback`). */
   readonly fallback?: string;
   /** A config section made by `forkConfig` over the fields of `parent`, not a `@Config` class. */

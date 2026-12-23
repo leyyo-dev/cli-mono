@@ -195,15 +195,24 @@ registry:
   - `staticProject.config(dir, key, env?)` answers the `places` that give a key, the strongest
     first, in the order of `config.load` of `@leyyo/core`: a `config.preset(..., { isFixed: true })`,
     the variables of the run, the `.env` of the project, `config/<environment>.json`,
-    `config/default.json`, the files of other environments, a `config.preset(...)`. Presets are
+    `config/default.json`, the files of other environments, a `config.preset(...)`. A file of
+    `config/` gives a key flat (`{ "MRP_ORDERS_TIMEOUT_MS": 34 }`) or by section path
+    (`{ "mrp.work-orders": { "timeout": 34 } }`): the place of the second has `path`
+    (`mrp.work-orders.timeout`) beside its `file`, and is found through the config sections of
+    the manifests (`configPath`, `keyCase`, `isConfigKey`, `configKey`: the project's own from
+    its sources, a package of the tree from its `dist/leyyo.manifest.json`). As in the core, the
+    flat key of the files of the run stands over a value by path, and a value by path over a
+    plain preset (cli-t978, cli-t979, cli-t980). Presets are
     read from the syntax of the sources (`src`, no tests) and of the built code of the leyyo
     packages of the dependency tree (those that need `@leyyo/core`; `e.preset({...})` of minified
     code too); a comment that names a key gives nothing. `value` is the value of the strongest
     place that holds for the environment of the run (`DEPLOY_ENV`, else `NODE_ENV`); a computed
     value (`KEY: proxies()`) is given without a value.
   - `unread` names what cannot be read without running: a `config.preset(...)` whose values or
-    keys are not written out (a variable, a spread), a config file with values by section path
-    (`{ "mrp.work-orders": { ... } }`; only the flat keys are read), `config.useSources(...)`,
+    keys are not written out (a variable, a spread), a config file with a value by a section
+    path no manifest names or by a key no `@ConfigKey` of its section is seen to read (the
+    manifest of a package built before 2026-12-24 names no path; a file whose every value is
+    mapped is not listed), `config.useSources(...)`,
     and a config package of the tree (`@leyyo/app-config*`). `doubts` adds why `value` may not be
     what a run reads. A finding judged by such a value says "not seen statically"; a key no
     place gives is never reported as missing while `unread` has an item.
@@ -214,6 +223,10 @@ registry:
     source imports (`via: ['@acme/base', '@leyyo/caller-limit']`); a dependency nothing imports
     loads nothing, and `devDependencies` are no part of the tree. A module of a package
     (`@leyyo/platform/fly`) counts when the code of a leyyo package of the tree imports it.
+  - `staticProject.share(work)` runs `work` with one reading of each project: the tree, the
+    sources, the presets, the config files and the manifests are read once, whatever is asked.
+    `doctor` collects its findings inside one; nothing is kept after it, so the next run reads
+    the files again (cli-t981).
   - The checks that use it:
 
     | Check                                | Asked of `staticProject`                                                                                   |

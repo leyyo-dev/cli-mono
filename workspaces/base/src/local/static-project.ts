@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { deployEnvironment } from '@leyyo/core';
-import { installedDir } from '@leyyo/cli-manifest';
+import { ConfigKeyCaseItems, deployEnvironment, type ConfigKeyCase } from '@leyyo/core';
+import { installedDir, MANIFEST_FILE, readManifest, type Manifest } from '@leyyo/cli-manifest';
 import { ts } from 'ts-morph';
 import { readEnv } from './dev-env.ts';
 import { entryImports } from './entry-imports.ts';
@@ -22,6 +22,12 @@ export interface ConfigPlace {
    * `@acme/base/dist/index.js:1`; `the environment` for a variable of the run.
    */
   readonly file: string;
+  /**
+   * Of a value a config file gives by section path: the path of the section and the config key
+   * below it, as `@leyyo/core` names it (`mrp.work-orders.timeout` of
+   * `{ "mrp.work-orders": { "timeout": 34 } }`). Missing for a flat key.
+   */
+  readonly path?: string;
   /** The value as written; `undefined` when the code computes it (`KEY: proxies()`). */
   readonly value: string | undefined;
   /**
@@ -47,9 +53,9 @@ export interface StaticConfig {
   readonly value: string | undefined;
   /**
    * The sources of the project that cannot be read without running the application, as phrases:
-   * a `config.preset(...)` whose values are not written out, a config file with values by
-   * section path, own config sources, a config package. While there is one, a key no place
-   * gives is "not seen statically", never "missing".
+   * a `config.preset(...)` whose values are not written out, a config file with a value by a
+   * section path or a config key that no manifest names, own config sources, a config package.
+   * While there is one, a key no place gives is "not seen statically", never "missing".
    */
   readonly unread: readonly string[];
   /**
@@ -96,10 +102,18 @@ export interface PackageUsage {
 export interface StaticProject {
   /**
    * The places that give `key` in the project in `dir`: `env` (the variables of the run), its
-   * `.env`, the flat keys of `config/*.json`, and the `config.preset(...)` calls of its sources
-   * and of the leyyo packages of its dependency tree.
+   * `.env`, the files of `config/` (the flat key, and a value by section path that the config
+   * sections of the manifests map to it), and the `config.preset(...)` calls of its sources and
+   * of the leyyo packages of its dependency tree.
    */
   config(dir: string, key: string, env?: StaticEnv): StaticConfig;
+  /**
+   * Runs `work` with one reading of every project it asks about: the dependency tree, the
+   * sources, the presets, the config files and the manifests are read once per project, however
+   * many keys and packages are asked. Nothing is kept after `work`: the next run reads the files
+   * again. Without it every question reads them anew.
+   */
+  share<T>(work: () => T): T;
   /** The `config.preset(...)` calls of the sources of the project in `dir` (`src`, no tests). */
   presets(dir: string): PresetScan;
   /**
@@ -124,6 +138,31 @@ interface TreePackage {
   readonly dependants: string[];
 }
 
+/** A file of `config/` as it is read: its values, and what they give by section path. */
+interface ConfigFile {
+  /** `default`, or the environment of the file (`production`). */
+  readonly name: string;
+  /** `config/default.json`. */
+  readonly file: string;
+  readonly values: Readonly<Record<string, unknown>>;
+}
+
+/** A value a config file gives by section path, mapped to the environment key it fills. */
+interface PathValue {
+  readonly key: string;
+  /** `<path>.<config key>`. */
+  readonly path: string;
+  readonly value: unknown;
+}
+
+/** The `@ConfigKey` fields of the config sections with one path, over every manifest. */
+interface PathSection {
+  /** The environment key of each config key that is written out. */
+  readonly byKey: Map<string, string | undefined>;
+  /** The fields whose key is their name in the key case of the application. */
+  readonly byName: { readonly name: string; readonly env: string | undefined }[];
+}
+
 const CORE = '@leyyo/core';
 /** The packages that give config values while running (leyyo/app-mono): `@leyyo/app-config*`. */
 const CONFIG_PACKAGE = /^@leyyo\/app-config(-|$)/;
@@ -132,6 +171,9 @@ const CONFIG_DIR = 'config';
 const CODE = /\.(ts|mts|js|mjs|cjs)$/;
 
 class StaticProjectImpl implements StaticProject {
+  /** What the running `share` has read, by what it is; `undefined` outside one. */
+  private _run: Map<string, unknown> | undefined;
+
   config(dir: string, key: string, env: StaticEnv = process.env): StaticConfig {
     const unread: string[] = [];
     const own = this.presets(dir);
@@ -148,7 +190,8 @@ class StaticProjectImpl implements StaticProject {
         ...(e.isFixed ? { isFixed: true as const } : {}),
       }));
     const current = deployEnvironment({ ...env });
-    const files = this._configFiles(dir, key, current, unread);
+    const files = this._configFiles(dir, key, current);
+    unread.push(...this._unmapped(dir));
     const fromEnv = env[key];
     const places: ConfigPlace[] = [
       ...presets.filter((p) => p.isFixed === true),
@@ -159,11 +202,7 @@ class StaticProjectImpl implements StaticProject {
       ...files,
       ...presets.filter((p) => p.isFixed !== true),
     ];
-    for (const source of this._sources(dir)) {
-      if (source.text.includes('useSources(') && this._calls(source.text, 'useSources')) {
-        unread.push(`${source.file} sets config sources of its own (useSources)`);
-      }
-    }
+    unread.push(...this._ownSources(dir));
     const remote = [...tree.keys()].filter((name) => CONFIG_PACKAGE.test(name)).sort();
     if (remote.length > 0) {
       unread.push(`a config package (${remote.join(', ')}) gives values while running`);
@@ -183,12 +222,46 @@ class StaticProjectImpl implements StaticProject {
   }
 
   presets(dir: string): PresetScan {
-    const entries: PresetEntry[] = [];
-    const unread: string[] = [];
-    for (const source of this._sources(dir)) {
-      this._presetsOf(source.text, source.file, entries, unread);
+    return this._once(`presets:${dir}`, () => {
+      const entries: PresetEntry[] = [];
+      const unread: string[] = [];
+      for (const source of this._sources(dir)) {
+        this._presetsOf(source.text, source.file, entries, unread);
+      }
+      return { entries, unread };
+    });
+  }
+
+  share<T>(work: () => T): T {
+    if (this._run !== undefined) {
+      return work();
     }
-    return { entries, unread };
+    this._run = new Map();
+    try {
+      return work();
+    } finally {
+      this._run = undefined;
+    }
+  }
+
+  /** `read()`, once per `share` for one `name`; outside a `share`, every time. */
+  private _once<T>(name: string, read: () => T): T {
+    if (this._run === undefined) {
+      return read();
+    }
+    if (!this._run.has(name)) {
+      this._run.set(name, read());
+    }
+    return this._run.get(name) as T;
+  }
+
+  /** The sources of the project that set config sources of their own (`useSources`), as phrases. */
+  private _ownSources(dir: string): readonly string[] {
+    return this._once(`own-sources:${dir}`, () =>
+      this._sources(dir)
+        .filter((s) => s.text.includes('useSources(') && this._calls(s.text, 'useSources'))
+        .map((s) => `${s.file} sets config sources of its own (useSources)`),
+    );
   }
 
   usage(dir: string, name: string, sources: readonly string[]): PackageUsage | undefined {
@@ -228,6 +301,10 @@ class StaticProjectImpl implements StaticProject {
    * theirs, as far as they are installed; by name, each with the packages that depend on it.
    */
   private _tree(dir: string): Map<string, TreePackage> {
+    return this._once(`tree:${dir}`, () => this._readTree(dir));
+  }
+
+  private _readTree(dir: string): Map<string, TreePackage> {
     const tree = new Map<string, TreePackage>();
     const queue: { readonly from: string; readonly dependant: string; readonly name: string }[] =
       this._needsOf(jsonFile.read(path.join(dir, 'package.json')) ?? {}).map((name) => ({
@@ -317,8 +394,14 @@ class StaticProjectImpl implements StaticProject {
     for (const pkg of this._leyyoPackages(tree)) {
       for (const code of this._codeOf(pkg)) {
         if (code.text.includes(key)) {
-          // A call of a package whose values are not written out is the package's business.
-          this._presetsOf(code.text, `${pkg.name}/${code.file}`, entries, []);
+          entries.push(
+            ...this._once(`package-presets:${pkg.dir}:${code.file}`, () => {
+              const found: PresetEntry[] = [];
+              // A call of a package whose values are not written out is the package's business.
+              this._presetsOf(code.text, `${pkg.name}/${code.file}`, found, []);
+              return found;
+            }),
+          );
         }
       }
     }
@@ -327,13 +410,15 @@ class StaticProjectImpl implements StaticProject {
 
   /** The code of an installed package: its build (`dist`), else its sources (`src`, a link). */
   private _codeOf(pkg: TreePackage): { file: string; text: string }[] {
-    const folder = ['dist', 'src'].find((f) => fs.existsSync(path.join(pkg.dir, f)));
-    return folder === undefined ? [] : this._read(pkg.dir, path.join(pkg.dir, folder));
+    return this._once(`code:${pkg.dir}`, () => {
+      const folder = ['dist', 'src'].find((f) => fs.existsSync(path.join(pkg.dir, f)));
+      return folder === undefined ? [] : this._read(pkg.dir, path.join(pkg.dir, folder));
+    });
   }
 
   /** The sources of a project: the code of `src`, without tests. */
   private _sources(dir: string): { file: string; text: string }[] {
-    return this._read(dir, path.join(dir, 'src'));
+    return this._once(`sources:${dir}`, () => this._read(dir, path.join(dir, 'src')));
   }
 
   /** The code files below `folder`, with their path relative to `root`; no tests, no types. */
@@ -360,10 +445,10 @@ class StaticProjectImpl implements StaticProject {
   /** `key` in the `.env` of the project. */
   private _envFile(dir: string, key: string): ConfigPlace[] {
     const file = path.join(dir, ENV_FILE);
-    if (!fs.existsSync(file)) {
-      return [];
-    }
-    return readEnv(fs.readFileSync(file, 'utf8'))
+    const lines = this._once(`env-file:${dir}`, () =>
+      fs.existsSync(file) ? readEnv(fs.readFileSync(file, 'utf8')) : [],
+    );
+    return lines
       .filter((line) => line.key === key && line.value !== '')
       .slice(-1)
       .map((line) => ({
@@ -375,57 +460,255 @@ class StaticProjectImpl implements StaticProject {
   }
 
   /**
-   * `key` among the flat keys of `config/*.json`: the file of the environment of the run, then
-   * `default.json`, then the files of other environments. A file with values by section path
-   * (`{ "mrp.work-orders": { "timeout": 34 } }`) is noted in `unread`: which key such a value
-   * fills is known only to the loaded section.
+   * `key` in the files of `config/`, as `fileSource` of `@leyyo/core` reads them: the flat key,
+   * and a value by section path (`{ "mrp.work-orders": { "timeout": 34 } }`) that a config
+   * section of the manifests maps to it. The files of the run are one source to the core
+   * (`default.json`, then the file of the environment over it), and in one source the flat key
+   * stands over the value by path; so the order is the flat key of the file of the environment,
+   * of `default.json`, the value by path of the two, then the files of other environments.
    */
-  private _configFiles(
-    dir: string,
-    key: string,
-    current: string | undefined,
-    unread: string[],
-  ): ConfigPlace[] {
-    const folder = path.join(dir, CONFIG_DIR);
-    if (!fs.existsSync(folder)) {
-      return [];
-    }
-    const rank = (name: string): number => (name === current ? 0 : name === 'default' ? 1 : 2);
-    const places: ConfigPlace[] = [];
-    const names = fs
-      .readdirSync(folder, { withFileTypes: true })
-      .filter((e) => e.isFile() && e.name.endsWith('.json'))
-      .map((e) => e.name.slice(0, -'.json'.length))
-      .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    for (const name of names) {
-      const file = path.join(CONFIG_DIR, `${name}.json`);
-      let json: unknown;
-      try {
-        json = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
-      } catch {
-        // The start refuses the file (leyyo.core.config.invalid-file); nothing is read from it.
-        continue;
-      }
-      if (typeof json !== 'object' || json === null || Array.isArray(json)) {
-        continue;
-      }
-      const values = json as Record<string, unknown>;
-      const value = values[key];
-      if (['string', 'number', 'boolean'].includes(typeof value) && value !== '') {
+  private _configFiles(dir: string, key: string, current: string | undefined): ConfigPlace[] {
+    const places: { readonly rank: number; readonly place: ConfigPlace }[] = [];
+    for (const { name, file, values } of this._configJson(dir)) {
+      const rank = name === current ? 0 : name === 'default' ? 1 : 4;
+      const environment = name === 'default' ? {} : { environment: name };
+      const flat = this._textOf(values[key]);
+      if (flat !== undefined) {
         places.push({
-          kind: 'config-file',
-          file,
-          value: String(value),
-          isShipped: true,
-          ...(name === 'default' ? {} : { environment: name }),
+          rank,
+          place: { kind: 'config-file', file, value: flat, isShipped: true, ...environment },
         });
-      } else if (
-        Object.values(values).some((v) => typeof v === 'object' && v !== null && !Array.isArray(v))
-      ) {
-        unread.push(`${file} gives values by section path`);
+      }
+      for (const given of this._pathValues(dir, file, values).mapped) {
+        if (given.key === key && this._isGiven(given.value)) {
+          places.push({
+            rank: rank + 2,
+            place: {
+              kind: 'config-file',
+              file,
+              path: given.path,
+              value: this._textOf(given.value),
+              isShipped: true,
+              ...environment,
+            },
+          });
+        }
       }
     }
-    return places;
+    // A stable sort: the files stay in their order (the environment, default, the others by name).
+    return places.sort((a, b) => a.rank - b.rank).map((p) => p.place);
+  }
+
+  /** What the files of `config/` give by section path that no manifest maps to a key, as phrases. */
+  private _unmapped(dir: string): readonly string[] {
+    return this._configJson(dir).flatMap(
+      ({ file, values }) => this._pathValues(dir, file, values).unmapped,
+    );
+  }
+
+  /**
+   * The files of `config/` that the start would read as objects: the one of `default` first,
+   * the others by name. A file that is no JSON object gives nothing: the start refuses it
+   * (`leyyo.core.config.invalid-file`).
+   */
+  private _configJson(dir: string): readonly ConfigFile[] {
+    return this._once(`config-files:${dir}`, () => {
+      const folder = path.join(dir, CONFIG_DIR);
+      if (!fs.existsSync(folder)) {
+        return [];
+      }
+      const rank = (name: string): number => (name === 'default' ? 0 : 1);
+      return fs
+        .readdirSync(folder, { withFileTypes: true })
+        .filter((e) => e.isFile() && e.name.endsWith('.json'))
+        .map((e) => e.name.slice(0, -'.json'.length))
+        .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+        .flatMap((name): ConfigFile[] => {
+          const file = path.join(CONFIG_DIR, `${name}.json`);
+          try {
+            const json: unknown = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+            return this._isObject(json) ? [{ name, file, values: json }] : [];
+          } catch {
+            return [];
+          }
+        });
+    });
+  }
+
+  /**
+   * The values a config file gives by section path, as `flattenConfig` of `@leyyo/core` reads
+   * them (one level: the root key is the path of a section, the keys below it its config keys):
+   * `mapped` with the environment key each fills, `unmapped` as phrases for a path no config
+   * section of the manifests has and for a key no `@ConfigKey` field of the section is seen to
+   * read (an older manifest carries neither).
+   */
+  private _pathValues(
+    dir: string,
+    file: string,
+    values: Readonly<Record<string, unknown>>,
+  ): { readonly mapped: readonly PathValue[]; readonly unmapped: readonly string[] } {
+    return this._once(`path-values:${dir}:${file}`, () => {
+      const mapped: PathValue[] = [];
+      const unmapped: string[] = [];
+      const unknown: string[] = [];
+      for (const [root, below] of Object.entries(values)) {
+        if (!this._isObject(below)) {
+          continue;
+        }
+        const section = this._sections(dir).get(root);
+        if (section === undefined) {
+          unknown.push(root);
+          continue;
+        }
+        const keyCase = this._keyCase(dir);
+        for (const [name, value] of Object.entries(below)) {
+          const field = section.byName.find((f) => this._keyOf(f.name, keyCase) === name);
+          if (!section.byKey.has(name) && field === undefined) {
+            unmapped.push(
+              `${file} gives ${root}.${name}, which no @ConfigKey of the section is seen to read`,
+            );
+            continue;
+          }
+          const key = section.byKey.has(name) ? section.byKey.get(name) : field?.env;
+          if (key !== undefined) {
+            mapped.push({ key, path: `${root}.${name}`, value });
+          }
+        }
+      }
+      if (unknown.length > 0) {
+        unmapped.unshift(
+          `${file} gives values by a section path no manifest names (${unknown.join(', ')})`,
+        );
+      }
+      return { mapped, unmapped };
+    });
+  }
+
+  /**
+   * The config sections with a path, by their path: of the project (read from its sources) and
+   * of the packages of its dependency tree (a linked one from its sources, an installed one from
+   * its `dist/leyyo.manifest.json`). A manifest written before the path was carried has none.
+   */
+  private _sections(dir: string): ReadonlyMap<string, PathSection> {
+    return this._once(`sections:${dir}`, () => {
+      const sections = new Map<string, PathSection>();
+      const manifests = [
+        ...(fs.existsSync(path.join(dir, 'src')) ? [this._scanned(dir)] : []),
+        ...[...this._tree(dir).values()].map((pkg) => this._manifestOf(pkg.dir)),
+      ];
+      for (const entry of manifests.flatMap((m) => m?.entries ?? [])) {
+        if (entry.kind !== 'config' || entry.configPath === undefined) {
+          continue;
+        }
+        const section: PathSection = sections.get(entry.configPath) ?? {
+          byKey: new Map(),
+          byName: [],
+        };
+        sections.set(entry.configPath, section);
+        for (const field of entry.fields ?? []) {
+          if (field.isConfigKey !== true) {
+            continue;
+          }
+          const key =
+            field.configKey ??
+            (entry.keyCase === undefined
+              ? undefined
+              : this._keyOf(field.name, entry.keyCase as ConfigKeyCase));
+          if (key === undefined) {
+            section.byName.push({ name: field.name, env: field.env });
+          } else {
+            section.byKey.set(key, field.env);
+          }
+        }
+      }
+      return sections;
+    });
+  }
+
+  /** The manifest of an installed package: of its sources when it is a link, else the built one. */
+  private _manifestOf(dir: string): Manifest | undefined {
+    if (!dir.split(path.sep).includes('node_modules') && fs.existsSync(path.join(dir, 'src'))) {
+      return this._scanned(dir);
+    }
+    return this._once(`manifest:${dir}`, () => {
+      try {
+        return JSON.parse(fs.readFileSync(path.join(dir, MANIFEST_FILE), 'utf8')) as Manifest;
+      } catch {
+        // No manifest, or one that is no JSON: the package names no section.
+        return undefined;
+      }
+    });
+  }
+
+  /** The manifest of a package read from its sources; `undefined` when they cannot be read. */
+  private _scanned(dir: string): Manifest | undefined {
+    return this._once(`scanned:${dir}`, () => {
+      try {
+        return readManifest(dir);
+      } catch {
+        return undefined;
+      }
+    });
+  }
+
+  /**
+   * The key case of the application for `@ConfigKey()` fields without a name: `keyCase` of a
+   * `config.configure({ keyCase: '...' })` of its sources, else `as-is`, the default of
+   * `@leyyo/core`.
+   */
+  private _keyCase(dir: string): ConfigKeyCase {
+    return this._once(`key-case:${dir}`, () => {
+      for (const source of this._sources(dir)) {
+        const found = /\bconfig\s*\.\s*configure\(\s*\{[^}]*\bkeyCase\s*:\s*['"]([a-z-]+)['"]/.exec(
+          source.text,
+        );
+        if (found?.[1] !== undefined && this._isKeyCase(found[1])) {
+          return found[1];
+        }
+      }
+      return 'as-is';
+    });
+  }
+
+  private _isKeyCase(value: string): value is ConfigKeyCase {
+    return (ConfigKeyCaseItems as readonly string[]).includes(value);
+  }
+
+  /** The key of a field name in a key case, as `@leyyo/core` builds it (`maxBatch` → `max-batch`). */
+  private _keyOf(name: string, keyCase: ConfigKeyCase): string {
+    if (keyCase === 'as-is') {
+      return name;
+    }
+    const words = name
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+      .split(/[\s_-]+/)
+      .filter((w) => w !== '')
+      .map((w) => w.toLowerCase());
+    const joined = words.join(keyCase === 'kebab' ? '-' : '_');
+    return keyCase === 'upper-snake' ? joined.toUpperCase() : joined;
+  }
+
+  private _isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  }
+
+  /** Whether a value of a config file gives its key: the core takes a blank text as unset. */
+  private _isGiven(value: unknown): boolean {
+    return value !== undefined && !(typeof value === 'string' && value.trim() === '');
+  }
+
+  /**
+   * A value of a config file as the environment would give it: a text, a number or a boolean as
+   * it is, a list of them joined by commas; `undefined` for a blank text and anything else.
+   */
+  private _textOf(value: unknown): string | undefined {
+    const isPlain = (v: unknown): v is string | number | boolean =>
+      ['string', 'number', 'boolean'].includes(typeof v);
+    if (Array.isArray(value) && value.length > 0 && value.every(isPlain)) {
+      return value.map(String).join(',');
+    }
+    return isPlain(value) && this._isGiven(value) ? String(value) : undefined;
   }
 
   /**

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.105 (2026-12-24)
+
+the manifest carries a config section's path and keys; doctor maps a config-file value by section path and reads a project once per run (common-2069)
+
 ## 2.0.104 (2026-12-23)
 
 doctor reads config files, presets and packages loaded through another package without running the project (common-2069)
