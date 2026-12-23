@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.102 (2026-12-23)
+
+ranges raised
+
 ## 2.0.101 (2026-12-23)
 
 manifest: references follow one rule (Name, ns.Name, @package/Name); the build also writes dist/leyyo.summary.json
