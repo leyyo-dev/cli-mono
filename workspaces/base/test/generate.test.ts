@@ -561,6 +561,7 @@ describe('generate', () => {
       'settings',
       'overrider',
       'unit',
+      'command',
       'area',
       'provider',
       'contract',
@@ -1832,5 +1833,102 @@ describe('generate', () => {
     ) as DeveloperError;
     assert.equal(keyOf(error), 'leyyo.cli.generate.sdl-unreadable');
     assert.ok(String(error.params['fix']).includes('npm i @leyyo/graphql graphql'));
+  });
+});
+
+describe('generate command', () => {
+  test('[cli-t849] command: the options DTO, the @Command class in src/commands, its export, test and note', () => {
+    const dir = makePackage(['x-bare-app']);
+    const result = generate(dir, 'command', 'import-users', {
+      flags: { fields: 'file:text,batchSize:integer=100,dryRun:boolean?', doc: 'Imports users.' },
+    });
+    const code = read(dir, 'src/commands/import-users.command.ts');
+    assert.ok(
+      code.startsWith(
+        "import { Command, DeveloperError, Dto, Field, Fqn, type CommandHandler } from '@leyyo/core';\nimport { FQN } from '../namespace.ts';\n",
+      ),
+      code,
+    );
+    assert.ok(
+      code.includes(
+        [
+          '@Dto()',
+          '@Fqn(FQN)',
+          'export class ImportUsersOptions {',
+          "  @Field('leyyo.core.PlainText')",
+          '  file!: string;',
+          "  @Field('leyyo.core.Integer')",
+          '  batchSize = 100;',
+          "  @Field('boolean | undefined')",
+          '  dryRun?: boolean;',
+          '}',
+        ].join('\n'),
+      ),
+      code,
+    );
+    assert.ok(
+      code.includes(
+        [
+          '/** Imports users: `node dist/main.js import-users --file <file>`. */',
+          '@Command({',
+          "  name: 'import-users',",
+          "  description: 'Imports users',",
+          '  options: ImportUsersOptions,',
+          '})',
+          '@Fqn(FQN)',
+          'export class ImportUsersCommand implements CommandHandler<ImportUsersOptions> {',
+        ].join('\n'),
+      ),
+      code,
+    );
+    assert.ok(code.includes("'velo.sales.import-users-command.not-implemented'"), code);
+    assert.ok(
+      read(dir, 'test/import-users.command.test.ts').includes(
+        "assert.equal(stereotypes.of(ImportUsersCommand)?.kind, 'command');",
+      ),
+    );
+    assert.ok(result.notes.some((n) => n.includes("import './commands/import-users.command.ts';")));
+    // The manifest reads what the generator wrote: `leyyo list commands` shows it.
+    testMatch.same(
+      listOf('commands', [readManifest(dir)])?.rows.map((r) => r.slice(1, 5)),
+      [
+        [
+          'import-users',
+          'Imports users',
+          '--file <leyyo.core.PlainText>, [--batch-size <leyyo.core.Integer>=100], [--dry-run]',
+          'ImportUsersCommand',
+        ],
+      ],
+    );
+  });
+
+  test('[cli-t850] command without --fields has no options DTO; the name drops a "command" suffix; a bad field is refused', () => {
+    const dir = makePackage(['x-bare-app']);
+    generate(dir, 'command', 'RebuildIndexCommand');
+    const code = read(dir, 'src/commands/rebuild-index.command.ts');
+    assert.ok(
+      code.includes(
+        [
+          '/** Rebuild index: `node dist/main.js rebuild-index`. */',
+          '@Command({',
+          "  name: 'rebuild-index',",
+          "  description: 'Rebuild index',",
+          '})',
+          '@Fqn(FQN)',
+          'export class RebuildIndexCommand implements CommandHandler {',
+        ].join('\n'),
+      ),
+      code,
+    );
+    assert.equal(code.includes('@Dto()'), false);
+    assert.equal(
+      keyOf(
+        testTool.errorOf(() =>
+          generate(dir, 'command', 'sync', { flags: { fields: 'Bad Field' } }),
+        ),
+      ),
+      'leyyo.cli.generate.invalid-field',
+    );
+    assert.equal(fs.existsSync(path.join(dir, 'src/commands/sync.command.ts')), false);
   });
 });

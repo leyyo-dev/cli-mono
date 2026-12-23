@@ -270,6 +270,16 @@ export interface ManifestEntry {
   readonly graphqlType?: string;
   /** The fields of a GraphQL resolver. */
   readonly operations?: readonly ManifestOperation[];
+  /**
+   * Of a command of the application's command line (`@Command({ name, description, options })` of
+   * `@leyyo/core`): the word that selects it, `node dist/main.js import-users`. Missing when it is
+   * not written as a string literal.
+   */
+  readonly command?: string;
+  /** The description of a command, for `--help`; missing when it is not a string literal. */
+  readonly description?: string;
+  /** The DTO class of the options of a command, as written; missing for a command without options. */
+  readonly options?: string;
   /** The contract a controller serves or a remote calls. */
   readonly contract?: string;
   /** The targets, `repeat` and `inherit` of a decorator definition. */

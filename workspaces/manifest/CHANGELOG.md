@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.103 (2026-12-23)
+
+cli: leyyo g command, leyyo list commands, and one defineUnit per @Lazy({ unit }) name in leyyo.lazy.gen.ts (cli-31, cli-1)
+
 ## 2.0.101 (2026-12-18)
 
 cli: doctor fixes redundant validators and offers @Infer, flat foreign types, manifest stereotypes (cli-16, cli-17, cli-30)

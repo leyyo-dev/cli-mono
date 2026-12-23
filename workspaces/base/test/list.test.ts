@@ -53,6 +53,23 @@ async function printed(args: readonly string[], pwd: string): Promise<string> {
 }
 
 describe('listings', () => {
+  test('[cli-t855] list commands shows the @Command classes of the application, as a table and as JSON', async () => {
+    const root = makeRepo();
+    write(
+      path.join(root, 'workspaces/orders/src/commands/import-orders.command.ts'),
+      "import { Command } from '@leyyo/core';\n\n@Command({ name: 'import-orders', description: 'Imports orders' })\nexport class ImportOrdersCommand {\n  run(): void {}\n}\n",
+    );
+    const text = await printed(['list', 'commands'], root);
+    assert.ok(text.includes('package       command        description     options  handler'), text);
+    assert.ok(
+      text.includes('@acme/orders  import-orders  Imports orders           ImportOrdersCommand'),
+      text,
+    );
+    testMatch.like(JSON.parse(await printed(['list', 'commands', '--json'], root)), [
+      { command: 'import-orders', handler: 'ImportOrdersCommand', options: '' },
+    ]);
+  });
+
   test('[cli-t196] list, routes and config over the workspaces of a monorepo or one of them', async () => {
     const root = makeRepo();
     assert.ok(

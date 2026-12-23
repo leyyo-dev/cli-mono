@@ -178,8 +178,8 @@ cd my-api && npm install && npm run dev
   the templates, not of forty repositories by hand.
 
 **What Leyyo plans.** A class marked `@Lazy()` already gets its unit from `leyyo.lazy.gen.ts`,
-written by `leyyo gen`; the hand-written `defineUnit` units generated from the manifest are
-planned (cli-1); an `events` template (an outbox and a broker) waits for a decision on the broker
+written by `leyyo gen`, and classes that name one unit (`@Lazy({ unit: 'RentalsUnit' })`) share a
+generated `defineUnit` (cli-u859); an `events` template (an outbox and a broker) waits for a decision on the broker
 it runs on without a server.
 
 **cli-u59** cli-t261, cli-t269, cli-t427, cli-t428, cli-t508
@@ -986,6 +986,61 @@ written; `leyyo new` puts the markers under "Documentation of the packages".
 **cli-e798** cli-t795, cli-t796 — Without the markers the list is appended at the end; a project
 without `AGENTS.md` gets none; a package without `dist/llms.md` or not named in a package.json is
 left out; `--dry-run` writes nothing
+
+## Lazy classes that load together share a generated unit (2026-12-23)
+
+**Situation.** A feature of an application is a handful of classes that are never used apart: a
+listener, a scheduler and a controller of rentals. Each is `@Lazy()`, so each has a unit of its
+own; the first event loads one file, the first request the next, and a developer who wants them
+loaded together writes a `defineUnit` by hand and keeps its list of files current.
+
+**In NestJS.** A lazy module is loaded by hand (`LazyModuleLoader.load(() => import(...))`) from
+the code that needs it; nothing groups classes from a decorator, and nothing checks the list.
+
+**What Leyyo offers.** `@Lazy({ unit: 'RentalsUnit' })` on each class. `leyyo gen` writes one
+`defineUnit` per unit name into `leyyo.lazy.gen.ts`, with the files of its classes as entries, and
+each record names its unit; the first use of one class loads all of them. A class without the
+option is as before.
+
+**What it brings.**
+
+- The list of a unit's files is never written by hand: adding the option to a class adds its
+  file, `leyyo gen --check` refuses a module that is out of date.
+- The unit is an export (`rentalsUnit`), so a warm-up can load it before the first use.
+
+Edge cases (cli-t848): an `@Isolated()` class cannot share a unit; a plain name needs the
+package's namespace; an FQN taken by a hand-written entry, two units with the same last part and
+an export name taken twice are problems of `leyyo gen`.
+
+**cli-u859** cli-t847, cli-t848
+
+## An application's own commands: generated, and listed (2026-12-23)
+
+**Situation.** An application needs jobs run by hand or by a pipeline with its config and its
+connections: import a file, rebuild an index. `@Command` of `@leyyo/core` gives them
+(`node dist/main.js import-users --file users.csv`); the developer still writes the class and its
+options DTO by hand, and nobody sees which commands an application has without starting it.
+
+**In NestJS.** `nest-commander` adds commands through a second entry and a `CommandFactory`;
+`nest generate` has no kind for them and nothing lists them without running the application.
+
+**What Leyyo offers.** `leyyo g command import-users --fields file:text,batchSize:integer=100`
+writes `src/commands/import-users.command.ts`: the options DTO, the `@Command` class with `run()`
+and its test. The manifest reads `@Command` classes as entries of kind `command`, and
+`leyyo list commands` shows each with its description and its options, as `--help` writes them,
+read from the sources.
+
+**What it brings.**
+
+- A command starts from a file that already follows the rules (name, folder, FQN, test).
+- The commands of an application, or of every workspace of a monorepo, in one table or as JSON
+  for a pipeline, without starting anything.
+
+Edge cases (cli-t853, cli-t854): a name that is not a string literal is listed as `(unknown)`,
+an options DTO of another package by its name; `@Command` of another package (a CQRS message) is
+no command of the command line.
+
+**cli-u860** cli-t849, cli-t850, cli-t851, cli-t852, cli-t853, cli-t854, cli-t855
 
 ## At parity with NestJS
 

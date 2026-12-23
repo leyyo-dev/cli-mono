@@ -1775,3 +1775,145 @@ export class ${name}Controller {
     },
   );
 });
+
+/** A job marked `@Lazy(<lazy>)` named `<name>Scheduler`, with other decorators before the class. */
+const groupedJob = (
+  name: string,
+  lazy: string,
+  more = '',
+): string => `import { Fqn, Isolated, Lazy } from '@leyyo/core';
+import { BaseScheduler, Scheduler } from '@leyyo/scheduler';
+import { FQN } from '../namespace.ts';
+
+export const SHARED = { unit: 'RentalsUnit' };
+
+@Fqn(FQN)
+@Lazy(${lazy})
+${more}@Scheduler({ pattern: '0 3 * * *' })
+export class ${name}Scheduler extends BaseScheduler {}
+`;
+
+describe('leyyo gen of @Lazy({ unit }) classes', () => {
+  test(
+    '[cli-t847] writes one defineUnit per unit name with the files of its classes, before their records',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'jobs/return.scheduler.ts': groupedJob('Return', "{ unit: 'RentalsUnit' }"),
+        'jobs/pickup.scheduler.ts': groupedJob('Pickup', "{ unit: 'RentalsUnit' }"),
+        'jobs/invoice.scheduler.ts': groupedJob('Invoice', "{ unit: 'velo.billing.InvoicesUnit' }"),
+        'jobs/report.scheduler.ts': groupedJob('Report', ''),
+        'jobs/audit.scheduler.ts': groupedJob('Audit', '{}'),
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(result.problems, []);
+      testMatch.same(
+        result.lazy.records.map((r) => [r.className, r.unit]),
+        [
+          ['AuditScheduler', undefined],
+          ['InvoiceScheduler', 'velo.billing.InvoicesUnit'],
+          ['PickupScheduler', 'velo.sales.RentalsUnit'],
+          ['ReportScheduler', undefined],
+          ['ReturnScheduler', 'velo.sales.RentalsUnit'],
+        ],
+      );
+      testMatch.same(result.lazy.modules[0]?.units, [
+        {
+          fqn: 'velo.billing.InvoicesUnit',
+          name: 'invoicesUnit',
+          entries: ['velo.sales.InvoiceScheduler'],
+        },
+        {
+          fqn: 'velo.sales.RentalsUnit',
+          name: 'rentalsUnit',
+          entries: ['velo.sales.PickupScheduler', 'velo.sales.ReturnScheduler'],
+        },
+      ]);
+      const text = read(dir);
+      assert.ok(
+        text.includes("import { defineUnit, lazyRecords, type LazyEntry } from '@leyyo/core';"),
+      );
+      assert.ok(
+        text.includes(
+          [
+            'export const rentalsUnit = defineUnit("velo.sales.RentalsUnit", {',
+            '  entries: {',
+            '    "velo.sales.PickupScheduler": () => import(\'./jobs/pickup.scheduler.ts\'),',
+            '    "velo.sales.ReturnScheduler": () => import(\'./jobs/return.scheduler.ts\'),',
+            '  },',
+            '});',
+          ].join('\n'),
+        ),
+      );
+      // The units come before the records that name them.
+      assert.ok(text.indexOf('defineUnit("velo.billing.InvoicesUnit"') < text.indexOf('register('));
+      assert.equal(text.split('  unit: "velo.sales.RentalsUnit",').length - 1, 2);
+      assert.equal(text.split('  unit: ').length - 1, 3);
+      // A second run reads the module it wrote: its units are no clash, and nothing is stale.
+      const again = generateTypes(dir, [], { isWrite: true });
+      testMatch.same(again.problems, []);
+      assert.equal(again.lazy.isStale, false);
+      // Without the option nothing changes: no defineUnit, no unit in a record.
+      const plain = makePackage({ 'jobs/report.scheduler.ts': groupedJob('Report', '') });
+      generateTypes(plain, [], { isWrite: true });
+      assert.ok(read(plain).includes("import { lazyRecords, type LazyEntry } from '@leyyo/core';"));
+      assert.equal(read(plain).includes('unit'), false);
+    },
+  );
+
+  test(
+    '[cli-t848] a unit that is no literal name, of an isolated class, taken by a hand-written unit or named like an entry is a problem',
+    { timeout: 30_000 },
+    () => {
+      const dir = makePackage({
+        'jobs/a.scheduler.ts': groupedJob('NotLiteral', 'SHARED'),
+        'jobs/b.scheduler.ts': groupedJob('BadName', "{ unit: 'rentals unit' }"),
+        'jobs/c.scheduler.ts': groupedJob('Alone', "{ unit: 'RentalsUnit' }", '@Isolated()\n'),
+        'jobs/d.scheduler.ts': groupedJob('Taken', "{ unit: 'ReportsUnit' }"),
+        'jobs/e.scheduler.ts': groupedJob('Twin', "{ unit: 'velo.other.ReportsUnit' }"),
+        'jobs/f.scheduler.ts': groupedJob('Named', "{ unit: 'TwinSchedulerEntry' }"),
+        'units/reports.unit.ts': `import { defineUnit } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
+export const reportsUnit = defineUnit(FQN.of('ReportsUnit'), { entries: {} });
+`,
+      });
+      const result = generateTypes(dir, [], { isWrite: true });
+      const messageOf = (className: string): string =>
+        result.lazy.problems
+          .filter((p) => p.class === className)
+          .map((p) => p.message)
+          .join('\n');
+      assert.match(messageOf('NotLiteralScheduler'), /options of @Lazy .* are not literal values/);
+      assert.match(messageOf('BadNameScheduler'), /is no name \("rentals unit"\)/);
+      assert.match(
+        messageOf('AloneScheduler'),
+        /@Isolated\(\) AloneScheduler cannot share the unit/,
+      );
+      assert.match(
+        messageOf('TakenScheduler'),
+        /velo\.sales\.ReportsUnit .* is already the FQN of reportsUnit \(unit\) in src\/units\/reports\.unit\.ts/,
+      );
+      // Reported on the second of the two units, in the order of their FQNs.
+      assert.match(
+        messageOf('TakenScheduler'),
+        /Two units of @Lazy\(\{ unit \}\) end in ReportsUnit/,
+      );
+      assert.match(messageOf('NamedScheduler'), /would both be exported as twinSchedulerEntry/);
+      // The classes whose own option is wrong are left out; the others are recorded.
+      testMatch.same(result.lazy.records.map((r) => r.className).sort(), [
+        'NamedScheduler',
+        'TakenScheduler',
+        'TwinScheduler',
+      ]);
+      // A plain name needs the namespace of the package.
+      const bare = testKit.tempFolder({
+        'package.json': JSON.stringify({ name: '@acme/bare', version: '1.0.0' }),
+        'src/job.scheduler.ts': groupedJob('Bare', "{ unit: 'RentalsUnit' }")
+          .replace("import { FQN } from '../namespace.ts';\n", '')
+          .replace('@Fqn(FQN)', "@Fqn('velo.bare.BareScheduler')"),
+      }).path;
+      const problems = generateTypes(bare, [], { isWrite: true }).lazy.problems;
+      assert.match(problems.map((p) => p.message).join('\n'), /needs the namespace of the package/);
+    },
+  );
+});

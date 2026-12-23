@@ -38,6 +38,8 @@ export const DECORATOR_PACKAGES: Readonly<Record<string, string>> = {
   GrpcMethod: '@leyyo/grpc',
   GraphqlResolver: '@leyyo/graphql',
   Entity: '@leyyo/entity',
+  // `@Command` of `@leyyo/cqrs` marks a message, not a command of the command line.
+  Command: '@leyyo/core',
 };
 
 /** The class decorators that give a class its stereotype. */
@@ -62,6 +64,7 @@ export const CLASS_KINDS: Readonly<Record<string, string>> = {
   Config: 'config',
   Settings: 'settings',
   Overrider: 'overrider',
+  Command: 'command',
   Dto: 'dto',
   // `@Infer` implies the `dto` stereotype; its fields come from `types.json` (`leyyo gen`).
   Infer: 'dto',

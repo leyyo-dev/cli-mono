@@ -43,6 +43,7 @@ export {
   type LazyGenMethod,
   type IsolatedGenHandle,
   type LazyGenRecord,
+  type LazyGenUnit,
   type LazyGenModule,
   type LazyGenResult,
   type LazyGenRoute,

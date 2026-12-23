@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.94 (2026-12-23)
+
+cli: leyyo g command, leyyo list commands, and one defineUnit per @Lazy({ unit }) name in leyyo.lazy.gen.ts (cli-31, cli-1)
+
 ## 2.0.92 (2026-12-19)
 
 cli: leyyo new --template crud, scheduler, serverless (cli-420)

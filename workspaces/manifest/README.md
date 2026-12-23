@@ -151,7 +151,9 @@ TypeScript signatures without bodies, from the `.d.ts` of the build or else from
 
 `listOf(word, manifests)` and `renderListing(listing, 'table' | 'json' | 'md')` make the listings
 of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals
-and enums), `config`, `routes`, `services`, ... `all`);
+and enums), `config`, `routes`, `commands` (the `@Command` classes of `@leyyo/core`: entries of
+kind `command` with `command`, `description` and `options`, the DTO whose fields give the options
+column), `services`, ... `all`);
 `leyyo list sockets` lists the handlers of the WebSocket controllers and, for each Live plug, the
 reserved types it takes (`message`: `http` with the calls, `subscribe` and `unsubscribe` with the
 events) and what it sends (`event`: `resync` and the topics, with their permission and
@@ -226,7 +228,7 @@ the keys of developer errors and warnings (`err.2.2`, `err.9.2`) with their fixe
 package's own scope written by hand.
 
 `generateLazy(dir, manifest, project, isWrite)` (`LAZY_FILE`, `LazyGenRecord`, `LazyGenMethod`,
-`LazyGenModule`, `LazyGenResult`) writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()`
+`LazyGenUnit`, `LazyGenModule`, `LazyGenResult`) writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()`
 classes, as part of `generateTypes` (its `lazy` result; its problems join `problems`). A package
 whose package.json names several entries (`main`, `exports` but `types`, `bin`, read as their
 sources: `./dist/eager-main.js` → `src/eager-main.ts`) gets one module per entry instead,
@@ -236,7 +238,9 @@ and literal `import()` too, the generated modules not followed), plus, for an en
 lazy module, those no entry reaches; the route conflicts are checked per entry, against the eager
 controllers it loads. An import of another entry's lazy module (or of `src/leyyo.lazy.gen.ts`) and
 a lazy class in no module are problems, and `src/leyyo.lazy.gen.ts` is removed (a module with
-`text: undefined`). With one entry or none, `modules` is the one `src/leyyo.lazy.gen.ts`, as
+`text: undefined`). Classes marked `@Lazy({ unit: 'RentalsUnit' })` share a unit: a module's `units` (`fqn`, `name`,
+`entries`) are written as one `defineUnit` per name and each of their records carries `unit`.
+With one entry or none, `modules` is the one `src/leyyo.lazy.gen.ts`, as
 before; `path`, `text`, `isStale` and `isWritten` of the result sum the modules up. Per class the
 module holds its FQN, its area
 (`scheduler` for `@Scheduler`, `listener` for `@Listener` with its `@OnEvent` methods, its own

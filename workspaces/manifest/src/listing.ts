@@ -40,6 +40,7 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   events: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
   jobs: ['worker', 'dispatcher'],
   schedulers: ['scheduler'],
+  commands: ['command'],
   sockets: ['ws-controller', 'ws-live'],
   grpc: ['grpc-controller'],
   remotes: ['remote'],
@@ -256,6 +257,41 @@ function aslRows(
     });
 }
 
+/** `dryRun` → `--dry-run`. */
+const flagOf = (field: string): string =>
+  `--${field.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+
+/**
+ * The options of a command as its help writes them, from the fields of its DTO in the manifests:
+ * `--file <leyyo.core.PlainText>, [--batch-size <leyyo.core.Integer>=100], [--dry-run]`; an
+ * optional one (or one with a default) in brackets, a boolean without a value. The name of the DTO
+ * as written when the manifests do not have it.
+ */
+function commandOptions(e: ManifestEntry, lookup: readonly Manifest[]): string {
+  if (e.options === undefined) {
+    return '';
+  }
+  const dto = dtoOf(e.options, lookup);
+  if (dto === undefined) {
+    return e.options;
+  }
+  return (dto.fields ?? [])
+    .map((f) => {
+      const type = (f.type ?? '').replace(/\s*\|\s*undefined$/, '').trim();
+      const isFlag = /(^|\.)boolean$/i.test(type);
+      const text = `${flagOf(f.name)}${isFlag ? '' : ` <${type === '' ? 'value' : type}>`}${f.initial === undefined ? '' : `=${f.initial}`}`;
+      return f.isOptional || f.initial !== undefined ? `[${text}]` : text;
+    })
+    .join(', ');
+}
+
+/** The row of a command in `leyyo list commands`. */
+function commandRows(e: ManifestEntry, pkg: string, lookup: readonly Manifest[]): string[][] {
+  return [
+    [pkg, e.command ?? UNKNOWN, e.description ?? '', commandOptions(e, lookup), e.name, where(e)],
+  ];
+}
+
 /** The rows of one entry in the listing of `word`. */
 function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
   switch (word) {
@@ -373,6 +409,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   events: ['package', 'direction', 'topic', 'handler', 'input'],
   jobs: ['package', 'direction', 'queue', 'handler', 'input'],
   schedulers: ['package', 'scheduler', 'pattern', 'file'],
+  commands: ['package', 'command', 'description', 'options', 'handler', 'file'],
   sockets: ['package', 'kind', 'message', 'handler', 'permission', 'isolation'],
   grpc: ['package', 'service', 'method', 'handler'],
   remotes: ['package', 'remote', 'contract', 'file'],
@@ -407,7 +444,11 @@ export function listOf(
       .filter((e) => kinds.length === 0 || kinds.includes(e.kind))
       .filter((e) => word !== 'routes' || e.kind === 'contract' || e.path !== undefined)
       .flatMap((e) =>
-        word === 'asl' ? aslRows(e, m, options, lookup) : rowsOf(word, e, m.package.name),
+        word === 'asl'
+          ? aslRows(e, m, options, lookup)
+          : word === 'commands'
+            ? commandRows(e, m.package.name, lookup)
+            : rowsOf(word, e, m.package.name),
       ),
   );
   const columns =

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.91 (2026-12-23)
+
+cli: leyyo g command, leyyo list commands, and one defineUnit per @Lazy({ unit }) name in leyyo.lazy.gen.ts (cli-31, cli-1)
+
 ## 2.0.90 (2026-12-23)
 
 cli: commit names the first file it left out whole (a changed, unstaged file lost its first letter)

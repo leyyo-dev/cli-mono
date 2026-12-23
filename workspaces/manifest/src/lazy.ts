@@ -184,6 +184,25 @@ export interface LazyGenRecord {
    * its file by the record's `url`.
    */
   readonly isolated?: true;
+  /**
+   * The FQN of the unit the class shares (`@Lazy({ unit: 'RentalsUnit' })`): the module defines
+   * it once, with the files of all its classes (`LazyGenUnit`). Missing for a class that loads
+   * alone, in the unit its record makes.
+   */
+  readonly unit?: string;
+}
+
+/**
+ * A unit several lazy classes share, as the generated module defines it before their records:
+ * `export const rentalsUnit = defineUnit('velo.shop.RentalsUnit', { entries: { ... } })`.
+ */
+export interface LazyGenUnit {
+  /** The FQN of the unit: the name under the namespace of the package, or the dotted name given. */
+  readonly fqn: string;
+  /** The name of its export: `RentalsUnit` → `rentalsUnit`. */
+  readonly name: string;
+  /** The FQNs of its classes, sorted. */
+  readonly entries: readonly string[];
 }
 
 /**
@@ -211,6 +230,8 @@ export interface LazyGenModule {
   /** The module, absolute. */
   readonly path: string;
   readonly records: readonly LazyGenRecord[];
+  /** The shared units of those records (`@Lazy({ unit })`), sorted by FQN; `[]` without any. */
+  readonly units: readonly LazyGenUnit[];
   /**
    * The text the module has when it is up to date; `undefined` for `src/leyyo.lazy.gen.ts` of a
    * package with several entries, which `leyyo gen` removes (each entry imports its own module).
@@ -894,6 +915,35 @@ function entryNameOf(className: string): string {
   return `${className.charAt(0).toLowerCase()}${className.slice(1)}Entry`;
 }
 
+/** The name of the export of a unit, from the last part of its FQN: `RentalsUnit` → `rentalsUnit`. */
+function unitNameOf(fqn: string): string {
+  const last = fqn.slice(fqn.lastIndexOf('.') + 1);
+  return `${last.charAt(0).toLowerCase()}${last.slice(1)}`;
+}
+
+/** The shared units of the records of one module, sorted by FQN, their entries too. */
+function unitsOf(records: readonly LazyGenRecord[]): LazyGenUnit[] {
+  const entries = new Map<string, string[]>();
+  for (const r of records) {
+    if (r.unit !== undefined) {
+      entries.set(r.unit, [...(entries.get(r.unit) ?? []), r.fqn]);
+    }
+  }
+  return [...entries]
+    .map(([fqn, fqns]) => ({
+      fqn,
+      name: unitNameOf(fqn),
+      entries: fqns.sort((a, b) => a.localeCompare(b, 'en')),
+    }))
+    .sort((a, b) => a.fqn.localeCompare(b.fqn, 'en'));
+}
+
+/**
+ * A unit name `@Lazy` takes, as `@leyyo/core` checks it where the class is defined: a name, or a
+ * dotted FQN (`RentalsUnit`, `velo.rentals.RentalsUnit`).
+ */
+const UNIT_NAME = /^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*$/;
+
 /** The text of the generated module; `entry` names the entry of one module of several. */
 function lazyText(records: readonly LazyGenRecord[], entry?: string): string {
   const lines =
@@ -912,9 +962,28 @@ function lazyText(records: readonly LazyGenRecord[], entry?: string): string {
   if (records.length === 0) {
     return `${[...lines, 'export {};'].join('\n')}\n`;
   }
-  lines.push("import { lazyRecords, type LazyEntry } from '@leyyo/core';");
+  const units = unitsOf(records);
+  lines.push(
+    units.length === 0
+      ? "import { lazyRecords, type LazyEntry } from '@leyyo/core';"
+      : "import { defineUnit, lazyRecords, type LazyEntry } from '@leyyo/core';",
+  );
   for (const r of records) {
     lines.push(`import type { ${r.className} } from '${importOf(r.file)}';`);
+  }
+  // The shared units first: a record that names one finds it defined, with its class listed.
+  for (const unit of units) {
+    lines.push(
+      '',
+      `export const ${unit.name} = defineUnit(${JSON.stringify(unit.fqn)}, {`,
+      '  entries: {',
+      ...unit.entries.map((fqn) => {
+        const file = records.find((r) => r.fqn === fqn)?.file ?? '';
+        return `    ${JSON.stringify(fqn)}: () => import('${importOf(file)}'),`;
+      }),
+      '  },',
+      '});',
+    );
   }
   for (const r of records) {
     lines.push(
@@ -929,6 +998,7 @@ function lazyText(records: readonly LazyGenRecord[], entry?: string): string {
       // The URL of the same file, which a worker imports by itself; a build reads the .js beside it.
       `  url: new URL('${importOf(r.file)}', import.meta.url).href,`,
       ...(r.isolated === true ? ['  isolated: true,'] : []),
+      ...(r.unit === undefined ? [] : [`  unit: ${JSON.stringify(r.unit)},`]),
       '});',
     );
   }
@@ -1103,6 +1173,7 @@ function isolatedModuleOf(
     file: ISOLATED_FILE,
     path: target,
     records: [],
+    units: [],
     text,
     isStale,
     isWritten: isStale && isWrite,
@@ -1149,6 +1220,10 @@ export function isolatedProblems(dir: string, project: Project = projectOf(dir))
  * values only: the start reads it without the class), its hash, the import of its file and the URL
  * of that file, and `isolated: true` for a class of `@Isolated()`. A lazy class without an FQN, of
  * no lazy area, not exported, or with options that are not literal is a problem and is left out.
+ * Classes of `@Lazy({ unit: 'RentalsUnit' })` share a unit: the module defines it once
+ * (`defineUnit`, `LazyGenUnit`) with the files of all of them, before their records, which name it
+ * (cli-1); a unit that is no literal name, of a class of `@Isolated()`, or whose FQN or export name
+ * is taken is a problem.
  * A package whose package.json names several entries (`main`, `exports`, `bin`) gets one module
  * per entry instead, `src/leyyo.lazy.<entry>.gen.ts`, with the records that entry reaches, and
  * the routes are checked per entry (`entryModules`). The classes of `@Isolated()` that no area runs
@@ -1211,6 +1286,16 @@ export function generateLazy(
             .map((k) => `@${k}`)
             .join(', ')})`,
         );
+        continue;
+      }
+      const unit = unitOf(
+        decoratorOf(source, decorators, 'Lazy'),
+        className,
+        decoratorOf(source, decorators, 'Isolated') !== undefined,
+        own,
+        problem,
+      );
+      if (unit === false) {
         continue;
       }
       const [name, { kind, method, hasRoutes }] = area;
@@ -1290,10 +1375,12 @@ export function generateLazy(
         ...(area[1].isIsolable !== true || decoratorOf(source, decorators, 'Isolated') === undefined
           ? {}
           : { isolated: true as const }),
+        ...(unit === undefined ? {} : { unit }),
       });
     }
   }
   records.sort((a, b) => a.fqn.localeCompare(b.fqn, 'en'));
+  problems.push(...unitProblems(records, own));
   for (const [index, r] of records.entries()) {
     if (records.findIndex((o) => o.className === r.className) !== index) {
       problems.push({
@@ -1344,6 +1431,110 @@ export function generateLazy(
     modules,
     problems: uniqueProblems(problems),
   };
+}
+
+/**
+ * The FQN of the unit `@Lazy({ unit })` names: a plain name under the namespace of the package, a
+ * dotted one as it is; `undefined` without the option. `false`, with a problem, for an option that
+ * is no literal name, a plain name in a package without a namespace, and a class of `@Isolated()`:
+ * a shared unit imports its classes on the main thread, where an isolated class never loads.
+ */
+function unitOf(
+  lazy: Decorator | undefined,
+  className: string,
+  isIsolated: boolean,
+  own: Manifest,
+  problem: (message: string) => void,
+): string | undefined | false {
+  const [argument] = lazy?.getArguments() ?? [];
+  if (argument === undefined) {
+    return undefined;
+  }
+  const read = jsonOf(argument);
+  if (read.isLiteral && read.value === undefined) {
+    return undefined;
+  }
+  if (
+    !read.isLiteral ||
+    typeof read.value !== 'object' ||
+    read.value === null ||
+    Array.isArray(read.value)
+  ) {
+    problem(
+      `The options of @Lazy on ${className} are not literal values; leyyo gen reads the unit from the source: @Lazy({ unit: 'RentalsUnit' })`,
+    );
+    return false;
+  }
+  const { unit } = read.value as { readonly unit?: unknown };
+  if (unit === undefined) {
+    return undefined;
+  }
+  if (typeof unit !== 'string' || !UNIT_NAME.test(unit)) {
+    problem(
+      `The unit of @Lazy on ${className} is no name (${JSON.stringify(unit)}); name it as a class is named, @Lazy({ unit: 'RentalsUnit' }), or give its whole FQN`,
+    );
+    return false;
+  }
+  if (isIsolated) {
+    problem(
+      `@Isolated() ${className} cannot share the unit ${unit}: a shared unit imports the files of all its classes on the main thread, and an isolated class loads only in its worker. Remove the unit (@Lazy() with @Isolated()), or remove @Isolated()`,
+    );
+    return false;
+  }
+  if (unit.includes('.')) {
+    return unit;
+  }
+  const prefix = own.fqnPrefix ?? own.namespace?.prefix;
+  if (prefix === undefined) {
+    problem(
+      `The unit ${unit} of @Lazy on ${className} needs the namespace of the package for its FQN, and the package has none; add src/namespace.ts (leyyo g fqn <prefix>), or give the whole FQN: @Lazy({ unit: 'velo.shop.${unit}' })`,
+    );
+    return false;
+  }
+  return `${prefix}.${unit}`;
+}
+
+/**
+ * The problems of the shared units: a unit whose FQN something else of the package has already
+ * (a hand-written `defineUnit`, a class), two units whose exports would share a name, and a unit
+ * whose export is named like the entry of a lazy class.
+ */
+function unitProblems(records: readonly LazyGenRecord[], own: Manifest): FillProblem[] {
+  const problems: FillProblem[] = [];
+  const units = unitsOf(records);
+  for (const [index, unit] of units.entries()) {
+    const [first] = records.filter((r) => r.unit === unit.fqn);
+    const problem = (message: string): void => {
+      problems.push({
+        file: first?.file ?? LAZY_FILE,
+        line: 1,
+        class: first?.className ?? '(unit)',
+        member: undefined,
+        message,
+      });
+    };
+    // The generated modules define the units themselves: their own entries are no clash.
+    const taken = own.entries.find(
+      (e) => e.fqn === unit.fqn && !LAZY_MODULE.test(path.posix.basename(e.file)),
+    );
+    if (taken !== undefined) {
+      problem(
+        `The unit ${unit.fqn} of @Lazy({ unit }) is already the FQN of ${taken.name} (${taken.kind}) in ${taken.file}; leyyo gen defines the unit itself. Name the unit otherwise, or remove ${taken.name}`,
+      );
+    }
+    if (units.findIndex((o) => o.name === unit.name) !== index) {
+      problem(
+        `Two units of @Lazy({ unit }) end in ${unit.fqn.slice(unit.fqn.lastIndexOf('.') + 1)}; rename one, their exports are named after them`,
+      );
+    }
+    const clash = records.find((r) => entryNameOf(r.className) === unit.name);
+    if (clash !== undefined) {
+      problem(
+        `The unit ${unit.fqn} and the lazy class ${clash.className} would both be exported as ${unit.name}; rename the unit`,
+      );
+    }
+  }
+  return problems;
 }
 
 /**
@@ -1398,6 +1589,7 @@ function moduleOf(
       file,
       path: target,
       records: [],
+      units: [],
       text: undefined,
       isStale,
       isWritten: isStale && isWrite,
@@ -1408,7 +1600,16 @@ function moduleOf(
   if (isStale && isWrite) {
     fs.writeFileSync(target, text);
   }
-  return { entry, file, path: target, records, text, isStale, isWritten: isStale && isWrite };
+  return {
+    entry,
+    file,
+    path: target,
+    records,
+    units: unitsOf(records),
+    text,
+    isStale,
+    isWritten: isStale && isWrite,
+  };
 }
 
 /** An entry of the package, as package.json names it, with the name of its module. */

@@ -1282,6 +1282,19 @@ class Extractor {
       case 'ws-controller':
         entry = { ...entry, handlers: this._handlers(cls) };
         break;
+      case 'command': {
+        const [given] = decorator('Command')?.getArguments() ?? [];
+        const command = stringOf(propOf(given, 'name'));
+        const description = stringOf(propOf(given, 'description'));
+        const options = propOf(given, 'options')?.getText();
+        entry = {
+          ...entry,
+          ...(command === undefined ? {} : { command }),
+          ...(description === undefined ? {} : { description }),
+          ...(options === undefined ? {} : { options }),
+        };
+        break;
+      }
       case 'scheduler': {
         const pattern = stringOf(propOf(decorator('Scheduler')?.getArguments()[0], 'pattern'));
         entry = { ...entry, ...(pattern === undefined ? {} : { pattern }) };

@@ -624,6 +624,78 @@ const unit: Kind = {
   },
 };
 
+/**
+ * A command of the application's command line:
+ * `leyyo generate command import-users --fields file:text,batchSize:integer=100,dryRun:boolean?`.
+ */
+const command: Kind = {
+  description:
+    'A command of the application\'s command line (@Command) in src/commands, run as node dist/main.js <name>: [--fields a:text,b:integer=3,c:boolean?] [--doc "<description>"]',
+  /**
+   *
+   */
+  run: (input) => {
+    const words = baseWordsOf(input.name, 'command');
+    const name = `${pascalOf(words)}Command`;
+    const options = `${pascalOf(words)}Options`;
+    const commandName = kebabOf(words);
+    const fields = parseFields(input.options['fields']);
+    const file = path.join(folderOf(input, 'commands'), `${commandName}.command.ts`);
+    const description = (input.options['doc'] ?? sentenceOf(words)).replace(/\.$/, '');
+    const imported = [
+      'Command',
+      'DeveloperError',
+      ...(fields.length === 0 ? [] : ['Dto', 'Field']),
+      'type CommandHandler',
+    ];
+    const sample = fields
+      .filter((f) => !f.isOptional && f.initializer === undefined)
+      .map((f) =>
+        f.tsType === 'boolean'
+          ? ` --${kebabOf(wordsOf(f.name))}`
+          : ` --${kebabOf(wordsOf(f.name))} <${f.name}>`,
+      )
+      .join('');
+    emit(
+      input,
+      file,
+      [
+        `import { ${imported.join(', ')} } from '@leyyo/core';`,
+        ...(fields.length === 0
+          ? []
+          : [
+              '',
+              `/** The options of \`${commandName}\`: each field is an option, \`--dry-run\` for \`dryRun\`. */`,
+              '@Dto()',
+              `export class ${options} {`,
+              ...fields.map((f) => fieldLine(f)),
+              '}',
+            ]),
+        '',
+        `/** ${description}: \`node dist/main.js ${commandName}${sample}\`. */`,
+        '@Command({',
+        `  name: '${commandName}',`,
+        `  description: '${description.replaceAll("'", "\\'")}',`,
+        ...(fields.length === 0 ? [] : [`  options: ${options},`]),
+        '})',
+        `export class ${name} implements CommandHandler${fields.length === 0 ? '' : `<${options}>`} {`,
+        `  /** Does the work, with the config and the connections of the application open: \`run(${fields.length === 0 ? '' : `options: ${options}, `}args: readonly string[])\`. */`,
+        '  run(): Promise<void> {',
+        '    return Promise.reject(',
+        `      new DeveloperError('${input.workspace.fqnPrefix(input.draft)}.${kebabOf(wordsOf(name))}.not-implemented', '${name}.run is not written yet'),`,
+        '    );',
+        '  }',
+        '}',
+      ],
+      fields.length === 0 ? [name] : [name, options],
+      { name, marked: name, kind: 'command' },
+    );
+    input.notes.push(
+      `import the command from the entry, so the start sees it: import '${input.workspace.specifier(input.workspace.src('main.ts'), file)}'; in src/main.ts; then node dist/main.js ${commandName} --help`,
+    );
+  },
+};
+
 /** The area of providers: `leyyo generate area Storage` (prv). */
 const area: Kind = {
   description: 'A provider area: <Area>Provider, <Area>Setup and provider.defineArea (prv)',
@@ -764,6 +836,7 @@ export const defineKinds: Readonly<Record<string, Kind>> = {
   settings,
   overrider,
   unit,
+  command,
   area,
   provider: providerKind,
 };
