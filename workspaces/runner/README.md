@@ -98,6 +98,10 @@ them (`v26.12.1-arm64-310b2ce3-501`) are counted, so a `NODE_COMPILE_CACHE` that
 folder other tools share loses nothing of theirs; a `leyyo-*` temp folder is stale only when
 nothing in it changed for a day, so one a running process writes into stays.
 
+`leyyo` and `leyyo-all` keep their own compiled code in the same folder, so a command starts in
+about 0.2 s instead of 0.3 s from its second run on. `NODE_COMPILE_CACHE` names another folder,
+`NODE_DISABLE_COMPILE_CACHE=1` turns it off.
+
 ## The records of `leyyo gen`
 
 - **An explicit `@Field(...)` wins.** On an `@Infer` class a field with `@Field('...')` (or

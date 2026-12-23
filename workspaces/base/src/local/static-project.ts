@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ConfigKeyCaseItems, deployEnvironment, type ConfigKeyCase } from '@leyyo/core';
-import { installedDir, MANIFEST_FILE, readManifest, type Manifest } from '@leyyo/cli-manifest';
+import {
+  builtManifest,
+  dependencyFile,
+  installedDir,
+  readManifest,
+  type Manifest,
+} from '@leyyo/cli-manifest';
 import { ts } from 'ts-morph';
 import { readEnv } from './dev-env.ts';
 import { entryImports } from './entry-imports.ts';
@@ -321,7 +327,8 @@ class StaticProjectImpl implements StaticProject {
         continue;
       }
       const installed = installedDir(next.from, next.name) ?? installedDir(dir, next.name);
-      const json = installed === undefined ? undefined : jsonFile.read(`${installed}/package.json`);
+      const json =
+        installed === undefined ? undefined : dependencyFile.read(installed, 'package.json');
       if (installed === undefined || json === undefined) {
         continue;
       }
@@ -630,14 +637,8 @@ class StaticProjectImpl implements StaticProject {
     if (!dir.split(path.sep).includes('node_modules') && fs.existsSync(path.join(dir, 'src'))) {
       return this._scanned(dir);
     }
-    return this._once(`manifest:${dir}`, () => {
-      try {
-        return JSON.parse(fs.readFileSync(path.join(dir, MANIFEST_FILE), 'utf8')) as Manifest;
-      } catch {
-        // No manifest, or one that is no JSON: the package names no section.
-        return undefined;
-      }
-    });
+    // Without a manifest, or with a broken one, the package names no section.
+    return builtManifest.read(dir);
   }
 
   /** The manifest of a package read from its sources; `undefined` when they cannot be read. */

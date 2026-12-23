@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import { packageReading } from '@leyyo/cli-manifest';
 import { ts } from 'ts-morph';
 
 /** A controller that nothing the application loads imports. */
@@ -80,8 +80,7 @@ class UnservedControllersImpl implements UnservedControllers {
 
   /** The files of the package a file loads at run time, and its `@Controller` classes. */
   private _parse(file: string, known: ReadonlySet<string>): ParsedFile {
-    const text = fs.readFileSync(file, 'utf8');
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const source = packageReading.tree(file);
     const imports: string[] = [];
     const add = (specifier: string): void => {
       const target = this._resolve(file, specifier, known);

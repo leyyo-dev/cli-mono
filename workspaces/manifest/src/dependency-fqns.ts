@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { installedDir, MANIFEST_FILE } from './installed.ts';
-import type { Manifest, ManifestEntry } from './manifest.ts';
+import { builtManifest } from './built-manifest.ts';
+import { dependencyFile } from './dependency-file.ts';
+import { installedDir } from './installed.ts';
+import type { ManifestEntry } from './manifest.ts';
 import { manifestRef } from './manifest-ref.ts';
 
 /** Reads the entries of a linked package from its sources, without resolving its references. */
@@ -72,6 +74,9 @@ class DependencyFqnsImpl implements DependencyFqns {
     const src = path.join(real, 'src');
     const isLinked = !real.split(path.sep).includes('node_modules');
     if (isLinked && fs.existsSync(src)) {
+      if (dependencyFile.read(real, 'package.json') === undefined) {
+        return undefined;
+      }
       const signature = this._signatureOf(src);
       const cached = this._linked.get(real);
       if (cached?.signature === signature) {
@@ -81,15 +86,8 @@ class DependencyFqnsImpl implements DependencyFqns {
       this._linked.set(real, { signature, names });
       return names;
     }
-    const file = path.join(real, MANIFEST_FILE);
-    if (!fs.existsSync(file)) {
-      return undefined;
-    }
-    try {
-      return this._index((JSON.parse(fs.readFileSync(file, 'utf8')) as Manifest).entries);
-    } catch {
-      return undefined;
-    }
+    const manifest = builtManifest.read(real);
+    return manifest === undefined ? undefined : this._index(manifest.entries);
   }
 
   private _index(entries: readonly ManifestEntry[]): Names {

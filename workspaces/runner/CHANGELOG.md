@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.104 (2026-12-24)
+
+an unreadable manifest of a dependency is a warning; doctor on cli-mono takes 1.7 s instead of 15 (common-2069)
+
 ## 2.0.103 (2026-12-23)
 
 leyyo dev: a port held before the start is named, a real SIGINT is proven, the .env.example is named when two services share a port (cli-22)

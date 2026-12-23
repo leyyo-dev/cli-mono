@@ -7,6 +7,7 @@ import {
   type Project,
   type SourceFile,
 } from 'ts-morph';
+import { exportedNode } from './exported-node.ts';
 import type { FillProblem } from './fill.ts';
 import type { Manifest, ManifestEntry } from './manifest.ts';
 
@@ -256,7 +257,7 @@ function declaredValuesOf(dir: string, sources: readonly SourceFile[]): Declared
       ) {
         continue;
       }
-      if (Node.isTypeAliasDeclaration(statement) && statement.isExported()) {
+      if (Node.isTypeAliasDeclaration(statement) && exportedNode.is(statement)) {
         found.push({
           ...anchor(statement.getName(), statement.getStartLineNumber()),
           kind: 'literal',
@@ -265,7 +266,7 @@ function declaredValuesOf(dir: string, sources: readonly SourceFile[]): Declared
       isMarked = false;
     }
     for (const e of source.getEnums()) {
-      if (e.isExported()) {
+      if (exportedNode.is(e)) {
         found.push({ ...anchor(e.getName(), e.getStartLineNumber()), kind: 'enum' });
       }
     }
@@ -563,9 +564,9 @@ function importOfType(
 ): string | undefined {
   const name = entry.name;
   const declares = (file: SourceFile): boolean =>
-    file.getTypeAlias(name)?.isExported() === true ||
-    file.getEnum(name)?.isExported() === true ||
-    file.getInterface(name)?.isExported() === true;
+    [file.getTypeAlias(name), file.getEnum(name), file.getInterface(name)].some(
+      (d) => d !== undefined && exportedNode.is(d),
+    );
   if (declares(source)) {
     return importOf(dir, source);
   }

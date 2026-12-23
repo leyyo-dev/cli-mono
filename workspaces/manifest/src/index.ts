@@ -10,7 +10,14 @@ export {
 export { manifestProblems, type ManifestProblem } from './checks.ts';
 export { decoratorProblems } from './decorators.ts';
 export { errorTexts, type ErrorTexts, type ErrorTextsJson } from './error-texts.ts';
+export { builtManifest, type BuiltManifest } from './built-manifest.ts';
 export { crossProblems, dependencyManifests } from './deps.ts';
+export {
+  dependencyFile,
+  type DependencyFile,
+  type UnreadableFile,
+  type UnreadableFiles,
+} from './dependency-file.ts';
 export { installedDir, MANIFEST_FILE, SUMMARY_FILE } from './installed.ts';
 export {
   manifestSummaries,
@@ -35,6 +42,7 @@ export {
   type SignatureOptions,
 } from './reference.ts';
 export { packageNamespace, type PackageNamespace } from './package-namespace.ts';
+export { packageReading, type PackageReading } from './package-reading.ts';
 export { rewriteFormats, type CodemodChange, type CodemodResult } from './codemod.ts';
 export {
   generateTypes,

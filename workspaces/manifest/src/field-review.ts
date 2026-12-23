@@ -12,7 +12,6 @@ import {
   classesOf,
   decoratorOf,
   fillSettingsOf,
-  projectOf,
   relativeOf,
   shapeNamesOf,
   TypeWriter,
@@ -21,6 +20,7 @@ import {
   type Scope,
 } from './fill.ts';
 import type { Manifest } from './manifest.ts';
+import { packageReading } from './package-reading.ts';
 
 /** A validator decorator the type of its field already implies or covers. */
 export interface RedundantRule extends FillProblem {
@@ -73,7 +73,7 @@ class FieldReviewImpl implements FieldReview {
     deps: readonly Manifest[],
     options: FieldReviewOptions = {},
   ): FieldReviewResult {
-    const project = projectOf(dir);
+    const project = packageReading.project(dir);
     const own = readManifest(dir);
     const writer = new TypeWriter(own, deps, project, dir);
     writer.useShapes(shapeNamesOf(project, own.fqnPrefix));

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.103 (2026-12-24)
+
+an unreadable manifest of a dependency is a warning; doctor on cli-mono takes 1.7 s instead of 15 (common-2069)
+
 ## 2.0.102 (2026-12-24)
 
 the manifest carries a config section's path and keys; doctor maps a config-file value by section path and reads a project once per run (common-2069)

@@ -4,6 +4,7 @@ import { formatType, parseType, unionType, type TypeNode } from '@leyyo/core';
 import {
   Node,
   Scope as TsScope,
+  type Project,
   type ClassDeclaration,
   type InterfaceDeclaration,
   type MethodDeclaration,
@@ -19,7 +20,6 @@ import { HANDLER_KINDS, readManifest, VERBS } from './extract.ts';
 import { packageNamespace } from './package-namespace.ts';
 import {
   decoratorOf,
-  projectOf,
   relativeOf,
   TypeWriter,
   withUndefined,
@@ -43,7 +43,10 @@ import { generateLazy, type LazyGenResult } from './lazy.ts';
 import { generateModels, type ModelsGenResult } from './models.ts';
 import { unionProblems, variantRulesOf } from './unions.ts';
 import type { Manifest } from './manifest.ts';
+import { dependencyFile } from './dependency-file.ts';
+import { exportedNode } from './exported-node.ts';
 import { manifestRef } from './manifest-ref.ts';
+import { packageReading } from './package-reading.ts';
 
 /** The version of the layout of `types.json`; a reader refuses another one. */
 export const TYPES_VERSION = 1;
@@ -209,7 +212,7 @@ export function generateTypes(
   options: GenOptions = {},
 ): GenResult {
   const own = readManifest(dir);
-  const project = projectOf(dir);
+  const project = packageReading.project(dir);
   const writer = new TypeWriter(own, deps, project, dir);
   const problems: FillProblem[] = [];
   const warnings: FillProblem[] = [];
@@ -594,7 +597,7 @@ interface Shape {
  */
 function shapesOf(
   dir: string,
-  project: ReturnType<typeof projectOf>,
+  project: Project,
   own: Manifest,
   problems: FillProblem[],
 ): Map<string, Shape> {
@@ -604,10 +607,10 @@ function shapesOf(
     // A tag (`interface TaxRule<O> extends RuleTag<'foobar.TaxRule', O> {}`) is a rule, no shape.
     const interfaces = file
       .getInterfaces()
-      .filter((i) => i.isExported() && tagFqnOf(i) === undefined);
+      .filter((i) => exportedNode.is(i) && tagFqnOf(i) === undefined);
     const aliases = file
       .getTypeAliases()
-      .filter((a) => a.isExported() && (isShapeAlias(a) || isUtilityAlias(a)));
+      .filter((a) => exportedNode.is(a) && (isShapeAlias(a) || isUtilityAlias(a)));
     // An interface with `leyyo.Namespace<...>` names its own namespace and needs no prefix.
     const unmarked = [...interfaces.filter((i) => namespaceMarkerOf(i) === undefined), ...aliases];
     if (unmarked.length > 0 && prefix === undefined) {
@@ -1663,7 +1666,7 @@ function docTagsOf(node: Node): DocTags {
 }
 
 /** A note for each format type of the project named like a global (`Url`, `Text`), ignoring case. */
-function formatNameWarnings(dir: string, project: ReturnType<typeof projectOf>): FillProblem[] {
+function formatNameWarnings(dir: string, project: Project): FillProblem[] {
   const out: FillProblem[] = [];
   for (const file of project.getSourceFiles()) {
     for (const alias of file.getTypeAliases()) {
@@ -1691,7 +1694,7 @@ function formatNameWarnings(dir: string, project: ReturnType<typeof projectOf>):
  * `'outbound'` or `'mixed'`: the manifest reads only those, so the class gets no direction
  * (broker-308).
  */
-function directionWarnings(dir: string, project: ReturnType<typeof projectOf>): FillProblem[] {
+function directionWarnings(dir: string, project: Project): FillProblem[] {
   return project.getSourceFiles().flatMap((file) =>
     driverDirection.notes(file).map((n) => ({
       file: relativeOf(dir, file),
@@ -1766,10 +1769,12 @@ function packageFilesOf(dir: string): PackageFiles {
   const injectSites = new Map<string, Readonly<Record<string, string>>>();
   const seen = new Set<string>();
   const visit = (from: string): void => {
-    const json = JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8')) as Record<
-      string,
-      Record<string, string> | undefined
-    >;
+    // A broken package.json of the package itself is an error, one of a dependency is skipped.
+    const json = (
+      from === dir
+        ? JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8'))
+        : (dependencyFile.read(from, 'package.json') ?? {})
+    ) as Record<string, Record<string, string> | undefined>;
     const deps = new Set([
       ...Object.keys(json['dependencies'] ?? {}),
       ...Object.keys(json['peerDependencies'] ?? {}),
@@ -1783,7 +1788,8 @@ function packageFilesOf(dir: string): PackageFiles {
       for (const sub of ['dist', 'src']) {
         const file = path.join(folder, sub, 'assets', 'leyyo', 'types.json');
         if (fs.existsSync(file)) {
-          const content = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<TypesFile>;
+          const content = (dependencyFile.read(folder, path.relative(folder, file)) ??
+            {}) as Partial<TypesFile>;
           for (const [fqn, record] of Object.entries(content.types ?? {})) {
             records.set(fqn, record);
           }
@@ -1967,11 +1973,9 @@ function versionsOf(dir: string, names: readonly string[]): Record<string, strin
     if (installed === undefined) {
       continue;
     }
-    const json = JSON.parse(fs.readFileSync(path.join(installed, 'package.json'), 'utf8')) as {
-      version?: unknown;
-    };
-    if (typeof json.version === 'string') {
-      out[name] = json.version;
+    const version = dependencyFile.read(installed, 'package.json')?.['version'];
+    if (typeof version === 'string') {
+      out[name] = version;
     }
   }
   return out;

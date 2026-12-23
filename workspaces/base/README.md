@@ -189,6 +189,15 @@ registry:
   reminder says `CALLER_IP_TRUSTED_PROXIES is not seen statically` and names the source, instead
   of saying that the key is missing (cli-t972).
 
+- A file of a dependency that cannot be read (its `package.json`, `leyyo.manifest.json` or
+  `types.json` is no JSON) is skipped, and every other check runs (cli-t983). `doctor` answers it
+  as a warning under `leyyo.cli.unreadable` with the package, the file, the line and the fix:
+  install the package again, or build it when it is linked. Every other command logs the same
+  warning when it ends. A broken `package.json` of the project itself is an error,
+  `leyyo.cli.project.broken-json`, with its file and line; in `doctor` a problem under `mon`.
+- `leyyo doctor` runs ESLint in a process beside the other checks (after them with `--fix`) and
+  parses each package once, so a run takes about as long as ESLint needs to load the project's
+  config: about 2 s for a monorepo of 9 packages, under 1 s for an application.
 - `staticProject` is what `doctor` knows of a project without running it (common-2069); every
   check of doctor that reads a config key or asks whether a package is loaded asks it, so they
   all see the same sources.

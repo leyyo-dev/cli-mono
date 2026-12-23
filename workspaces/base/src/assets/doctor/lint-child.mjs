@@ -3,9 +3,12 @@
 // process of the CLI (cli-33). Input: one JSON argument { root, isFix, rules, folders, plugin }.
 // Output: one JSON line { setup: string[], found: Finding[], fixed: Finding[], error?: string }.
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, enableCompileCache } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+// The project's ESLint, its plugins and TypeScript: compiled once for the runs that follow.
+enableCompileCache();
 
 const input = JSON.parse(process.argv[2] ?? '{}');
 const { root, isFix, folders, plugin: PLUGIN } = input;
@@ -64,14 +67,23 @@ const base = {
   errorOnUnmatchedPattern: false,
   ruleFilter: ({ ruleId }) => RULES.has(ruleId),
 };
+// The rules read the syntax of single files. Without the type information the project's config asks
+// for (`projectService`), ESLint builds no TypeScript program for them; a rule that needs types keeps it.
+const needsTypes = [...RULES].some(
+  (id) => loaded.rules?.[id.replace('leyyo/', '')]?.meta?.docs?.requiresTypeChecking === true,
+);
+const overrides = needsTypes
+  ? []
+  : [{ languageOptions: { parserOptions: { projectService: false, project: null } } }];
 try {
   const first = firstSource(path.join(root, folders[0] ?? '.', 'src'));
   const config =
     first === undefined ? undefined : await new Engine.ESLint(base).calculateConfigForFile(first);
   if (first !== undefined && config?.plugins?.['leyyo'] === undefined) {
-    base.overrideConfig = [{ plugins: { leyyo: loaded }, rules }];
+    overrides.push({ plugins: { leyyo: loaded }, rules });
     out.setup.push('not-loaded');
   }
+  base.overrideConfig = overrides;
   const results = await new Engine.ESLint(base).lintFiles(patterns);
   const found = results.flatMap((result) =>
     result.messages

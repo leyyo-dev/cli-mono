@@ -7,7 +7,7 @@ import {
   type ClassExpression,
   type Decorator,
   Node,
-  Project,
+  type Project,
   type PropertyAssignment,
   type PropertyDeclaration,
   type SourceFile,
@@ -19,9 +19,11 @@ import {
 import { baseClass } from './base-class.ts';
 import { dependencyFqns, type DependencyFqnReader } from './dependency-fqns.ts';
 import { driverDirection, type DirectionReader } from './driver-direction.ts';
+import { exportedNode } from './exported-node.ts';
 import { manifestRef } from './manifest-ref.ts';
 import { namespaceExpr } from './namespace-expr.ts';
 import { packageNamespace } from './package-namespace.ts';
+import { packageReading } from './package-reading.ts';
 import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from './roles.ts';
 export { HANDLER_KINDS, VERBS } from './roles.ts';
 import type {
@@ -424,19 +426,7 @@ class Extractor {
     this._dir = dir;
     this._prefix = prefix;
     this._fqns = isShallow ? undefined : dependencyFqns.reader(dir, sourceEntries);
-    this._project = new Project({
-      skipAddingFilesFromTsConfig: true,
-      skipFileDependencyResolution: true,
-    });
-    const src = path.join(dir, 'src');
-    if (fs.existsSync(src)) {
-      this._project.addSourceFilesAtPaths([
-        `${src}/**/*.ts`,
-        `!${src}/**/*.test.ts`,
-        `!${src}/**/*.d.ts`,
-        `!${src}/assets/**`,
-      ]);
-    }
+    this._project = packageReading.project(dir);
   }
 
   /** The number of classes of each source file. */
@@ -847,7 +837,7 @@ class Extractor {
       this._project
         .getSourceFiles()
         .map((f) => f.getVariableDeclaration(name))
-        .find((d) => d?.isExported() === true);
+        .find((d) => d !== undefined && exportedNode.is(d));
     return declaration?.getVariableStatement()?.getDeclarationKind() ===
       VariableDeclarationKind.Const
       ? declaration
@@ -1120,7 +1110,7 @@ class Extractor {
       if (target !== undefined) {
         return target
           .getClasses()
-          .find((c) => c.isDefaultExport())
+          .find((c) => exportedNode.isDefault(c))
           ?.getName();
       }
     }
@@ -1386,7 +1376,7 @@ class Extractor {
     const decorator = (n: string): Decorator | undefined => cls.getDecorator(n);
     const fqnDecorator = decorator('Fqn')?.getArguments()[0];
     let entry: ManifestEntry = {
-      ...this._base(file, cls, name, kind, cls.isExported()),
+      ...this._base(file, cls, name, kind, exportedNode.is(cls)),
       ...(parent === undefined ? {} : { parent }),
       fqn: this._fqn(fqnDecorator, name),
     };
@@ -2020,7 +2010,7 @@ class Extractor {
       this._project
         .getSourceFiles()
         .map((f) => f.getVariableDeclaration(name))
-        .find((d) => d?.isExported() === true);
+        .find((d) => d !== undefined && exportedNode.is(d));
     if (
       declaration?.getVariableStatement()?.getDeclarationKind() !== VariableDeclarationKind.Const
     ) {
@@ -2082,7 +2072,7 @@ class Extractor {
       this._project
         .getSourceFiles()
         .map((f) => f.getVariableDeclaration(name))
-        .find((d) => d?.isExported() === true);
+        .find((d) => d !== undefined && exportedNode.is(d));
     return this._valuesOf(declaration?.getInitializer(), depth + 1);
   }
 
@@ -2107,7 +2097,10 @@ class Extractor {
         const init = declaration.getInitializer();
         const owner = /^(\w+)\.factory\(/.exec(init?.getText() ?? '')?.[1];
         if (owner !== undefined) {
-          factories.set(owner, { name: declaration.getName(), isExported: statement.isExported() });
+          factories.set(owner, {
+            name: declaration.getName(),
+            isExported: statement.hasExportKeyword(),
+          });
           if (init !== undefined) {
             this._composites(file, init, declaration.getName());
           }
@@ -2124,7 +2117,7 @@ class Extractor {
               file,
               init,
               factory?.name ?? declaration.getName(),
-              factory?.isExported ?? statement.isExported(),
+              factory?.isExported ?? statement.hasExportKeyword(),
               declaration.getName(),
             );
           }
@@ -2417,7 +2410,8 @@ function sourceEntries(dir: string): readonly ManifestEntry[] {
  * context fields, views, groups, provider areas).
  */
 export function readManifest(dir: string): Manifest {
-  return scanPackage(dir).manifest;
+  // Once per `packageReading.share`: a package is a dependency of many of its siblings.
+  return packageReading.once(`manifest:${fs.realpathSync(dir)}`, () => scanPackage(dir).manifest);
 }
 
 /**

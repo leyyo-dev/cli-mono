@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import { packageReading } from '@leyyo/cli-manifest';
 import { ts } from 'ts-morph';
 
 /** An `@Inject(X)` that an import cycle may run before `X` exists. */
@@ -97,8 +97,7 @@ class InjectCyclesImpl implements InjectCycles {
 
   /** The runtime imports (files of the package) and the eager `@Inject` uses of a file. */
   private _parse(file: string, known: ReadonlySet<string>): ParsedFile {
-    const text = fs.readFileSync(file, 'utf8');
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const source = packageReading.tree(file);
     const imports: string[] = [];
     /** Imported names of the file by their local name: the module they come from. */
     const origins = new Map<string, string>();

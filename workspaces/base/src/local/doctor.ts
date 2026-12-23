@@ -5,6 +5,7 @@ import {
   baggageCount,
   crossProblems,
   decoratorProblems,
+  dependencyFile,
   dependencyManifests,
   fieldReview,
   fillTypes,
@@ -15,11 +16,13 @@ import {
   type Manifest,
   manifestProblems,
   manifestSummaries,
+  packageReading,
   MANIFEST_FILE,
   SUMMARY_FILE,
   PROPAGATION_DEFAULT_MAX_BYTES,
   readManifest,
   TYPES_FILE,
+  type UnreadableFile,
 } from '@leyyo/cli-manifest';
 import { checkConvert } from '../convert/convert-check.ts';
 import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
@@ -35,6 +38,7 @@ import {
   platformPresets,
   TRUSTED_PROXIES,
 } from './platform-presets.ts';
+import { ownPackage } from './own-package.ts';
 import { packageRuntime } from './runtime.ts';
 import { packageStability } from './stability.ts';
 import { staticProject } from './static-project.ts';
@@ -161,7 +165,18 @@ function checkPackage(
   const full = path.join(root, file);
   const json = jsonFile.read(full);
   if (json === undefined) {
-    return [{ rule: 'mon', file, message: 'no package.json', isFixable: false }];
+    const broken = ownPackage.problemOf(root, file);
+    return [
+      {
+        rule: 'mon',
+        file: broken === undefined ? file : `${file}:${String(broken.line)}`,
+        message:
+          broken === undefined
+            ? 'no package.json'
+            : `package.json is not valid JSON at line ${String(broken.line)}, column ${String(broken.column)}: ${broken.reason}`,
+        isFixable: false,
+      },
+    ];
   }
   const found: Finding[] = [];
   const change = (rule: string, message: string, apply: (j: Json) => void): void => {
@@ -315,7 +330,7 @@ function checkPackage(
   }
   // An x-site has no leyyo sources: Astro pages and content, no manifest, no src/assets rule.
   if ((!isRoot || !isMonorepo) && type !== SITE) {
-    found.push(...checkSources(root, folder, json, type));
+    found.push(...packageReading.keep(dir, () => checkSources(root, folder, json, type)));
   }
   if (
     !fs.existsSync(path.join(dir, 'README.md')) ||
@@ -1161,8 +1176,13 @@ function checkApplication(root: string, json: Json, env: DoctorEnv): Finding[] {
   found.push(
     ...checkRoot(root, json, false).filter((f) => ['g:git.3.4', 'g:tol.2.2'].includes(f.rule)),
   );
-  found.push(...checkSources(root, '', json, undefined, true));
-  found.push(...typesFindings(root));
+  // One parsing of the sources for all their checks.
+  found.push(
+    ...packageReading.keep(root, () => [
+      ...checkSources(root, '', json, undefined, true),
+      ...typesFindings(root),
+    ]),
+  );
   found.push(...platformFindings(root, json, env));
   return found;
 }
@@ -1323,7 +1343,16 @@ function typesFindings(dir: string): Finding[] {
 export function doctor(root: string, options: DoctorOptions = {}): DoctorResult {
   // One reading of each package for every check that asks `staticProject`; the fixes run after
   // it, so nothing they write is read from an older reading.
-  const { findings, exceptions } = staticProject.share(() => findingsOf(root, options));
+  const unreadable = dependencyFile.collect();
+  let found: ReturnType<typeof findingsOf>;
+  try {
+    found = staticProject.share(() => packageReading.share(() => findingsOf(root, options)));
+  } finally {
+    // Told below; closed also when a check throws, so later readings are not collected here.
+    unreadable.close();
+  }
+  const { exceptions } = found;
+  const findings = [...found.findings, ...unreadableFindings(root, unreadable.close())];
   const fixed: DoctorProblem[] = [];
   const problems: DoctorProblem[] = [];
   for (const { fix, ...problem } of findings) {
@@ -1335,6 +1364,38 @@ export function doctor(root: string, options: DoctorOptions = {}): DoctorResult 
     }
   }
   return { problems, fixed, ...(exceptions.length > 0 ? { transportExceptions: exceptions } : {}) };
+}
+
+/**
+ * The files of the dependencies that cannot be read (common-2069): the checks went on without
+ * them, so what the package defines is counted in none of them. A warning each.
+ */
+function unreadableFindings(root: string, files: readonly UnreadableFile[]): Finding[] {
+  const base = fs.existsSync(root) ? fs.realpathSync(root) : root;
+  // A broken package.json of a workspace is a problem of the project itself (`checkPackage`).
+  const isOwn = (f: UnreadableFile): boolean =>
+    path.basename(f.file) === 'package.json' &&
+    f.file.startsWith(base + path.sep) &&
+    !f.file.split(path.sep).includes('node_modules');
+  return files
+    .filter((f) => !isOwn(f))
+    .map((f) => {
+      const file = path.relative(base, f.file);
+      const isInstalled = f.file.split(path.sep).includes('node_modules');
+      const at =
+        f.line === undefined ? '' : ` at line ${String(f.line)}, column ${String(f.column ?? 1)}`;
+      return {
+        rule: 'leyyo.cli.unreadable',
+        file: f.line === undefined ? file : `${file}:${String(f.line)}`,
+        message: `${path.basename(f.file)} of ${f.package} cannot be read${at} (${f.reason}), so it was skipped and what ${f.package} defines is missing in the other findings; ${
+          isInstalled
+            ? 'install the package again: delete its folder in node_modules and run npm install'
+            : 'correct the file, or build the package again: npm run build'
+        }`,
+        isFixable: false,
+        isWarning: true,
+      };
+    });
 }
 
 /** The findings of `doctor` before anything is fixed, and the exceptions of the transport policy. */

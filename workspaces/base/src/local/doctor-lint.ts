@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cacheTool } from './cache.ts';
 import type { DoctorProblem, DoctorResult } from './doctor.ts';
 
 /** The ESLint plugin of the leyyo rules, found in the project's own `node_modules`. */
@@ -127,7 +128,7 @@ class DoctorLintImpl implements DoctorLint {
       execFile(
         process.execPath,
         [CHILD, input],
-        { cwd: root, maxBuffer: 64 * 1024 * 1024 },
+        { cwd: root, env: cacheTool.envOf(process.env), maxBuffer: 64 * 1024 * 1024 },
         (error, stdout, stderr) => {
           const line = stdout.trim().split('\n').pop() ?? '';
           try {

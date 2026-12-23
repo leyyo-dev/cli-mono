@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { packageReading } from '@leyyo/cli-manifest';
 import { ts } from 'ts-morph';
 
 /** A class whose leyyo decorators are all on its instance members. */
@@ -46,7 +47,7 @@ class MemberOnlyClassesImpl implements MemberOnlyClasses {
     if (!text.includes('@leyyo/')) {
       return [];
     }
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const source = packageReading.tree(file);
     const leyyo = this._leyyoNames(source);
     if (leyyo.names.size === 0 && leyyo.namespaces.size === 0) {
       return [];

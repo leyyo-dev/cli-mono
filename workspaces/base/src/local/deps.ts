@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { dependencyFile } from '@leyyo/cli-manifest';
 import type { Shell } from '../shell.ts';
 import { packageDirs } from './files.ts';
 import { leaves, satisfies } from './version.ts';
 import { jsonFile } from './json-file.ts';
+import { ownPackage } from './own-package.ts';
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
 type DependencyKind = (typeof KINDS)[number];
@@ -90,7 +92,10 @@ export function installedCopies(root: string, scope: string): Map<string, Depend
           continue;
         }
         seen.add(real);
-        const json = jsonFile.read(path.join(dir, 'package.json'));
+        // A copy of the scope with a broken package.json is told (`dependencyFile.collect`).
+        const json = path.relative(modules, dir).startsWith(`${scope}/`)
+          ? dependencyFile.read(dir, 'package.json')
+          : jsonFile.read(path.join(dir, 'package.json'));
         const name = json?.['name'];
         if (typeof name === 'string' && name.startsWith(`${scope}/`)) {
           const copy = { version: String(json?.['version']), dir: path.relative(root, dir) };
@@ -138,6 +143,7 @@ export function dependencyInfo(
   root: string,
   options: DependencyOptions = {},
 ): DependencyInfo[] {
+  ownPackage.check(root);
   const scope = options.scope ?? '@leyyo';
   const files = packageFiles(root);
   const own = new Set(

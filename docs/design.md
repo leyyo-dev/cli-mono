@@ -1015,14 +1015,14 @@ nothing of this, so such a file was a source "only a run shows".
   each package, and 28 `presets`), four runs with and four without the one reading, by turns in
   one process (the machine under other work, load average 11 to 15): `staticProject` took 189
   to 227 ms of a run without it and 64 to 115 ms with it; the run itself 11.4 to 11.7 s and
-  10.9 to 11.7 s. So the helper was about 2% of a run and is about 1% now: the run time of
-  doctor is not its; the sources read with ts-morph are (not measured further).
+  10.9 to 11.7 s. So the helper was about 2% of a run and is about 1% now; where the rest went
+  is in "The run time of doctor", at the end.
 - Tests: cli-t977 (the extractor), cli-t978 (the three keys through their checks), cli-t979
   (which wins, what stays unread, the key cases, older manifests), cli-t980 (a package built by
   `leyyo-build` in the test, the application's own section, the installed `@leyyo/core`),
   cli-t981 (`share`).
-- Not done: `dependencyManifests` of `@leyyo/cli-manifest` still throws on a manifest that is
-  no JSON (`staticProject` skips it); a value with `${VAR}` is given as written.
+- A manifest of a dependency that is no JSON is skipped and told (the section "A broken file of a
+  dependency", at the end). Not done: a value with `${VAR}` is given as written.
 
 ## What a generated remote takes plain (2026-12-23, todo cli-884)
 
@@ -1229,3 +1229,82 @@ summary, `1`), `package` (name, version), `namespace` (`prefix`, `derivedFrom`) 
   reads two files.
 - **Open, in `@leyyo/core` (not done here).** `namespaceTool.lockOf` and `readProject` still read
   `dist/leyyo.manifest.json`; they move to `dist/leyyo.summary.json` once this build is published.
+
+## A broken file of a dependency (2026-12-24, todo common-2069)
+
+`dependencyManifests` threw on a manifest that is no JSON, and `doctor`, `list --deps`, `gen` and
+`fill` failed with it. Every JSON file read from a dependency (its `package.json`, its
+`leyyo.manifest.json`, its `types.json`) now goes through `dependencyFile` of
+`@leyyo/cli-manifest`:
+
+- **Skipped and told.** A missing file is silent, as before. A file that is no JSON, cannot be read
+  or is JSON and no manifest (no package name, no `entries`) is left out and noted for whoever
+  opened `dependencyFile.collect()`, with the package, the line and the column.
+- **In doctor** it is a finding of its own, `leyyo.cli.unreadable`; every other check runs.
+- **In every other command** it is one warning per file after the command. Decided by proposal
+  (2026-12-24): a listing without a package must say so.
+- **A warning, not an error, never fixed by `--fix`.** Decided by proposal (2026-12-24): the file
+  is not the project's, and the fix is an install or a build.
+- **It was quieter elsewhere, not better.** One broken `package.json` of a dependency silently took
+  every contributed command away (`contributionsOf` caught the error of the whole loop), and
+  `leyyo info` left the package out without a word.
+- **The project's own `package.json` stays an error**, of the root or of a workspace. It was a bare
+  `SyntaxError` without the file, "no package.json" in doctor, and nothing at all in `leyyo info`;
+  it is `leyyo.cli.project.broken-json` now, with the file, line and column (`ownPackage`), and a
+  problem under `mon` in doctor.
+- Node.js names no position for some mistakes and quotes the text instead; the position is then
+  looked up by that quote, and is the end of the file for a cut one.
+- Tests: cli-t982, cli-t983.
+
+## The run time of doctor (2026-12-24, todo common-2069)
+
+A profile (`node --cpu-prof`) of `leyyo doctor` on this repo (9 workspaces) named three costs:
+
+| Cost                                                                                     | Share                           |
+| ---------------------------------------------------------------------------------------- | ------------------------------- |
+| the type checker, started by `isExported()` of ts-morph to ask what a file exports       | 41%                             |
+| waiting for ESLint in its own process, after the checks                                  | 31%                             |
+| the manifest of one package read again by each check (extract, fill, field review, deps) | in the first and in the parsing |
+
+Each cut against the build before it, three runs of each by turns, wall time in seconds. The
+machine was under other work; the load average stands beside each. This repo, unless said:
+
+| Cut                                                                                            | Before             | After           | Load     |
+| ---------------------------------------------------------------------------------------------- | ------------------ | --------------- | -------- |
+| 1. exports read from the syntax (`exportedNode`), no type checker                              | 16.3 / 16.5 / 15.9 | 7.7 / 8.2 / 8.2 | 35 to 11 |
+| 2. one reading per run (`packageReading`), ESLint without type information                     | 8.2 / 7.5 / 7.6    | 3.9 / 3.9 / 3.9 | 20 to 9  |
+| 3. ESLint beside the checks, not after them                                                    | 3.9 / 4.4 / 3.9    | 2.4 / 3.0 / 2.5 | 26 to 36 |
+| 4. relative imports followed by path before the type checker is asked                          | 2.7 / 2.2 / 2.2    | 3.3 / 2.0 / 1.9 | 27 to 35 |
+| 5. syntax trees shared by the single-file checks, the compile cache of Node.js                 | 2.0 / 2.0 / 2.0    | 1.8 / 1.9 / 1.8 | 19 to 23 |
+| 6. the declaration of a generic found by path (on `nest-vs-leyyo-mono`, a far larger monorepo) | 11.7 / 11.1 / 11.1 | 6.3 / 6.2 / 6.3 | 8        |
+
+Before all cuts and after them, by turns (load average 4 to 8, wall / CPU seconds):
+
+| Project                                                                | Before                        | After                                  | Runs  |
+| ---------------------------------------------------------------------- | ----------------------------- | -------------------------------------- | ----- |
+| this repo                                                              | 15.5 / 15.3 / 15.3 (CPU 21.7) | 2.8 (cold cache) / 1.7 / 1.7 (CPU 4.3) | 3 + 3 |
+| one application (`crud/leyyo` of `nest-vs-leyyo-mono`, standing alone) | 1.6 / 1.5 / 1.5 (CPU 2.3)     | 0.8 / 0.8 / 0.8 (CPU 1.5)              | 3 + 3 |
+| the whole `nest-vs-leyyo-mono`                                         | 95 (CPU 114), 2.5 GB          | 6.3 / 6.4 / 6.1 (CPU 11.5), 0.9 GB     | 1 + 3 |
+
+The findings are the same: the output of `doctor`, `gen --check`, `fill --dry-run` and
+`list all --deps --json` was compared before and after on ten projects (this repo, the application,
+`rentals-app` of the site, rule-, http-, entity-, server-, common- and sql-mono,
+`nest-vs-leyyo-mono`), without a difference.
+
+- **Decided by proposal (2026-12-24):**
+  - ESLint runs without type information (`projectService: false`) unless a rule doctor asks for
+    says `requiresTypeChecking`; none does today.
+  - With `--fix` ESLint still runs after the checks: both write files.
+  - The parsed files of one package at a time are kept (`packageReading.keep`), not of all: the
+    memory of a run on a large monorepo stays that of its largest package.
+  - The bins turn on the compile cache of Node.js (`module.enableCompileCache()`), in the CLI's
+    own folder (`~/.cache/leyyo/node-compile-cache`), which `leyyo caches` trims;
+    `NODE_DISABLE_COMPILE_CACHE=1` turns it off. `leyyo help` went from 0.31 to 0.20 s.
+  - ts-morph is not loaded lazily. It costs 41 to 50 ms with the compile cache, and about 30
+    static imports would have to change for it.
+- **The floor.** ESLint alone takes 1.6 s on this repo, nearly all of it loading the project's own
+  ESLint config and TypeScript. The checks run beside it, so doctor cannot end before it. In an
+  application half of the 0.8 s is the records of `types.json`, which need the types of the
+  packages it uses, so one TypeScript program.
+- Tests: cli-t984 (the syntax answers as the type checker does), cli-t985 (what is shared, and
+  that nothing is kept).

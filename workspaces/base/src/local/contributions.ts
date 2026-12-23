@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
-import { readManifest } from '@leyyo/cli-manifest';
+import { dependencyFile, readManifest } from '@leyyo/cli-manifest';
 import { NO_TIMEOUT, type Shell } from '../shell.ts';
 
 /**
@@ -72,7 +72,8 @@ export function contributionsOf(dirs: readonly string[], root: string): Contribu
   const out: Contribution[] = [];
   for (const pkg of [...names].sort()) {
     const dir = packageDir(pkg, dirs[0] ?? root);
-    const cli = (jsonOf(dir ?? '')?.['leyyo'] as { cli?: unknown } | undefined)?.cli as
+    const json = dir === undefined ? undefined : dependencyFile.read(dir, 'package.json');
+    const cli = (json?.['leyyo'] as { cli?: unknown } | undefined)?.cli as
       | { entry?: unknown; commands?: Record<string, { description?: unknown; covers?: unknown }> }
       | undefined;
     if (dir === undefined || cli === undefined || typeof cli.entry !== 'string') {

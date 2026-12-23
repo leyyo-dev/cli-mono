@@ -390,6 +390,22 @@ image has no monorepo.
 from its sources), and `crossProblems(manifest, deps)` finds an FQN defined twice, here or by a
 dependency; `leyyo doctor` reports them, `leyyo list --deps` lists the dependencies too.
 
+A manifest or `package.json` of a dependency that cannot be read is left out (cli-t982). To know
+which, collect them:
+
+```ts
+const unreadable = dependencyFile.collect();
+const deps = dependencyManifests(dir);
+for (const file of unreadable.close()) {
+  console.warn(file.package, file.file, file.line, file.column, file.reason);
+}
+```
+
+`packageReading.share(work)` reads each manifest once while `work` runs, and
+`packageReading.keep(dir, work)` also parses the sources of `dir` once; use them when several
+questions are asked of the same package and nothing writes to it meanwhile. Outside them every
+question reads the files again (cli-t985).
+
 `decoratorProblems(manifest, deps)` checks every decorator used on a class or a member against
 its definition in the manifest of the package it is imported from: its targets
 (`leyyo.core.decorator.invalid-target`), `repeat` (`repeated`), `requiresClass` (`requires-class`,

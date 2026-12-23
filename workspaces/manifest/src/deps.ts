@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ManifestProblem } from './checks.ts';
+import { builtManifest } from './built-manifest.ts';
+import { dependencyFile } from './dependency-file.ts';
 import { readManifest } from './extract.ts';
-import { installedDir, MANIFEST_FILE } from './installed.ts';
+import { installedDir } from './installed.ts';
 import type { Manifest } from './manifest.ts';
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'];
@@ -10,7 +12,8 @@ const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'];
 /**
  * The manifests of the dependencies of the package in `dir` that have one: a package installed
  * from the registry by its `dist/leyyo.manifest.json`, a package of the same monorepo (a link)
- * read from its sources. Packages without a manifest are left out.
+ * read from its sources. Packages without a manifest are left out, and so is one whose manifest or
+ * package.json cannot be read: `dependencyFile.collect` tells of it (common-2069).
  */
 export function dependencyManifests(dir: string): Manifest[] {
   const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as Record<
@@ -25,12 +28,17 @@ export function dependencyManifests(dir: string): Manifest[] {
       continue;
     }
     const real = fs.realpathSync(installed);
+    // Read for every dependency, so a broken package.json is told also of one without a manifest.
+    if (dependencyFile.read(real, 'package.json') === undefined) {
+      continue;
+    }
     const isLinked = !real.split(path.sep).includes('node_modules');
-    const file = path.join(real, MANIFEST_FILE);
-    if (isLinked && fs.existsSync(path.join(real, 'src'))) {
-      manifests.push(readManifest(real));
-    } else if (fs.existsSync(file)) {
-      manifests.push(JSON.parse(fs.readFileSync(file, 'utf8')) as Manifest);
+    const manifest =
+      isLinked && fs.existsSync(path.join(real, 'src'))
+        ? readManifest(real)
+        : builtManifest.read(real);
+    if (manifest !== undefined) {
+      manifests.push(manifest);
     }
   }
   return manifests;

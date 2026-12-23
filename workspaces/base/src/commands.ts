@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DeveloperError, logger } from '@leyyo/core';
 import {
+  dependencyFile,
   dependencyManifests,
   emptyNoteOf,
   generateTypes,
@@ -12,6 +13,7 @@ import {
   type Manifest,
   readManifest,
   renderListing,
+  type UnreadableFile,
 } from '@leyyo/cli-manifest';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
@@ -31,6 +33,7 @@ import { idCounter } from './local/ids.ts';
 import { hubSigner } from './local/hub-sign.ts';
 import { copyAssets, packageDirs, writeBanners } from './local/files.ts';
 import { fillPackages } from './local/fill.ts';
+import { ownPackage } from './local/own-package.ts';
 import { platformPresets } from './local/platform-presets.ts';
 import { newProject } from './new/new-project.ts';
 import type { NewTemplate } from './new/new-template.ts';
@@ -892,10 +895,13 @@ const ONE: Readonly<Record<string, Command>> = {
       'Checks the project against the mechanical rules (keywords, the stability of a published package, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard; README promises without a test id are warnings; lists the transport exceptions: *_INSECURE_REASON keys, insecure options, TRANSPORT_TRUSTED_HOSTS) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; an application of leyyo new gets the rules that fit it (.gitignore, .nvmrc, its sources, types.json of leyyo gen, and, when it deploys to a platform with a preset in the catalog of @leyyo/platform, seen by a deployment file the catalog names for it (fly.toml, ...) or by the variable of the platform, warnings that name the start warning they stand for: a preset no source imports (leyyo.platform.preset.missing), a preset imported without @leyyo/caller-ip, its only reader (leyyo.platform.preset.unread), and CALLER_IP_TRUSTED_PROXIES not set (leyyo.platform.proxy.untrusted), without which the caller is the proxy) and keeps its own scripts; --fix fixes what it can',
     run: async (ctx, parsed) => {
       const isFix = parsed.flags['fix'] === 'true';
+      // Only reading, the ESLint run (a process of its own) goes on beside the other checks; a
+      // fixing one waits, so the two never write the same file at once (common-2069).
+      const linting = isFix ? undefined : doctorLint.find(ctx.root);
       const checked = doctor(ctx.root, { isFix });
       // The rules of single files and the size of classes come from the project's ESLint
       // (@leyyo/cli-eslint), so the editor, CI and doctor say the same.
-      const linted = await doctorLint.find(ctx.root, { isFix });
+      const linted = await (linting ?? doctorLint.find(ctx.root, { isFix }));
       const result = {
         problems: [...checked.problems, ...linted.problems],
         fixed: [...checked.fixed, ...linted.fixed],
@@ -1326,6 +1332,28 @@ class CliImpl implements Cli {
     shell: Shell,
   ): Promise<void> {
     const parsed = this._parse(args, fallback);
+    // One broken file of an installed package never ends a command (common-2069).
+    const unreadable = dependencyFile.collect();
+    try {
+      await this._runParsed(commands, args, parsed, pwd, shell);
+    } catch (e) {
+      if (e instanceof SyntaxError) {
+        // Said with its file and line when it is a package.json of the project.
+        ownPackage.check(this._rootOf(new Context(pwd, shell)));
+      }
+      throw e;
+    } finally {
+      this._warnUnreadable(ALIASES[parsed.command] ?? parsed.command, unreadable.close());
+    }
+  }
+
+  private async _runParsed(
+    commands: Readonly<Record<string, Command>>,
+    args: readonly string[],
+    parsed: Parsed,
+    pwd: string,
+    shell: Shell,
+  ): Promise<void> {
     const command = commands[ALIASES[parsed.command] ?? parsed.command];
     const ctx = new Context(pwd, shell);
     // The commands the packages of the project bring (prd.4.2); only for one project.
@@ -1375,6 +1403,19 @@ class CliImpl implements Cli {
       );
     }
     await command.run(new Context(pwd, shell), parsed);
+  }
+
+  /** Warns of the files of dependencies a command skipped; `doctor` reports them as findings. */
+  private _warnUnreadable(command: string, files: readonly UnreadableFile[]): void {
+    for (const f of command === 'doctor' ? [] : files) {
+      log.warn('a file of a dependency cannot be read; the command went on without it', {
+        package: f.package,
+        file: f.file,
+        ...(f.line === undefined ? {} : { line: f.line, column: f.column }),
+        reason: f.reason,
+        fix: 'Install the package again: delete its folder in node_modules and run npm install; build a linked one again (npm run build).',
+      });
+    }
   }
 
   /** The commands the packages of the project bring; none outside a project. */

@@ -10,9 +10,11 @@ import {
   type Project,
   type SourceFile,
 } from 'ts-morph';
-import { decoratorOf, projectOf, relativeFileOf, relativeOf, type FillProblem } from './fill.ts';
+import { decoratorOf, relativeFileOf, relativeOf, type FillProblem } from './fill.ts';
+import { exportedNode } from './exported-node.ts';
 import type { Manifest } from './manifest.ts';
 import { namespaceExpr } from './namespace-expr.ts';
+import { packageReading } from './package-reading.ts';
 
 /**
  * Where `leyyo gen` writes the records of the lazy classes of a package, relative to the package;
@@ -1083,7 +1085,7 @@ function handleOf(
     problem(`@Isolated() ${className} has no FQN; its worker finds it by one. Give it @Fqn(FQN)`);
     return undefined;
   }
-  if (!cls.isExported()) {
+  if (!exportedNode.is(cls)) {
     problem(`@Isolated() ${className} is not exported; its worker imports it from its file`);
     return undefined;
   }
@@ -1186,7 +1188,10 @@ function isolatedModuleOf(
  * isolated classes, one of an area that does without `@Lazy()`, and one without an FQN
  * (`@Fqn`), which its worker finds it by.
  */
-export function isolatedProblems(dir: string, project: Project = projectOf(dir)): FillProblem[] {
+export function isolatedProblems(
+  dir: string,
+  project: Project = packageReading.project(dir),
+): FillProblem[] {
   const problems: FillProblem[] = [];
   for (const source of project.getSourceFiles()) {
     const file = relativeOf(dir, source);
@@ -1273,7 +1278,7 @@ export function generateLazy(
         problem(`@Lazy() ${className} has no FQN; give it @Fqn(FQN)`);
         continue;
       }
-      if (!cls.isExported()) {
+      if (!exportedNode.is(cls)) {
         problem(`@Lazy() ${className} is not exported; its record imports it`);
         continue;
       }
