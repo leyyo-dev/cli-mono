@@ -84,6 +84,12 @@ export interface DevOverrides {
   readonly remove?: readonly string[];
   /** The ports the application listens on (8040, the default of `@leyyo/server`, without it). */
   readonly appPorts?: readonly number[];
+  /**
+   * The services this one calls that `leyyo dev` cannot read from its remotes: the variable that
+   * holds the address of a service -> that service (its folder or package name). With several
+   * services running together the variable gets the local URL of the service.
+   */
+  readonly calls?: Readonly<Record<string, string>>;
 }
 
 /** The catalog after the user file and the project's `leyyo.dev` were laid over it. */
@@ -98,6 +104,8 @@ export interface DevCatalog {
   readonly add: readonly string[];
   readonly remove: readonly string[];
   readonly appPorts: readonly number[];
+  /** The variable of an address -> the service it is the address of (`calls` of the overrides). */
+  readonly calls: Readonly<Record<string, string>>;
 }
 
 interface CatalogFile {
@@ -116,7 +124,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * @throws {DeveloperError} `leyyo.cli.dev.bad-overrides`.
  */
 function overridesOf(value: unknown, source: string): DevOverrides {
-  const known = ['dataRoot', 'network', 'servers', 'drivers', 'add', 'remove', 'appPorts'] as const;
+  const known = [
+    'dataRoot',
+    'network',
+    'servers',
+    'drivers',
+    'add',
+    'remove',
+    'appPorts',
+    'calls',
+  ] as const;
   const bad = (reason: string): DeveloperError =>
     new DeveloperError('leyyo.cli.dev.bad-overrides', `${source}: ${reason}`, {
       source,
@@ -133,7 +150,7 @@ function overridesOf(value: unknown, source: string): DevOverrides {
   if (unknown.length > 0) {
     throw bad(`unknown keys ${unknown.join(', ')}`);
   }
-  for (const key of ['servers', 'drivers'] as const) {
+  for (const key of ['servers', 'drivers', 'calls'] as const) {
     if (value[key] !== undefined && !isRecord(value[key])) {
       throw bad(`${key} is not an object`);
     }
@@ -212,6 +229,7 @@ export function loadDevCatalog(project: unknown, home: string = os.homedir()): D
   const add: string[] = [];
   const remove: string[] = [];
   const appPorts: number[] = [];
+  const calls: Record<string, string> = {};
   for (const layer of layers) {
     dataRoot = layer.dataRoot ?? dataRoot;
     network = layer.network ?? network;
@@ -222,6 +240,7 @@ export function loadDevCatalog(project: unknown, home: string = os.homedir()): D
     add.push(...(layer.add ?? []));
     remove.push(...(layer.remove ?? []));
     appPorts.push(...(layer.appPorts ?? []));
+    Object.assign(calls, layer.calls);
   }
   for (const [name, server] of Object.entries(servers)) {
     if (typeof server.image !== 'string' || !isRecord(server.ports)) {
@@ -245,6 +264,7 @@ export function loadDevCatalog(project: unknown, home: string = os.homedir()): D
     add,
     remove,
     appPorts,
+    calls,
   };
 }
 

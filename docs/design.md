@@ -65,7 +65,75 @@ config` (a test compares them when that file is checked out), so their config ha
   use only. The service gets `OTEL_EXPORTER_OTLP_ENDPOINT` in its process environment, not in
   `.env`, so `--no-dashboard` leaves no trace in the file and a run without `leyyo dev` sends
   nowhere unexpected.
-- **One service in v1.** Several services together are todo [22].
+- **One service in v1.** Several services together: the next section.
+
+## `leyyo dev`: several services of a monorepo (2026-12-23)
+
+leyyo/common-mono todo cli-22, the monorepo case. Decided by the agent of cli-22 unless a line
+says otherwise; the task set the frame (all applications or those named, one container per
+server, each service on its own port, addresses to the callers, merged lines, a graceful stop).
+
+- **When it is several.** No name at the root of a project with two or more applications, or
+  several names. One name, `-w` and a run inside the folder of one application are one service,
+  through the code of v1 unchanged (its terminal, its colours, no name in front). Before, the
+  root of such a monorepo was the error `leyyo.cli.start.which-app`; `leyyo start` still is.
+- **The single-service code, once per service.** `dev` was split into `devPlanOf` (reads one
+  service: catalog, servers, ports; no side effect), `devPrepare` (docker and `.env`) and the
+  start. Several services are planned first, all of them, then prepared one after the other;
+  `devPrepare` takes the set of containers the run already made ready and skips those. So each
+  service keeps its own `leyyo.dev` and `.env`, and no second way to compute a compose command
+  exists. The compose file is written once per service, each time from that service's catalog;
+  two services that change one server differently are refused before anything starts
+  (`leyyo.cli.dev.server-differs`), since `--no-recreate` would silently keep the first.
+- **Ports are read, never given.** A service listens where its own config says; `leyyo dev` only
+  has to know the port, to refuse a collision and to build the address. It reads `PRJ_PORT`,
+  `PORT`, `SERVER_PORT` of the `.env`, `appPorts`, then the initial value of the config field
+  that owns one of these keys (read from the sources: the 3000 of `leyyo new`), then 8040.
+  `PRJ_PORT` was named in the v1 decision above but not read by its code; it is read now, for one
+  service too. Setting `PORT` per child was rejected: a service would run on another port
+  together than alone, and its README, bookmarks and callers outside the run would be wrong.
+- **Addresses from the remotes.** The CLI wrote nothing for remotes before; what exists is the
+  shape `leyyo g remote` writes: `@Remote({ baseUrl: () => config.get(XRemoteConfig).baseUrl })`
+  over a config section with a prefix. The manifest reader now records that read on the remote
+  (`baseUrlConfig`: section and field, from the text of the option; any other form records
+  nothing), the section's entry already has the key of the field, and a controller's entry the
+  contract it serves. Caller and callee are matched by the class name of the contract: the two
+  sides import it from one shared package or keep a copy each, and an FQN would differ between
+  copies. Exactly one other service must serve it; a service that serves the contract itself (a
+  generated resource has both) calls the other one, or itself when it is the only one.
+  `calls` of `leyyo.dev` (variable -> service) is the explicit form for everything else and wins.
+- **Through the environment, not the `.env`.** The existing design writes only server keys into
+  `.env` and gives what belongs to the run (`OTEL_EXPORTER_OTLP_ENDPOINT`) through the process
+  environment "so a run without `leyyo dev` sends nowhere unexpected". The address of a sibling
+  service belongs to the run in the same way: it is wrong as soon as the service runs alone. The
+  dev script of `leyyo new` loads `.env` with `--env-file-if-exists`, which never overrides the
+  environment, so a value in the environment would win over the developer's `.env`; therefore a
+  variable the `.env` (or the shell) sets to another value is not given at all, and is reported,
+  as `.env` keys are kept in v1.
+- **A failed service does not stop the others.** A `dev` script is a watch
+  (`leyyo gen --watch --run`): a server that crashes is restarted by it on the next change, and
+  the script itself ends only when it cannot run at all. Stopping five services because one has a
+  syntax error would cost more than it saves; the developer sees the line with the code and
+  Ctrl-C is one key. The command ends when all ended, and then fails (`CliCommandError`) if one
+  failed, so a script or CI that runs it sees it.
+- **Stop.** v1 blocks in `execFileSync` with the terminal inherited, so Ctrl-C reaches the
+  service through the terminal's process group. Lines can only be prefixed through pipes and an
+  event loop, so each service is spawned detached, leading a group of its own, and the runner
+  forwards: `SIGINT`, `SIGTERM`, `SIGHUP` (the three of `leyyo gen --watch --run`) send `SIGTERM`
+  to each group, 8 s later `SIGKILL` to what is left (the watch gives its server 5 s itself), a
+  second signal kills at once, and an exit of the CLI by any other way kills the groups. A stop
+  the developer asked for ends with 0 unless a service had failed before it. Not covered: the
+  CLI killed with `SIGKILL` leaves the services running until they next write to the closed pipe.
+- **Colours.** Only the service name is coloured, and only when stdout is a terminal and
+  `NO_COLOR` is unset. The services write to pipes, so what they colour themselves is off;
+  `FORCE_COLOR` is not set for them (it would also colour a run piped to a file).
+- **Playbooks.** A playbook (leyyo/playbook-mono) is a monorepo whose workspaces are
+  applications, so the same code runs it; nothing is written for it. Its applications need a
+  `dev` script each (`leyyo.cli.start.no-script` names the one without).
+- **Not built.** No readiness order between services (a caller starts while its callee still
+  boots; remotes retry or fail a first call), no restart of a failed service by the runner, no
+  `OTEL_SERVICE_NAME` per service, no addresses for a service outside the run (another
+  repository), no TLS addresses.
 
 ## Editor support: `@leyyo/cli-eslint`, `@leyyo/cli-schemas`, `leyyo editor` (2026-11-18)
 

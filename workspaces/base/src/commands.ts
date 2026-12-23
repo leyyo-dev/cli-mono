@@ -57,9 +57,10 @@ import {
   type Contribution,
 } from './local/contributions.ts';
 import { dev } from './local/dev.ts';
+import { devServices } from './local/dev-services.ts';
 import { explain } from './local/explain.ts';
 import { explainRenderer } from './local/explain-renderer.ts';
-import { start } from './local/start.ts';
+import { appsOf, start } from './local/start.ts';
 import { WatchedCommand } from './local/watched-command.ts';
 import { commit, DEFAULT_REGISTRIES, publish, resetCommit } from './local/release.ts';
 import { bump, readPackage, versionFiles } from './local/version.ts';
@@ -207,6 +208,41 @@ class Context {
       }
     }
   }
+}
+
+/** `leyyo dev` runs several services, not one. */
+const SEVERAL = Symbol('several');
+
+/**
+ * Which application `leyyo dev` runs: the one of `-w`, the one named alone, the one whose folder
+ * the command runs in, or the only one of the project (`undefined`: `dev` picks it and names the
+ * error); `SEVERAL` for several names, and for none at the root of a project with several
+ * applications.
+ */
+function devWorkspaceOf(ctx: Context, parsed: Parsed): string | undefined | typeof SEVERAL {
+  const workspace = parsed.flags['workspace'];
+  if (workspace !== undefined) {
+    return workspace;
+  }
+  if (parsed.words.length > 0) {
+    return parsed.words.length === 1 ? parsed.words[0] : SEVERAL;
+  }
+  const apps = appsOf(ctx.root);
+  if (apps.length < 2) {
+    return undefined;
+  }
+  const real = (dir: string): string => (fs.existsSync(dir) ? fs.realpathSync(dir) : dir);
+  const pwd = real(ctx.pwd);
+  const inside = apps.filter((a) => {
+    const dir = real(a.dir);
+    return pwd === dir || pwd.startsWith(`${dir}${path.sep}`);
+  });
+  const [app] = inside;
+  if (app === undefined || inside.length > 1) {
+    return SEVERAL;
+  }
+  // Its package name: a folder name several applications share picks none of them.
+  return app.json.name ?? path.basename(app.dir);
 }
 
 /** One command: what it does and how it runs. */
@@ -484,19 +520,38 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   dev: {
     description:
-      'Starts the service with its servers: gets the containers of its drivers ready with docker compose (the project leyyo-resources of the leyyo test containers, a compose file written from its catalog to ~/.leyyo/dev/compose.yaml; up -d --no-recreate, never removed), writes their missing variables into its .env, starts the Aspire trace dashboard and runs the dev script with OTEL_EXPORTER_OTLP_ENDPOINT at it; Ctrl-C stops the service, the containers keep running; --stop stops its containers (docker compose stop) and starts nothing [--no-dashboard] [--no-env] [--dry-run] [--stop] [--migrate] [--seed] [-w <workspace>]',
+      'Starts the service with its servers: gets the containers of its drivers ready with docker compose (the project leyyo-resources of the leyyo test containers, a compose file written from its catalog to ~/.leyyo/dev/compose.yaml; up -d --no-recreate, never removed), writes their missing variables into its .env, starts the Aspire trace dashboard and runs the dev script with OTEL_EXPORTER_OTLP_ENDPOINT at it; Ctrl-C stops the service, the containers keep running; --stop stops its containers (docker compose stop) and starts nothing. At the root of a monorepo with several applications it runs them all together, or those named (dev <name> <name>; one name or -w runs that one alone, as inside its folder): one container per server, each service on the port of its .env (two on one port is an error before anything starts), the address of a service given to those whose remotes call it (the variable of the config field @Remote reads its baseUrl from, or calls of leyyo.dev; in the environment of the process, never written to .env), the lines of all in one terminal with the service name in front; a service that ends is reported with its code and the others keep running, Ctrl-C stops them all, and the command fails when one failed: dev [<name>...] [--no-dashboard] [--no-env] [--dry-run] [--stop] [--migrate] [--seed] [-w <workspace>]',
     run: async (ctx, parsed) => {
-      const workspace = parsed.flags['workspace'];
-      const result = await dev(ctx.shell, ctx.root, {
+      const options = {
         isDashboard: parsed.flags['no-dashboard'] !== 'true',
         isEnv: parsed.flags['no-env'] !== 'true',
         isDryRun: parsed.isDryRun,
         isStop: parsed.flags['stop'] === 'true',
         isMigrate: parsed.flags['migrate'] === 'true',
         isSeed: parsed.flags['seed'] === 'true',
-        ...(workspace === undefined ? {} : { workspace }),
+      };
+      const one = devWorkspaceOf(ctx, parsed);
+      if (one !== SEVERAL) {
+        const result = await dev(ctx.shell, ctx.root, {
+          ...options,
+          ...(one === undefined ? {} : { workspace: one }),
+        });
+        log.info(parsed.isDryRun ? 'dry run' : 'stopped', { app: result.app });
+        return;
+      }
+      const result = await devServices.run(ctx.shell, ctx.root, {
+        ...options,
+        names: parsed.words,
       });
-      log.info(parsed.isDryRun ? 'dry run' : 'stopped', { app: result.app });
+      const services = result.services.map((s) => s.name);
+      if (result.failed.length > 0) {
+        throw new CliCommandError({
+          command: `npm run dev of ${result.failed.join(', ')}`,
+          project: ctx.root,
+          services: result.failed,
+        });
+      }
+      log.info(parsed.isDryRun ? 'dry run' : 'stopped', { services });
     },
   },
   run: {

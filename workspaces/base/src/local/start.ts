@@ -20,7 +20,7 @@ export interface App {
 }
 
 /** The applications of a project: its workspaces (or itself) of an application type. */
-function appsOf(root: string): App[] {
+export function appsOf(root: string): App[] {
   return packageDirs(root).flatMap((dir) => {
     const json = jsonFile.read(path.join(dir, 'package.json')) as AppJson | undefined;
     return json?.keywords?.some((k) => APPS.includes(k)) === true ? [{ dir, json }] : [];
@@ -134,6 +134,28 @@ export interface StartOptions {
 }
 
 /**
+ * The environment of the application `leyyo start` runs: the one of the process with `env` and
+ * the `*_MIGRATE_ON_START` / `*_SEED_ON_START` of `isMigrate` / `isSeed`; `undefined` when
+ * nothing is added to the environment of the process.
+ */
+export function startEnvOf(
+  options: Pick<StartOptions, 'isMigrate' | 'isSeed' | 'env'>,
+): NodeJS.ProcessEnv | undefined {
+  return options.isMigrate === true || options.isSeed === true || options.env !== undefined
+    ? {
+        ...process.env,
+        ...options.env,
+        ...(options.isMigrate === true
+          ? Object.fromEntries(MIGRATE_AREAS.map((a) => [`${a}_MIGRATE_ON_START`, 'true']))
+          : {}),
+        ...(options.isSeed === true
+          ? Object.fromEntries(MIGRATE_AREAS.map((a) => [`${a}_SEED_ON_START`, 'true']))
+          : {}),
+      }
+    : undefined;
+}
+
+/**
  * Starts the application of a project: its `dev` script (watching the sources), or with
  * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
  * several (a folder or package name). `isMigrate` and `isSeed` set the `*_MIGRATE_ON_START` and
@@ -147,19 +169,7 @@ export function start(shell: Shell, root: string, options: StartOptions = {}): s
   const app = pickApp(root, options.workspace, 'start');
   const scripts = options.isProd === true ? ['build', 'start'] : ['dev'];
   requireScripts(app, scripts);
-  const env =
-    options.isMigrate === true || options.isSeed === true || options.env !== undefined
-      ? {
-          ...process.env,
-          ...options.env,
-          ...(options.isMigrate === true
-            ? Object.fromEntries(MIGRATE_AREAS.map((a) => [`${a}_MIGRATE_ON_START`, 'true']))
-            : {}),
-          ...(options.isSeed === true
-            ? Object.fromEntries(MIGRATE_AREAS.map((a) => [`${a}_SEED_ON_START`, 'true']))
-            : {}),
-        }
-      : undefined;
+  const env = startEnvOf(options);
   for (const script of scripts) {
     // The application runs until the developer stops it; only the build has a time limit.
     shell.run(

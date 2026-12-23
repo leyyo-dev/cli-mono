@@ -282,6 +282,12 @@ export interface ManifestEntry {
   readonly options?: string;
   /** The contract a controller serves or a remote calls. */
   readonly contract?: string;
+  /**
+   * Where a remote reads its address when `baseUrl` of `@Remote` is written as a read of a config
+   * section, `() => config.get(OrderRemoteConfig).baseUrl` (cli-22): the section as written and
+   * its field. Missing for any other form (a literal, a function of its own).
+   */
+  readonly baseUrlConfig?: { readonly section: string; readonly field: string };
   /** The targets, `repeat` and `inherit` of a decorator definition. */
   readonly targets?: readonly string[];
   readonly repeat?: string;

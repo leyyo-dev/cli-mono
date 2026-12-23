@@ -1,4 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -12,7 +13,9 @@ import { platformCatalog } from '@leyyo/platform';
 import { testKit } from '@leyyo/test';
 import {
   cli,
+  devServices,
   doctor,
+  generate,
   newProject,
   NewTemplateItems,
   type NewTemplate,
@@ -523,6 +526,142 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
         .map((p) => p.message);
     assert.equal(platform({ FLY_APP_NAME: 'e2e-fly' }).length, 1);
     assert.match(platform({})[0] ?? '', /CALLER_IP_TRUSTED_PROXIES/);
+  });
+
+  test('[cli-t906] leyyo dev of a monorepo: two generated applications run together by their real dev scripts, the caller reaches the other at the address it was given, the lines carry the service names and a stop ends both (docker faked: neither needs a server)', async () => {
+    const root = path.join(testKit.tempFolder({}).path, 'e2e-mono');
+    fs.mkdirSync(root);
+    fs.writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({ name: 'e2e-mono', private: true, workspaces: ['greeter', 'web'] }),
+    );
+    fs.writeFileSync(path.join(root, '.npmrc'), `@leyyo:registry=${REGISTRY}\n`);
+    const greeter = newProject(root, 'greeter', { isGitInit: false }).dir;
+    const web = newProject(root, 'web', { isGitInit: false }).dir;
+    // greeter serves GreetingApi; web has the remote of it and its config section.
+    generate(greeter, 'resource', 'Greeting', { flags: { 'no-remote': 'true', public: 'true' } });
+    generate(web, 'resource', 'Greeting', { flags: { 'no-controller': 'true' } });
+    // web answers /relay with what greeter says at the address of the remote's config section.
+    fs.writeFileSync(
+      path.join(web, 'src', 'relay.controller.ts'),
+      [
+        "import { config, Fqn } from '@leyyo/core';",
+        "import { Get } from '@leyyo/common-http';",
+        "import { Public } from '@leyyo/security';",
+        "import { Controller } from '@leyyo/server';",
+        "import { GreetingRemoteConfig } from './config/greeting-remote.config.ts';",
+        "import { FQN } from './namespace.ts';",
+        '',
+        '/** Asks the greeter service. */',
+        '@Controller()',
+        '@Fqn(FQN)',
+        'export class RelayController {',
+        '  /** The greeting of the greeter service. */',
+        "  @Get('/relay')",
+        '  @Public()',
+        '  async relay(): Promise<string> {',
+        '    const answer = await fetch(`${config.get(GreetingRemoteConfig).baseUrl}/hello`);',
+        '    return `relayed: ${(await answer.json()) as string}`;',
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const main = path.join(web, 'src', 'main.ts');
+    fs.writeFileSync(
+      main,
+      fs
+        .readFileSync(main, 'utf8')
+        .replace("import './hello.controller.ts';", "import './relay.controller.ts';"),
+    );
+    const webJson = path.join(web, 'package.json');
+    const json = JSON.parse(fs.readFileSync(webJson, 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    json.dependencies['@leyyo/http'] = '^2.0.66';
+    fs.writeFileSync(webJson, `${JSON.stringify(json, null, 2)}\n`);
+    const greeterPort = await freePort();
+    const webPort = await freePort();
+    fs.appendFileSync(path.join(greeter, '.env'), `PORT=${String(greeterPort)}\n`);
+    fs.appendFileSync(path.join(web, '.env'), `PORT=${String(webPort)}\n`);
+    const webEnv = fs.readFileSync(path.join(web, '.env'), 'utf8');
+    npm(root, 'install', '--no-audit', '--no-fund');
+
+    /** Docker answers and has nothing to do: without the dashboard neither needs a container. */
+    const shell: Shell = {
+      capture: (command, args) => (command === 'docker' && args[0] === 'version' ? '29.0.0' : '5'),
+      run: (command, args) => {
+        assert.fail(`nothing runs through the shell: ${[command, ...args].join(' ')}`);
+      },
+    };
+    const signals = new EventEmitter();
+    const lines: string[] = [];
+    const home = testKit.tempFolder({}).path;
+    const run = devServices.run(shell, root, {
+      home,
+      isDashboard: false,
+      runner: {
+        signals,
+        out: (text) => lines.push(text),
+        err: (text) => lines.push(text),
+        isColor: false,
+      },
+    });
+    let failure: unknown;
+    run.catch((e: unknown) => {
+      failure = e;
+    });
+    try {
+      let body: unknown;
+      for (let tries = 0; ; tries++) {
+        assert.equal(failure, undefined);
+        try {
+          const response = await fetch(`http://127.0.0.1:${String(webPort)}/relay`);
+          assert.equal(response.status, 200, lines.join(''));
+          body = await response.json();
+          break;
+        } catch (e) {
+          if (tries >= 600 || e instanceof assert.AssertionError) {
+            throw new assert.AssertionError({
+              message: `web did not answer: ${String(e)}\n${lines.join('')}`,
+            });
+          }
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }
+      assert.equal(body, 'relayed: Hello from Leyyo!');
+    } finally {
+      signals.emit('SIGINT');
+    }
+    const result = await run;
+    assert.equal(result.stoppedBy, 'SIGINT');
+    testMatch.same(result.failed, []);
+    testMatch.same(
+      result.services.map((s) => [s.name, s.port, s.addresses]),
+      [
+        ['greeter', greeterPort, {}],
+        ['web', webPort, { GREETING_REMOTE_BASE_URL: `http://127.0.0.1:${String(greeterPort)}` }],
+      ],
+    );
+    // Every line came with its service; the address went through the process, not the file.
+    assert.ok(
+      lines.length > 0 && lines.every((l) => /^(greeter|web {4}) \| /.test(l)),
+      lines.join(''),
+    );
+    assert.ok(lines.some((l) => l.startsWith('greeter | ')));
+    assert.ok(lines.some((l) => l.startsWith('web     | ')));
+    assert.equal(fs.readFileSync(path.join(web, '.env'), 'utf8'), webEnv);
+    // The stop reached the servers the dev scripts started.
+    for (const port of [greeterPort, webPort]) {
+      let isUp = true;
+      for (let tries = 0; tries < 100 && isUp; tries++) {
+        isUp = await isListening(port);
+        if (isUp) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }
+      assert.equal(isUp, false, `the server on ${String(port)} outlived the stop`);
+    }
   });
 
   test('[cli-t829] serverless: installed, built and checked, the built handler answers an event of API Gateway', () => {

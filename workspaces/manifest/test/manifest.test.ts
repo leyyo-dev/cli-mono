@@ -1062,4 +1062,41 @@ export class OtherRemote extends wrap.of(OrderApi) {}
       ['PlainRemote', 'OrderApi'],
     ]);
   });
+
+  test('[cli-t896] a remote whose baseUrl reads a config section names the section and the field; any other form names none', () => {
+    const dir = makePackage({
+      'order-remote.config.ts': `
+import { Config, Field } from '@leyyo/core';
+@Config('velo.sales', { prefix: 'ORDER_REMOTE' })
+export class OrderRemoteConfig {
+  @Field('leyyo.core.PlainText')
+  baseUrl!: string;
+}
+`,
+      'order.remote.ts': `
+import { config } from '@leyyo/core';
+import { Remote } from '@leyyo/http';
+import { OrderRemoteConfig } from './order-remote.config.ts';
+import { OrderApi } from './order.api.ts';
+@Remote({ baseUrl: () => config.get(OrderRemoteConfig).baseUrl, timeoutMs: 5000 })
+export class OrderRemote extends OrderApi {}
+@Remote({ baseUrl: 'http://orders' })
+export class FixedRemote extends OrderApi {}
+@Remote({ baseUrl: () => \`\${config.get(OrderRemoteConfig).baseUrl}/v2\` })
+export class BuiltRemote extends OrderApi {}
+`,
+    });
+    const byName = Object.fromEntries(readManifest(dir).entries.map((e) => [e.name, e]));
+    testMatch.same(byName['OrderRemote']?.baseUrlConfig, {
+      section: 'OrderRemoteConfig',
+      field: 'baseUrl',
+    });
+    assert.equal(byName['FixedRemote']?.baseUrlConfig, undefined);
+    assert.equal(byName['BuiltRemote']?.baseUrlConfig, undefined);
+    // The key of the field is in the section's entry: what leyyo dev gives the address through.
+    assert.equal(
+      byName['OrderRemoteConfig']?.fields?.find((f) => f.name === 'baseUrl')?.env,
+      'ORDER_REMOTE_BASE_URL',
+    );
+  });
 });

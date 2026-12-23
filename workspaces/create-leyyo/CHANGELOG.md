@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.93 (2026-12-23)
+
+cli: leyyo dev runs several services of a monorepo, with their servers once, each other's addresses and prefixed logs (cli-22)
+
 ## 2.0.92 (2026-12-23)
 
 cli: leyyo new --platform writes the platform preset; leyyo doctor warns of a missing preset and of CALLER_IP_TRUSTED_PROXIES (server-34)

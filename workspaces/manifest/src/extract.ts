@@ -1272,9 +1272,25 @@ class Extractor {
         };
         break;
       }
-      case 'remote':
-        entry = { ...entry, ...(contract === undefined ? {} : { contract }) };
+      case 'remote': {
+        // `baseUrl: () => config.get(OrderRemoteConfig).baseUrl`: the section and the field the
+        // address is read from (cli-22), read from the text of the option.
+        const baseUrl = propOf(decorator('Remote')?.getArguments()[0], 'baseUrl')?.getText();
+        const read =
+          baseUrl === undefined
+            ? undefined
+            : /^\(\s*\)\s*=>\s*config\s*\.get\(\s*([A-Za-z_$][\w$]*)\s*\)\s*\.\s*([A-Za-z_$][\w$]*)$/.exec(
+                baseUrl,
+              );
+        entry = {
+          ...entry,
+          ...(contract === undefined ? {} : { contract }),
+          ...(read?.[1] === undefined || read[2] === undefined
+            ? {}
+            : { baseUrlConfig: { section: read[1], field: read[2] } }),
+        };
         break;
+      }
       case 'listener':
       case 'producer':
       case 'subscriber':

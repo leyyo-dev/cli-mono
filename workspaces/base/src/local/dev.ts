@@ -19,7 +19,7 @@ import {
   devComposeText,
 } from './dev-compose.ts';
 import { type EnvBlock, mergeEnv } from './dev-env.ts';
-import { pickApp, requireScripts, start } from './start.ts';
+import { type App, pickApp, requireScripts, start } from './start.ts';
 
 const log = logger.named('leyyo.cli.Dev');
 
@@ -185,7 +185,7 @@ function neededOf(json: AppJson, catalog: DevCatalog, isDashboard: boolean): Nee
 }
 
 /** The values of `KEY=value` lines of a `.env` text. */
-function envValuesOf(text: string): Record<string, string> {
+export function envValuesOf(text: string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const line of text.split('\n')) {
     const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*["']?([^"'#\s]*)/.exec(line);
@@ -197,16 +197,23 @@ function envValuesOf(text: string): Record<string, string> {
 }
 
 /**
- * The ports of the application: `appPorts` of the overrides and `PORT` /
- * `SERVER_PORT` of its `.env`; 8040, the default of `@leyyo/server`, when none is set.
+ * The keys of a `.env` that name the port of the application, the first that is set first:
+ * `PRJ_PORT` of an application of `leyyo new` (its alias is `PORT`), `SERVER_PORT` of the
+ * server's own section.
  */
-function appPortsOf(catalog: DevCatalog, envText: string): number[] {
+export const APP_PORT_KEYS: readonly string[] = ['PRJ_PORT', 'PORT', 'SERVER_PORT'];
+
+/**
+ * The ports of the application: `PRJ_PORT` / `PORT` / `SERVER_PORT` of its `.env` and `appPorts`
+ * of the overrides; `fallback` (8040, the default of `@leyyo/server`) when none is set.
+ */
+function appPortsOf(catalog: DevCatalog, envText: string, fallback = DEFAULT_APP_PORT): number[] {
   const env = envValuesOf(envText);
-  const fromEnv = ['PORT', 'SERVER_PORT']
-    .map((k) => Number(env[k]))
-    .filter((p) => Number.isInteger(p) && p > 0);
-  const ports = [...new Set([...catalog.appPorts, ...fromEnv])];
-  return ports.length > 0 ? ports : [DEFAULT_APP_PORT];
+  const fromEnv = APP_PORT_KEYS.map((k) => Number(env[k])).filter(
+    (p) => Number.isInteger(p) && p > 0,
+  );
+  const ports = [...new Set([...fromEnv, ...catalog.appPorts])];
+  return ports.length > 0 ? ports : [fallback];
 }
 
 /**
@@ -405,23 +412,90 @@ export async function dev(
   root: string,
   options: DevOptions = {},
 ): Promise<DevResult> {
-  const probe = options.probe ?? nodeProbe;
-  const isDryRun = options.isDryRun === true;
   const app = pickApp(root, options.workspace, 'dev');
   requireScripts(app, ['dev']);
+  const result = await devPrepare(shell, devPlanOf(app, options), options);
+  if (options.isDryRun !== true && options.isStop !== true) {
+    start(shell, root, {
+      ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+      ...(options.isMigrate === true ? { isMigrate: true } : {}),
+      ...(options.isSeed === true ? { isSeed: true } : {}),
+      env: result.serviceEnv,
+    });
+  }
+  return result;
+}
+
+/** What `leyyo dev` read of one service before anything runs: its catalog, servers and ports. */
+export interface DevPlan {
+  readonly app: App;
+  /** The package name of the application, else its folder. */
+  readonly appName: string;
+  readonly catalog: DevCatalog;
+  /** The servers the service needs, each with its container name. */
+  readonly needed: readonly {
+    readonly name: string;
+    readonly server: DevServer;
+    readonly container: string;
+  }[];
+  readonly envFile: string;
+  /** The text of its `.env`; empty without the file. */
+  readonly envText: string;
+  /** The ports the application listens on, the one of its `.env` first. */
+  readonly ports: readonly number[];
+  readonly packages: ReadonlySet<string>;
+}
+
+/**
+ * Reads one service for `leyyo dev`: its catalog (the overrides laid over it), the servers of its
+ * drivers and its ports, checked against the host ports of the catalog unless `isStop`.
+ * `fallbackPort` is the port of an application that names none (8040 without it).
+ * @throws {DeveloperError} `leyyo.cli.dev.bad-overrides`, `leyyo.cli.dev.unknown-server`,
+ * `leyyo.cli.dev.bad-placeholder`, `leyyo.cli.dev.port-taken`.
+ */
+export function devPlanOf(app: App, options: DevOptions = {}, fallbackPort?: number): DevPlan {
   const json = JSON.parse(fs.readFileSync(path.join(app.dir, 'package.json'), 'utf8')) as AppJson;
-  const appName = json.name ?? app.dir;
   const catalog = loadDevCatalog(json.leyyo?.dev, options.home);
   const needed = neededOf(json, catalog, options.isDashboard !== false);
   const envFile = path.join(app.dir, '.env');
   const envText = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8') : '';
+  const ports = appPortsOf(catalog, envText, fallbackPort);
   if (options.isStop !== true) {
-    checkPorts(appPortsOf(catalog, envText), catalog, needed);
+    checkPorts(ports, catalog, needed);
   }
+  return {
+    app,
+    appName: json.name ?? app.dir,
+    catalog,
+    needed,
+    envFile,
+    envText,
+    ports,
+    packages: new Set(DEPENDENCY_KINDS.flatMap((k) => Object.keys(json[k] ?? {}))),
+  };
+}
+
+/**
+ * Gets the servers of one service ready and writes its `.env`: everything `leyyo dev` does but
+ * running the service. A container named in `ready` was made ready earlier in the same run (by
+ * another service of `leyyo dev` in a monorepo): it is used as it is, without a docker command or
+ * a wait; the containers this call made ready are added to it.
+ * @throws {DeveloperError} `leyyo.cli.dev.no-docker`, `leyyo.cli.dev.no-compose`.
+ * @throws {DevNotReadyError} a container does not answer in time.
+ * @throws {CliCommandError} a docker command fails.
+ */
+export async function devPrepare(
+  shell: Shell,
+  plan: DevPlan,
+  options: DevOptions = {},
+  ready = new Set<string>(),
+): Promise<DevResult> {
+  const probe = options.probe ?? nodeProbe;
+  const isDryRun = options.isDryRun === true;
+  const { app, appName, catalog, needed, envFile, envText, packages } = plan;
 
   const blocks: EnvBlock[] = [];
   const serviceEnv: Record<string, string> = {};
-  const packages = new Set(DEPENDENCY_KINDS.flatMap((k) => Object.keys(json[k] ?? {})));
   for (const need of needed) {
     const fill = (values: Readonly<Record<string, string>>): Record<string, string> =>
       Object.fromEntries(
@@ -466,13 +540,16 @@ export async function dev(
     fs.writeFileSync(composeFile, composeText, { mode: 0o600 });
   }
   const servers = needed.map((need) => {
-    const info: ContainerInfo =
-      isDocker === undefined
+    const isReady = ready.has(need.container) && options.isStop !== true;
+    const info: ContainerInfo = isReady
+      ? { state: 'running', project: DEV_COMPOSE_PROJECT }
+      : isDocker === undefined
         ? { state: 'missing', project: undefined }
         : infoOf(shell, need.container, app.dir);
-    const isCompose = info.state === 'missing' || info.project === DEV_COMPOSE_PROJECT;
+    const isCompose = info.state === 'missing' || info.project === DEV_COMPOSE_PROJECT || isReady;
     return {
       need,
+      isReady,
       state: info.state,
       isCompose,
       commands:
@@ -534,7 +611,10 @@ export async function dev(
     log.info('would use', { container: need.container, state: 'running' });
   }
   if (!isDryRun) {
-    for (const { need, state } of servers) {
+    for (const { need, state, isReady } of servers) {
+      if (isReady) {
+        continue;
+      }
       await waitReady(shell, probe, need, app.dir);
       if (state === 'missing') {
         for (const step of need.server.setup ?? []) {
@@ -550,6 +630,11 @@ export async function dev(
         }
       }
       log.info('ready', { container: need.container, was: state });
+      ready.add(need.container);
+    }
+  } else {
+    for (const { need } of servers) {
+      ready.add(need.container);
     }
   }
 
@@ -581,19 +666,10 @@ export async function dev(
   for (const key of Object.keys(serviceEnv)) {
     log.info('service env', { key, value: serviceEnv[key] });
   }
-  const result: DevResult = {
+  return {
     ...resultOf(),
     ...(env === undefined ? {} : { env }),
     serviceEnv,
     ...(dashboard === undefined ? {} : { dashboard }),
   };
-  if (!isDryRun) {
-    start(shell, root, {
-      ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
-      ...(options.isMigrate === true ? { isMigrate: true } : {}),
-      ...(options.isSeed === true ? { isSeed: true } : {}),
-      env: serviceEnv,
-    });
-  }
-  return result;
 }

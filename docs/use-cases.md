@@ -1225,6 +1225,56 @@ cd my-api && npm install && npx leyyo doctor
 
 **cli-u895** cli-t885, cli-t886, cli-t887, cli-t888, cli-t889, cli-t890, cli-t891, cli-t892
 
+## The services of a monorepo run together with one command (2026-12-23)
+
+**Situation.** A monorepo holds an orders service, a billing service and the web API that calls
+both. To try one screen the developer opens three terminals, starts Postgres and Redis, starts
+each service, finds that two of them want port 3000, and edits the `.env` of the web API until
+`ORDER_REMOTE_BASE_URL` points at the port orders happened to get. The next developer does it
+again.
+
+**In NestJS.** `nest start <project>` runs one application of a monorepo; several are run with
+`concurrently`, `npm-run-all` or a `docker-compose.yml` the team writes and keeps. Nest has no
+remote of a contract, so nothing knows which service calls which; the addresses are `.env` values
+kept by hand. The servers are the team's compose file too.
+
+**What Leyyo offers.** `leyyo dev` at the root of the monorepo (or `leyyo dev orders web` for
+some of them) gets the servers of all the services ready, each container once, checks that no two
+services listen on one port, gives every service the local URL of the services its remotes call
+and runs all the `dev` scripts in one terminal.
+
+```bash
+leyyo dev
+# INFO  leyyo.cli.Dev  address  service=web key=ORDER_REMOTE_BASE_URL value=http://127.0.0.1:8041
+# orders | INFO  leyyo.server  listening  port=8041
+# web    | INFO  leyyo.server  listening  port=8042
+# web    | GET /orders 200 12ms
+```
+
+- The address is found from the code: the remote reads `config.get(OrderRemoteConfig).baseUrl`,
+  the section's key is `ORDER_REMOTE_BASE_URL`, and the one service whose controller serves
+  `OrderApi` is where it points. A call the code does not show so is named once in the caller's
+  package.json: `"leyyo": { "dev": { "calls": { "BILLING_URL": "billing" } } }`.
+- The address goes into the environment of the process, not into `.env`; a value the developer
+  set in `.env` (a staging service) stays and is reported.
+- Two services on one port are an error that names both, before a container or a process starts.
+- A service that ends is reported with its exit code; the others keep running. Ctrl-C stops them
+  all, each given time to drain; the containers stay for the next run.
+- Inside the folder of one application, with `-w` or with one name, `leyyo dev` runs that one
+  service as before.
+
+**What it brings.**
+
+- One command and one terminal instead of a terminal per service and a wiki page of ports.
+- The addresses between services cannot go stale: they are computed on every run from the ports
+  the services really have.
+- The servers are shared as in production-like setups, one Postgres for the services that use
+  it, never a container per service.
+- Nothing new to keep: no compose file of the services, no process file, no second list of who
+  calls whom beside the remotes.
+
+**cli-u908** cli-t896, cli-t897, cli-t898, cli-t899, cli-t900, cli-t901, cli-t902, cli-t903, cli-t904, cli-t905, cli-t906, cli-t907
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

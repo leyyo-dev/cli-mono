@@ -168,6 +168,23 @@ export {
   type DevServerResult,
 } from './local/dev.ts';
 export {
+  devServices,
+  type DevServiceResult,
+  type DevServices,
+  type DevServicesOptions,
+  type DevServicesResult,
+} from './local/dev-services.ts';
+export {
+  serviceRunner,
+  type ServiceChild,
+  type ServiceExit,
+  type ServiceRunner,
+  type ServiceRunnerOptions,
+  type ServiceRunResult,
+  type ServiceSignals,
+  type ServiceSpec,
+} from './local/service-runner.ts';
+export {
   DEV_USER_FILE,
   loadDevCatalog,
   type DevCatalog,

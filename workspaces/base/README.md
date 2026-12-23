@@ -346,6 +346,9 @@ clear`) removes the notes and, once nothing is open, the record.
 - `dev(shell, root, { workspace, isDashboard, isEnv, isDryRun, isStop, isMigrate, isSeed, home, probe })`
   is `leyyo dev`, the local development environment of one service (see below); `mergeEnv(text,
 blocks)` is its `.env` merge and `loadDevCatalog(project, home)` its catalog with the overrides.
+  `devServices.run(shell, root, { names, runner, ... })` is `leyyo dev` of several services of a
+  monorepo and `serviceRunner.run(specs, { spawn, signals, out, err, isColor, stopWaitMs })` the
+  runner of their processes, whose lines it merges.
 - `leyyo hub sign <channel> '<json>' [--key-file <file>]` signs a downstream message of the hub by
   hand, for an operator who sends it without the central application (a level change through the
   Kafka console producer): `hubSigning.sign` of `@leyyo/core` with the key of the file (an Ed25519
@@ -357,12 +360,12 @@ blocks)` is its `.env` merge and `loadDevCatalog(project, home)` its catalog wit
 
 ## `leyyo dev`
 
-`leyyo dev [-w <app>] [--no-dashboard] [--no-env] [--dry-run] [--stop] [--migrate] [--seed]` in a service
+`leyyo dev [<name>...] [-w <app>] [--no-dashboard] [--no-env] [--dry-run] [--stop] [--migrate] [--seed]` in a service
 project starts the service with what it needs, in one command:
 
 1. **The servers.** The driver packages among the application's dependencies name their servers
    (the table below); `add` and `remove` of the overrides change the list. Before anything runs,
-   a port of the application (`PORT` or `SERVER_PORT` of its `.env`, `appPorts` of
+   a port of the application (`PRJ_PORT`, `PORT` or `SERVER_PORT` of its `.env`, `appPorts` of
    the overrides, else 8040, the default of `@leyyo/server`) that is a host port of the catalog
    fails with `leyyo.cli.dev.port-taken`, as does a host port two of its servers share.
 2. **The containers** run through docker compose, in the compose project `leyyo-resources` of
@@ -405,6 +408,49 @@ project starts the service with what it needs, in one command:
 compose file neither); it still asks docker (`docker ps`) what exists, and without docker lists
 every step.
 
+### Several services (a monorepo)
+
+At the root of a monorepo with several applications (`x-bare-app`, `x-nest-app` workspaces; a
+playbook is one) `leyyo dev` runs them all together, `leyyo dev orders web` those named (a folder
+or package name each). One name, `-w <app>` and a run inside the folder of one application run
+that one alone, as above. `devServices.run(shell, root, { names, ...the options of dev, runner })`
+is the code (cli-t897 to cli-t907).
+
+- **The servers** are the union of what the services need, each container once: every service is
+  prepared as above (its own catalog and `leyyo.dev`, its own `.env`), and a container an earlier
+  service of the run made ready is used by the later ones without another docker command. Two
+  services that set one server differently in their `leyyo.dev` stop the command
+  (`leyyo.cli.dev.server-differs`): the container is one. `--stop` stops the running containers
+  of all the services named; `--dry-run` reports every step and starts nothing.
+- **The ports.** Each service keeps its own: `PRJ_PORT`, `PORT` or `SERVER_PORT` of its `.env`,
+  else `appPorts` of its `leyyo.dev`, else the default its config section names for one of those
+  keys (`port = 3000` of the `PrjConfig` of `leyyo new`), else 8040. Two services on one port stop
+  the command before anything starts, naming both (`leyyo.cli.dev.port-shared`); `leyyo dev`
+  never moves a service to another port.
+- **The addresses.** A service whose remote reads its address from a config section
+  (`@Remote({ baseUrl: () => config.get(OrderRemoteConfig).baseUrl })`, what `leyyo g remote`
+  writes) gets the local URL of the service of the run whose controller serves the remote's
+  contract, `http://127.0.0.1:<port>`, in the variable of that field (`ORDER_REMOTE_BASE_URL`).
+  The sources are read statically (`baseUrlConfig` of a remote in the manifest); the contract is
+  matched by its class name. What cannot be read so (a remote with another `baseUrl`, a config
+  section of another package, a gRPC or plain `fetch` call) is named in `leyyo.dev` of the
+  caller: `{ "calls": { "ORDERS_URL": "orders" } }`, the variable and the service (folder or
+  package name), which also picks one when several services serve the contract (without it none
+  is given, with a warning). The address goes into the environment of the service's process,
+  never into its `.env`: the `.env` holds what the developer set for running the service alone,
+  and the address is only right while the other service runs here. A variable the caller's
+  `.env` or the shell already sets to another value is left as it is and reported (`kept`).
+- **The lines.** Every line a service writes carries its name in front, padded to one width
+  (`orders | listening on 8041`), stdout to stdout and stderr to stderr; the names are coloured
+  only on a terminal without `NO_COLOR`. The services run without a terminal of their own, so
+  their own colours are off unless they honour `FORCE_COLOR`.
+- **Ends and stops.** A service that ends is reported with its exit code and the others keep
+  running (each `dev` script watches and restarts its own server, as alone); the command ends
+  when all ended and fails when one ended on its own with another code than 0. Ctrl-C, `SIGTERM`
+  and a closed terminal send `SIGTERM` to every service (each runs in a process group of its own,
+  stopped as a group), wait 8 s for them to drain and kill what is left; a second signal kills at
+  once. A requested stop is not a failure. The containers keep running.
+
 ### The catalog and its overrides
 
 The CLI carries its own catalog, `src/assets/dev/catalog.json`: per server its image (pinned as
@@ -428,7 +474,8 @@ Two files override it, each the same shape, the second over the first:
 - `~/.leyyo/dev.json`, the developer's own: a data folder instead of the volumes, a password, a
   port;
 - `leyyo.dev` in the application's package.json, the project's: the servers it needs besides or
-  instead of those of its drivers, its own ports.
+  instead of those of its drivers, its own ports, and `calls`, the services it calls when several
+  run together (the variable of an address -> the service; "Several services" above).
 
 ```json
 {
@@ -448,7 +495,8 @@ Two files override it, each the same shape, the second over the first:
   },
   "add": ["redis"],
   "remove": ["kafka"],
-  "appPorts": [8041]
+  "appPorts": [8041],
+  "calls": { "ORDERS_URL": "orders" }
 }
 ```
 
