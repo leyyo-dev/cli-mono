@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.149 (2026-12-23)
+
+cli: commit names the first file it left out whole (a changed, unstaged file lost its first letter)
+
 ## 2.0.147 (2026-12-19)
 
 cli: leyyo new --template crud, scheduler, serverless (cli-420)

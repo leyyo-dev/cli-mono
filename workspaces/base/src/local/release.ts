@@ -591,9 +591,15 @@ function versionError(root: string, problems: readonly string[]): DeveloperError
   );
 }
 
-/** The changed, staged or new files of `root`, as `git status` names them. */
+/**
+ * The changed, staged or new files of `root`, as `git status` names them. A line is two status
+ * letters, a space and the path; the captured text comes trimmed, so the first line has lost the
+ * space of a file that is changed and not staged (` M path` → `M path`).
+ */
 function changedOf(shell: Shell, root: string): string[] {
-  return linesOf(shell.capture('git', ['status', '--porcelain'], root)).map((l) => l.slice(3));
+  return linesOf(shell.capture('git', ['status', '--porcelain'], root)).map((l) =>
+    l.slice(l.charAt(2) === ' ' ? 3 : 2),
+  );
 }
 
 /** Options of `publish`. */

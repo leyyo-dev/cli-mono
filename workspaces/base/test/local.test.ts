@@ -431,6 +431,18 @@ describe('commit and guard', () => {
     );
   });
 
+  test('[cli-t846] commit names a changed file it left out whole, also as the first line of the status', () => {
+    const root = makeRepo();
+    // Tracked and changed, not staged: ` M aaa.txt`, the first line of `git status`.
+    write(path.join(root, 'aaa.txt'), 'one');
+    git(root, 'add', 'aaa.txt');
+    commit(nodeShell, root, 'a tracked file');
+    write(path.join(root, 'aaa.txt'), 'two');
+    write(path.join(root, 'workspaces/a/new.txt'), 'hello');
+    git(root, 'add', 'workspaces/a/new.txt');
+    testMatch.same(commit(nodeShell, root, 'add a file').left, ['aaa.txt']);
+  });
+
   test('[cli-t212] commit commits what is staged, raises the build number and leaves the rest', () => {
     const root = makeRepo();
     write(path.join(root, 'workspaces/a/new.txt'), 'hello');
