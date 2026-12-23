@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.90 (2026-12-23)
+
+cli: base and eslint need @leyyo/cli-manifest 2.0.104 for transportNames
+
 ## 2.0.89 (2026-12-23)
 
 cli: events template on NATS, topic names checked per transport, gen reads formats of package subpaths, @Command proven end to end (cli-420, cli-10, cli-861, cli-862)
