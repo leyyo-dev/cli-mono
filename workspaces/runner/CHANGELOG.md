@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.103 (2026-12-23)
+
+leyyo dev: a port held before the start is named, a real SIGINT is proven, the .env.example is named when two services share a port (cli-22)
+
 ## 2.0.102 (2026-12-23)
 
 publish runs the root test:dist against the built packages before anything is published

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.162 (2026-12-23)
+
+leyyo dev: a port held before the start is named, a real SIGINT is proven, the .env.example is named when two services share a port (cli-22)
+
 ## 2.0.161 (2026-12-23)
 
 ranges raised

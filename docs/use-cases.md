@@ -1277,6 +1277,8 @@ leyyo dev
 - The address goes into the environment of the process, not into `.env`; a value the developer
   set in `.env` (a staging service) stays and is reported.
 - Two services on one port are an error that names both, before a container or a process starts.
+  When the cause is a `.env` nobody copied (the service has a `.env.example` with its port and
+  no `.env`, so it would listen on its default), the error names the file to copy.
 - A service that ends is reported with its exit code; the others keep running. Ctrl-C stops them
   all, each given time to drain; the containers stay for the next run. `--restart` starts a
   service that failed again, after 1 s, 2 s, 4 s ... up to 30 s; without it nothing is started
@@ -1284,7 +1286,8 @@ leyyo dev
 - A service starts after the services it calls answer on their ports, so the web API's first
   call does not meet an orders service that still boots. The order is read from the same
   remotes as the addresses; a cycle and a service that is slow to answer are warnings, never a
-  stop.
+  stop. A port that answers before its service was started (an earlier run still there,
+  another program) is named too, instead of counting as "ready" for those that wait.
 - Each process gets `OTEL_SERVICE_NAME` (its package name without the scope), so the traces of
   the dashboard carry the names of the services, not one name for all.
 - A service the web API calls that is not part of the run (billing lives in another
@@ -1304,7 +1307,7 @@ leyyo dev
 - Nothing new to keep: no compose file of the services, no process file, no second list of who
   calls whom beside the remotes.
 
-**cli-u908** cli-t896, cli-t897, cli-t898, cli-t899, cli-t900, cli-t901, cli-t902, cli-t903, cli-t904, cli-t905, cli-t906, cli-t907, cli-t909, cli-t910, cli-t911, cli-t912, cli-t913, cli-t914, cli-t915, cli-t916, cli-t917
+**cli-u908** cli-t896, cli-t897, cli-t898, cli-t899, cli-t900, cli-t901, cli-t902, cli-t903, cli-t904, cli-t905, cli-t906, cli-t907, cli-t909, cli-t910, cli-t911, cli-t912, cli-t913, cli-t914, cli-t915, cli-t916, cli-t917, cli-t959, cli-t960, cli-t961
 
 ## A manifest says which class it means, across packages (2026-12-23)
 

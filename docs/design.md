@@ -133,6 +133,11 @@ server, each service on its own port, addresses to the callers, merged lines, a 
 - **Not built on 2026-12-23, first round.** A readiness order, a restart, `OTEL_SERVICE_NAME`
   and the services outside the run: the next section. Still not built: an address the runner
   finds for a service of another repository, and `https` addresses.
+- **A run on leyyo/playbook-mono (2026-12-23, dry).** Its two applications have a `dev` script
+  each now. With a `.env` of their `.env.example` the dry run plans both (7250 and 7251, the
+  containers of hook once, `OTEL_SERVICE_NAME` per service); it gives no address and no order,
+  since neither application has a `@Remote` or a `calls` entry. Without the
+  `.env` files it refuses: the section "a held port, a real stop, a missing `.env`" below.
 
 ## `leyyo dev`: order, restart, service names, services outside the run (2026-12-23)
 
@@ -150,7 +155,8 @@ is by proposal, by the session that works the todo, not by the user yet.
   path would fail on services that have none. A TCP connection to `127.0.0.1:<port>` is the
   probe the containers already use (`DevProbe`). Its weakness: a port something else holds
   counts as ready at once, and a server that listens before its connections are up is ready too
-  early; the remotes' own retries cover that gap as they covered all of it before.
+  early; the remotes' own retries cover that gap as they covered all of it before. The first
+  of the two is named since the second round (`portHeld`, below).
 - **A wait never stops the run.** One minute per service (`readyTimeoutMs`), then a warning and
   the callers start anyway; the same when the service ended before it answered. A container
   that does not come up is an error (`DevNotReadyError`) because nothing works without it; a
@@ -197,6 +203,49 @@ is by proposal, by the session that works the todo, not by the user yet.
 - **`http://` only.** No config section of `@leyyo/server` says "serve TLS", so there is no
   setting to read `https` from; the runner hands out `http://127.0.0.1:<port>`. A service that
   serves TLS locally is reached by the value the developer sets, which is kept.
+
+## `leyyo dev`: a held port, a real stop, a missing `.env` (2026-12-23)
+
+leyyo/common-mono todo cli-22, second round of what was left. Every decision here is decided by
+proposal (2026-12-23), by the session that works the todo, not by the user yet.
+
+- **A held port is named, not refused.** The known weakness of "ready is the port": a port
+  something else holds answered at once, so the callers started as if the service were up. The
+  runner now asks the port of a service others wait for once before it starts the service; an
+  answer then cannot be the service's (`portHeld` of the result, a warning with the port and
+  the fix). The service is still started and its callers start without a wait.
+  - Not a refusal: "a wait never stops the run" holds here too. The service itself says
+    whether it could listen (`EADDRINUSE` in its own lines); a stop of five services for one
+    port left by an earlier run costs more than the warning.
+  - Not a wait for the port to become free and then taken: the runner cannot tell "the old
+    process ends" from "the new one listens" on a port alone, and the wait would hide the
+    cause.
+  - Only awaited services are asked: the port of a service nobody waits for decides nothing
+    in the runner, and its own error names the port.
+  - Still open in the probe: a server that listens before its connections are up is ready too
+    early. That needs a health path the manifest does not have.
+- **A real SIGINT is proven on real processes.** The stop was proven with injected signals and
+  fake processes, and with real processes under an injected signal (cli-t907). cli-t960 starts
+  the runner in a process of its own with the signals and the `spawn` of that process, and
+  sends that process a real `SIGINT`. That is what the terminal's Ctrl-C delivers: the services
+  lead groups of their own, so the terminal reaches only the CLI. What it shows: each service
+  drains on `SIGTERM`, the shell that started it ends too, the run answers `stoppedBy` and the
+  process ends with 0; and a process that exits any other way leaves no service behind. Not
+  shown by a test: a key pressed in a real terminal (the tty line discipline), and services
+  that hold real containers.
+- **`.env.example` is named, never read as the `.env`.** A dry run on leyyo/playbook-mono
+  (2026-12-23) stopped with `leyyo.cli.dev.port-shared`: neither application has a `.env`, so
+  both would listen on the server's 8040, while their `.env.example` files say 7250 and 7251.
+  The refusal is right (the processes would collide); what was missing is the reason. The
+  `fix` now names the example to copy when a service has no `.env` and its example names a
+  port. Reading the port from `.env.example`, or copying it, was rejected: the `dev` script
+  loads `.env` only, so the service would still listen elsewhere, and an example holds
+  placeholders a developer must fill, which `leyyo dev` cannot.
+- **Skipped, with the question each needs.** Addresses for services of another repository (a
+  registry: where does it live and who writes it); `https` addresses (no dev TLS setting of a
+  server exists to read); a restart key (stdin in raw mode changes how Ctrl-C arrives; the
+  decision above stands); a run with real containers in a real terminal (a person at a
+  terminal).
 
 ## Editor support: `@leyyo/cli-eslint`, `@leyyo/cli-schemas`, `leyyo editor` (2026-11-18)
 

@@ -53,7 +53,9 @@ export interface ServiceSpec {
   readonly after?: readonly string[];
   /**
    * The port the service listens on: it is ready for those that wait for it once the port
-   * accepts connections. Without it the service counts as ready as soon as it was started.
+   * accepts connections. Without it the service counts as ready as soon as it was started. A
+   * port that accepts connections before the service was started is held by something else: it
+   * is reported (`portHeld` of the result) and nothing is waited for.
    */
   readonly port?: number;
 }
@@ -133,6 +135,12 @@ export interface ServiceRunResult {
    * they did; those that wait for them were started anyway. Absent when there is none.
    */
   readonly notReady?: readonly string[];
+  /**
+   * The services others waited for whose port answered before they were started: something
+   * else holds it, so the port cannot say when the service is ready. Each was started all the
+   * same and those that wait for it started without a wait. Absent when there is none.
+   */
+  readonly portHeld?: readonly string[];
   /** The services a stop found still waiting for another; they were never started. */
   readonly notStarted?: readonly string[];
   /**
@@ -213,7 +221,9 @@ interface ServiceState {
  *
  * - Order: a service with `after` starts once each of those answers on its `port`. One that does
  *   not within `readyTimeoutMs`, or that ended first, is a warning and the waiting ones start
- *   anyway; a cycle is a warning too and its members start together.
+ *   anyway; a cycle is a warning too and its members start together. The port of a service
+ *   others wait for is asked once before it starts: one that answers already is held by
+ *   something else, a warning that names it, and those that wait for it start without a wait.
  * - Restart (`isRestart`): a service that ended on its own with another code than 0 is started
  *   again after a wait that doubles per crash; one that could not be started at all (127) and
  *   one that ended with 0 are not. A stop ends the waits.
@@ -246,6 +256,7 @@ class ServiceRunnerImpl implements ServiceRunner {
     const awaited = new Set([...order.after.values()].flat());
     const exits: ServiceExit[] = [];
     const notReady: string[] = [];
+    const portHeld = new Set<string>();
     const live = new Map<string, ServiceChild>();
     // The services that wait to be started again, with the timer of each.
     const waiting = new Map<string, NodeJS.Timeout>();
@@ -292,6 +303,7 @@ class ServiceRunnerImpl implements ServiceRunner {
           exits,
           ...(stoppedBy === undefined ? {} : { stoppedBy }),
           ...(notReady.length === 0 ? {} : { notReady }),
+          ...(portHeld.size === 0 ? {} : { portHeld: [...portHeld] }),
           ...(notStarted.length === 0 ? {} : { notStarted: notStarted.map((s) => s.name) }),
           ...(order.cycles.length === 0 ? {} : { cycles: order.cycles }),
         });
@@ -375,7 +387,7 @@ class ServiceRunnerImpl implements ServiceRunner {
         const startedAt = Date.now();
         const child = start(spec);
         live.set(spec.name, child);
-        if (isFirst && awaited.has(spec.name)) {
+        if (isFirst && awaited.has(spec.name) && !portHeld.has(spec.name)) {
           void watchReady(spec, state);
         } else {
           state.settle();
@@ -474,6 +486,35 @@ class ServiceRunnerImpl implements ServiceRunner {
         });
       };
 
+      // Starts a service for the first time. The port of one others wait for is asked first: an
+      // answer before it runs comes from something else, and would count as its own at once.
+      const launch = async (
+        spec: ServiceSpec,
+        index: number,
+        state: ServiceState,
+      ): Promise<void> => {
+        const { port } = spec;
+        if (port !== undefined && awaited.has(spec.name)) {
+          const isHeld = await probe.isOpen(port);
+          // A stop while its port was asked: it is never started.
+          if (stoppedBy !== undefined || isDone) {
+            return;
+          }
+          if (isHeld) {
+            portHeld.add(spec.name);
+            log.warn(
+              'the port answers before the service was started: something else holds it; those that wait for the service start without a wait',
+              {
+                service: spec.name,
+                port,
+                fix: `Stop what listens on port ${String(port)} (an earlier run of the service, another program), or give the service another port in its .env.`,
+              },
+            );
+          }
+        }
+        spawnOne(spec, index, state);
+      };
+
       if (specs.length === 0) {
         finish();
         return;
@@ -485,7 +526,7 @@ class ServiceRunnerImpl implements ServiceRunner {
         }
         const after = order.after.get(spec.name) ?? [];
         if (after.length === 0) {
-          spawnOne(spec, index, state);
+          void launch(spec, index, state);
           return;
         }
         log.info('service waits', { service: spec.name, for: after });
@@ -493,7 +534,7 @@ class ServiceRunnerImpl implements ServiceRunner {
         void Promise.all(gates).then(() => {
           // A stop while it waited: it is never started.
           if (stoppedBy === undefined && !isDone) {
-            spawnOne(spec, index, state);
+            void launch(spec, index, state);
           }
         });
       });

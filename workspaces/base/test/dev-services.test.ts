@@ -1,5 +1,7 @@
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, test } from 'vitest';
@@ -14,6 +16,7 @@ import {
   serviceRunner,
   type DevProbe,
   type DevServicesOptions,
+  nodeProbe,
   type ServiceChild,
   type ServiceRunnerOptions,
   type ServiceSpec,
@@ -1303,4 +1306,261 @@ describe('leyyo dev of several services: order, names and addresses outside the 
       }
     },
   );
+});
+
+describe('a held port and a real stop of the runner (cli-22)', () => {
+  test('[cli-t959] the port of a service others wait for that answers before the service was started is held by something else: the service is named in portHeld, it and those that wait for it start at once and the port is not asked again; a free port is waited for as before; a stop while the port is asked starts nothing', async () => {
+    const terminal = new FakeTerminal();
+    const probe = new PortProbe();
+    probe.open.add(8041);
+    const held = serviceRunner.run(
+      [
+        { ...spec('web'), after: ['orders'], port: 8042 },
+        { ...spec('orders'), port: 8041 },
+        { ...spec('jobs'), port: 8041 },
+      ],
+      terminal.options({ probe, readyStepMs: 5 }),
+    );
+    assert.ok(await waitFor(() => terminal.children.length === 3));
+    await pause(30);
+    // Once, before orders was started; jobs, which nobody waits for, is never asked.
+    testMatch.same(probe.asked, [8041]);
+    for (const child of terminal.children) {
+      child.end(0);
+    }
+    const result = await held;
+    testMatch.same([result.portHeld, result.notReady], [['orders'], undefined]);
+
+    // A real port another program listens on, asked by the probe of the process.
+    const server = net.createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as net.AddressInfo;
+    try {
+      const real = new FakeTerminal();
+      const run = serviceRunner.run(
+        [
+          { ...spec('web'), after: ['orders'] },
+          { ...spec('orders'), port },
+        ],
+        real.options({ probe: nodeProbe }),
+      );
+      assert.ok(await waitFor(() => real.children.length === 2));
+      for (const child of real.children) {
+        child.end(0);
+      }
+      testMatch.same((await run).portHeld, ['orders']);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+
+    // A free port: nothing is held, the caller waits until the service answers.
+    const free = new FakeTerminal();
+    const freeProbe = new PortProbe();
+    const waited = serviceRunner.run(
+      [
+        { ...spec('web'), after: ['orders'] },
+        { ...spec('orders'), port: 8041 },
+      ],
+      free.options({ probe: freeProbe, readyStepMs: 5 }),
+    );
+    await pause(40);
+    testMatch.same(
+      free.children.map((c) => c.spec.name),
+      ['orders'],
+    );
+    freeProbe.open.add(8041);
+    assert.ok(await waitFor(() => free.children.length === 2));
+    for (const child of free.children) {
+      child.end(0);
+    }
+    assert.equal((await waited).portHeld, undefined);
+
+    // Ctrl-C while the port is asked: neither service is ever started.
+    const answers: ((isOpen: boolean) => void)[] = [];
+    const slowProbe: DevProbe = {
+      isOpen: () =>
+        new Promise<boolean>((resolve) => {
+          answers.push(resolve);
+        }),
+      sleep: () => Promise.resolve(),
+    };
+    const early = new FakeTerminal();
+    const stopped = serviceRunner.run(
+      [
+        { ...spec('web'), after: ['orders'] },
+        { ...spec('orders'), port: 8041 },
+      ],
+      early.options({ probe: slowProbe }),
+    );
+    await pause(10);
+    early.signals.emit('SIGINT');
+    const ended = await stopped;
+    for (const answer of answers) {
+      answer(true);
+    }
+    await pause(20);
+    testMatch.same(early.children, []);
+    testMatch.same(
+      [ended.notStarted, ended.portHeld, ended.stoppedBy],
+      [['web', 'orders'], undefined, 'SIGINT'],
+    );
+  });
+
+  test(
+    '[cli-t960] a real SIGINT to the process of the runner, as Ctrl-C of a terminal sends it: every service gets SIGTERM in its own group and drains, the process they started ends too, the run answers stoppedBy without a failure and the process ends with 0; a process that exits another way leaves no service behind',
+    { timeout: 60_000 },
+    async () => {
+      const dir = testKit.tempFolder({
+        // A server a shell started, as a dev script starts one; it drains on SIGTERM.
+        'server.cjs': `const fs = require('node:fs');
+const path = require('node:path');
+const name = process.argv[2];
+process.on('SIGTERM', () => {
+  fs.writeFileSync(path.join(__dirname, 'drained-' + name), '');
+  process.exit(0);
+});
+fs.writeFileSync(path.join(__dirname, 'pid-' + name), String(process.pid));
+setInterval(() => undefined, 1000);
+`,
+        // The process of the CLI: the runner with the signals and the spawn of the process.
+        'host.mjs': `import fs from 'node:fs';
+import path from 'node:path';
+const [, , runner, dir, mode] = process.argv;
+const { serviceRunner } = await import(runner);
+const service = (name) => ({
+  name,
+  command: 'sh',
+  args: ['-c', 'node server.cjs ' + name + ' && true'],
+  cwd: dir,
+  env: process.env,
+});
+if (mode === 'exit') {
+  void serviceRunner.run([service('orders'), service('web')]);
+  setInterval(() => {
+    if (fs.existsSync(path.join(dir, 'leave'))) {
+      process.exit(3);
+    }
+  }, 20);
+} else {
+  const result = await serviceRunner.run([service('orders'), service('web')]);
+  fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(result));
+  process.exit(result.exits.some((e) => e.isFailed) ? 1 : 0);
+}
+`,
+      }).path;
+      const base = path.resolve(import.meta.dirname, '..');
+      const host = (mode: string): ReturnType<typeof spawn> =>
+        spawn(
+          process.execPath,
+          [
+            '--import',
+            'tsx',
+            '--conditions=@leyyo/cli-mono',
+            path.join(dir, 'host.mjs'),
+            path.join(base, 'src/local/service-runner.ts'),
+            dir,
+            mode,
+          ],
+          { cwd: base, stdio: 'ignore' },
+        );
+      const exitOf = (child: ReturnType<typeof spawn>): Promise<number | null> =>
+        new Promise((resolve) =>
+          child.once('exit', (code) => {
+            resolve(code);
+          }),
+        );
+      const pidOf = (name: string): number =>
+        Number(fs.readFileSync(path.join(dir, `pid-${name}`), 'utf8'));
+      const isAlive = (pid: number): boolean => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const isUp = (): boolean =>
+        ['orders', 'web'].every((name) => {
+          const file = path.join(dir, `pid-${name}`);
+          return (
+            fs.existsSync(file) && fs.readFileSync(file, 'utf8') !== '' && isAlive(pidOf(name))
+          );
+        });
+
+      const stopped = host('run');
+      const code = exitOf(stopped);
+      assert.ok(await waitFor(isUp, 30_000), 'the services did not start');
+      const pids = [pidOf('orders'), pidOf('web')];
+      stopped.kill('SIGINT');
+      assert.equal(await code, 0);
+      assert.ok(await waitFor(() => !pids.some(isAlive)), 'a service outlived the stop');
+      testMatch.same(
+        ['orders', 'web'].map((name) => fs.existsSync(path.join(dir, `drained-${name}`))),
+        [true, true],
+      );
+      const result = JSON.parse(fs.readFileSync(path.join(dir, 'result.json'), 'utf8')) as {
+        stoppedBy?: string;
+        exits: { name: string; isFailed: boolean }[];
+      };
+      assert.equal(result.stoppedBy, 'SIGINT');
+      testMatch.same(result.exits.map((e) => [e.name, e.isFailed]).sort(), [
+        ['orders', false],
+        ['web', false],
+      ]);
+
+      // The process ends without a stop: the groups are killed, nothing drains.
+      for (const name of ['orders', 'web']) {
+        fs.rmSync(path.join(dir, `pid-${name}`));
+        fs.rmSync(path.join(dir, `drained-${name}`));
+      }
+      const left = host('exit');
+      const leftCode = exitOf(left);
+      assert.ok(await waitFor(isUp, 30_000), 'the services did not start again');
+      const second = [pidOf('orders'), pidOf('web')];
+      fs.writeFileSync(path.join(dir, 'leave'), '');
+      assert.equal(await leftCode, 3);
+      assert.ok(await waitFor(() => !second.some(isAlive)), 'a service outlived the process');
+      assert.ok(!fs.existsSync(path.join(dir, 'drained-orders')));
+    },
+  );
+});
+
+describe('leyyo dev of several services: a missing .env (cli-22)', () => {
+  test('[cli-t961] two services on one port because one has no .env beside a .env.example that names a port: the refusal names the example to copy and its port; with a .env, or an example without a port, it names the port to set', async () => {
+    const shell = new DockerShell();
+    const terminal = new FakeTerminal();
+    const mono = makeMono({ hook: {}, orders: {}, jobs: { env: 'PORT=8040\n' } });
+    const example = (name: string, text: string): string => {
+      const file = path.join(mono.dirOf(name), '.env.example');
+      fs.writeFileSync(file, text);
+      return file;
+    };
+    const hook = example('hook', '# the port\nPORT=7250\n');
+    example('orders', '# PORT=7251\nLOG_LEVEL=info\n');
+    const refused = (names: string[]): Promise<Readonly<Record<string, unknown>>> =>
+      paramsOf(() => devServices.run(shell, mono.root, optionsOf(mono.home, terminal, { names })));
+
+    // hook has an example with a port, orders one without: only hook's is named.
+    const both = await refused(['hook', 'orders']);
+    testMatch.like(both, {
+      $code: 'leyyo.cli.dev.port-shared',
+      port: 8040,
+      services: ['hook', 'orders'],
+      examples: [hook],
+    });
+    assert.equal(
+      both['fix'],
+      `Copy ${hook} to ${path.join(mono.dirOf('hook'), '.env')} (port 7250): without a .env the service listens on its default port, not on the one of its .env.example.`,
+    );
+    // Neither has an example to copy: the port to set, as before.
+    const plain = await refused(['orders', 'jobs']);
+    assert.equal(plain['examples'], undefined);
+    assert.equal(
+      plain['fix'],
+      `Give one of them another port: PORT=<a free port> in ${path.join(mono.dirOf('jobs'), '.env')} (PRJ_PORT and SERVER_PORT are read too).`,
+    );
+    testMatch.same([shell.runs, terminal.children], [[], []]);
+    // Nothing was copied for the developer.
+    assert.ok(!fs.existsSync(path.join(mono.dirOf('hook'), '.env')));
+  });
 });

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
 import { type Manifest, manifestRef, readManifest } from '@leyyo/cli-manifest';
@@ -104,6 +105,11 @@ export interface DevServicesResult {
   readonly cycles: readonly (readonly string[])[];
   /** The services others waited for that were not ready in time; the others started anyway. */
   readonly notReady: readonly string[];
+  /**
+   * The services others waited for whose port something else held before they were started;
+   * they were started all the same and the others without a wait.
+   */
+  readonly portHeld: readonly string[];
 }
 
 /** What a service reads of the others: the addresses given, kept and outside the run. */
@@ -123,6 +129,13 @@ interface Service {
   readonly plan: DevPlan;
   readonly port: number;
   readonly url: string;
+}
+
+/** A `.env.example` that names the port of a service without a `.env`. */
+interface PortExample {
+  readonly service: Service;
+  readonly file: string;
+  readonly port: string;
 }
 
 /** Runs the applications of a monorepo together with their servers. */
@@ -206,12 +219,19 @@ class DevServicesImpl implements DevServices {
       });
     }
     if (isStop) {
-      return { services: results, exits: [], failed: [], cycles: [], notReady: [] };
+      return { services: results, exits: [], failed: [], cycles: [], notReady: [], portHeld: [] };
     }
     const isDryRun = options.isDryRun === true;
     this._summarize(results, order.cycles, isDryRun);
     if (isDryRun) {
-      return { services: results, exits: [], failed: [], cycles: order.cycles, notReady: [] };
+      return {
+        services: results,
+        exits: [],
+        failed: [],
+        cycles: order.cycles,
+        notReady: [],
+        portHeld: [],
+      };
     }
 
     const specs = results.map((result): ServiceSpec => ({
@@ -243,6 +263,7 @@ class DevServicesImpl implements DevServices {
       ...(ran.stoppedBy === undefined ? {} : { stoppedBy: ran.stoppedBy }),
       cycles: order.cycles,
       notReady: ran.notReady ?? [],
+      portHeld: ran.portHeld ?? [],
     };
   }
 
@@ -375,6 +396,7 @@ class DevServicesImpl implements DevServices {
       for (const port of service.plan.ports) {
         const other = owners.get(port);
         if (other !== undefined && other !== service) {
+          const examples = this._examplesOf([other, service]);
           throw new DeveloperError(
             'leyyo.cli.dev.port-shared',
             `${other.name} and ${service.name} both listen on ${String(port)}`,
@@ -382,13 +404,46 @@ class DevServicesImpl implements DevServices {
               port,
               services: [other.name, service.name],
               hint: 'leyyo dev runs the services together, each on the port of its own .env; two of them cannot listen on one port.',
-              fix: `Give one of them another port: PORT=<a free port> in ${path.join(service.app.dir, '.env')} (PRJ_PORT and SERVER_PORT are read too).`,
+              fix: this._portFixOf(service, examples),
+              ...(examples.length === 0 ? {} : { examples: examples.map((e) => e.file) }),
             },
           );
         }
         owners.set(port, service);
       }
     }
+  }
+
+  /**
+   * The `.env.example` files of the services that have no `.env` and whose example names a
+   * port: what the developer most likely forgot to copy.
+   */
+  private _examplesOf(services: readonly Service[]): PortExample[] {
+    return services.flatMap((service) => {
+      const file = path.join(service.app.dir, '.env.example');
+      if (fs.existsSync(path.join(service.app.dir, '.env')) || !fs.existsSync(file)) {
+        return [];
+      }
+      const values = envValuesOf(fs.readFileSync(file, 'utf8'));
+      const port = APP_PORT_KEYS.map((key) => values[key]).find(
+        (value) => value !== undefined && value !== '',
+      );
+      return port === undefined ? [] : [{ service, file, port }];
+    });
+  }
+
+  /**
+   * How two services on one port are told apart: the `.env.example` to copy when a service has
+   * no `.env` and its example names a port, else a port to set in the `.env` of the second.
+   */
+  private _portFixOf(second: Service, examples: readonly PortExample[]): string {
+    if (examples.length > 0) {
+      const copies = examples
+        .map((e) => `${e.file} to ${path.join(e.service.app.dir, '.env')} (port ${e.port})`)
+        .join(', ');
+      return `Copy ${copies}: without a .env the service listens on its default port, not on the one of its .env.example.`;
+    }
+    return `Give one of them another port: PORT=<a free port> in ${path.join(second.app.dir, '.env')} (PRJ_PORT and SERVER_PORT are read too).`;
   }
 
   /**
