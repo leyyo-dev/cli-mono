@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.166 (2026-12-24)
+
+ranges raised
+
 ## 2.0.165 (2026-12-24)
 
 an unreadable manifest of a dependency is a warning; doctor on cli-mono takes 1.7 s instead of 15 (common-2069)
