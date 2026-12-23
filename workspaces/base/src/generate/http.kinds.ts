@@ -374,8 +374,9 @@ const REMOTE_CONTRACT_SINCE = '2.0.66';
 
 /**
  * A remote of a contract with its config section: `leyyo generate remote Order`. It extends
- * `remoteContract.of(<Name>Api)`, so its callers write the branded inputs of the contract
- * (`Email`) as plain values. Its body stays empty: a route written again to decorate it goes
+ * `remoteContract.of(<Name>Api)`, so its callers write the format inputs of the contract
+ * (`Email`, `Uuid` of `@leyyo/rule-types`) as plain values; a brand of the project (`OrderId`)
+ * is still asked for (the user, 2026-12-23). Its body stays empty: a route written again to decorate it goes
  * into a class between the two (`class OrderCalls extends OrderApi`, then
  * `remoteContract.of(OrderCalls)`), since TypeScript refuses a method over the mapped members of
  * `remoteContract.of(...)` (TS2425).

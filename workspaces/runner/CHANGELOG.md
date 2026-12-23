@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.100 (2026-12-23)
+
+Unbranded strips only the Format brands; a project's own brands stay (cli-884)
+
 ## 2.0.99 (2026-12-23)
 
 leyyo dev: services start in the order of their calls; --restart, --no-wait; OTEL_SERVICE_NAME per service; remotes outside the run are named (cli-22)

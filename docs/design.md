@@ -762,3 +762,21 @@ server-34, the CLI part: `leyyo new --platform` and the platform check of `leyyo
   folder, is the same for all. The header a preset names is read by `@leyyo/caller-ip`, which no
   template installs. Whether those providers import `@leyyo/platform`, and whether a preset names
   more than the client header, are open (the user's, server-34).
+
+## What a generated remote takes plain (2026-12-23, todo cli-884)
+
+`leyyo g remote` writes `extends remoteContract.of(<Name>Api)` (cli-879). What that takes plain is
+decided by the user, 2026-12-23: only the brands of formats (`Email`, `Uuid`; `Format` and
+`Constrained` of `@leyyo/rule-types`), never a brand of the project (`UserId`, `OrderId`), which
+keeps two ids apart and is still asked for at the call.
+
+- **Nothing changes in the generator.** The rule is the type `Unbranded` of `@leyyo/rule-types`,
+  which `remoteContract.of` of `@leyyo/http` uses; the generated file and its imports are the
+  same, so no test of the generator changed.
+- **The version asked for stays 2.0.66** (`REMOTE_CONTRACT_SINCE`): the generated code compiles
+  from there on. A `@leyyo/http` before the one that carries this rule takes every brand plain;
+  raise the constant to that version once it is published, if the stricter rule should be asked
+  of generated remotes (open, the agent's note).
+- **Not tested here:** a compile of a generated remote against a contract with a project brand
+  needs `@leyyo/rule-types` and the new `@leyyo/http` in this repository's `node_modules`; the
+  rule's tests are in leyyo/http-mono (http-t353 to http-t356).

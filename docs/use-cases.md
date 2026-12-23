@@ -1140,7 +1140,7 @@ is a finding of the lint and a refusal of the generator, where the name is still
 
 **cli-u877** cli-t866, cli-t867, cli-t868
 
-## A generated remote takes plain values for branded inputs (2026-12-23)
+## A generated remote takes plain values for format inputs (2026-12-23)
 
 **Situation.** A contract names a checked type in an input: `rider: Email` of `@leyyo/rule-types`.
 The caller of the remote holds a plain `string`, and the service checks what arrives whatever the
@@ -1151,8 +1151,8 @@ so each call carries a cast (`'ada@velo.example' as Email`).
 generated OpenAPI client), with the types its author gives it.
 
 **What Leyyo offers.** `leyyo g remote Order` (and `leyyo g resource`) writes the remote over
-`remoteContract.of` of `@leyyo/http`: the inputs of its calls without their brands, the answers
-with them.
+`remoteContract.of` of `@leyyo/http`: the inputs of its calls without the brands of their formats,
+the answers with them.
 
 ```ts
 import { config } from '@leyyo/core';
@@ -1177,6 +1177,11 @@ export class OrderRemote extends remoteContract.of(OrderApi) {}
   the two, `class OrderCalls extends OrderApi { ... }`, and the remote extends
   `remoteContract.of(OrderCalls)`. The manifest then names `OrderCalls` as the remote's contract.
 - A remote written as `extends OrderApi` keeps working: the brands are asked for there.
+- Only the brands of formats are taken off (`Format` and `Constrained` of `@leyyo/rule-types`:
+  `Email`, `Uuid`); a brand of the project (`type OrderId = string & { readonly [orderId]: true
+}`) is still asked for, so a plain `string` or a `UserId` is refused where the contract names an
+  `OrderId` (decided by the user, 2026-12-23, todo cli-884). The generated file is the same; the
+  rule is in `Unbranded` of `@leyyo/rule-types`, which `@leyyo/http` takes as a peer dependency.
 
 **cli-u879** cli-t880, cli-t881
 
