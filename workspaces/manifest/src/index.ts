@@ -40,7 +40,14 @@ export {
   type DeveloperErrorNote,
   type PackageReference,
   type SignatureOptions,
+  type UnreadDeveloperError,
 } from './reference.ts';
+export {
+  configSections,
+  type ConfigSection,
+  type ConfigSectionKey,
+  type ConfigSections,
+} from './config-sections.ts';
 export { packageNamespace, type PackageNamespace } from './package-namespace.ts';
 export { packageReading, type PackageReading } from './package-reading.ts';
 export { rewriteFormats, type CodemodChange, type CodemodResult } from './codemod.ts';

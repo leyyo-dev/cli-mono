@@ -1347,3 +1347,31 @@ The findings are the same: the output of `doctor`, `gen --check`, `fill --dry-ru
   packages it uses, so one TypeScript program.
 - Tests: cli-t984 (the syntax answers as the type checker does), cli-t985 (what is shared, and
   that nothing is kept).
+
+## The lists of the READMEs, 2026-12-24
+
+About 120 package READMEs in 15 repositories hold a block between `<!-- lists:start -->` and
+`<!-- lists:end -->` (environment keys, errors, developer error codes, literals). A generator that
+is lost wrote it once; kept by hand since, 96 of them were stale (common todo `[broker-11]`).
+
+- **Decided by proposal (2026-12-24):**
+  - The command is `leyyo-build lists`, not a `leyyo` command: it writes what the build of a
+    package already knows, as `manifest`, `llms.md` and `sbom` do, and `@leyyo/build` is in every
+    repository that has such a README. It is named after the marker.
+  - No second extractor. The manifest got what it lacked (`aliases`, `isOnDemand`, `fallback` of
+    `@Config`), `configSections` of `@leyyo/cli-manifest` follows a section through its bases, and
+    `packageReference` finds the developer errors made through a helper, for `llms.md` too.
+  - The manifest itself still holds only the fields a class declares: the inherited ones depend on
+    the installed version of another package, and a manifest is made once and published.
+  - The fields of a class a method makes, and the aliases in manifests older than this, are read
+    from the code of the installed package (`FieldSource`), never by loading it.
+  - Texts of a person inside the block are kept, not moved and not refused: they are common
+    (whole sections as "Notifications", paragraphs on `BrokerConfig`). In the long run they belong
+    below the end marker.
+  - One form for all: `secret` in the Secret column, defaults in backticks, `Type | List | Values`
+    for literals; the errors have a Status column, which no block had.
+  - Developer warnings are not listed.
+- **Verified** against the core at run time: for the 139 config sections (1395 keys) of those
+  repositories the keys, their order, secrets, aliases and defaults were the same as
+  `fieldsOf` and the marks of the built classes give.
+- Tests: cli-t991, cli-t992, cli-t993, cli-t994, cli-t995.

@@ -369,9 +369,29 @@ function sectionPathOf(options: Node | undefined): Pick<ManifestEntry, 'configPa
   };
 }
 
-/** `orderId` → `ORDER_ID`. */
+/** Which section the keys fall back to and whether it is read on demand (`@Config`, `forkConfig`). */
+function sectionReadOf(options: Node | undefined): Pick<ManifestEntry, 'fallback' | 'isOnDemand'> {
+  const fallback = stringOf(propOf(options, 'fallback'));
+  return {
+    ...(fallback === undefined ? {} : { fallback }),
+    ...(isTrue(propOf(options, 'onDemand')) ? { isOnDemand: true as const } : {}),
+  };
+}
+
+/** The keys of the `@Alias` of a config field that are written as strings. */
+function aliasesOf(p: PropertyDeclaration): Pick<ManifestField, 'aliases'> {
+  const aliases = (p.getDecorator('Alias')?.getArguments() ?? [])
+    .map((a) => stringOf(a))
+    .filter((k) => k !== undefined);
+  return aliases.length === 0 ? {} : { aliases };
+}
+
+/** `orderId` → `ORDER_ID`, `tlsCAFile` → `TLS_CA_FILE`, as the config engine names its keys. */
 function upperSnake(name: string): string {
-  return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
+    .toUpperCase();
 }
 
 /** Reads a package without running it. */
@@ -1020,6 +1040,7 @@ class Extractor {
             ? {}
             : { env: prefix === '' ? upperSnake(name) : `${prefix}_${upperSnake(name)}` }),
           ...configKeyOf(p),
+          ...aliasesOf(p),
         },
       ];
     });
@@ -1407,6 +1428,7 @@ class Extractor {
           fqn: this._fqn(fqnArg, name),
           ...(prefix === undefined ? {} : { prefix }),
           ...sectionPathOf(options),
+          ...sectionReadOf(options),
           fields: this._fields(cls, prefix),
         };
         break;
@@ -2219,14 +2241,13 @@ class Extractor {
           ? fields.getDefinitionNodes().find((d) => Node.isClassDeclaration(d))
           : undefined;
       const prefix = stringOf(propOf(options, 'prefix'));
-      const fallback = stringOf(propOf(options, 'fallback'));
       this._entries.push({
         ...this._base(file, call, name, 'config', isExported),
         fqn: this._fqn(fqnArg, name),
         ...(fields === undefined ? {} : { parent: this._ref(fields) ?? fields.getText() }),
         ...(prefix === undefined ? {} : { prefix }),
-        ...(fallback === undefined ? {} : { fallback }),
         ...sectionPathOf(options),
+        ...sectionReadOf(options),
         isFork: true,
         fields:
           base !== undefined && Node.isClassDeclaration(base) ? this._fields(base, prefix) : [],

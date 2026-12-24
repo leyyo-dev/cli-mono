@@ -7,11 +7,14 @@ import {
   TypeFormatFlags,
   VariableDeclarationKind,
   Scope,
+  type CallExpression,
   type ClassDeclaration,
+  type NewExpression,
   type ObjectLiteralExpression,
   type ParameterDeclaration,
   type SourceFile,
 } from 'ts-morph';
+import { packageReading } from './package-reading.ts';
 
 /** A `new DeveloperError(...)` of a package, with the texts it gives its reader. */
 export interface DeveloperErrorNote {
@@ -19,11 +22,22 @@ export interface DeveloperErrorNote {
   readonly key: string;
   /** The message, when it is a string literal or a simple template. */
   readonly message?: string;
+  /** The messages of its other places in the package that differ from it. */
+  readonly otherMessages?: readonly string[];
   /** Why it happens: the `hint` param, when it is a string literal or a simple template. */
   readonly hint?: string;
   /** What to do: the `fix` param, when it is a string literal or a simple template. */
   readonly fix?: string;
   /** The first file that throws it, relative to the package, and its line. */
+  readonly file: string;
+  readonly line: number;
+}
+
+/** A place that makes a developer error whose key the reader cannot tell. */
+export interface UnreadDeveloperError {
+  /** The key as it is written: `key`, `problem.code`. */
+  readonly text: string;
+  /** The file, relative to the package, and the line. */
   readonly file: string;
   readonly line: number;
 }
@@ -52,8 +66,26 @@ export interface SignatureOptions {
  * the compact signatures of its exports.
  */
 export interface PackageReference {
-  /** The developer errors thrown in `src` of the package in `dir`, one per key, by key. */
+  /**
+   * The developer errors made in `src` of the package in `dir`, one per key (its first place), by
+   * key: `new DeveloperError(key, ...)`, `new LateSetupError(key, ...)`, `setupError(key, ...)`,
+   * `DeveloperError.from(cause, ..., { $code: key })`, and a helper called with a dotted key and
+   * params that name a `hint` or a `fix` (never one of `developerWarnings`). The key is a string,
+   * a `const` of the package that is one, or a parameter of the method around it: then the texts
+   * its callers in the same file give.
+   */
   developerErrors(dir: string): readonly DeveloperErrorNote[];
+  /**
+   * The places of `developerErrors` whose key is none of these: a value worked out at run time, or
+   * a parameter that no caller in the same file gives as a text.
+   */
+  unreadDeveloperErrors(dir: string): readonly UnreadDeveloperError[];
+  /**
+   * The names the entry points of the package in `dir` export, each with the modules that export
+   * it (`@leyyo/graphdb/testing`), the main one first; read from `src`. Empty without an entry
+   * point that has a source.
+   */
+  exports(dir: string): ReadonlyMap<string, readonly string[]>;
   /** The capability flags of the classes in `src` of the package in `dir`. */
   capabilities(dir: string): readonly CapabilityNote[];
   /**
@@ -76,39 +108,78 @@ const TOTAL_CHARS = 16000;
 /** The names listed of the exports left out by the total cap. */
 const LEFT_OUT_NAMES = 20;
 
+/** The classes of `@leyyo/core` whose first argument is the key of a developer error. */
+const ERROR_CLASSES: readonly string[] = ['DeveloperError', 'LateSetupError'];
+/** The key of a developer error: `leyyo.document.no-transactions`. */
+const ERROR_KEY = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
+
+/** The name of a constant: `MAX_BATCH`. */
+const CONSTANT = /^[A-Z][A-Z0-9_]*$/;
+
+/** A call that makes a developer error. */
+interface ErrorCall {
+  /** Its key; `undefined` when it is no text known at build time. */
+  readonly key: string | undefined;
+  /** The key as it is written. */
+  readonly text: string;
+  readonly message: string | undefined;
+  readonly params: ObjectLiteralExpression | undefined;
+  readonly call: NewExpression | CallExpression;
+  readonly file: SourceFile;
+}
+
 class PackageReferenceImpl implements PackageReference {
   developerErrors(dir: string): readonly DeveloperErrorNote[] {
     const notes = new Map<string, DeveloperErrorNote>();
-    for (const file of this._sources(dir).getSourceFiles()) {
-      for (const call of file.getDescendantsOfKind(SyntaxKind.NewExpression)) {
-        if (call.getExpression().getText() !== 'DeveloperError') {
-          continue;
+    const others = new Map<string, Set<string>>();
+    for (const error of this._errorCalls(dir)) {
+      const { key, message, params, call, file } = error;
+      if (key === undefined) {
+        continue;
+      }
+      const first = notes.get(key);
+      if (first !== undefined) {
+        if (message !== undefined && message !== first.message) {
+          others.set(key, (others.get(key) ?? new Set()).add(message));
         }
-        const [first, second, ...rest] = call.getArguments();
-        const key = first === undefined ? undefined : this._text(first);
-        if (key === undefined || notes.has(key)) {
-          continue;
-        }
-        const last = [second, ...rest].at(-1);
-        const params =
-          last !== undefined && Node.isObjectLiteralExpression(last) ? last : undefined;
-        const message =
-          second !== undefined && !Node.isObjectLiteralExpression(second)
-            ? this._text(second)
-            : undefined;
-        const hint = params === undefined ? undefined : this._param(params, 'hint');
-        const fix = params === undefined ? undefined : this._param(params, 'fix');
-        notes.set(key, {
-          key,
-          ...(message === undefined ? {} : { message }),
-          ...(hint === undefined ? {} : { hint }),
-          ...(fix === undefined ? {} : { fix }),
-          file: this._relative(dir, file),
-          line: call.getStartLineNumber(),
-        });
+        continue;
+      }
+      const hint = params === undefined ? undefined : this._param(params, 'hint');
+      const fix = params === undefined ? undefined : this._param(params, 'fix');
+      notes.set(key, {
+        key,
+        ...(message === undefined ? {} : { message }),
+        ...(hint === undefined ? {} : { hint }),
+        ...(fix === undefined ? {} : { fix }),
+        file: this._relative(dir, file),
+        line: call.getStartLineNumber(),
+      });
+    }
+    return [...notes.values()]
+      .map((n) => {
+        const messages = others.get(n.key);
+        return messages === undefined ? n : { ...n, otherMessages: [...messages] };
+      })
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  }
+
+  unreadDeveloperErrors(dir: string): readonly UnreadDeveloperError[] {
+    return this._errorCalls(dir).flatMap(({ key, text, call, file }) =>
+      key === undefined
+        ? [{ text, file: this._relative(dir, file), line: call.getStartLineNumber() }]
+        : [],
+    );
+  }
+
+  exports(dir: string): ReadonlyMap<string, readonly string[]> {
+    const found = new Map<string, string[]>();
+    const project = this._sources(dir);
+    for (const { spec, file } of this._entries(dir, true)) {
+      for (const name of project.getSourceFile(file)?.getExportedDeclarations().keys() ?? []) {
+        found.set(name, [...(found.get(name) ?? []), spec]);
       }
     }
-    return [...notes.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return found;
   }
 
   capabilities(dir: string): readonly CapabilityNote[] {
@@ -191,20 +262,150 @@ class PackageReferenceImpl implements PackageReference {
 
   /** The source files of the package, as `readManifest` reads them. */
   private _sources(dir: string): Project {
-    const project = new Project({
-      skipAddingFilesFromTsConfig: true,
-      skipFileDependencyResolution: true,
-    });
-    const src = path.join(dir, 'src');
-    if (fs.existsSync(src)) {
-      project.addSourceFilesAtPaths([
-        `${src}/**/*.ts`,
-        `!${src}/**/*.test.ts`,
-        `!${src}/**/*.d.ts`,
-        `!${src}/assets/**`,
-      ]);
+    return packageReading.project(dir);
+  }
+
+  /** The calls of the package that make a developer error, each with its key when it is known. */
+  private _errorCalls(dir: string): readonly ErrorCall[] {
+    const out: ErrorCall[] = [];
+    for (const file of this._sources(dir).getSourceFiles()) {
+      for (const call of [
+        ...file.getDescendantsOfKind(SyntaxKind.NewExpression),
+        ...file.getDescendantsOfKind(SyntaxKind.CallExpression),
+      ]) {
+        out.push(...this._errorsOf(call, file));
+      }
     }
-    return project;
+    return out;
+  }
+
+  /** The developer errors a call makes: one, or one per caller when its key is a parameter. */
+  private _errorsOf(call: NewExpression | CallExpression, file: SourceFile): ErrorCall[] {
+    const args = call.getArguments();
+    const callee = call.getExpression().getText();
+    const isFrom = Node.isCallExpression(call) && callee === 'DeveloperError.from';
+    const last = args.at(-1);
+    const params = last !== undefined && Node.isObjectLiteralExpression(last) ? last : undefined;
+    // `DeveloperError.from(cause, message, { $code: key })`
+    const key = isFrom ? this._valueOf(params, '$code') : args[0];
+    const isMaker =
+      isFrom ||
+      (Node.isNewExpression(call) ? ERROR_CLASSES.includes(callee) : callee === 'setupError');
+    if (key === undefined || (!isMaker && !this._isHelperCall(call, callee, key, params))) {
+      return [];
+    }
+    const messageNode = args[1] === params ? undefined : args[1];
+    const error = { text: key.getText(), params, call, file };
+    const text = this._text(key) ?? this._constText(key);
+    const parameters = this._parametersIn(key);
+    if (text === undefined || parameters.length > 0) {
+      const callers = this._callersOf(key, file).flatMap((values) => {
+        const known = this._text(key, false, values);
+        return known === undefined || /[<>]/.test(known)
+          ? []
+          : [{ ...error, key: known, message: this._messageOf(messageNode, values) }];
+      });
+      // The callers of an exported helper name the key themselves (`_isHelperCall`).
+      return callers.length > 0 ? callers : [{ ...error, key: undefined, message: undefined }];
+    }
+    return [{ ...error, key: text, message: this._messageOf(messageNode) }];
+  }
+
+  private _messageOf(
+    node: Node | undefined,
+    values?: ReadonlyMap<string, string>,
+  ): string | undefined {
+    return node === undefined ? undefined : this._text(node, true, values);
+  }
+
+  /** The names in a value that are parameters of a function around it. */
+  private _parametersIn(node: Node): string[] {
+    const names = new Set(
+      [node, ...node.getDescendants()].filter((n) => Node.isIdentifier(n)).map((n) => n.getText()),
+    );
+    return node
+      .getAncestors()
+      .flatMap((a) => (Node.isParametered(a) ? a.getParameters().map((p) => p.getName()) : []))
+      .filter((n) => names.has(n));
+  }
+
+  /** The texts the callers in the same file give the parameters of the method around a value. */
+  private _callersOf(node: Node, file: SourceFile): ReadonlyMap<string, string>[] {
+    const names = this._parametersIn(node);
+    const owner = node
+      .getAncestors()
+      .find(
+        (a) => Node.isParametered(a) && a.getParameters().some((p) => names.includes(p.getName())),
+      );
+    if (owner === undefined || !Node.isParametered(owner)) {
+      return [];
+    }
+    const holder = owner.getParent();
+    const name =
+      Node.isMethodDeclaration(owner) || Node.isFunctionDeclaration(owner)
+        ? owner.getName()
+        : Node.isVariableDeclaration(holder)
+          ? holder.getName()
+          : undefined;
+    const parameters = owner.getParameters().map((p) => p.getName());
+    return file.getDescendantsOfKind(SyntaxKind.CallExpression).flatMap((c) => {
+      const callee = c.getExpression();
+      const called = Node.isPropertyAccessExpression(callee) ? callee.getName() : callee.getText();
+      if (name === undefined || called !== name) {
+        return [];
+      }
+      const values = c.getArguments().flatMap((a, index): [string, string][] => {
+        const text = this._text(a, true) ?? this._constText(a);
+        const parameter = parameters[index];
+        return text === undefined || parameter === undefined ? [] : [[parameter, text]];
+      });
+      return [new Map(values)];
+    });
+  }
+
+  /** `this._fail('acme.store.closed', '...', { fix })`: a helper that makes the error of its key. */
+  private _isHelperCall(
+    call: Node,
+    callee: string,
+    first: Node,
+    params: ObjectLiteralExpression | undefined,
+  ): boolean {
+    return (
+      Node.isCallExpression(call) &&
+      !/warn/i.test(callee) &&
+      Node.isStringLiteral(first) &&
+      ERROR_KEY.test(first.getLiteralValue()) &&
+      (params?.getProperty('hint') !== undefined || params?.getProperty('fix') !== undefined)
+    );
+  }
+
+  /** The string or the number of a `const` a name stands for, in its file or in another one of the package. */
+  private _constText(node: Node): string | undefined {
+    if (!Node.isIdentifier(node)) {
+      return undefined;
+    }
+    const declaration = node
+      .getDefinitionNodes()
+      .find((d) => Node.isVariableDeclaration(d) && d.getVariableStatement() !== undefined);
+    if (declaration === undefined || !Node.isVariableDeclaration(declaration)) {
+      return undefined;
+    }
+    const isConst =
+      declaration.getVariableStatement()?.getDeclarationKind() === VariableDeclarationKind.Const;
+    let value: Node | undefined = isConst ? declaration.getInitializer() : undefined;
+    if (value !== undefined && Node.isAsExpression(value)) {
+      value = value.getExpression();
+    }
+    if (value !== undefined && Node.isNumericLiteral(value)) {
+      return String(value.getLiteralValue());
+    }
+    return value !== undefined && Node.isStringLiteral(value) ? value.getLiteralValue() : undefined;
+  }
+
+  /** The value of a property written as `name: value`. */
+  private _valueOf(object: ObjectLiteralExpression | undefined, name: string): Node | undefined {
+    const property = object?.getProperty(name);
+    return Node.isPropertyAssignment(property) ? property.getInitializer() : undefined;
   }
 
   /** The declaration files of the built package (`dist/**\/*.d.ts`). */
@@ -219,9 +420,10 @@ class PackageReferenceImpl implements PackageReference {
 
   /**
    * The entry points of the package: each key of `exports` (no patterns), else `types` or `main`,
-   * else `src/index.ts`; the `.d.ts` of the build when it exists, else its source in `src`.
+   * else `src/index.ts`; the `.d.ts` of the build when it exists, else its source in `src`; only
+   * the source with `isSource`.
    */
-  private _entries(dir: string): readonly EntryPoint[] {
+  private _entries(dir: string, isSource = false): readonly EntryPoint[] {
     const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
       name?: string;
       exports?: unknown;
@@ -257,7 +459,8 @@ class PackageReferenceImpl implements PackageReference {
         .replace(/^dist[\\/]/, '');
       const dts = path.join(dir, 'dist', `${base}.d.ts`);
       const source = path.join(dir, 'src', `${base.replace(/^src[\\/]/, '')}.ts`);
-      const file = fs.existsSync(dts) ? dts : fs.existsSync(source) ? source : undefined;
+      const file =
+        !isSource && fs.existsSync(dts) ? dts : fs.existsSync(source) ? source : undefined;
       if (file !== undefined) {
         out.push({ spec, file: path.resolve(file) });
       }
@@ -481,12 +684,38 @@ class PackageReferenceImpl implements PackageReference {
   }
 
   /**
-   * The text of a string literal, or of a simple template: one whose placeholders are names or
-   * property chains (`${member}`, `${this.fqn}`), written as `<member>`, `<fqn>`.
+   * The text of a string literal, of texts joined with `+`, or of a simple template: one whose
+   * placeholders are names or property chains (`${member}`, `${this.fqn}`), written as `<member>`,
+   * `<fqn>`. With `isLoose` any other placeholder is written as `<…>`, and both texts of
+   * `isX ? 'a' : 'b'` are given (`a / b`). `values` are the texts of names that are known.
    */
-  private _text(node: Node): string | undefined {
+  private _text(
+    node: Node,
+    isLoose = false,
+    values?: ReadonlyMap<string, string>,
+  ): string | undefined {
+    if (Node.isIdentifier(node)) {
+      return values?.get(node.getText());
+    }
+    if (isLoose && Node.isConditionalExpression(node)) {
+      const both = [node.getWhenTrue(), node.getWhenFalse()]
+        .map((n) => this._text(n, isLoose, values))
+        .filter((n) => n !== undefined);
+      return both.length === 2 ? both.join(' / ') : undefined;
+    }
     if (Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node)) {
       return node.getLiteralValue();
+    }
+    if (Node.isParenthesizedExpression(node)) {
+      return this._text(node.getExpression(), isLoose, values);
+    }
+    if (
+      Node.isBinaryExpression(node) &&
+      node.getOperatorToken().getKind() === SyntaxKind.PlusToken
+    ) {
+      const left = this._text(node.getLeft(), isLoose, values);
+      const right = this._text(node.getRight(), isLoose, values);
+      return left === undefined || right === undefined ? undefined : left + right;
     }
     if (!Node.isTemplateExpression(node)) {
       return undefined;
@@ -502,14 +731,25 @@ class PackageReferenceImpl implements PackageReference {
       ) {
         expression = expression.getArguments()[0] as typeof expression;
       }
+      const known = Node.isIdentifier(expression)
+        ? (values?.get(expression.getText()) ??
+          (isLoose && CONSTANT.test(expression.getText())
+            ? this._constText(expression)
+            : undefined))
+        : undefined;
+      if (known !== undefined) {
+        out += known + span.getLiteral().getLiteralText();
+        continue;
+      }
       const isSimple =
         Node.isIdentifier(expression) ||
         (Node.isPropertyAccessExpression(expression) &&
           /^[\w$]+(\.[\w$]+)*$/.test(expression.getText()));
-      if (!isSimple) {
+      if (!isSimple && !isLoose) {
         return undefined;
       }
-      out += `<${expression.getText().replace(/^this\./, '')}>${span.getLiteral().getLiteralText()}`;
+      const name = isSimple ? expression.getText().replace(/^this\./, '') : '…';
+      out += `<${name}>${span.getLiteral().getLiteralText()}`;
     }
     return out;
   }

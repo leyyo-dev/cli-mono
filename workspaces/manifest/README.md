@@ -49,7 +49,8 @@ and answers what it defines:
 
 - classes with a role: errors (their parent, a reference, see "References"; message and params), DTOs, config sections (their
   keys `<PREFIX>_<FIELD>`, types, defaults and secrets; their `configPath` and `keyCase`, and of
-  a `@ConfigKey` field `isConfigKey` and the written `configKey`, so a value a config file gives
+  a `@ConfigKey` field `isConfigKey`, the `@Alias` keys (`aliases`), a section's `isOnDemand` and
+  `fallback`, and the written `configKey`, so a value a config file gives
   by section path can be mapped to its key; cli-t977), settings, contracts (their routes),
   controllers (their routes, with those of the rules they extend: `extends Crud({ ... })` or
   `extends rules(Crud(...), Counted(...))` follow each `defineRule`; cli-t760), remotes (their contract, written as `extends OrderApi` or as
@@ -226,11 +227,20 @@ CoreDeprecated }`); `@Deprecated` of `@leyyo/doc`, or of any other package, is n
 ```
 
 `packageReference` reads what `llms.md` of `@leyyo/build` adds beyond the manifest (common-1367):
-`developerErrors(dir)` (the keys of `new DeveloperError(...)` with their message, `hint` and `fix`
-when they are string literals or simple templates), `capabilities(dir)` (the `true` / `false`
+`developerErrors(dir)` (the keys of `new DeveloperError(...)`, `LateSetupError`, `setupError`,
+`DeveloperError.from` and the package's own helpers, with their messages, `hint` and `fix`; a key
+may be a constant or a parameter its callers in the file fill, cli-t992),
+`unreadDeveloperErrors(dir)` (the places whose key is worked out at run time), `exports(dir)` (the
+names of each entry point), `capabilities(dir)` (the `true` / `false`
 flags of a `capabilities` getter or property) and `signatures(dir, options)` (the exports as
 TypeScript signatures without bodies, from the `.d.ts` of the build or else from `src`, capped by
 `SignatureOptions`).
+
+`configSections.of(dir, manifest)` gives each config section with every environment key it is read
+from, where `fields` of the manifest holds only what the class declares itself: the inherited and
+nested keys, those of a class a method makes, of `forkConfig`, the aliases, the key of the
+`fallback` section, and in `unread` the base classes it could not follow (cli-t991). A secret with a
+default says so (`isInitialHidden`), never which.
 
 `listOf(word, manifests)` and `renderListing(listing, 'table' | 'json' | 'md')` make the listings
 of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals

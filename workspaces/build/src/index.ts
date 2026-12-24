@@ -43,6 +43,13 @@ export {
   type PackageCoverageResult,
 } from './package-coverage.ts';
 export {
+  LISTS_END,
+  LISTS_START,
+  readmeLists,
+  type ReadmeLists,
+  type ReadmeListsResult,
+} from './readme-lists.ts';
+export {
   packageSbom,
   SBOM_FILE,
   type PackageSbom,

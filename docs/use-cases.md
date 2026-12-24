@@ -1406,6 +1406,27 @@ nothing else. Both ship in `dist`.
 
 **cli-u958** cli-t950, cli-t951, cli-t952, cli-t953, cli-t954, cli-t955
 
+## The lists in a README say what the code has (2026-12-24)
+
+**Situation.** The README of a broker driver lists its environment keys. The driver gained nine,
+one of them the switch for the wire format of a schema registry, and nobody added them: a reader
+takes the list for complete and never finds the switch.
+
+**In NestJS.** `@nestjs/config` reads keys by name wherever the code asks for them, so nothing can
+list them; the READMEs are written by hand.
+
+**What Leyyo offers.** `leyyo-build lists workspaces/*` writes the environment keys (inherited and
+nested ones too), errors with their status, developer error codes and literals of every package
+between two markers of its README, and leaves the rest of the file, and what a person wrote inside
+the markers, as it is. `--check` fails and names the stale files with the rows that differ.
+
+**What it brings.**
+
+- A key cannot be missing from the list once the check runs with the others.
+- The default of a secret is never in a README.
+
+**cli-u996** cli-t991, cli-t992, cli-t993, cli-t994, cli-t995
+
 ## At parity with NestJS
 
 - Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;

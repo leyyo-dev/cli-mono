@@ -99,13 +99,14 @@ summary written: dist/leyyo.summary.json
 | `leyyo-build schema [dir]`                        | `dist/schema.graphql` ("The GraphQL schema as a file")                               |
 | `leyyo-build coverage [dir] [--summary <file>]`   | `coverage/leyyo.coverage.json` ("The coverage of a package")                         |
 | `leyyo-build sbom [dir]`                          | `dist/leyyo.sbom.json` ("The SBOM a package ships")                                  |
+| `leyyo-build lists [dir...] [--check] [--init]`   | the lists in `README.md` ("The lists of a README")                                   |
 
 The static manifest itself (ts-morph: `readManifest`, `unfilledFields`, `MANIFEST_FILE`) is read
 by [`@leyyo/cli-manifest`](../manifest/README.md), a peer dependency of this package and its only
 workspace: the light reader, so a project that builds with this package installs neither the
 engine of the CLI (`@leyyo/cli`) nor its dependencies (the leyyo `mon.3.11`). `runBuild(args, cwd)`,
 `writeManifest(dir)`, `checkNamespace(dir, isRename)`, `llmsDoc`, `bundleAssets`, `graphqlSchema`,
-`packageCoverage`, `packageSbom`, `deprecationWarnings`, `limitWarnings` and `removedLedger` are its own API.
+`packageCoverage`, `packageSbom`, `readmeLists`, `deprecationWarnings`, `limitWarnings` and `removedLedger` are its own API.
 
 ## `llms.md`
 
@@ -512,3 +513,54 @@ npm publish               # a publish that does not build again
 
 No publish tool runs it yet: `x:prepublish`, `commands/mono-publish.cjs` and `leyyo publish` build
 again and empty `dist`, so the file reaches only a package published as above.
+
+## The lists of a README
+
+`leyyo-build lists [dir...]` writes what a package has into its `README.md`, between two markers
+that each stand on a line of their own. Several folders can be given, so one call covers a
+monorepo; a folder without a package.json is passed over.
+
+```md
+<!-- lists:start -->
+<!-- lists:end -->
+```
+
+```bash
+npx leyyo-build lists workspaces/*           # writes the stale ones, prints every row that changes
+npx leyyo-build lists workspaces/* --check   # writes nothing, fails and names the stale ones
+```
+
+| Section               | Rows                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------- |
+| Environment variables | every key of the config sections: type, default, `secret`, aliases                     |
+| Errors                | the exported error classes: status (of the nearest base class with one), base, message |
+| Developer error codes | the keys of the developer errors the package makes, with their messages                |
+| Literals              | the exported literals: the type, its list, its values                                  |
+
+- The keys are those the config engine reads: also the inherited ones (a base class of the package
+  or of a dependency, `forkConfig`, a class a method makes as `awsCredentials.fieldsOf(Object)`) and
+  those of a nested class (`..._INSECURE_REASON`), the key of the section it falls back to
+  (`(optional), else CACHE_REDIS_URL`) and the values of a literal type. The dependencies must be
+  installed (cli-t991).
+- The default of a secret is never written: `(not shown)`.
+- A key of several places shows three messages at most, then how many more. `<name>` stands for a
+  value of the run, `<…>` for one that is worked out (cli-t992).
+- Everything outside the markers stays, and so does what a person wrote inside them: a `##` section
+  of its own, the text before the first section, and a paragraph, list or table inside a generated
+  section, which goes below the table (cli-t995). A row or a cell of a generated table is replaced;
+  only a message the code does not tell is kept. Better write such text below
+  `<!-- lists:end -->`.
+- The tables are laid out as Prettier does, so `npm run format` stays green, and a second run
+  changes nothing (cli-t993).
+- A README without the markers is left alone; `--init` adds them at its end.
+
+| Exit code | When                                                                                    |
+| --------- | --------------------------------------------------------------------------------------- |
+| 0         | written, or nothing to write                                                            |
+| 1         | with `--check` a README is stale; a folder does not exist; the markers are not one pair |
+
+What it cannot read is printed as `cannot read ...` and does not fail: a base class that is not
+installed or not declared in a way it follows, the key of a developer error worked out at run time.
+A developer error that a dependency makes for the package (`leyyo.core.setup.attached`) is in the
+README of that dependency, a `developerWarnings.warn` key in none. `readmeLists.of(dir)` gives the
+same from code and writes nothing.

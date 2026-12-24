@@ -171,4 +171,49 @@ export interface Options {
     );
     assert.ok(text.length < 400, text);
   });
+
+  test('[cli-t992] the key of a developer error behind a constant, a parameter, a helper, LateSetupError, setupError and DeveloperError.from; one made at run time is told', () => {
+    const dir = makePackage({
+      'src/keys.ts': "export const FULL = 'acme.store.full';\n",
+      'src/index.ts':
+        "import { DeveloperError, LateSetupError, setupError } from '@leyyo/core';\n" +
+        "import { FULL } from './keys.ts';\n" +
+        'const MAX = 5;\n' +
+        'export class Store {\n' +
+        '  a(): void { throw new DeveloperError(FULL, `Holds ${this.sizeOf()} rows`); }\n' +
+        "  b(): void { throw this._unsupported('no-ttl', 'has no time to live'); }\n" +
+        "  c(): void { throw this._unsupported('no-scan', 'keeps no order'); }\n" +
+        "  d(): void { throw new LateSetupError('acme.store.late', 'Too late'); }\n" +
+        "  e(): void { throw setupError('acme.store.setup', this.isA ? 'One' : 'Two', {}); }\n" +
+        "  f(e: unknown): void { throw DeveloperError.from(e, 'Bad ' + 'settings', { $code: 'acme.store.bad', fix: 'Fix it.' }); }\n" +
+        "  g(): void { check('acme.store.checked', 'Checked', { fix: 'Fix it.' }); }\n" +
+        "  h(): void { developerWarnings.warn('acme.store.warned', 'Warned', { fix: 'Fix it.' }); }\n" +
+        '  i(): void { throw new DeveloperError(this.keyOf(), "At run time"); }\n' +
+        "  j(): void { throw new DeveloperError('acme.store.checked', `At most ${MAX} rows`); }\n" +
+        '  private _unsupported(code: string, why: string): DeveloperError {\n' +
+        '    return new DeveloperError(`acme.store.${code}`, `The store ${why}`);\n' +
+        '  }\n' +
+        '}\n',
+    });
+    assert.deepEqual(
+      packageReference.developerErrors(dir).map((e) => [e.key, e.message]),
+      [
+        ['acme.store.bad', 'Bad settings'],
+        ['acme.store.checked', 'At most 5 rows'],
+        ['acme.store.full', 'Holds <…> rows'],
+        ['acme.store.late', 'Too late'],
+        ['acme.store.no-scan', 'The store keeps no order'],
+        ['acme.store.no-ttl', 'The store has no time to live'],
+        ['acme.store.setup', 'One / Two'],
+      ],
+    );
+    // A key of several places keeps the messages of the others, a constant by its value.
+    assert.deepEqual(
+      packageReference.developerErrors(dir).flatMap((e) => e.otherMessages ?? []),
+      ['Checked'],
+    );
+    assert.deepEqual(packageReference.unreadDeveloperErrors(dir), [
+      { text: 'this.keyOf()', file: 'src/index.ts', line: 13 },
+    ]);
+  });
 });

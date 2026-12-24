@@ -56,6 +56,11 @@ export interface ManifestField {
    */
   readonly configKey?: string;
   /**
+   * The other environment keys a config field is read from (`@Alias('PGHOST')`), as written.
+   * Missing without any and in older manifests.
+   */
+  readonly aliases?: readonly string[];
+  /**
    * The bounds of the value (cli-727). Of a context field (`defineAslRules`): its `maxLength` and
    * `maxItems`, which hold at every level outside a DTO. Of a DTO's field: its rules, by scope
    * (`@MaxLength(64)`, `@MaxItems.items(5)`, `PlainText<{ max: 64 }>`), as `baggageBudget` of
@@ -317,8 +322,13 @@ export interface ManifestEntry {
    * (`keyCase` of `@Config`: `as-is`, `kebab`, `snake`, `upper-snake`), when it is written.
    */
   readonly keyCase?: string;
-  /** The section whose keys a forked config section falls back to (`forkConfig`'s `fallback`). */
+  /**
+   * The prefix whose keys the section's fall back to, except a secret's (`fallback` of `@Config`
+   * and `forkConfig`): `VECTOR_REDIS_URL`, then `CACHE_REDIS_URL`.
+   */
   readonly fallback?: string;
+  /** A config section read only when something asks for it (`onDemand` of `@Config`, `forkConfig`). */
+  readonly isOnDemand?: true;
   /** A config section made by `forkConfig` over the fields of `parent`, not a `@Config` class. */
   readonly isFork?: boolean;
   readonly fields?: readonly ManifestField[];

@@ -17,6 +17,7 @@ import { deprecationWarnings } from './deprecation-warnings.ts';
 import { limitWarnings } from './limit-warnings.ts';
 import { llmsDoc } from './llms.ts';
 import { packageCoverage } from './package-coverage.ts';
+import { LISTS_START, readmeLists } from './readme-lists.ts';
 import { removedLedger, type RemovedLedgerResult } from './removed-ledger.ts';
 import { packageSbom } from './sbom.ts';
 import { graphqlSchema } from './schema.ts';
@@ -118,6 +119,8 @@ const FLAGS: Readonly<Record<string, boolean>> = {
   '--rename-namespace': false,
   '--module': false,
   '--summary': true,
+  '--check': false,
+  '--init': false,
 };
 
 /**
@@ -141,6 +144,9 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * `leyyo-build sbom [dir]` writes the CycloneDX SBOM of the package in `dir` to
  * `dist/leyyo.sbom.json` from its lockfile or installed tree (`packageSbom`); it fails when it
  * cannot.
+ * `leyyo-build lists [dir...] [--check] [--init]` writes the lists of the packages in the folders
+ * into their READMEs (`readmeLists`); with `--check` it writes nothing and fails when one is
+ * stale.
  * Answers the exit code.
  */
 export function runBuild(
@@ -210,9 +216,16 @@ export function runBuild(
     );
     return 0;
   }
+  if (command === 'lists') {
+    const dirs = positional.slice(1);
+    return writeLists(dirs.length === 0 ? ['.'] : dirs, cwd, out, {
+      isCheck: flags.has('--check'),
+      isInit: flags.has('--init'),
+    });
+  }
   if (command !== 'manifest') {
     out.write(
-      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] [--module] | leyyo-build schema [dir] | leyyo-build coverage [dir] [--summary <file>] | leyyo-build sbom [dir]\n',
+      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] [--module] | leyyo-build schema [dir] | leyyo-build coverage [dir] [--summary <file>] | leyyo-build sbom [dir] | leyyo-build lists [dir...] [--check] [--init]\n',
     );
     return command === undefined || command === 'help' ? 0 : 1;
   }
@@ -251,6 +264,70 @@ export function runBuild(
     out.write(`${line}\n`);
   }
   return 0;
+}
+
+/**
+ * `leyyo-build lists`: one line per README, below it what changes, what a person wrote there and
+ * stays, and what the reader cannot tell. A folder without a package.json is passed over, so
+ * `workspaces/*` can be given; one that does not exist fails. Answers the exit code.
+ */
+function writeLists(
+  dirs: readonly string[],
+  cwd: string,
+  out: NodeJS.WritableStream,
+  options: { readonly isCheck: boolean; readonly isInit: boolean },
+): number {
+  const { isCheck, isInit } = options;
+  const stale: string[] = [];
+  let failed = 0;
+  for (const name of dirs) {
+    const dir = path.resolve(cwd, name);
+    if (!fs.existsSync(dir)) {
+      out.write(`lists not written: ${name} does not exist\n`);
+      failed++;
+      continue;
+    }
+    if (!fs.existsSync(path.join(dir, 'package.json'))) {
+      out.write(`lists skipped: ${name} has no package.json\n`);
+      continue;
+    }
+    const result = readmeLists.of(dir, isInit);
+    const file = path.relative(cwd, result.file);
+    if (result.state === 'broken') {
+      out.write(`lists not written: ${file} has ${result.reason ?? ''}\n`);
+      failed++;
+      continue;
+    }
+    if (result.state === 'none') {
+      out.write(
+        `lists skipped: ${file} ${fs.existsSync(result.file) ? `has no ${LISTS_START} (--init adds it)` : 'does not exist'}\n`,
+      );
+      continue;
+    }
+    const isStale = result.state === 'stale';
+    if (isStale && !isCheck && result.text !== undefined) {
+      fs.writeFileSync(result.file, result.text);
+    }
+    if (isStale) {
+      stale.push(file);
+    }
+    out.write(`lists ${isStale ? (isCheck ? 'stale' : 'written') : 'current'}: ${file}\n`);
+    const notes = [
+      ...(isStale && result.changes.length === 0 ? ['only the layout or a sentence changes'] : []),
+      ...result.changes,
+      ...(isStale ? result.kept.map((k) => `kept, written by hand: ${k}`) : []),
+      ...result.unread.map((u) => `cannot read ${u}`),
+    ];
+    for (const note of notes) {
+      out.write(`  ${note}\n`);
+    }
+  }
+  if (isCheck && stale.length > 0) {
+    out.write(
+      `${String(stale.length)} stale: ${stale.join(', ')}; run leyyo-build lists without --check and commit\n`,
+    );
+  }
+  return failed > 0 || (isCheck && stale.length > 0) ? 1 : 0;
 }
 
 /**
