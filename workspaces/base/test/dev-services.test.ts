@@ -1555,6 +1555,56 @@ if (mode === 'exit') {
       assert.ok(!fs.existsSync(path.join(dir, 'drained-orders')));
     },
   );
+
+  // POSIX only: process groups.
+  test.skipIf(process.platform === 'win32')(
+    '[cli-t997] a stop reaches a watcher under npm once, so the server under it drains; what the leader leaves behind is stopped too, and the service ends with the last of its group',
+    { timeout: 60_000 },
+    async () => {
+      const dir = testKit.tempFolder({
+        'package.json': JSON.stringify({ scripts: { dev: 'node watcher.cjs' } }),
+        // As `tsx watch`: the first signal goes to the server, the second kills it.
+        'watcher.cjs': `const { spawn } = require('node:child_process');
+const server = spawn(process.execPath, ['server.cjs', 'watched'], { stdio: 'inherit' });
+let signals = 0;
+process.on('SIGTERM', () => server.kill(++signals === 1 ? 'SIGTERM' : 'SIGKILL'));
+server.on('exit', () => process.exit(0));
+`,
+        'server.cjs': `const fs = require('node:fs');
+const name = process.argv[2];
+process.on('SIGTERM', () => setTimeout(() => {
+  fs.writeFileSync('drained-' + name, '');
+  process.exit(0);
+}, 400));
+fs.writeFileSync('up-' + name, '');
+setInterval(() => undefined, 1000);
+`,
+      }).path;
+      const signals = new EventEmitter();
+      const has = (file: string): boolean => fs.existsSync(path.join(dir, file));
+      const spec = (name: string, command: string, args: string[]): ServiceSpec => ({
+        name,
+        command,
+        args,
+        cwd: dir,
+        env: process.env,
+      });
+      const running = serviceRunner.run(
+        [
+          spec('watched', 'npm', ['run', 'dev']),
+          // The shell ends on the signal and hands nothing down.
+          spec('left', 'sh', ['-c', 'node server.cjs left && true']),
+        ],
+        { signals, out: () => undefined, err: () => undefined },
+      );
+      assert.ok(await waitFor(() => has('up-watched') && has('up-left'), 30_000), 'not started');
+      signals.emit('SIGINT');
+      const result = await running;
+      assert.equal(result.stoppedBy, 'SIGINT');
+      // Both are there as the run ends: it waited for the last process of each group.
+      testMatch.same([has('drained-watched'), has('drained-left')], [true, true]);
+    },
+  );
 });
 
 describe('leyyo dev of several services: a missing .env (cli-22)', () => {

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import readline from 'node:readline';
 import type { Readable } from 'node:stream';
 import { logger } from '@leyyo/core';
@@ -16,6 +17,9 @@ const STOP_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
  * script (`leyyo gen --watch --run`) gives its server to drain.
  */
 const STOP_WAIT_MS = 8000;
+
+/** How often a group whose leader ended is asked whether a process of it is left. */
+const GROUP_STEP_MS = 50;
 
 /** How long an ended service is given to hand over the last lines it wrote. */
 const FLUSH_WAIT_MS = 300;
@@ -150,7 +154,14 @@ export interface ServiceRunResult {
   readonly cycles?: readonly (readonly string[])[];
 }
 
-/** A service of the process: `spawn` leading a process group, killed as a group. */
+/**
+ * A service of the process: `spawn` leading a process group. `SIGTERM` goes to its leader first
+ * (`npm run dev`), which hands it down, and to the group only once the leader ended: npm, a shell
+ * and a watcher pass a signal on themselves, so a signal to the whole group reached the watcher
+ * twice, and `tsx watch` kills the server on the second one, in the middle of its drain. What the
+ * leader left behind (a shell that hands nothing down) gets the signal then, and the service ends
+ * with the last process of its group. `SIGKILL` goes to the whole group at once.
+ */
 function spawnService(spec: ServiceSpec): ServiceChild {
   const child = spawn(spec.command, spec.args, {
     cwd: spec.cwd,
@@ -158,29 +169,58 @@ function spawnService(spec: ServiceSpec): ServiceChild {
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
-  const kill = (signal: NodeJS.Signals): void => {
+  /** Sends the signal to the group (0 only asks); `false` when no process of it is left. */
+  const toGroup = (signal: NodeJS.Signals | 0): boolean => {
     if (child.pid === undefined) {
-      return;
+      return false;
     }
     try {
       process.kill(-child.pid, signal);
+      return true;
     } catch {
       // The group ended already.
+      return false;
     }
   };
+  let isStopping = false;
   // The last word, as the watch of one service has it: a group still there when the process
   // ends any other way is killed.
   const onExit = (): void => {
-    kill('SIGKILL');
+    toGroup('SIGKILL');
   };
   process.on('exit', onExit);
-  child.once('exit', () => process.off('exit', onExit));
+  const ended = new Promise<[number | null, NodeJS.Signals | null]>((resolve) => {
+    child.once('exit', (code, signal) => {
+      void (async (): Promise<void> => {
+        if (isStopping && toGroup('SIGTERM')) {
+          while (toGroup(0)) {
+            await sleep(GROUP_STEP_MS);
+          }
+        }
+        process.off('exit', onExit);
+        resolve([code, signal]);
+      })();
+    });
+  });
   return {
     stdout: child.stdout,
     stderr: child.stderr,
-    kill,
+    kill(signal: NodeJS.Signals): void {
+      if (signal !== 'SIGTERM') {
+        toGroup(signal);
+        return;
+      }
+      isStopping = true;
+      child.kill(signal);
+    },
     once(event: 'exit' | 'error', listener: (...args: never[]) => void): ServiceChild {
-      child.once(event, listener as (...args: unknown[]) => void);
+      if (event === 'exit') {
+        void ended.then((args) => {
+          (listener as (...args: unknown[]) => void)(...args);
+        });
+      } else {
+        child.once(event, listener as (...args: unknown[]) => void);
+      }
       return this;
     },
   };
