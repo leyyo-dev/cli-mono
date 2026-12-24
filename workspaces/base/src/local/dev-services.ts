@@ -500,7 +500,13 @@ class DevServicesImpl implements DevServices {
     }
     const areLocal =
       manifestRef.parse(called).kind === 'local' && manifestRef.parse(served).kind === 'local';
-    return areLocal && a.name === b.name;
+    // Of two contracts of one name in a service, the copy is the one in the same file.
+    const isShared = [a, b].some((r) => r.isUnclear === true || (r.ref ?? r.name) !== r.name);
+    return (
+      areLocal &&
+      a.name === b.name &&
+      (!isShared || (a.entry !== undefined && a.entry.file === b.entry?.file))
+    );
   }
 
   /**
@@ -519,7 +525,9 @@ class DevServicesImpl implements DevServices {
         continue;
       }
       const key = caller.manifest.entries
-        .find((e) => e.kind === 'config' && e.name === read.section)
+        .find(
+          (e) => e.kind === 'config' && manifestRef.ofObject(caller.manifest, e) === read.section,
+        )
         ?.fields?.find((f) => f.name === read.field)?.env;
       const manifests = services.map((s) => s.manifest);
       const serving = services.filter((s) =>

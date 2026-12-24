@@ -17,11 +17,12 @@ import {
   VariableDeclarationKind,
 } from 'ts-morph';
 import { baseClass } from './base-class.ts';
-import { dependencyFqns, type DependencyFqnReader } from './dependency-fqns.ts';
+import { dependencyFqns, type DependencyFqnReader, type FqnSource } from './dependency-fqns.ts';
 import { driverDirection, type DirectionReader } from './driver-direction.ts';
 import { exportedNode } from './exported-node.ts';
 import { manifestRef } from './manifest-ref.ts';
 import { namespaceExpr } from './namespace-expr.ts';
+import { packageClasses, type ClassReader, type ImportedName } from './package-classes.ts';
 import { packageNamespace } from './package-namespace.ts';
 import { packageReading } from './package-reading.ts';
 import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from './roles.ts';
@@ -41,16 +42,11 @@ import type {
   ManifestHandler,
   ManifestRuleRelation,
   ManifestOperation,
+  ManifestSameName,
   ManifestUsage,
-  DuplicateClass,
   PackageObjects,
 } from './manifest.ts';
 
-/** A name a file imports: its name in the module, and the module. */
-interface ImportedName {
-  readonly name: string;
-  readonly from: string;
-}
 /** Definers whose first argument is an object with an `fqn`. */
 const SPEC_DEFINERS: Readonly<Record<string, string>> = {
   defineValidator: 'validator',
@@ -133,16 +129,20 @@ function isTrue(node: Node | undefined): boolean {
 
 /**
  * A field of a `defineAslRules` set with its rule (cli-727): its type (a string as written, a
- * class by its name until `scanPackage` gives it its FQN), its flags, its bounds and, when it is
+ * class by its reference until `scanPackage` gives it its FQN), its flags, its bounds and, when it is
  * propagated, how it travels.
  */
-function aslFieldOf(p: PropertyAssignment, setFqn: string): ManifestField {
+function aslFieldOf(
+  p: PropertyAssignment,
+  setFqn: string,
+  refOf: (type: Node) => string,
+): ManifestField {
   const init = p.getInitializer();
   const isRule = init !== undefined && Node.isObjectLiteralExpression(init);
   const typeNode = isRule ? propOf(init, 'type') : init;
   const type =
     stringOf(typeNode) ??
-    (typeNode !== undefined && Node.isIdentifier(typeNode) ? typeNode.getText() : undefined);
+    (typeNode !== undefined && Node.isIdentifier(typeNode) ? refOf(typeNode) : undefined);
   const maxLength = isRule ? countOf(propOf(init, 'maxLength')) : undefined;
   const maxItems = isRule ? countOf(propOf(init, 'maxItems')) : undefined;
   const attribute = isRule ? stringOf(propOf(init, 'attribute')) : undefined;
@@ -414,8 +414,13 @@ class Extractor {
   private _name: string | undefined;
   /** The directions of the driver classes, read from their `static direction` (broker-308). */
   private readonly _directions: DirectionReader = driverDirection.reader();
-  /** What each file imports, for the references (`_refImportsOf`): default imports and namespaces too. */
-  private readonly _refImports = new Map<SourceFile, ReadonlyMap<string, ImportedName>>();
+  /** The classes of the package, told apart where two have one name. */
+  private readonly _packageClasses: ClassReader;
+  /**
+   * The classes the arguments of a call after `extends` name (`EntityApi(Product)`), as references,
+   * by the reference of the class that extends it: `parent` keeps the call as it is written.
+   */
+  private readonly _calledWith = new Map<string, readonly string[]>();
   /**
    * The FQNs of what the dependencies export, for the references to them; `undefined`
    * while a dependency itself is read for its FQNs, whose references nobody reads.
@@ -427,6 +432,12 @@ class Extractor {
     this._prefix = prefix;
     this._fqns = isShallow ? undefined : dependencyFqns.reader(dir, sourceEntries);
     this._project = packageReading.project(dir);
+    this._packageClasses = packageClasses.reader(this._project, dir);
+  }
+
+  /** The classes whose name does not say which one it is (`sameNames` of the manifest). */
+  sameNames(): readonly ManifestSameName[] {
+    return this._packageClasses.sameNames();
   }
 
   /** The number of classes of each source file. */
@@ -485,8 +496,8 @@ class Extractor {
       const isFactory = e.defVar !== undefined && e.defVar !== e.name;
       const named =
         (e.doc === undefined || isFactory) && e.kind !== 'ws-live'
-          ? (this._docOfName(e.name) ??
-            (e.kind === 'literal' ? this._docOfName(`${e.name}Items`) : undefined))
+          ? (this._docOfName(e.name, e.file) ??
+            (e.kind === 'literal' ? this._docOfName(`${e.name}Items`, e.file) : undefined))
           : undefined;
       if (named !== undefined) {
         e = { ...e, doc: named };
@@ -509,7 +520,7 @@ class Extractor {
 
   /**
    * The deprecated objects of the package, sorted by FQN; a class takes the FQN of its entry
-   * (`entries`, the result of `run`), else of its `@Fqn`, else its name.
+   * (`entries`, the result of `run`), else of its `@Fqn`, else its reference in the package.
    */
   deprecations(entries: readonly ManifestEntry[]): ManifestDeprecation[] {
     const members = this._classDeprecations.map(
@@ -534,12 +545,15 @@ class Extractor {
     // The names that are FQNs: a class without one is named by its bare class name above.
     const fqns = new Set<string>();
     for (const { cls, file, fqnOfClass, members } of this._classObjects) {
-      const owner = this._ownerOf(entries, cls, file, fqnOfClass);
-      const isNamed = owner !== cls || fqnOfClass !== undefined;
-      for (const name of [owner, ...members.map((m) => `${owner}.${m}`)]) {
-        names.add(name);
-        if (isNamed) {
-          fqns.add(name);
+      const fqn = this._fqnOfClass(entries, cls, file, fqnOfClass);
+      // Without an FQN its name and its file name it: a second class of the name that comes or
+      // goes changes how a deprecation writes it, and the object is not removed by that.
+      for (const owner of fqn === undefined ? [cls, manifestRef.ofFile(file, cls)] : [fqn]) {
+        for (const name of [owner, ...members.map((m) => `${owner}.${m}`)]) {
+          names.add(name);
+          if (fqn !== undefined) {
+            fqns.add(name);
+          }
         }
       }
     }
@@ -563,7 +577,7 @@ class Extractor {
     };
   }
 
-  /** The FQN of a class: of its entry, else of its `@Fqn`, else its name. */
+  /** The FQN of a class, else its reference in the package. */
   private _ownerOf(
     entries: readonly ManifestEntry[],
     cls: string,
@@ -571,9 +585,21 @@ class Extractor {
     fqnOfClass: string | undefined,
   ): string {
     return (
+      this._fqnOfClass(entries, cls, file, fqnOfClass) ??
+      (this._packageClasses.isShared(cls) ? manifestRef.ofFile(file, cls) : cls)
+    );
+  }
+
+  /** The FQN of a class: of its entry, else of its `@Fqn`. */
+  private _fqnOfClass(
+    entries: readonly ManifestEntry[],
+    cls: string,
+    file: string,
+    fqnOfClass: string | undefined,
+  ): string | undefined {
+    return (
       entries.find((e) => e.name === cls && e.file === file && e.fqn !== undefined)?.fqn ??
-      fqnOfClass ??
-      cls
+      fqnOfClass
     );
   }
 
@@ -898,9 +924,20 @@ class Extractor {
     }
   }
 
-  /** The doc of what a definition names: a type, an enum, a class or an exported `const`. */
-  private _docOfName(name: string): string | undefined {
+  private _relativeOf(file: SourceFile): string {
+    return path.relative(this._dir, file.getFilePath()).split(path.sep).join('/');
+  }
+
+  /**
+   * The doc of what a definition of the file `home` names: a type, an enum, a class or an exported
+   * `const`; only one of `home` when several classes have the name.
+   */
+  private _docOfName(name: string, home: string): string | undefined {
     for (const file of this._project.getSourceFiles()) {
+      // The JSDoc of a class says nothing of another class with its name.
+      if (this._packageClasses.isShared(name) && this._relativeOf(file) !== home) {
+        continue;
+      }
       const found =
         file.getTypeAlias(name) ??
         file.getEnum(name) ??
@@ -971,7 +1008,7 @@ class Extractor {
       return [
         {
           name,
-          type: stringOf(first) ?? first?.getText(),
+          type: stringOf(first) ?? (first === undefined ? undefined : this._written(first)),
           initial: p.getInitializer()?.getText(),
           isOptional: p.hasQuestionToken() || /\|\s*undefined\b/.test(stringOf(first) ?? ''),
           isSecret: p.getDecorator('Secret') !== undefined,
@@ -1026,33 +1063,9 @@ class Extractor {
   }
 
   /**
-   * What a file imports, by the name used in the file, for the references: named imports, default
-   * imports (`name` is `default`) and namespaces (`name` is `*`).
-   */
-  private _refImportsOf(file: SourceFile): ReadonlyMap<string, ImportedName> {
-    let imports = this._refImports.get(file);
-    if (imports === undefined) {
-      const found = new Map<string, ImportedName>(this._importsOf(file));
-      for (const declaration of file.getImportDeclarations()) {
-        const from = declaration.getModuleSpecifierValue();
-        const byDefault = declaration.getDefaultImport()?.getText();
-        if (byDefault !== undefined) {
-          found.set(byDefault, { name: 'default', from });
-        }
-        const namespace = declaration.getNamespaceImport()?.getText();
-        if (namespace !== undefined) {
-          found.set(namespace, { name: '*', from });
-        }
-      }
-      imports = found;
-      this._refImports.set(file, imports);
-    }
-    return imports;
-  }
-
-  /**
    * The reference a node makes (`manifestRef`): a name of the package as it is declared
-   * (`OrderDto`, also behind a local alias), a name of another package by its FQN
+   * (`OrderDto`, also behind a local alias; `billing/address#Address` when another class of the
+   * package has the name), a name of another package by its FQN
    * (`leyyo.core.BadRequestError`) or, without one, by the module and the name it exports there
    * (`@leyyo/sql/SqlDriverBase`, `@leyyo/core/testing/TestStage`, `kafkajs/default`), never by
    * the alias of the import. A member of a namespace import (`dtos.OrderDto`) is read the same
@@ -1065,14 +1078,15 @@ class Extractor {
     const file = node.getSourceFile();
     if (Node.isIdentifier(node)) {
       const local = node.getText();
-      const imported = this._refImportsOf(file).get(local);
+      const imported = this._packageClasses.importsOf(file).get(local);
       if (imported === undefined || imported.name === '*') {
-        return local;
+        const own = file.getClass(local);
+        return own === undefined ? local : this._packageClasses.refOf(own);
       }
       return this._refOf(file, imported, local);
     }
     if (Node.isPropertyAccessExpression(node) && Node.isIdentifier(node.getExpression())) {
-      const namespace = this._refImportsOf(file).get(node.getExpression().getText());
+      const namespace = this._packageClasses.importsOf(file).get(node.getExpression().getText());
       if (namespace?.name === '*') {
         return this._refOf(file, { name: node.getName(), from: namespace.from }, node.getName());
       }
@@ -1086,35 +1100,38 @@ class Extractor {
     const isOwn =
       manifestRef.isOwnModule(from) || manifestRef.packageOf(from) === this._packageName();
     if (isOwn) {
-      // A default export of the package is named by its class, when the module says it.
-      return name === 'default' ? (this._defaultClassOf(file, from) ?? local) : name;
+      // Named by its class, also when a file of the package exports it by default or renamed.
+      const cls = this._packageClasses.imported(file, imported);
+      return cls === undefined
+        ? name === 'default'
+          ? local
+          : name
+        : this._packageClasses.refOf(cls);
     }
     const fqn = name === 'default' ? undefined : this._fqns?.of(from, name);
     return fqn ?? manifestRef.ofPackage(from, name);
   }
 
-  /** The name of the class a relative module of the package exports by default. */
-  private _defaultClassOf(file: SourceFile, from: string): string | undefined {
-    if (!from.startsWith('.')) {
-      return undefined;
+  /**
+   * A class as a field that keeps what is written holds it (`graphqlType`, `options`, the type of a
+   * field): its name in the file, unless another class of the package has that name; then the
+   * reference that says which.
+   */
+  private _written(node: Node): string {
+    const text = node.getText();
+    if (!Node.isIdentifier(node)) {
+      return text;
     }
-    const base = path.resolve(path.dirname(file.getFilePath()), from);
-    const candidates = [
-      base,
-      base.replace(/\.js$/, '.ts'),
-      `${base}.ts`,
-      path.join(base, 'index.ts'),
-    ];
-    for (const candidate of candidates) {
-      const target = this._project.getSourceFile(candidate);
-      if (target !== undefined) {
-        return target
-          .getClasses()
-          .find((c) => exportedNode.isDefault(c))
-          ?.getName();
-      }
+    const cls = this._packageClasses.find(node.getSourceFile(), text);
+    if (cls !== undefined) {
+      return this._packageClasses.isShared(cls.getName() ?? '')
+        ? this._packageClasses.refOf(cls)
+        : text;
     }
-    return undefined;
+    // A class of another package under the name of one of this package.
+    const isTaken =
+      this._packageClasses.isShared(text) || this._packageClasses.named(text) !== undefined;
+    return isTaken ? (this._ref(node) ?? text) : text;
   }
 
   /**
@@ -1134,32 +1151,6 @@ class Extractor {
     }
     const args = written.getTypeArguments().map((a) => a.getText());
     return `${this._ref(expression) ?? ''}${args.length === 0 ? '' : `<${args.join(', ')}>`}`;
-  }
-
-  /** The top-level classes of the package that share their name, each pair once. */
-  duplicates(): DuplicateClass[] {
-    const first = new Map<string, { file: string; line: number }>();
-    const found: DuplicateClass[] = [];
-    const files = [...this._project.getSourceFiles()].sort((a, b) =>
-      a.getFilePath().localeCompare(b.getFilePath(), 'en'),
-    );
-    for (const file of files) {
-      const relative = path.relative(this._dir, file.getFilePath()).split(path.sep).join('/');
-      for (const cls of file.getClasses()) {
-        const name = cls.getName();
-        if (name === undefined) {
-          continue;
-        }
-        const at = { file: relative, line: cls.getStartLineNumber() };
-        const before = first.get(name);
-        if (before === undefined) {
-          first.set(name, at);
-        } else {
-          found.push({ name, first: before, second: at });
-        }
-      }
-    }
-    return found;
   }
 
   /**
@@ -1352,6 +1343,13 @@ class Extractor {
     // The contract of a controller or a remote: its base class, read through
     // `remoteContract.of(OrderApi)` of a remote (cli-879); any other base as it is written.
     const contract = parent === undefined ? undefined : this._contractName(cls, parent);
+    const base = cls.getExtends()?.getExpression();
+    if (Node.isCallExpression(base)) {
+      this._calledWith.set(
+        `${this._relativeOf(file)}#${name}`,
+        base.getArguments().map((a) => this._ref(a) ?? ''),
+      );
+    }
     const canCreate = !cls.isAbstract() && cls.getStaticMethod('create') !== undefined;
     const roleKind =
       given ?? classRoles.kindOf(decorators, name) ?? (hasFields ? 'dto' : undefined);
@@ -1463,7 +1461,7 @@ class Extractor {
           ...(contract === undefined ? {} : { contract }),
           ...(read?.[1] === undefined || read[2] === undefined
             ? {}
-            : { baseUrlConfig: { section: read[1], field: read[2] } }),
+            : { baseUrlConfig: { section: this._sectionOf(file, read[1]), field: read[2] } }),
         };
         break;
       }
@@ -1482,7 +1480,8 @@ class Extractor {
         const [given] = decorator('Command')?.getArguments() ?? [];
         const command = stringOf(propOf(given, 'name'));
         const description = stringOf(propOf(given, 'description'));
-        const options = propOf(given, 'options')?.getText();
+        const optionsNode = propOf(given, 'options');
+        const options = optionsNode === undefined ? undefined : this._written(optionsNode);
         entry = {
           ...entry,
           ...(command === undefined ? {} : { command }),
@@ -1506,7 +1505,8 @@ class Extractor {
         break;
       }
       case 'resolver': {
-        const type = decorator('GraphqlResolver')?.getArguments()[0]?.getText();
+        const [typeNode] = decorator('GraphqlResolver')?.getArguments() ?? [];
+        const type = typeNode === undefined ? undefined : this._written(typeNode);
         entry = {
           ...entry,
           ...(type === undefined ? {} : { graphqlType: type }),
@@ -1550,6 +1550,14 @@ class Extractor {
     this._entries.push(entry);
   }
 
+  /** The section `config.get(...)` of a remote names in a file: a reference when the name is shared. */
+  private _sectionOf(file: SourceFile, name: string): string {
+    const cls = this._packageClasses.find(file, name);
+    return cls !== undefined && this._packageClasses.isShared(cls.getName() ?? '')
+      ? this._packageClasses.refOf(cls)
+      : name;
+  }
+
   /** The area of a provider: `readonly area = 'x'` on it or on a class it extends in the package. */
   private _areaOf(cls: ClassDeclaration | undefined, depth = 0): string | undefined {
     if (cls === undefined || depth > 5) {
@@ -1560,7 +1568,9 @@ class Extractor {
       return own;
     }
     const parent = cls.getExtends()?.getExpression().getText();
-    return parent === undefined ? undefined : this._areaOf(this._findClass(parent), depth + 1);
+    return parent === undefined
+      ? undefined
+      : this._areaOf(this._packageClasses.find(cls.getSourceFile(), parent), depth + 1);
   }
 
   /**
@@ -1723,11 +1733,13 @@ class Extractor {
     const inverseOf = stringOf(name) ?? '';
     // Only a class of the package can be read for the relation this side mirrors.
     const targetClass =
-      manifestRef.parse(targetName).kind === 'local' ? this._findClass(targetName) : undefined;
+      manifestRef.parse(targetName).kind === 'local'
+        ? this._packageClasses.named(targetName)
+        : undefined;
     const property =
       targetClass === undefined ? undefined : this._propertiesOf(targetClass).get(inverseOf);
     const mirrored = property === undefined ? undefined : this._relationOf(property);
-    if (mirrored?.kind === undefined || mirrored.target !== cls.getName()) {
+    if (mirrored?.kind === undefined || mirrored.target !== this._packageClasses.refOf(cls)) {
       return { field, target: targetName, isMany: false, inverseOf };
     }
     const kind = mirrored.kind === 'many-to-one' ? 'one-to-many' : mirrored.kind;
@@ -1755,7 +1767,7 @@ class Extractor {
   private _parentOf(cls: ClassDeclaration): ClassDeclaration | undefined {
     const parent = baseClass.expressionOf(cls);
     return parent !== undefined && Node.isIdentifier(parent)
-      ? this._findClass(parent.getText())
+      ? this._packageClasses.find(cls.getSourceFile(), parent.getText())
       : undefined;
   }
 
@@ -1765,28 +1777,28 @@ class Extractor {
    * targets of its relations, from the other entries of the package.
    */
   private _linkModels(entries: readonly ManifestEntry[]): ManifestEntry[] {
-    /** Whether an entry extends the call `callee(...names)`, written with these names. */
-    const isCall = (c: ManifestEntry, callee: string, names: readonly string[]): boolean => {
-      const call = manifestRef.callOf(c.parent);
+    /** How the package refers to an entry. */
+    const refOf = (e: ManifestEntry): string =>
+      this._packageClasses.isShared(e.name) ? manifestRef.ofFile(e.file, e.name) : e.name;
+    /** Whether an entry extends the call `callee(...)` with these entries. */
+    const isCall = (c: ManifestEntry, callee: string, args: readonly ManifestEntry[]): boolean => {
+      const given = this._calledWith.get(`${c.file}#${c.name}`) ?? [];
       return (
-        call?.callee === callee &&
-        call.args.length === names.length &&
-        call.args.every((a, index) => a === names[index])
+        manifestRef.callOf(c.parent)?.callee === callee &&
+        given.length === args.length &&
+        given.every((a, index) => a === refOf(args[index] ?? c))
       );
     };
     return entries.map((e) => {
       if (e.model === undefined) {
         return e;
       }
-      const contract = entries.find(
-        (c) => c.kind === 'contract' && isCall(c, 'EntityApi', [e.name]),
-      );
+      const contract = entries.find((c) => c.kind === 'contract' && isCall(c, 'EntityApi', [e]));
       const controller =
         contract === undefined
           ? undefined
           : entries.find(
-              (c) =>
-                c.kind === 'controller' && isCall(c, 'EntityController', [contract.name, e.name]),
+              (c) => c.kind === 'controller' && isCall(c, 'EntityController', [contract, e]),
             );
       const model: ManifestModel = {
         ...e.model,
@@ -1794,24 +1806,14 @@ class Extractor {
           ? {}
           : {
               crud: {
-                contract: contract.name,
+                contract: refOf(contract),
                 path: contract.path ?? '',
-                ...(controller === undefined ? {} : { controller: controller.name }),
+                ...(controller === undefined ? {} : { controller: refOf(controller) }),
               },
             }),
       };
       return { ...e, model };
     });
-  }
-
-  private _findClass(name: string): ClassDeclaration | undefined {
-    for (const file of this._project.getSourceFiles()) {
-      const found = file.getClass(name);
-      if (found !== undefined) {
-        return found;
-      }
-    }
-    return undefined;
   }
 
   /**
@@ -2338,7 +2340,9 @@ class Extractor {
               ? second
                   .getProperties()
                   .flatMap((p) =>
-                    Node.isPropertyAssignment(p) ? [aslFieldOf(p, fqn ?? name)] : [],
+                    Node.isPropertyAssignment(p)
+                      ? [aslFieldOf(p, fqn ?? name, (type) => this._written(type))]
+                      : [],
                   )
               : undefined;
           add(kind, name, {
@@ -2375,20 +2379,41 @@ class Extractor {
 }
 
 /**
- * The entries with the type of a context field given as a class (`type: OrderDto`) written as the
- * FQN of the package's entry of that name (cli-727); a class of another package keeps its name.
+ * The entries with the type of a field given as a class written as the FQN of its entry: of a
+ * context field any class of the package (`type: OrderDto`, cli-727), of the other fields one
+ * whose name another class has too (`billing/address#Address` until then); a class without an
+ * FQN and one of another package stay as they are.
  */
-function aslTypesByFqn(entries: ManifestEntry[]): ManifestEntry[] {
-  const fqnOf = new Map(
-    entries.flatMap((e) => (e.fqn === undefined || e.kind === 'asl' ? [] : [[e.name, e.fqn]])),
-  );
+function typesByFqn(
+  entries: ManifestEntry[],
+  sameNames: readonly ManifestSameName[],
+): ManifestEntry[] {
+  const shared = new Set(sameNames.filter((s) => s.ref !== s.name).map((s) => s.name));
+  const byName = new Map<string, string>();
+  const byRef = new Map<string, string>();
+  for (const e of entries) {
+    if (e.fqn === undefined || e.kind === 'asl') {
+      continue;
+    }
+    const same = sameNames.find((s) => s.name === e.name && s.file === e.file);
+    if (same !== undefined && shared.has(e.name)) {
+      byRef.set(same.ref, e.fqn);
+    }
+    if (!shared.has(e.name)) {
+      byName.set(e.name, e.fqn);
+    }
+  }
+  if (shared.size === 0 && !entries.some((e) => e.kind === 'asl')) {
+    return entries;
+  }
   return entries.map((e) =>
-    e.kind !== 'asl' || e.fields === undefined
+    e.fields === undefined
       ? e
       : {
           ...e,
           fields: e.fields.map((f) => {
-            const fqn = f.type === undefined ? undefined : fqnOf.get(f.type);
+            const type = f.type ?? '';
+            const fqn = byRef.get(type) ?? (e.kind === 'asl' ? byName.get(type) : undefined);
             return fqn === undefined ? f : { ...f, type: fqn };
           }),
         },
@@ -2399,8 +2424,9 @@ function aslTypesByFqn(entries: ManifestEntry[]): ManifestEntry[] {
  * The entries of the linked package in `dir`, read from its sources for the FQNs of what it
  * exports (`dependencyFqns`): its own references are not resolved, so no package is read for it.
  */
-function sourceEntries(dir: string): readonly ManifestEntry[] {
-  return new Extractor(dir, packageNamespace.of(dir)?.prefix, true).run();
+function sourceEntries(dir: string): FqnSource {
+  const extractor = new Extractor(dir, packageNamespace.of(dir)?.prefix, true);
+  return { entries: extractor.run(), sameNames: extractor.sameNames() };
 }
 
 /**
@@ -2419,11 +2445,7 @@ export function readManifest(dir: string): Manifest {
  * (`PackageObjects`), read once: `leyyo-build manifest` tells a removed deprecation from one that
  * is no longer deprecated by them (common-230).
  */
-export function scanPackage(dir: string): {
-  manifest: Manifest;
-  objects: PackageObjects;
-  duplicates: readonly DuplicateClass[];
-} {
+export function scanPackage(dir: string): { manifest: Manifest; objects: PackageObjects } {
   const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
     name?: string;
     version?: string;
@@ -2432,7 +2454,8 @@ export function scanPackage(dir: string): {
   const fqnPrefix = namespace?.prefix;
   const extractor = new Extractor(dir, fqnPrefix);
   const project = readProject(dir);
-  const entries = aslTypesByFqn(extractor.run());
+  const sameNames = extractor.sameNames();
+  const entries = typesByFqn(extractor.run(), sameNames);
   const deprecations = extractor.deprecations(entries);
   const manifest: Manifest = {
     version: 1,
@@ -2442,9 +2465,10 @@ export function scanPackage(dir: string): {
     ...(namespace === undefined ? {} : { namespace }),
     entries,
     classes: extractor.classes(),
+    ...(sameNames.length === 0 ? {} : { sameNames }),
     usages: extractor.usages(),
     ruleRelations: extractor.ruleRelations(),
     ...(deprecations.length === 0 ? {} : { deprecations }),
   };
-  return { manifest, objects: extractor.objects(entries), duplicates: extractor.duplicates() };
+  return { manifest, objects: extractor.objects(entries) };
 }

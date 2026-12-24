@@ -1386,14 +1386,15 @@ export function generateLazy(
   }
   records.sort((a, b) => a.fqn.localeCompare(b.fqn, 'en'));
   problems.push(...unitProblems(records, own));
-  for (const [index, r] of records.entries()) {
-    if (records.findIndex((o) => o.className === r.className) !== index) {
+  for (const r of records) {
+    const first = records.find((o) => o.className === r.className);
+    if (first !== undefined && first !== r) {
       problems.push({
         file: r.file,
         line: 1,
         class: r.className,
         member: undefined,
-        message: `Two @Lazy() classes are named ${r.className}; rename one, their entries are named after them`,
+        message: `Two @Lazy() classes are named ${r.className} (the other is in ${first.file}); rename one, their entries are named after them`,
       });
     }
   }
@@ -1407,17 +1408,15 @@ export function generateLazy(
     modules.push(...entryModules(dir, entries, records, controllers, problems, isWrite));
   }
   handles.sort((a, b) => a.fqn.localeCompare(b.fqn, 'en'));
-  for (const [index, h] of handles.entries()) {
-    if (
-      handles.findIndex((o) => o.className === h.className) !== index ||
-      records.some((r) => r.className === h.className)
-    ) {
+  for (const h of handles) {
+    const first = [...records, ...handles].find((o) => o.className === h.className);
+    if (first !== undefined && first !== h) {
       problems.push({
         file: h.file,
         line: 1,
         class: h.className,
         member: undefined,
-        message: `Two classes of @Lazy() or @Isolated() are named ${h.className}; rename one, their handles are named after them`,
+        message: `Two classes of @Lazy() or @Isolated() are named ${h.className} (the other is in ${first.file}); rename one, their handles are named after them`,
       });
     }
   }

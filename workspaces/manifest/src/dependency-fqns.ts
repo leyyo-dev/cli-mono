@@ -3,11 +3,14 @@ import path from 'node:path';
 import { builtManifest } from './built-manifest.ts';
 import { dependencyFile } from './dependency-file.ts';
 import { installedDir } from './installed.ts';
-import type { ManifestEntry } from './manifest.ts';
+import type { Manifest } from './manifest.ts';
 import { manifestRef } from './manifest-ref.ts';
 
-/** Reads the entries of a linked package from its sources, without resolving its references. */
-type SourceEntries = (dir: string) => readonly ManifestEntry[];
+/** What tells the FQNs of a package: its entries, and the classes that share a name. */
+export type FqnSource = Pick<Manifest, 'entries' | 'sameNames'>;
+
+/** Reads a linked package from its sources, without resolving its references. */
+type SourceEntries = (dir: string) => FqnSource;
 
 /**
  * The FQNs of the objects the dependencies of a package export, for the references of its
@@ -27,13 +30,19 @@ export interface DependencyFqns {
 export interface DependencyFqnReader {
   /**
    * The FQN of `name` as `module` exports it (`@leyyo/core`, `@leyyo/core/testing`); `undefined`
-   * when the package is not installed, has no manifest, or gives the name no FQN (or several).
+   * when the package is not installed, has no manifest, or gives the name no FQN (or several). Of
+   * two classes with the name it is the one `module` exports, also under another name.
    */
   of(module: string, name: string): string | undefined;
 }
 
-/** The names of a package with an FQN, each with the FQNs it has. */
-type Names = ReadonlyMap<string, ReadonlySet<string>>;
+/** The FQNs of a package. */
+interface Names {
+  /** The names with an FQN that one class has, each with the FQNs it has. */
+  readonly byName: ReadonlyMap<string, ReadonlySet<string>>;
+  /** What the entry points export for the others (`sameNames`), with its FQN when it has one. */
+  readonly byExport: ReadonlyMap<string, string | undefined>;
+}
 
 /** The sources of a linked package read before, with what told that they did not change. */
 interface Cached {
@@ -57,7 +66,12 @@ class DependencyFqnsImpl implements DependencyFqns {
         if (!packages.has(pkg)) {
           packages.set(pkg, this._namesOf(dir, pkg, read));
         }
-        const fqns = packages.get(pkg)?.get(name);
+        const names = packages.get(pkg);
+        const spec = manifestRef.ofPackage(module, name);
+        if (names?.byExport.has(spec) === true) {
+          return names.byExport.get(spec);
+        }
+        const fqns = names?.byName.get(name);
         const [fqn] = fqns ?? [];
         return fqns?.size === 1 ? fqn : undefined;
       },
@@ -87,17 +101,26 @@ class DependencyFqnsImpl implements DependencyFqns {
       return names;
     }
     const manifest = builtManifest.read(real);
-    return manifest === undefined ? undefined : this._index(manifest.entries);
+    return manifest === undefined ? undefined : this._index(manifest);
   }
 
-  private _index(entries: readonly ManifestEntry[]): Names {
-    const names = new Map<string, Set<string>>();
+  private _index({ entries, sameNames = [] }: FqnSource): Names {
+    const shared = new Set(sameNames.filter((s) => s.ref !== s.name).map((s) => s.name));
+    const byName = new Map<string, Set<string>>();
     for (const e of entries) {
-      if (e.fqn !== undefined) {
-        names.set(e.name, (names.get(e.name) ?? new Set<string>()).add(e.fqn));
+      if (e.fqn !== undefined && !shared.has(e.name)) {
+        byName.set(e.name, (byName.get(e.name) ?? new Set<string>()).add(e.fqn));
       }
     }
-    return names;
+    const byExport = new Map(
+      sameNames.flatMap((s) => {
+        const fqn = entries.find(
+          (e) => e.name === s.name && e.file === s.file && e.fqn !== undefined,
+        )?.fqn;
+        return (s.exports ?? []).map((spec) => [spec, fqn] as const);
+      }),
+    );
+    return { byName, byExport };
   }
 
   /** The count, the newest change and the size of the `.ts` files below `src`. */

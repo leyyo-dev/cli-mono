@@ -1,7 +1,8 @@
 import type { Manifest, ManifestEntry } from './manifest.ts';
 
 /**
- * A reference of a manifest, read by its form: `Name` an object of the same package,
+ * A reference of a manifest, read by its form: `Name` an object of the same package, `file#Name` a
+ * class of it whose name another class of the package has too,
  * `ns.Name` an object of another namespace by its FQN, `@package/Name` an object of another
  * package that has no FQN; a `parent` may give it type arguments (`@acme/kit/Base<Client>`), which
  * are no part of the reference. Anything else (a call, a type written as a string) is no
@@ -12,6 +13,8 @@ export type ParsedRef =
       /** An object of the package the manifest describes: `OrderDto`. */
       readonly kind: 'local';
       readonly name: string;
+      /** Its file below `src`, without `.ts`, when the name alone is not unique: `billing/address`. */
+      readonly file?: string;
       /** The type arguments a `parent` gives it, as written: `Client` of `Base<Client>`. */
       readonly typeArguments?: string;
     }
@@ -48,6 +51,16 @@ export interface ResolvedRef {
   readonly package?: string;
   /** Its FQN: of the reference, else of the entry found. */
   readonly fqn?: string;
+  /**
+   * How its own package refers to it: `Address`, or `billing/address#Address` when another class
+   * has the name; missing while its package is not at hand, and with `isUnclear`.
+   */
+  readonly ref?: string;
+  /**
+   * Several classes of the package have the name and the reference does not say which: one written
+   * for an entry point that exports none of them. It is the same as nothing.
+   */
+  readonly isUnclear?: true;
   /** The manifest of its package, when it is at hand. */
   readonly manifest?: Manifest;
   /** Its entry there; missing for a class that is no entry (a base class without a role). */
@@ -70,6 +83,10 @@ export interface RefTarget {
   readonly name: string;
   /** Its FQN, when it has or may get one. */
   readonly fqn?: string;
+  /** How its own package refers to it, when the name alone does not say it (`ResolvedRef.ref`). */
+  readonly ref?: string;
+  /** See `ResolvedRef.isUnclear`. */
+  readonly isUnclear?: true;
 }
 
 /**
@@ -80,8 +97,8 @@ export interface RefTarget {
  */
 export interface ManifestRef {
   /**
-   * Reads a value by its form: with a `/` a package reference, else with a `.` an FQN, else a
-   * local name; a value that is none of them is an expression. Type arguments after it
+   * Reads a value by its form: with a `#` a class by its file, else with a `/` a package
+   * reference, else with a `.` an FQN, else a local name; a value that is none of them is an expression. Type arguments after it
    * (`<...>` to the end) are answered apart.
    */
   parse(value: string): ParsedRef;
@@ -96,17 +113,28 @@ export interface ManifestRef {
   isOwnModule(module: string): boolean;
   /** The reference of `name` exported by `module`, for a target without an FQN. */
   ofPackage(module: string, name: string): string;
+  /** The reference of the class `name` of `file` (`src/billing/address.ts`): `billing/address#Address`. */
+  ofFile(file: string, name: string): string;
+  /**
+   * How a manifest refers to an object it holds (an entry, the class of a usage): its name, or
+   * `file#Name` when two classes of the package have the name.
+   */
+  ofObject(manifest: Manifest, object: { readonly name: string; readonly file: string }): string;
   /**
    * What `value`, written in the manifest `home`, names: a local name in `home`, an FQN in the
    * manifest that defines it (`home` and `others`), a package reference in the manifest of that
-   * package. `undefined` for an expression and a missing value.
+   * package, by what its entry points export when two classes have the name. `undefined` for an
+   * expression and a missing value.
    */
   resolve(
     value: string | undefined,
     home: Manifest,
     others?: readonly Manifest[],
   ): ResolvedRef | undefined;
-  /** Whether two resolved references name the same object: the same FQN, or package and name. */
+  /**
+   * Whether two resolved references name the same object: the same FQN, or the same package and
+   * the same reference in it. One that is unclear is the same as nothing.
+   */
   isSame(a: ResolvedRef | undefined, b: ResolvedRef | undefined): boolean;
   /** Whether `value`, written in the manifest `home`, names `target`. */
   names(value: string | undefined, home: Manifest, target: RefTarget): boolean;
@@ -119,6 +147,8 @@ const LOCAL = new RegExp(`^${NAME}$`);
 const FQN = new RegExp(String.raw`^[A-Za-z_$][\w$-]*(?:\.[A-Za-z_$][\w$-]*)+$`);
 /** A module (`@scope/name`, `name`, `node:fs`, each with a subpath), `/`, and the exported name. */
 const PACKAGE = new RegExp(String.raw`^(@[\w.-]+\/)?[\w.:-]+(?:\/[\w.-]+)*\/(${NAME})$`);
+/** The file of a class below `src`, `#`, and its name. */
+const IN_FILE = new RegExp(String.raw`^([\w@~+%/-](?:[\w.@~+%/-]*[\w@~+%-])?)#(${NAME})$`);
 const CALL = /^([\w$.]+)\s*\(([\s\S]*)\)$/;
 /** The starts of a module specifier that stays inside the package. */
 const OWN_STARTS: readonly string[] = ['.', '/', '#', '~', '@/'];
@@ -139,6 +169,10 @@ class ManifestRefImpl implements ManifestRef {
 
   /** Reads `text`, a value without type arguments; `value` is what an expression keeps. */
   private _parse(text: string, value: string): ParsedRef {
+    const inFile = IN_FILE.exec(text);
+    if (inFile?.[1] !== undefined && inFile[2] !== undefined) {
+      return { kind: 'local', name: inFile[2], file: inFile[1] };
+    }
     if (text.includes('/')) {
       const found = PACKAGE.exec(text);
       const name = found?.[2];
@@ -175,6 +209,24 @@ class ManifestRefImpl implements ManifestRef {
     return `${module}/${name}`;
   }
 
+  ofFile(file: string, name: string): string {
+    // Only `.ts` goes: `address.mts` beside `address.ts` stays another file.
+    const below = file.replace(/^src\//, '').replace(/\.ts$/, '');
+    const encoded = below.replace(/[^\w.@~+/-]+/g, (part) =>
+      [...new TextEncoder().encode(part)]
+        .map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)
+        .join(''),
+    );
+    return `${encoded}#${name}`;
+  }
+
+  ofObject(manifest: Manifest, object: { readonly name: string; readonly file: string }): string {
+    return (
+      manifest.sameNames?.find((s) => s.name === object.name && s.file === object.file)?.ref ??
+      object.name
+    );
+  }
+
   resolve(
     value: string | undefined,
     home: Manifest,
@@ -188,7 +240,9 @@ class ManifestRefImpl implements ManifestRef {
       case 'expression':
         return undefined;
       case 'local':
-        return this._inManifest(home, parsed.name);
+        return parsed.file === undefined
+          ? this._inManifest(home, parsed.name)
+          : this._ofFileIn(home, parsed.name, value);
       case 'fqn': {
         for (const manifest of [home, ...others]) {
           const entry = manifest.entries.find((e) => e.fqn === parsed.fqn);
@@ -197,6 +251,7 @@ class ManifestRefImpl implements ManifestRef {
               name: entry.name,
               package: manifest.package.name,
               fqn: parsed.fqn,
+              ref: this.ofObject(manifest, entry),
               manifest,
               entry,
             };
@@ -206,21 +261,28 @@ class ManifestRefImpl implements ManifestRef {
       }
       case 'package': {
         const manifest = [home, ...others].find((m) => m.package.name === parsed.package);
-        return manifest === undefined
-          ? { name: parsed.name, package: parsed.package }
-          : this._inManifest(manifest, parsed.name);
+        if (manifest === undefined) {
+          return { name: parsed.name, package: parsed.package };
+        }
+        const spec = this.ofPackage(parsed.module, parsed.name);
+        const exported = manifest.sameNames?.find((s) => s.exports?.includes(spec) === true);
+        return exported === undefined
+          ? this._inManifest(manifest, parsed.name)
+          : this._ofFileIn(manifest, exported.name, exported.ref);
       }
     }
   }
 
   isSame(a: ResolvedRef | undefined, b: ResolvedRef | undefined): boolean {
-    if (a === undefined || b === undefined) {
+    if (a === undefined || b === undefined || a.isUnclear === true || b.isUnclear === true) {
       return false;
     }
     if (a.fqn !== undefined && b.fqn !== undefined) {
       return a.fqn === b.fqn;
     }
-    return a.package !== undefined && a.package === b.package && a.name === b.name;
+    return (
+      a.package !== undefined && a.package === b.package && (a.ref ?? a.name) === (b.ref ?? b.name)
+    );
   }
 
   names(value: string | undefined, home: Manifest, target: RefTarget): boolean {
@@ -253,11 +315,44 @@ class ManifestRefImpl implements ManifestRef {
 
   /** The object `name` of a manifest: its entry when it has one, with its FQN. */
   private _inManifest(manifest: Manifest, name: string): ResolvedRef {
-    const named = manifest.entries.filter((e) => e.name === name);
+    if (manifest.sameNames?.some((s) => s.name === name && s.ref !== name) === true) {
+      return { name, package: manifest.package.name, manifest, isUnclear: true };
+    }
+    return this._found(
+      manifest,
+      name,
+      name,
+      manifest.entries.filter((e) => e.name === name),
+    );
+  }
+
+  /** The class `name` a reference with its file names (`billing/address#Address<Client>`). */
+  private _ofFileIn(manifest: Manifest, name: string, value: string): ResolvedRef {
+    const ref = value.trim().split('<')[0]?.trimEnd() ?? value;
+    const file = manifest.sameNames?.find((s) => s.ref === ref)?.file;
+    if (file === undefined) {
+      return { name, package: manifest.package.name, manifest, isUnclear: true };
+    }
+    return this._found(
+      manifest,
+      name,
+      ref,
+      manifest.entries.filter((e) => e.name === name && e.file === file),
+    );
+  }
+
+  /** The object `ref` of a manifest with its entry: of `named`, the one with an FQN first. */
+  private _found(
+    manifest: Manifest,
+    name: string,
+    ref: string,
+    named: readonly ManifestEntry[],
+  ): ResolvedRef {
     const entry = named.find((e) => e.fqn !== undefined) ?? named[0];
     return {
       name,
       package: manifest.package.name,
+      ref,
       ...(entry?.fqn === undefined ? {} : { fqn: entry.fqn }),
       manifest,
       ...(entry === undefined ? {} : { entry }),

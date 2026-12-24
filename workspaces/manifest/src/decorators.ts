@@ -102,14 +102,17 @@ export function decoratorProblems(
       }
     }
   }
-  // Classes by package and name, over the package and its dependencies: their class decorators
+  // Classes by package and reference, over the package and its dependencies: their class decorators
   // and parent. A parent is a reference (`manifestRef`), read in the manifest that writes it.
   const classes = new Map<string, ClassInfo>();
   const all = [...manifests.values()];
-  const keyOf = (pkg: string, name: string): string => `${pkg}#${name}`;
+  const keyOf = (pkg: string, ref: string): string => `${pkg} ${ref}`;
+  /** The class of a usage: by its file too when its package has another one of the name. */
+  const classOf = (owner: Manifest, usage: ManifestUsage): string =>
+    keyOf(owner.package.name, manifestRef.ofObject(owner, { name: usage.class, file: usage.file }));
   for (const owner of all) {
     for (const usage of owner.usages ?? []) {
-      const key = keyOf(owner.package.name, usage.class);
+      const key = classOf(owner, usage);
       const info = classes.get(key) ?? { owner, fqns: new Set<string>(), parent: undefined };
       info.parent = usage.parent;
       if (usage.target === 'class') {
@@ -139,9 +142,9 @@ export function decoratorProblems(
     }
     const parent = manifestRef.resolve(info.parent, info.owner, all);
     const above =
-      parent?.package === undefined
+      parent?.package === undefined || parent.isUnclear === true
         ? undefined
-        : inherited(keyOf(parent.package, parent.name), depth + 1);
+        : inherited(keyOf(parent.package, parent.ref ?? parent.name), depth + 1);
     return above === undefined ? undefined : new Set([...info.fqns, ...above]);
   };
   for (const usage of manifest.usages ?? []) {
@@ -151,7 +154,7 @@ export function decoratorProblems(
       continue;
     }
     const wanted = required.map((r) => fqnOf(r, found.manifest)).filter((f) => f !== undefined);
-    const has = inherited(keyOf(manifest.package.name, usage.class));
+    const has = inherited(classOf(manifest, usage));
     if (has === undefined) {
       continue;
     }

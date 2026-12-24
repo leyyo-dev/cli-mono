@@ -11,7 +11,6 @@ import {
   manifestProblems,
   manifestRef,
   readManifest,
-  scanPackage,
   type Manifest,
   type ManifestEntry,
 } from '@leyyo/cli-manifest';
@@ -448,25 +447,19 @@ export class Base { @Field('text') b!: string; }
     testMatch.like(parentsOf(app), { AppError: 'velo.lib.LockedError', AppDto: 'velo.lib.Base' });
   });
 
-  test('[cli-t943] two classes of one name in a package are found with both files and lines', () => {
+  test('[cli-t943] two classes of one name in a package are listed with the reference, file and line of each; a package without any has no list', () => {
     const dir = makeApp({
       'a/order.ts': 'export class Order {}\nclass Helper {}\n',
       'b/order.ts': '\n\nclass Order {}\nexport class Other {}\n',
       'c.ts': 'class Helper {}\n',
     });
-    testMatch.same(scanPackage(dir).duplicates, [
-      {
-        name: 'Order',
-        first: { file: 'src/a/order.ts', line: 1 },
-        second: { file: 'src/b/order.ts', line: 3 },
-      },
-      {
-        name: 'Helper',
-        first: { file: 'src/a/order.ts', line: 2 },
-        second: { file: 'src/c.ts', line: 1 },
-      },
+    testMatch.same(readManifest(dir).sameNames, [
+      { name: 'Helper', ref: 'a/order#Helper', file: 'src/a/order.ts', line: 2 },
+      { name: 'Helper', ref: 'c#Helper', file: 'src/c.ts', line: 1 },
+      { name: 'Order', ref: 'a/order#Order', file: 'src/a/order.ts', line: 1 },
+      { name: 'Order', ref: 'b/order#Order', file: 'src/b/order.ts', line: 3 },
     ]);
-    testMatch.same(scanPackage(makeApp({ 'own.dto.ts': OWN })).duplicates, []);
+    assert.equal('sameNames' in readManifest(makeApp({ 'own.dto.ts': OWN })), false);
   });
 
   test('[cli-t945] an error that extends DeveloperError of @leyyo/core needs no text, in each form; a class of that name of another package does', () => {

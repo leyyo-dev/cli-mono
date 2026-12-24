@@ -20,13 +20,13 @@ const RECORDS_FILE = '(types.json)';
  * The rules of `variants.define` and `variants.defineKeys` of `@leyyo/core`, read from the source
  * (`docs/type-reflection.md` of leyyo/common-mono, "Unions"): the arguments are literals, so the
  * calls the core registers at runtime are seen at build time too. A member is a class or a shape
- * of the package (by its name in `names`) or an FQN in a string. Conflicts the core refuses at
+ * of the package (its FQN from `fqnOf`) or an FQN in a string. Conflicts the core refuses at
  * runtime are problems here.
  */
 export function variantRulesOf(
   dir: string,
   project: Project,
-  names: ReadonlyMap<string, string>,
+  fqnOf: (name: Node) => string | undefined,
   problems: FillProblem[],
 ): VariantRules {
   const values = new Map<string, Map<string, Set<VariantValue>>>();
@@ -52,7 +52,7 @@ export function variantRulesOf(
       };
       const args = call.getArguments();
       const mapNode = method === 'define' ? args[2] : args[0];
-      const map = mapNode === undefined ? undefined : mapOf(mapNode, names);
+      const map = mapNode === undefined ? undefined : mapOf(mapNode, fqnOf);
       if (map === undefined) {
         problem(`${call.getText()}: the map must be an object literal of classes, shapes or FQNs`);
         continue;
@@ -186,7 +186,10 @@ function methodOf(call: CallExpression): 'define' | 'defineKeys' | undefined {
 }
 
 /** The map of a call, by key: the FQN of each member. */
-function mapOf(node: Node, names: ReadonlyMap<string, string>): Map<string, string> | undefined {
+function mapOf(
+  node: Node,
+  fqnOf: (name: Node) => string | undefined,
+): Map<string, string> | undefined {
   if (!Node.isObjectLiteralExpression(node)) {
     return undefined;
   }
@@ -204,7 +207,7 @@ function mapOf(node: Node, names: ReadonlyMap<string, string>): Map<string, stri
         ? undefined
         : Node.isStringLiteral(value)
           ? value.getLiteralValue()
-          : names.get(value.getText());
+          : fqnOf(value);
     if (fqn === undefined) {
       return undefined;
     }

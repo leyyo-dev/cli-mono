@@ -1105,11 +1105,12 @@ package. A reader could not tell `Plain` of one package from `Plain` of another.
 | Form            | Meaning                                  | Example                                     |
 | --------------- | ---------------------------------------- | ------------------------------------------- |
 | `Name`          | an object of the same package            | `OrderDto`                                  |
+| `file#Name`     | the same, when two classes have the name | `billing/address#Address`                   |
 | `ns.Name`       | another namespace, the target has an FQN | `leyyo.core.BadRequestError`                |
 | `@package/Name` | another package, the target has no FQN   | `@leyyo/sql/SqlDriverBase`, `kafkajs/Kafka` |
 
-- **Reading.** A value with a `/` is a package reference; otherwise a dotted one is an FQN;
-  otherwise a local name. `@package/Name` is not an FQN. One class reads them, `manifestRef`
+- **Reading.** A value with a `#` is a class by its file (2026-12-24); otherwise one with a `/` is a
+  package reference; otherwise a dotted one is an FQN; otherwise a local name. `@package/Name` is not an FQN. One class reads them, `manifestRef`
   (`workspaces/manifest/src/manifest-ref.ts`: `parse`, `nameOf`, `resolve`, `isSame`, `names`,
   `callOf`); no reader tests a string itself.
 - **Fields.** `parent` of an entry and of a usage (`usages[].parent`), `input` / `output` /
@@ -1161,10 +1162,8 @@ Options>` is `@leyyo/broker/BrokerBase<KafkaClient, Options>`: 247 parents of th
   (`crud.contract` and `crud.controller` are names of the package by construction).
 - **A listing shows the name of the object** (`leyyo list errors`: `BadRequestError`, not
   `leyyo.core.BadRequestError`), as before; the manifest holds the reference.
-- **Two classes of one name in a package are refused by `leyyo-build manifest`**, with both files
-  and lines (`scanPackage(dir).duplicates`): a reference names a class of its package by the name
-  alone, whatever its file. Every top-level class counts, exported or not. No package of the
-  leyyo repositories has such a pair today (read 2026-12-23). `leyyo doctor` does not report it.
+- **Two classes of one name in a package** were refused by `leyyo-build manifest` until 2026-12-24;
+  they build now, see "Two classes of one name in a package" below.
 - **`leyyo dev` compares contracts as references** (`_isSameContract` of `dev-services.ts`): the
   remote that imports the contract from the package of the service that serves it finds that
   service; two services that each keep a copy of the contract file still match by its local name,
@@ -1199,6 +1198,46 @@ republished, a reader that meets the old manifest of an installed dependency rea
 Tests: cli-t935 to cli-t940, cli-t942, cli-t943, cli-t945 to cli-t948
 (`workspaces/manifest/test/manifest-ref.test.ts`), cli-t941
 (`workspaces/base/test/dev-services.test.ts`), cli-t944 (`workspaces/build/test/fill.test.ts`).
+
+### Two classes of one name in a package (2026-12-24)
+
+The refusal of 2026-12-23 stopped ordinary applications: `src/billing/address.ts` and
+`src/shipping/address.ts` each with an `Address`, a `Mapper` per area that is not even exported.
+TypeScript allows it and the classes have their own `@Fqn`s; 15 topics of nest-vs-leyyo-mono no
+longer built. Such a package builds now, without a message. Decided by the agent that wrote it
+(2026-12-24), open to the user:
+
+- **The form is the file: `billing/address#Address`**, below `src`, without `.ts`; what is no letter,
+  digit or one of `_ . - / @ ~ +` is percent-encoded. Not the FQN: drivers, hosts, DTOs and base
+  classes often have none, and two classes with one FQN by mistake could not be told apart in the
+  message that says so. The file is the same on every machine, is in the entry (`file`) and needs no
+  `src` to be read. A `#` is in no other form.
+- **Only where the name is shared.** A unique name stays bare, so a manifest without such a pair does
+  not change by a byte (74 packages of seven leyyo repositories compared).
+- **`sameNames` of the manifest** lists the classes a name does not tell apart, those that are no
+  entry too, with their file, line and what the entry points export each as. It is missing when there
+  are none. `exports` answers `@acme/kit/Address` from another package: the reference keeps what the
+  importer wrote, and the reader finds the class through it. When kit exports neither, the reference
+  is unclear and the same as nothing; it is never guessed.
+- **`packageClasses`** (`workspaces/manifest/src/package-classes.ts`) follows a name of a file to its
+  class through imports, aliases, re-exports, `export *`, default exports, `imports` of package.json
+  and `paths` of the tsconfig, from the syntax alone: no type checker, for the speed of
+  common-2069.
+- **Fields that were left as written** (`graphqlType`, `options`, `baseUrlConfig.section`, the class of
+  a `@Field`) stay so, except where the name is shared.
+- **Still a problem, told with both files:** two `@Lazy()` or `@Isolated()` classes of one name and
+  two entities of one name (`leyyo gen` names its exports after them), and two classes with one FQN.
+  The text of the last names both files and the way out: `FQN.sub('shipping')` or
+  `FQN.of('ShippingAddress')`.
+- **Contracts of `leyyo dev`:** two services that keep a copy of a contract match by its name; where
+  one of them has two contracts of the name, by the file of the copy as well.
+- **`leyyo explain`** finds the places of a class by its FQN; a class without one whose name is shared
+  gets no place rather than the place of the other.
+
+Tests: cli-t943, cli-t986, cli-t987, cli-t988, cli-t990
+(`workspaces/manifest/test/same-names.test.ts`, `manifest-ref.test.ts`), cli-t989
+(`workspaces/base/test/dev-services.test.ts`), cli-t944 (`workspaces/build/test/fill.test.ts`),
+cli-t786 (`workspaces/base/test/explain.test.ts`).
 
 ## The build writes two files: the manifest and its summary (2026-12-23)
 

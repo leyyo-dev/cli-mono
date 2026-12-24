@@ -153,11 +153,20 @@ export function generateModels(
     }
   }
   const unique: ModelAlias[] = [];
+  const models = [...entities, ...values, ...declared];
   for (const alias of aliases) {
     if (unique.some((u) => u.name === alias.name)) {
-      const entry = [...entities, ...values, ...declared].find((e) => e.name === alias.model);
+      const [first, ...others] = models.filter((e) => e.name === alias.model);
+      const entry = others[0] ?? first;
       if (entry !== undefined) {
-        warn(entry, `two models give the type ${alias.name}; rename one of them`);
+        const files =
+          others.length === 0
+            ? ''
+            : ` (${[first, ...others].map((e) => e?.file ?? '').join(', ')})`;
+        warn(
+          entry,
+          `two models${files} give the type ${alias.name}, and only the first is written; rename one of them, or write ${alias.name} yourself`,
+        );
       }
       continue;
     }

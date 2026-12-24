@@ -43,6 +43,8 @@ import { dependencyFile } from './dependency-file.ts';
 import { readManifest } from './extract.ts';
 import { exportedNode } from './exported-node.ts';
 import type { Manifest, ManifestRuleRelation } from './manifest.ts';
+import { manifestRef } from './manifest-ref.ts';
+import { packageClasses, type ClassReader } from './package-classes.ts';
 import { packageReading } from './package-reading.ts';
 
 /** One decorator argument `leyyo fill` writes, or would write. */
@@ -284,6 +286,8 @@ const FORMAT_GENERICS: ReadonlySet<string> = new Set(['Format', 'Constrained']);
  * the names of the package and of its dependencies replaced by their FQNs.
  */
 export class TypeWriter {
+  /** The classes of the package, told apart where two have one name. */
+  readonly classes: ClassReader;
   private readonly _own: Manifest;
   /** The shapes of the package (exported interfaces and type aliases), by name, with their FQN. */
   private _shapes: ReadonlyMap<string, string> = new Map();
@@ -297,6 +301,7 @@ export class TypeWriter {
   private readonly _dir: string;
 
   constructor(own: Manifest, deps: readonly Manifest[], project: Project, dir: string) {
+    this.classes = packageClasses.reader(project, dir);
     this._own = own;
     this._deps = deps;
     this._project = project;
@@ -306,6 +311,17 @@ export class TypeWriter {
   /** The FQN a bare type name stands for in a file (a class, a literal, a shape). */
   fqnOfName(name: string, scope: Scope): string | undefined {
     return this._fqnOf(name, scope);
+  }
+
+  /** The FQN of a class of the package, by its entry in the manifest. */
+  fqnOfClass(cls: ClassDeclaration | undefined): string | undefined {
+    if (cls === undefined) {
+      return undefined;
+    }
+    const file = relativeOf(this._dir, cls.getSourceFile());
+    return this._own.entries.find(
+      (e) => e.name === cls.getName() && e.file === file && e.fqn !== undefined,
+    )?.fqn;
   }
 
   /** The packages of the FQN scopes the converted types refer to (`packages` of `types.json`). */
@@ -1656,6 +1672,12 @@ export class TypeWriter {
         ? this._own
         : this._deps.find((m) => from === m.package.name || from.startsWith(`${m.package.name}/`));
     const original = imported?.name ?? name;
+    if (manifest !== undefined && manifest !== this._own && from !== undefined) {
+      const known = this._sharedFqnOf(manifest, from, original, scope);
+      if (known !== undefined) {
+        return known.fqn;
+      }
+    }
     if (
       manifest === undefined ||
       (manifest !== this._own && !manifest.entries.some((e) => e.name === original))
@@ -1691,6 +1713,21 @@ export class TypeWriter {
       // From a module of the package that declares it: that declaration, not a namesake.
       const target = imported.target;
       entries = entries.filter((e) => this._isOf(e.file, target, original));
+    } else if (manifest === this._own) {
+      // Through a file that re-exports it, also under another name: the class that file means.
+      const cls = this.classes.find(scope.file, name);
+      const className = cls?.getName() ?? original;
+      if (this.classes.isShared(className)) {
+        const fqn = this.fqnOfClass(cls);
+        if (fqn === undefined) {
+          scope.problems.push(
+            cls === undefined
+              ? `${original} is a name of several classes of the package, and ${String(from)} does not lead to one of them; import it from the file that declares it`
+              : `${className} of ${relativeOf(this._dir, cls.getSourceFile())} has no FQN; give it one (@Fqn(FQN.of('${className}')))`,
+          );
+        }
+        return fqn;
+      }
     }
     const fqns = [...new Set(entries.map((e) => e.fqn))];
     const [fqn] = fqns;
@@ -1716,6 +1753,37 @@ export class TypeWriter {
           : `${original} has several FQNs in ${manifest.package.name}: ${fqns.join(', ')}`;
     (manifest === this._own ? scope.problems : (scope.foreign ?? scope.problems)).push(message);
     return undefined;
+  }
+
+  /**
+   * The FQN of a class another package exports as `name` from `module`, when the name alone does
+   * not say which class it is there (`sameNames`); `undefined` when it does. Without an FQN it is
+   * a problem.
+   */
+  private _sharedFqnOf(
+    manifest: Manifest,
+    module: string,
+    name: string,
+    scope: Scope,
+  ): { readonly fqn: string | undefined } | undefined {
+    const spec = manifestRef.ofPackage(module, name);
+    const same = (manifest.sameNames ?? []).filter(
+      (s) => s.exports?.includes(spec) === true || (s.name === name && s.ref !== name),
+    );
+    if (same.length === 0) {
+      return undefined;
+    }
+    const found = manifestRef.resolve(spec, manifest);
+    if (found?.fqn === undefined) {
+      (scope.foreign ?? scope.problems).push(
+        found?.isUnclear === true
+          ? `${name} is a name of several classes of ${manifest.package.name}, and ${module} exports none of them`
+          : `${name} of ${module} has no FQN in ${manifest.package.name}`,
+      );
+    } else if (manifest.fqnPrefix !== undefined) {
+      this._packages.set(manifest.fqnPrefix, manifest.package.name);
+    }
+    return { fqn: found?.fqn };
   }
 
   /**

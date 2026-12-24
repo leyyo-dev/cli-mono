@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
-import { type Manifest, readManifest } from '@leyyo/cli-manifest';
+import { type Manifest, manifestRef, readManifest } from '@leyyo/cli-manifest';
 import type { Shell } from '../shell.ts';
 import { appTask } from './app-task.ts';
 import { EXPLAIN_OUT, EXPLAIN_TASK } from './explain-task.ts';
@@ -93,6 +93,40 @@ function locate(
   const usages = manifest.usages ?? [];
   const where = (file: string, line: number): string =>
     `${path.posix.join(folder.split(path.sep).join('/'), file)}:${String(line)}`;
+  const isShared = (name: string): boolean =>
+    manifest.sameNames?.some((s) => s.name === name && s.ref !== name) === true;
+  /**
+   * The references of a class and of its parents in the manifest, from their names at runtime. A
+   * class with an FQN is found by it: its name may be the one of another class, here or in the
+   * package it comes from. A shared name that cannot be told apart gets no place, never the other's.
+   */
+  const refsOf = (
+    name: string,
+    fqn: string | undefined,
+    parents: readonly string[],
+  ): readonly string[] => {
+    const named = manifest.entries.filter((e) => e.name === name);
+    const byFqn = fqn === undefined ? undefined : named.find((e) => e.fqn === fqn);
+    const isOther = fqn !== undefined && named.some((e) => e.fqn !== undefined);
+    let at =
+      byFqn !== undefined
+        ? manifestRef.ofObject(manifest, byFqn)
+        : isShared(name) || isOther
+          ? undefined
+          : name;
+    const refs = [at];
+    for (const parent of parents) {
+      const isAt = (o: { readonly name: string; readonly file: string }): boolean =>
+        manifestRef.ofObject(manifest, o) === at;
+      const written =
+        manifest.entries.find((e) => isAt(e))?.parent ??
+        usages.find((u) => isAt({ name: u.class, file: u.file }))?.parent;
+      const found = manifestRef.resolve(written, manifest);
+      at = !isShared(parent) ? parent : found?.name === parent ? found.ref : undefined;
+      refs.push(at);
+    }
+    return refs.filter((r) => r !== undefined);
+  };
   const atOf = (
     classes: readonly string[],
     decorator: string,
@@ -100,7 +134,10 @@ function locate(
   ): string | undefined => {
     for (const cls of classes) {
       const usage = usages.find(
-        (u) => u.class === cls && u.decorator === decorator && u.member === member,
+        (u) =>
+          u.decorator === decorator &&
+          u.member === member &&
+          manifestRef.ofObject(manifest, { name: u.class, file: u.file }) === cls,
       );
       if (usage !== undefined) {
         return where(usage.file, usage.line);
@@ -129,7 +166,7 @@ function locate(
   });
   switch (explanation.kind) {
     case 'handler': {
-      const chain = [explanation.class, ...explanation.parents];
+      const chain = refsOf(explanation.class, explanation.fqn, explanation.parents);
       const step = (s: ExplainStep): ExplainStep => {
         const at =
           s.scope === 'app'
@@ -147,7 +184,7 @@ function locate(
                 types: given.types.map((t) => ({
                   ...t,
                   fields: t.fields.map((f) =>
-                    field([t.name.slice(t.name.lastIndexOf('.') + 1)], f),
+                    field(refsOf(t.name.slice(t.name.lastIndexOf('.') + 1), t.fqn, []), f),
                   ),
                 })),
               },
@@ -171,12 +208,17 @@ function locate(
       };
     }
     case 'class': {
-      const chain = [explanation.class, ...explanation.parents];
+      const chain = refsOf(explanation.class, explanation.fqn, explanation.parents);
+      const [own] = refsOf(explanation.class, explanation.fqn, []);
       // Its entry when the manifest gives the class a role, else its first decorator.
       const entry =
-        manifest.entries.find((e) => e.name === explanation.class) ??
+        manifest.entries.find((e) => manifestRef.ofObject(manifest, e) === own) ??
         usages
-          .filter((u) => u.class === explanation.class && u.member === undefined)
+          .filter(
+            (u) =>
+              u.member === undefined &&
+              manifestRef.ofObject(manifest, { name: u.class, file: u.file }) === own,
+          )
           .sort((a, b) => a.line - b.line)[0];
       return {
         ...explanation,
@@ -185,6 +227,9 @@ function locate(
       };
     }
     case 'field':
-      return { ...explanation, field: field([explanation.owner], explanation.field) };
+      return {
+        ...explanation,
+        field: field(refsOf(explanation.owner, explanation.fqn, []), explanation.field),
+      };
   }
 }

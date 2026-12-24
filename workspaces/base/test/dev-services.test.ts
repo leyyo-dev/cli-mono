@@ -666,6 +666,38 @@ describe('leyyo dev of several services (cli-22)', () => {
     });
   });
 
+  test('[cli-t989] a service with two contracts of one name calls the services that serve each, by the file of its copy; two config sections of one name are told apart', async () => {
+    const under = (
+      folder: string,
+      files: Readonly<Record<string, string>>,
+    ): Record<string, string> =>
+      Object.fromEntries(Object.entries(files).map(([f, text]) => [`${folder}/${f}`, text]));
+    const calls = (folder: string): Record<string, string> =>
+      under(
+        folder,
+        Object.fromEntries(
+          Object.entries(CALLS_ORDERS).map(([f, text]) => [
+            f,
+            text.replaceAll('ORDER_REMOTE', `${folder.toUpperCase()}_REMOTE`),
+          ]),
+        ),
+      );
+    const mono = makeMono({
+      billing: { sources: under('billing', SERVES_ORDERS), env: 'PORT=8043\n' },
+      shipping: { sources: under('shipping', SERVES_ORDERS), env: 'PORT=8041\n' },
+      web: { sources: { ...calls('billing'), ...calls('shipping') }, env: 'PORT=8042\n' },
+    });
+    const result = await devServices.run(
+      new DockerShell(),
+      mono.root,
+      optionsOf(mono.home, new FakeTerminal(), { isDryRun: true, isDashboard: false }),
+    );
+    testMatch.same(result.services.find((s) => s.name === 'web')?.addresses, {
+      BILLING_REMOTE_BASE_URL: 'http://127.0.0.1:8043',
+      SHIPPING_REMOTE_BASE_URL: 'http://127.0.0.1:8041',
+    });
+  });
+
   test('[cli-t904] names pick the services; an unknown name, a service without a dev script and two that set one server differently fail before anything starts; --stop stops the containers of all', async () => {
     const seeds = {
       orders: { dependencies: { '@leyyo/sql-postgres': '^2.0.0' }, env: 'PORT=8041\n' },

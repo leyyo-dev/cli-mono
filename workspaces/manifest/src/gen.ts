@@ -42,10 +42,10 @@ import { driverDirection } from './driver-direction.ts';
 import { generateLazy, type LazyGenResult } from './lazy.ts';
 import { generateModels, type ModelsGenResult } from './models.ts';
 import { unionProblems, variantRulesOf } from './unions.ts';
-import type { Manifest } from './manifest.ts';
+import type { Manifest, ManifestUsage } from './manifest.ts';
 import { dependencyFile } from './dependency-file.ts';
 import { exportedNode } from './exported-node.ts';
-import { manifestRef } from './manifest-ref.ts';
+import { manifestRef, type ResolvedRef } from './manifest-ref.ts';
 import { packageReading } from './package-reading.ts';
 
 /** The version of the layout of `types.json`; a reader refuses another one. */
@@ -316,7 +316,14 @@ export function generateTypes(
     ...own.entries.flatMap((e) => (e.fqn === undefined ? [] : [[e.name, e.fqn] as const])),
     ...[...shapes].map(([name, shape]) => [name, shape.fqn] as const),
   ]);
-  const rules = variantRulesOf(dir, project, names, problems);
+  const fqnOf = (value: Node): string | undefined => {
+    const name = value.getText();
+    // The class the file means, not a namesake in another folder.
+    const cls = writer.classes.find(value.getSourceFile(), name);
+    const isShared = writer.classes.isShared(cls?.getName() ?? name);
+    return isShared ? writer.fqnOfClass(cls) : names.get(name);
+  };
+  const rules = variantRulesOf(dir, project, fqnOf, problems);
   const available = packageFilesOf(dir);
   problems.push(
     ...unionProblems(types, new Map([...available.records, ...Object.entries(types)]), rules),
@@ -539,7 +546,7 @@ function recordOf(
   const parentFqn =
     parent === undefined
       ? undefined
-      : own.entries.find((e) => e.name === parent.getExpression().getText())?.fqn;
+      : writer.fqnOfClass(writer.classes.find(file, parent.getExpression().getText()));
   return {
     fqn,
     record: {
@@ -1143,17 +1150,22 @@ interface HandlerDecorators {
   readonly inherited: ReadonlySet<string>;
 }
 
-/** A class of a dependency: the manifest of its package and its name there. */
+/** A class of a dependency: the manifest of its package and its reference there. */
 interface DependencyClass {
   readonly manifest: Manifest;
-  readonly name: string;
+  readonly ref: string;
+}
+
+/** Whether a decorator was used on the class `ref` of a manifest. */
+function isUsageOf(manifest: Manifest, usage: ManifestUsage, ref: string): boolean {
+  return manifestRef.ofObject(manifest, { name: usage.class, file: usage.file }) === ref;
 }
 
 /**
  * The class of a dependency that `cls` extends, by the import of the name after `extends`: the
- * manifest of the package it comes from and the name the package exports (never the alias). A
- * name that reaches the file another way (a re-export of the package itself) is looked up in the
- * dependencies by the name alone.
+ * manifest of the package it comes from and the class the package exports by that name (never the
+ * alias). A name that reaches the file another way (a re-export of the package itself) is looked
+ * up in the dependencies by the name alone, unless two classes of one have it.
  */
 function dependencyClassOf(
   cls: ClassDeclaration,
@@ -1171,11 +1183,22 @@ function dependencyClassOf(
       .find((n) => (n.getAliasNode()?.getText() ?? n.getName()) === local);
     if (named !== undefined && !manifestRef.isOwnModule(from)) {
       const manifest = deps.find((m) => m.package.name === manifestRef.packageOf(from));
-      return manifest === undefined ? undefined : { manifest, name: named.getName() };
+      return manifest === undefined
+        ? undefined
+        : foundIn(
+            manifestRef.resolve(manifestRef.ofPackage(from, named.getName()), manifest, deps),
+          );
     }
   }
-  const manifest = deps.find((m) => (m.usages ?? []).some((u) => u.class === local));
-  return manifest === undefined ? undefined : { manifest, name: local };
+  const manifest = deps.find((m) => (m.usages ?? []).some((u) => isUsageOf(m, u, local)));
+  return manifest === undefined ? undefined : { manifest, ref: local };
+}
+
+/** A resolved reference as a class whose usages can be read; none when it is unclear. */
+function foundIn(resolved: ResolvedRef | undefined): DependencyClass | undefined {
+  return resolved?.manifest === undefined || resolved.isUnclear === true
+    ? undefined
+    : { manifest: resolved.manifest, ref: resolved.ref ?? resolved.name };
 }
 
 /**
@@ -1224,8 +1247,8 @@ function handlerDecoratorsOf(
       if (outside === undefined) {
         break;
       }
-      const { manifest, name: className }: DependencyClass = outside;
-      const usages = (manifest.usages ?? []).filter((u) => u.class === className);
+      const { manifest, ref }: DependencyClass = outside;
+      const usages = (manifest.usages ?? []).filter((u) => isUsageOf(manifest, u, ref));
       for (const u of usages) {
         if (u.member === name && u.target === 'method') {
           inherited.add(u.decorator);
@@ -1233,9 +1256,7 @@ function handlerDecoratorsOf(
       }
       // Its parent is a reference of that manifest (`manifestRef`): a class of the same package,
       // or of another dependency.
-      const next = manifestRef.resolve(usages[0]?.parent, manifest, deps);
-      outside =
-        next?.manifest === undefined ? undefined : { manifest: next.manifest, name: next.name };
+      outside = foundIn(manifestRef.resolve(usages[0]?.parent, manifest, deps));
     }
   }
   const isHandler = [...own, ...inherited].some(

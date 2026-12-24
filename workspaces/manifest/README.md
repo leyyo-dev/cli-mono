@@ -89,12 +89,13 @@ and answers what it defines:
 
 ### References
 
-A field that names a class or a definition holds a reference in one of three forms
+A field that names a class or a definition holds a reference in one of four forms
 (`ManifestReference`), the rule `fields[].type` follows through `leyyo fill`:
 
 | Form            | Meaning                                  | Example                                     |
 | --------------- | ---------------------------------------- | ------------------------------------------- |
 | `Name`          | an object of the same package            | `OrderDto`                                  |
+| `file#Name`     | the same, when two classes have the name | `billing/address#Address`                   |
 | `ns.Name`       | another namespace, the target has an FQN | `leyyo.core.BadRequestError`                |
 | `@package/Name` | another package, the target has no FQN   | `@leyyo/sql/SqlDriverBase`, `kafkajs/Kafka` |
 
@@ -102,8 +103,8 @@ A field that names a class or a definition holds a reference in one of three for
   `input` / `output` of a GraphQL operation, `contract`, `input` of a handler and `target` of an
   entity relation (which has no `fqn` beside it: the FQN of a target of the same package is the
   one of its entry).
-- A value with a `/` is a package reference, otherwise a dotted one is an FQN, otherwise a local
-  name; `@package/Name` is no FQN.
+- A value with a `#` is a class by its file, otherwise one with a `/` is a package reference,
+  otherwise a dotted one is an FQN, otherwise a local name; `@package/Name` is no FQN.
 - The name is the one the package exports, never the alias of the import
   (`import { A as B } from '@acme/kit'` is `@acme/kit/A`). A subpath stays
   (`@leyyo/core/testing/TestStage`; the object is what follows the last `/`). A default export is
@@ -126,13 +127,41 @@ manifestRef.parse('PartialType(OrderDto)'); // { kind: 'expression', text: 'Part
 manifestRef.nameOf('leyyo.core.BadRequestError'); // 'BadRequestError'
 // What a reference of `manifest` names, over the manifests at hand: its package, name, FQN, entry.
 manifestRef.resolve(entry.parent, manifest, dependencyManifests(dir));
-manifestRef.isSame(a, b); // the same FQN, or the same package and name
+manifestRef.isSame(a, b); // the same FQN, or the same package and class
+manifestRef.ofObject(manifest, entry); // 'Address', or 'billing/address#Address'
 manifestRef.callOf('EntityApi(Product)'); // { callee: 'EntityApi', args: ['Product'] }
 ```
 
-A reference names a class of its package by the name alone, so a package cannot have two
-top-level classes of one name: `scanPackage(dir).duplicates` lists them with both files and
-lines, and `leyyo-build manifest` writes nothing while there is one.
+Two top-level classes of a package may have one name. A reference to one of them carries its
+file, below `src` and without `.ts` (`billing/address#Address`); a class whose name is unique stays
+the bare `Name`. `sameNames` of the manifest lists every such class, exported or not, and is
+missing in a package without any:
+
+```json
+{
+  "name": "Address",
+  "ref": "shipping/address#Address",
+  "file": "src/shipping/address.ts",
+  "line": 4,
+  "exports": ["@acme/kit/ShippingAddress", "@acme/kit/shipping/Address"]
+}
+```
+
+- `exports` is what another package writes for the class, by the entry points of the package.json
+  (`exports` with its subpaths and patterns, else `main`), through re-exports and renames. So
+  `import { ShippingAddress } from '@acme/kit'` leads to the `Address` of `shipping`, and
+  `@acme/kit/Address` to the one the main entry exports. A class exported under the name of another
+  class of the package is listed for the same reason.
+- `graphqlType`, `options` of a command, `baseUrlConfig.section` and the class of a `@Field` keep
+  what is written, unless the name is shared: then they hold the reference (a `@Field` the FQN of
+  the class when it has one).
+- A bare name that several classes have, or one written for an entry point that exports none of
+  them, is never guessed: `manifestRef.resolve` answers it with `isUnclear`, and `isSame` is false.
+- `@Lazy()` and `@Isolated()` classes and entities need different names still: `leyyo gen` names what
+  it generates after them, and says so with both files.
+- Two classes with the same FQN stay an error (`leyyo doctor`, the start): `@Fqn(FQN)` in two folders
+  gives `velo.shop.Address` twice. Write `FQN.sub('shipping')` on one of them, or
+  `FQN.of('ShippingAddress')`.
 
 Manifests built before this rule name a class of another package by its bare name; they are
 rebuilt, not read differently. Such a name reads as a class of the manifest's own package and is

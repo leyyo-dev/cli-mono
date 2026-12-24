@@ -255,7 +255,9 @@ class LlmsDocImpl implements LlmsDoc {
         out.push(
           `### ${title}`,
           '',
-          ...entries.map((e) => `- ${this._entry(e)}${this._since(manifest, e)}`),
+          ...entries.map(
+            (e) => `- ${this._entry(e)}${this._import(manifest, e)}${this._since(manifest, e)}`,
+          ),
           '',
         );
       }
@@ -266,12 +268,31 @@ class LlmsDocImpl implements LlmsDoc {
         '### Other exports',
         '',
         ...others.map(
-          (e) => `- ${e.kind}: \`${e.name}\`${e.fqn === undefined ? '' : ` (${e.fqn})`}`,
+          (e) =>
+            `- ${e.kind}: \`${e.name}\`${e.fqn === undefined ? '' : ` (${e.fqn})`}${this._import(manifest, e)}`,
         ),
         '',
       );
     }
     return out;
+  }
+
+  /**
+   * How a class is imported whose name another class of the package has too, or that is exported
+   * under another name: the name alone would send the reader to either of them.
+   */
+  private _import(manifest: Manifest, e: ManifestEntry): string {
+    const same = manifest.sameNames?.find((s) => s.name === e.name && s.file === e.file);
+    if (same === undefined) {
+      return '';
+    }
+    const imports = (same.exports ?? []).map((spec) => {
+      const at = spec.lastIndexOf('/');
+      return `\`import { ${spec.slice(at + 1)} } from '${spec.slice(0, at)}'\``;
+    });
+    return imports.length === 0
+      ? `, in \`${same.file}\`, exported by no entry point`
+      : `, ${imports.join(' or ')}`;
   }
 
   /**

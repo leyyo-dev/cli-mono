@@ -123,8 +123,7 @@ const FLAGS: Readonly<Record<string, boolean>> = {
 /**
  * The command line of `leyyo-build`: `leyyo-build manifest [dir] [--rename-namespace]` writes the
  * manifest of the package in `dir` (the current folder by default); it fails, writing nothing,
- * while a `@Field()` of the package is still empty (`leyyo fill`), while two classes of the
- * package have the same name (both files and lines named), or while its derived namespace
+ * while a `@Field()` of the package is still empty (`leyyo fill`), or while its derived namespace
  * left the lock of its package.json (`checkNamespace`; `--rename-namespace` confirms the new one);
  * it warns, without failing, where `llms.md` finds no type keyword or no definition
  * (`llmsDoc.warningsOf`), where `@Deprecated` and the JSDoc `@deprecated` tag disagree
@@ -234,14 +233,6 @@ export function runBuild(
     return 1;
   }
   const scanned = scanPackage(root);
-  if (scanned.duplicates.length > 0) {
-    for (const { name, first: one, second: other } of scanned.duplicates) {
-      out.write(
-        `${other.file}:${String(other.line)} the class ${name} is declared in ${one.file}:${String(one.line)} too; a manifest names a class of its package by its name alone, rename one of them\n`,
-      );
-    }
-    return 1;
-  }
   const { file, manifest, ledger } = writeAll(root, scanned);
   out.write(`manifest written: ${path.relative(cwd, file)}\n`);
   out.write(`summary written: ${path.relative(cwd, path.join(root, SUMMARY_FILE))}\n`);

@@ -50,11 +50,18 @@ export class A {
     assert.equal(fs.existsSync(path.join(dir, 'dist')), false);
   });
 
-  test('[cli-t944] the manifest is not written while two classes of the package have the same name; both files and lines are named', () => {
+  test('[cli-t944] a package with two classes of one name builds without a word, and llms.md says how each is imported', () => {
     const dir = makePackage({
-      'orders/order.ts': 'export class Order {}\n',
-      'billing/order.ts': '// the order of an invoice\nexport class Order {}\n',
+      'orders/order.ts': "@Dto() @Fqn('velo.a.Order')\nexport class Order {}\n",
+      'billing/order.ts': "@Dto() @Fqn('velo.b.Order')\nexport class Order {}\n",
+      'index.ts': "export { Order } from './orders/order';\n",
     });
+    const file = path.join(dir, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...json, keywords: ['x-be-component'], main: 'dist/index.js' }),
+    );
     let out = '';
     const sink = new Writable({
       write(chunk: Buffer, _encoding, done) {
@@ -62,13 +69,10 @@ export class A {
         done();
       },
     });
-    assert.equal(runBuild(['manifest'], dir, sink), 1);
-    assert.ok(
-      out.includes(
-        'src/orders/order.ts:1 the class Order is declared in src/billing/order.ts:2 too',
-      ),
-      out,
-    );
-    assert.equal(fs.existsSync(path.join(dir, 'dist')), false);
+    assert.equal(runBuild(['manifest'], dir, sink), 0, out);
+    assert.equal(out.includes('Order'), false, out);
+    const llms = fs.readFileSync(path.join(dir, 'dist/llms.md'), 'utf8');
+    assert.match(llms, /`Order` \(velo\.a\.Order\), `import \{ Order \} from '[^']+'`/);
+    assert.match(llms, /`Order` \(velo\.b\.Order\), in `src\/billing\/order\.ts`, exported by no/);
   });
 });

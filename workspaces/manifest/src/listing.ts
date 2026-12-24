@@ -183,17 +183,45 @@ function flagsText(f: ManifestField): string {
   ].join(', ');
 }
 
-/** The DTO a type names in the manifests: by its FQN, else by its name. */
-function dtoOf(type: string | undefined, lookup: readonly Manifest[]): ManifestEntry | undefined {
+/** A DTO with the manifest that defines it. */
+interface FoundDto {
+  readonly dto: ManifestEntry;
+  readonly home: Manifest;
+}
+
+/**
+ * The DTO a type written in the manifest `home` names: by its FQN, else by its reference there,
+ * else by its name in another manifest. A name of several classes names none of them.
+ */
+function dtoOf(
+  type: string | undefined,
+  home: Manifest,
+  lookup: readonly Manifest[],
+): FoundDto | undefined {
   const name = type?.replace(/\s*\|\s*undefined$/, '').trim();
-  if (name === undefined || !/^[\w.]+$/.test(name)) {
+  if (name === undefined || manifestRef.parse(name).kind === 'expression') {
     return undefined;
   }
-  const entries = lookup.flatMap((m) => m.entries);
+  const find = (
+    manifests: readonly Manifest[],
+    isIt: (e: ManifestEntry, m: Manifest) => boolean,
+  ): FoundDto | undefined => {
+    for (const m of manifests) {
+      const dto = m.entries.find((e) => e.fields !== undefined && isIt(e, m));
+      if (dto !== undefined) {
+        return { dto, home: m };
+      }
+    }
+    return undefined;
+  };
   const found =
-    entries.find((e) => e.fqn === name && e.fields !== undefined) ??
-    entries.find((e) => e.name === name && e.fields !== undefined && e.kind !== 'asl');
-  return found !== undefined && ['dto', 'entity', 'settings'].includes(found.kind)
+    find(lookup, (e) => e.fqn === name) ??
+    find([home], (e, m) => e.kind !== 'asl' && manifestRef.ofObject(m, e) === name) ??
+    find(
+      lookup,
+      (e, m) => e.kind !== 'asl' && e.name === name && manifestRef.ofObject(m, e) === name,
+    );
+  return found !== undefined && ['dto', 'entity', 'settings'].includes(found.dto.kind)
     ? found
     : undefined;
 }
@@ -203,25 +231,27 @@ function expandedRows(
   pkg: string,
   key: string,
   type: string | undefined,
+  from: Manifest,
   lookup: readonly Manifest[],
-  seen: ReadonlySet<string>,
+  seen: ReadonlySet<ManifestEntry>,
   width: number,
 ): string[][] {
-  const dto = dtoOf(type, lookup);
-  if (dto === undefined || seen.has(dto.name)) {
+  const found = dtoOf(type, from, lookup);
+  if (found === undefined || seen.has(found.dto)) {
     return [];
   }
-  const inner = new Set([...seen, dto.name]);
+  const { dto, home } = found;
+  const inner = new Set([...seen, dto]);
   return (dto.fields ?? []).flatMap((f) => [
     [
       pkg,
       `${key}.${f.name}`,
       f.type ?? '',
       ...(width === 6
-        ? ['', limitsText(f.limits), dto.fqn ?? dto.name]
+        ? ['', limitsText(f.limits), dto.fqn ?? label(home, dto)]
         : [limitsText(f.limits), '', '']),
     ],
-    ...expandedRows(pkg, `${key}.${f.name}`, f.type, lookup, inner, width),
+    ...expandedRows(pkg, `${key}.${f.name}`, f.type, home, lookup, inner, width),
   ]);
 }
 
@@ -252,7 +282,7 @@ function aslRows(
       return [
         row,
         ...(options.isExpanded === true
-          ? expandedRows(pkg, key, f.type, lookup, new Set(), row.length)
+          ? expandedRows(pkg, key, f.type, m, lookup, new Set(), row.length)
           : []),
       ];
     });
@@ -268,15 +298,15 @@ const flagOf = (field: string): string =>
  * optional one (or one with a default) in brackets, a boolean without a value. The name of the DTO
  * as written when the manifests do not have it.
  */
-function commandOptions(e: ManifestEntry, lookup: readonly Manifest[]): string {
+function commandOptions(e: ManifestEntry, m: Manifest, lookup: readonly Manifest[]): string {
   if (e.options === undefined) {
     return '';
   }
-  const dto = dtoOf(e.options, lookup);
-  if (dto === undefined) {
+  const found = dtoOf(e.options, m, lookup);
+  if (found === undefined) {
     return e.options;
   }
-  return (dto.fields ?? [])
+  return (found.dto.fields ?? [])
     .map((f) => {
       const type = (f.type ?? '').replace(/\s*\|\s*undefined$/, '').trim();
       const isFlag = /(^|\.)boolean$/i.test(type);
@@ -287,30 +317,51 @@ function commandOptions(e: ManifestEntry, lookup: readonly Manifest[]): string {
 }
 
 /** The row of a command in `leyyo list commands`. */
-function commandRows(e: ManifestEntry, pkg: string, lookup: readonly Manifest[]): string[][] {
+function commandRows(e: ManifestEntry, m: Manifest, lookup: readonly Manifest[]): string[][] {
   return [
-    [pkg, e.command ?? UNKNOWN, e.description ?? '', commandOptions(e, lookup), e.name, where(e)],
+    [
+      m.package.name,
+      e.command ?? UNKNOWN,
+      e.description ?? '',
+      commandOptions(e, m, lookup),
+      label(m, e),
+      where(e),
+    ],
   ];
+}
+
+/** The name of an entry in a listing: with its file when another class of the package has it too. */
+function label(m: Manifest, e: ManifestEntry): string {
+  return manifestRef.ofObject(m, e);
 }
 
 /**
  * A reference as a listing shows it: the name of the object (`BadRequestError` of
- * `leyyo.core.BadRequestError`, `SqlDriverBase` of `@leyyo/sql/SqlDriverBase`); what is no
- * reference as it is written.
+ * `leyyo.core.BadRequestError`, `SqlDriverBase` of `@leyyo/sql/SqlDriverBase`), a class whose name
+ * another one of its package has by its file too (`billing/address#Address`); what is no reference
+ * as it is written.
  */
 function shown(value: string | undefined): string {
-  return value === undefined ? '' : manifestRef.nameOf(value);
+  if (value === undefined) {
+    return '';
+  }
+  const parsed = manifestRef.parse(value);
+  return parsed.kind === 'local' && parsed.file !== undefined
+    ? `${parsed.file}#${parsed.name}`
+    : manifestRef.nameOf(value);
 }
 
 /** The rows of one entry in the listing of `word`. */
-function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
+function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
+  const pkg = m.package.name;
+  const name = label(m, e);
   switch (word) {
     case 'errors':
-      return [[pkg, e.name, shown(e.parent), e.message ?? '', e.fqn ?? '']];
+      return [[pkg, name, shown(e.parent), e.message ?? '', e.fqn ?? '']];
     case 'literals':
     case 'enums':
     case 'views':
-      return [[pkg, e.name, (e.values ?? []).join(', '), e.fqn ?? '']];
+      return [[pkg, name, (e.values ?? []).join(', '), e.fqn ?? '']];
     case 'config':
       return (e.fields ?? []).map((f) => [
         pkg,
@@ -318,16 +369,16 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         f.type ?? '',
         f.initial ?? (f.isOptional ? '(optional)' : '(required)'),
         f.isSecret ? 'secret' : '',
-        e.name,
+        name,
       ]);
     case 'settings':
-      return (e.fields ?? []).map((f) => [pkg, e.name, f.name, f.type ?? '', f.initial ?? '']);
+      return (e.fields ?? []).map((f) => [pkg, name, f.name, f.type ?? '', f.initial ?? '']);
     case 'routes':
       return (e.routes ?? []).map((r) => [
         pkg,
         r.verb,
         r.path,
-        `${e.name}.${r.member}`,
+        `${name}.${r.member}`,
         shown(r.input),
         shown(r.output),
       ]);
@@ -336,7 +387,7 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         pkg,
         DIRECTIONS[h.kind] ?? h.kind,
         h.name,
-        `${e.name}.${h.member}`,
+        `${name}.${h.member}`,
         shown(h.input),
       ]);
     case 'jobs':
@@ -344,42 +395,40 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
         pkg,
         h.kind === 'job' ? 'run' : 'enqueue',
         h.name,
-        `${e.name}.${h.member}`,
+        `${name}.${h.member}`,
         shown(h.input),
       ]);
     case 'schedulers':
-      return [[pkg, e.name, e.pattern ?? '', where(e)]];
+      return [[pkg, name, e.pattern ?? '', where(e)]];
     case 'sockets':
       return e.kind === 'ws-live'
         ? liveRows(e, pkg)
-        : (e.handlers ?? []).map((h) => [pkg, h.kind, h.name, `${e.name}.${h.member}`, '', '']);
+        : (e.handlers ?? []).map((h) => [pkg, h.kind, h.name, `${name}.${h.member}`, '', '']);
     case 'grpc':
-      return (e.handlers ?? []).map((h) => [pkg, e.service ?? '', h.name, `${e.name}.${h.member}`]);
+      return (e.handlers ?? []).map((h) => [pkg, e.service ?? '', h.name, `${name}.${h.member}`]);
     case 'resolvers':
       return (e.operations ?? []).map((o) => [
         pkg,
         o.kind,
         o.kind === 'field' ? `${e.graphqlType ?? '?'}.${o.name}` : o.name,
-        `${e.name}.${o.member}`,
+        `${name}.${o.member}`,
         shown(o.input),
         shown(o.output),
         o.isBatch ? 'batch' : '',
       ]);
     case 'controllers':
     case 'remotes':
-      return [
-        [pkg, e.name, e.contract === undefined ? (e.path ?? '') : shown(e.contract), where(e)],
-      ];
+      return [[pkg, name, e.contract === undefined ? (e.path ?? '') : shown(e.contract), where(e)]];
     case 'providers':
-      return [[pkg, e.kind, e.name, e.area ?? '', e.direction ?? '', where(e)]];
+      return [[pkg, e.kind, name, e.area ?? '', e.direction ?? '', where(e)]];
     case 'decorators':
-      return [[pkg, e.name, (e.targets ?? []).join(', '), e.repeat ?? '', e.fqn ?? '']];
+      return [[pkg, name, (e.targets ?? []).join(', '), e.repeat ?? '', e.fqn ?? '']];
     case 'middleware':
-      return [[pkg, e.kind, e.name, (e.contexts ?? []).join(', '), e.fqn ?? '']];
+      return [[pkg, e.kind, name, (e.contexts ?? []).join(', '), e.fqn ?? '']];
     case 'validators':
-      return [[pkg, e.name, e.message ?? '', e.fqn ?? '']];
+      return [[pkg, name, e.message ?? '', e.fqn ?? '']];
     case 'services':
-      return [[pkg, e.name, (e.hooks ?? []).join(', '), where(e)]];
+      return [[pkg, name, (e.hooks ?? []).join(', '), where(e)]];
     case 'entities': {
       const model = e.model;
       const lookup = Object.entries(model?.lookup ?? {})
@@ -394,7 +443,7 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
       return [
         [
           pkg,
-          e.name,
+          name,
           model?.crud?.path ?? '',
           lookup,
           (model?.ref ?? []).join(', '),
@@ -404,7 +453,7 @@ function rowsOf(word: string, e: ManifestEntry, pkg: string): string[][] {
       ];
     }
     default:
-      return [[pkg, e.kind, e.name, e.fqn ?? '', where(e)]];
+      return [[pkg, e.kind, name, e.fqn ?? '', where(e)]];
   }
 }
 
@@ -459,8 +508,8 @@ export function listOf(
         word === 'asl'
           ? aslRows(e, m, options, lookup)
           : word === 'commands'
-            ? commandRows(e, m.package.name, lookup)
-            : rowsOf(word, e, m.package.name),
+            ? commandRows(e, m, lookup)
+            : rowsOf(word, e, m),
       ),
   );
   const columns =

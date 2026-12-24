@@ -1,6 +1,7 @@
 import { parseType, type RefNode, type TypeNode } from '@leyyo/core';
 import type { ManifestProblem } from './checks.ts';
 import type { Manifest, ManifestEntry, ManifestField } from './manifest.ts';
+import { manifestRef } from './manifest-ref.ts';
 
 /** The worst case of one propagated context field in the `baggage` header, read from manifests. */
 export interface BaggageFieldCount {
@@ -95,6 +96,14 @@ interface Walk {
   unbounded: { path: string; reason: string } | undefined;
   readonly seen: Set<string>;
   readonly lookup: readonly Manifest[];
+  /** The manifest that writes the type being read: a name in it is one of its package first. */
+  home: Manifest | undefined;
+}
+
+/** What a type names in the manifests. */
+interface NamedEntry {
+  readonly entry: ManifestEntry;
+  readonly manifest: Manifest;
 }
 
 const NONE: Bounds = {};
@@ -124,7 +133,12 @@ class BaggageCountImpl implements BaggageCount {
     key: string,
     lookup: readonly Manifest[],
   ): BaggageFieldCount {
-    const walk: Walk = { unbounded: undefined, seen: new Set(), lookup };
+    const walk: Walk = {
+      unbounded: undefined,
+      seen: new Set(),
+      lookup,
+      home: lookup.find((m) => m.package.name === pkg),
+    };
     const read = this._read(field.type);
     if (read === undefined) {
       walk.unbounded = { path: '$', reason: 'its type cannot be read from the manifest' };
@@ -203,6 +217,11 @@ class BaggageCountImpl implements BaggageCount {
   private _read(type: string | undefined): ReadType | undefined {
     if (type === undefined) {
       return undefined;
+    }
+    // A class by its file (`billing/address#Address`) is no type expression of the core.
+    const ref = manifestRef.parse(type);
+    if (ref.kind === 'local' && ref.file !== undefined) {
+      return { node: { kind: 'ref', name: type.trim(), args: [] } };
     }
     const options = /^([\w.]+)<\s*\{([^}]*)\}\s*>$/.exec(type.trim());
     const max = options?.[2] === undefined ? undefined : /\bmax\s*:\s*(\d+)/.exec(options[2]);
@@ -302,12 +321,13 @@ class BaggageCountImpl implements BaggageCount {
       }
       return QUOTES + UNIT * bounds.maxLength;
     }
-    const entry = this._entryOf(node.name, walk.lookup);
+    const named = this._entryOf(node.name, walk);
+    const entry = named?.entry;
     if (entry !== undefined && CHOICES.has(entry.kind) && entry.values !== undefined) {
       return Math.max(0, ...entry.values.map((v) => encodedBytes(v)));
     }
-    if (entry !== undefined && SHAPES.has(entry.kind) && entry.fields !== undefined) {
-      return this._dto(node.name, entry.fields, path, walk);
+    if (named !== undefined && SHAPES.has(named.entry.kind) && named.entry.fields !== undefined) {
+      return this._dto(node.name, named, path, walk);
     }
     this._fail(walk, path, `${node.name}, whose size the manifests do not give`);
     return undefined;
@@ -362,7 +382,7 @@ class BaggageCountImpl implements BaggageCount {
     // A key that is no text is written as one: in quotes.
     const isText =
       (key.kind === 'ref' && TEXTS.has(key.name)) ||
-      (key.kind === 'ref' && CHOICES.has(this._entryOf(key.name, walk.lookup)?.kind ?? '')) ||
+      (key.kind === 'ref' && CHOICES.has(this._entryOf(key.name, walk)?.entry.kind ?? '')) ||
       (key.kind === 'literal' && typeof key.value === 'string');
     const keyBytes = isText ? keySize : keySize + QUOTES;
     return BRACKETS + count * (keyBytes + COLON + valueSize) + COMMA * (count - 1);
@@ -371,18 +391,22 @@ class BaggageCountImpl implements BaggageCount {
   /** A DTO: its fields, each bounded by its own rules; the rule of the context field stops here. */
   private _dto(
     name: string,
-    fields: readonly ManifestField[],
+    { entry, manifest }: NamedEntry,
     path: string,
     walk: Walk,
   ): number | undefined {
-    if (walk.seen.has(name)) {
+    // The class, not its name: another class with the name may be on the way down too.
+    const id = `${manifest.package.name} ${manifestRef.ofObject(manifest, entry)}`;
+    if (walk.seen.has(id)) {
       this._fail(walk, path, `${name}, which holds itself`);
       return undefined;
     }
-    walk.seen.add(name);
+    walk.seen.add(id);
+    const { home } = walk;
+    walk.home = manifest;
     try {
       let total = BRACKETS;
-      for (const [index, field] of fields.entries()) {
+      for (const [index, field] of (entry.fields ?? []).entries()) {
         const read = this._read(field.type);
         if (read === undefined) {
           this._fail(walk, `${path}.${field.name}`, 'its type cannot be read');
@@ -401,22 +425,29 @@ class BaggageCountImpl implements BaggageCount {
       }
       return total;
     } finally {
-      walk.seen.delete(name);
+      walk.seen.delete(id);
+      walk.home = home;
     }
   }
 
-  /** The entry a type names: by its FQN in any manifest, else by its name. */
-  private _entryOf(name: string, lookup: readonly Manifest[]): ManifestEntry | undefined {
-    for (const m of lookup) {
-      const found = m.entries.find((e) => e.fqn === name);
-      if (found !== undefined) {
-        return found;
+  /**
+   * The entry a type names: by its FQN in any manifest, else by its reference in the manifest that
+   * writes it, else by its name in another one. A name of several classes names none of them.
+   */
+  private _entryOf(name: string, { lookup, home }: Walk): NamedEntry | undefined {
+    for (const manifest of lookup) {
+      const entry = manifest.entries.find((e) => e.fqn === name);
+      if (entry !== undefined) {
+        return { entry, manifest };
       }
     }
-    for (const m of lookup) {
-      const found = m.entries.find((e) => e.name === name && e.kind !== 'asl');
-      if (found !== undefined) {
-        return found;
+    for (const manifest of home === undefined ? lookup : [home, ...lookup]) {
+      const entry = manifest.entries.find(
+        (e) => e.kind !== 'asl' && manifestRef.ofObject(manifest, e) === name,
+      );
+      // A reference with its file means nothing outside its own package.
+      if (entry !== undefined && (manifest === home || entry.name === name)) {
+        return { entry, manifest };
       }
     }
     return undefined;

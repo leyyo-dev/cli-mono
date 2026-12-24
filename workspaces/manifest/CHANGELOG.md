@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.110 (2026-12-24)
+
+two classes of one name in a package are told apart by their file (billing/address#Address), never refused; the doctor names two classes of one FQN
+
 ## 2.0.109 (2026-12-24)
 
 an unreadable manifest of a dependency is a warning; doctor on cli-mono takes 1.7 s instead of 15 (common-2069)

@@ -86,16 +86,17 @@ describe('dependencies', () => {
         message: 'LockedError has the FQN velo.lib.LockedError, which @acme/lib defines too',
       },
     ]);
+    const [, own] = manifest.entries;
+    assert.ok(own);
     const twice: Manifest = {
       ...manifest,
-      entries: [
-        ...manifest.entries,
-        { ...manifest.entries[1], name: 'Other' } as Manifest['entries'][number],
-      ],
+      entries: [...manifest.entries, { ...own, name: 'Other' }],
     };
     testMatch.same(
       crossProblems(twice, []).map((p) => p.message),
-      ['Other and OwnError have the same FQN velo.app.OwnError'],
+      [
+        `Other (${own.file}:${String(own.line)}) and OwnError (${own.file}:${String(own.line)}) have the same FQN velo.app.OwnError; the start fails once both are loaded. Give one of them another FQN`,
+      ],
     );
   });
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.167 (2026-12-24)
+
+two classes of one name in a package are told apart by their file (billing/address#Address), never refused; the doctor names two classes of one FQN
+
 ## 2.0.166 (2026-12-24)
 
 ranges raised

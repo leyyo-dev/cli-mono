@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.70 (2026-12-24)
+
+two classes of one name in a package are told apart by their file (billing/address#Address), never refused; the doctor names two classes of one FQN
+
 ## 2.0.69 (2026-12-24)
 
 the manifest carries a config section's path and keys; doctor maps a config-file value by section path and reads a project once per run (common-2069)

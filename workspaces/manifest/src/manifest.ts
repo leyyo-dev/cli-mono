@@ -1,17 +1,20 @@
 import type { ConnectionDirection } from '@leyyo/core';
 
 /**
- * A reference to a class or a definition, in one of three forms, read with
+ * A reference to a class or a definition, in one of four forms, read with
  * `manifestRef`:
  *
  * | Form | Meaning | Example |
  * | --- | --- | --- |
  * | `Name` | an object of the same package | `OrderDto` |
+ * | `file#Name` | a class of the same package whose name another class of it has too | `billing/address#Address` |
  * | `ns.Name` | another namespace: the target has an FQN | `leyyo.core.BadRequestError` |
  * | `@package/Name` | another package, the target has no FQN | `@leyyo/sql/SqlDriverBase`, `kafkajs/Kafka` |
  *
- * A value with a `/` is a package reference, otherwise a dotted one is an FQN, otherwise a local
- * name; `@package/Name` is no FQN. The name is the one the package exports, never the alias of
+ * A value with a `#` is a class by its file, otherwise one with a `/` is a package reference,
+ * otherwise a dotted one is an FQN, otherwise a local name; `@package/Name` is no FQN. The file is
+ * the one of `ManifestEntry.file` without `src/` and `.ts`; `sameNames` of the manifest lists the
+ * classes named so, and what the package exports each as. The name is the one the package exports, never the alias of
  * the import; a subpath stays (`@leyyo/core/testing/TestStage`: the object is what follows the
  * last `/`); a default export is `@package/default`. The `parent` of an entry keeps the type
  * arguments of `extends` after the reference, as written (`@leyyo/broker/BrokerBase<Client>`);
@@ -24,7 +27,10 @@ export type ManifestReference = string;
 /** A field of a DTO, a config section or settings. */
 export interface ManifestField {
   readonly name: string;
-  /** The type expression of `@Field` (`text`, `integer | undefined`, a class name...). */
+  /**
+   * The type expression of `@Field` (`text`, `integer | undefined`, a class name...). A class
+   * whose name another class of the package has too is its FQN, `file#Name` without one.
+   */
   readonly type: string | undefined;
   /** The initializer as written, e.g. `3000`, `'tr'`. */
   readonly initial: string | undefined;
@@ -223,11 +229,14 @@ export interface ManifestEnumField {
 
 /** The standard routes of an entity (`@HttpApi('/products') class ProductApi extends EntityApi(Product)`). */
 export interface ManifestCrud {
-  /** The contract class. */
+  /** The contract class, a reference of the package. */
   readonly contract: string;
   /** The path of the contract. */
   readonly path: string;
-  /** The controller that serves it (`extends EntityController(ProductApi, Product)`), when there is one. */
+  /**
+   * The controller that serves it (`extends EntityController(ProductApi, Product)`), when there is
+   * one: a reference of the package.
+   */
   readonly controller?: string;
 }
 
@@ -322,7 +331,10 @@ export interface ManifestEntry {
   readonly pattern?: string;
   /** The generated gRPC service a gRPC controller serves. */
   readonly service?: string;
-  /** The type a GraphQL resolver gives fields of (`@GraphqlResolver(OrderDto)`). */
+  /**
+   * The type a GraphQL resolver gives fields of (`@GraphqlResolver(OrderDto)`), as written; a class
+   * whose name another class of the package has too is a reference (`file#Name`).
+   */
   readonly graphqlType?: string;
   /** The fields of a GraphQL resolver. */
   readonly operations?: readonly ManifestOperation[];
@@ -334,14 +346,17 @@ export interface ManifestEntry {
   readonly command?: string;
   /** The description of a command, for `--help`; missing when it is not a string literal. */
   readonly description?: string;
-  /** The DTO class of the options of a command, as written; missing for a command without options. */
+  /**
+   * The DTO class of the options of a command, as written, or `file#Name` like `graphqlType`;
+   * missing for a command without options.
+   */
   readonly options?: string;
   /** The contract a controller serves or a remote calls: a reference, or a call as written. */
   readonly contract?: ManifestReference;
   /**
    * Where a remote reads its address when `baseUrl` of `@Remote` is written as a read of a config
-   * section, `() => config.get(OrderRemoteConfig).baseUrl` (cli-22): the section as written and
-   * its field. Missing for any other form (a literal, a function of its own).
+   * section, `() => config.get(OrderRemoteConfig).baseUrl` (cli-22): the section as written, or
+   * `file#Name` like `graphqlType`, and its field. Missing for any other form (a literal, a function of its own).
    */
   readonly baseUrlConfig?: { readonly section: string; readonly field: string };
   /** The targets, `repeat` and `inherit` of a decorator definition. */
@@ -424,7 +439,8 @@ export interface ManifestUsage {
  */
 export interface ManifestDeprecation {
   /**
-   * The FQN of the class or of its member (`<class FQN>.<member>`), the class name without one;
+   * The FQN of the class or of its member (`<class FQN>.<member>`), its reference in the package
+   * without one (`Address`, or `billing/address#Address` when two classes have the name);
    * `<literal FQN>#<value>` for a value, `<config FQN>.<field>#<KEY>` for an old config key.
    */
   readonly fqn: string;
@@ -474,6 +490,12 @@ export interface Manifest {
   readonly entries: readonly ManifestEntry[];
   /** The number of classes of each source file, relative to the package (`fil.1.4`). */
   readonly classes: Readonly<Record<string, number>>;
+  /**
+   * The classes a name alone does not tell apart, sorted by name and file: every top-level class
+   * whose name another one of the package has too, exported or not, an entry or not. Missing in a
+   * package without any, which is most of them.
+   */
+  readonly sameNames?: readonly ManifestSameName[];
   /** The decorators used on the classes and members of the package; missing in older manifests. */
   readonly usages?: readonly ManifestUsage[];
   /**
@@ -492,14 +514,24 @@ export interface Manifest {
 }
 
 /**
- * Two top-level classes of a package with the same name: a reference names a class of
- * its package by the name alone, so `leyyo-build manifest` refuses the package.
+ * A class of a package whose name does not say which class it is: another top-level class of the
+ * package has the name too (`src/billing/address.ts` and `src/shipping/address.ts`, each with an
+ * `Address`), or the package exports it under the name of another class of it.
  */
-export interface DuplicateClass {
+export interface ManifestSameName {
+  /** The name of the class: `Address`. */
   readonly name: string;
-  /** Where the first is declared: the file, relative to the package, and the line. */
-  readonly first: { readonly file: string; readonly line: number };
-  readonly second: { readonly file: string; readonly line: number };
+  /** How the manifest refers to it: `billing/address#Address`. */
+  readonly ref: string;
+  /** The file, relative to the package, and the line of the class. */
+  readonly file: string;
+  readonly line: number;
+  /**
+   * What another package writes for it, by the entry points of the package.json:
+   * `@acme/kit/Address`, `@acme/kit/billing/Address` of a subpath, `@acme/kit/ShippingAddress` of
+   * `export { Address as ShippingAddress }`. Missing for a class no entry point exports.
+   */
+  readonly exports?: readonly string[];
 }
 
 /**

@@ -15,6 +15,7 @@ import {
   MODELS_FILE,
   type Manifest,
   manifestProblems,
+  manifestRef,
   manifestSummaries,
   packageReading,
   MANIFEST_FILE,
@@ -615,7 +616,7 @@ function graphqlHostFindings(
     ...new Set(
       (manifest.usages ?? [])
         .filter((u) => u.decorator === 'GraphqlResolver' && u.from === '@leyyo/graphql')
-        .map((u) => u.class),
+        .map((u) => manifestRef.ofObject(manifest, { name: u.class, file: u.file })),
     ),
   ];
   if (resolvers.length === 0) {

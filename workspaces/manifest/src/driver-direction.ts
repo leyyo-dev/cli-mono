@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ConnectionDirectionItems, type ConnectionDirection } from '@leyyo/core';
 import { Node, Project, type ClassDeclaration, type SourceFile } from 'ts-morph';
+import { packageClasses, type ClassReader } from './package-classes.ts';
 
 /** What a class says of its direction: a literal, or a `static direction` that is not one. */
 type DirectionFound =
@@ -97,6 +98,8 @@ const ownDirection = new OwnDirection();
 class DirectionReaderImpl implements DirectionReader {
   /** The projects of installed packages, by their real folder: only the files that were needed. */
   private readonly _packages = new Map<string, Project>();
+  /** The classes of a package all of whose files are read, by its folder. */
+  private readonly _classes = new Map<string, ClassReader>();
 
   of(cls: ClassDeclaration, dir: string): DirectionFound | undefined {
     return this._of(cls, dir, 0);
@@ -114,12 +117,12 @@ class DirectionReaderImpl implements DirectionReader {
     const file = cls.getSourceFile();
     const imported = this._importOf(file, parent.getText());
     if (imported === undefined || imported.from.startsWith('.')) {
-      const name = imported?.name ?? parent.getText();
-      const local = file.getClass(name) ?? this._findClass(file.getProject(), name);
+      const local = this._localOf(file, parent.getText(), imported?.name, dir);
       return local === undefined || local === cls ? undefined : this._of(local, dir, depth + 1);
     }
     const other = this._packageDir(dir, imported.from);
-    const base = other === undefined ? undefined : this._classIn(other, imported.name);
+    const base =
+      other === undefined ? undefined : this._classIn(other, imported.from, imported.name);
     return other === undefined || base === undefined ? undefined : this._of(base, other, depth + 1);
   }
 
@@ -135,14 +138,38 @@ class DirectionReaderImpl implements DirectionReader {
     return undefined;
   }
 
-  private _findClass(project: Project, name: string): ClassDeclaration | undefined {
-    for (const file of project.getSourceFiles()) {
-      const found = file.getClass(name);
-      if (found !== undefined) {
-        return found;
-      }
+  /** The class `local` of `file` in its own package, imported as `name`. */
+  private _localOf(
+    file: SourceFile,
+    local: string,
+    name: string | undefined,
+    dir: string,
+  ): ClassDeclaration | undefined {
+    const project = this._packages.get(dir);
+    if (project === undefined) {
+      return this._readerOf(file.getProject(), dir).find(file, local);
     }
-    return undefined;
+    const own = name === undefined ? file.getClass(local) : undefined;
+    return (
+      own ??
+      this._onlyIn(project, dir, name ?? local) ??
+      this._readerOf(project, dir).find(file, local)
+    );
+  }
+
+  /** The classes of a package; the files of an installed one are read whole. */
+  private _readerOf(project: Project, dir: string): ClassReader {
+    let reader = this._classes.get(dir);
+    if (reader === undefined) {
+      if (this._packages.has(dir)) {
+        for (const file of this._sourcesOf(dir)) {
+          project.addSourceFileAtPath(file);
+        }
+      }
+      reader = packageClasses.reader(project, dir);
+      this._classes.set(dir, reader);
+    }
+    return reader;
   }
 
   /** The real folder of the package of `specifier` (`@leyyo/broker/testing`), as Node finds it. */
@@ -161,10 +188,11 @@ class DirectionReaderImpl implements DirectionReader {
   }
 
   /**
-   * The class `name` of the installed package in `dir`: in its `src` when it has one (a link of
-   * the monorepo), else in the `.js` of its `dist`; only the files that name the class are read.
+   * The class the installed package in `dir` exports as `name` from `module`: in its `src` when it
+   * has one (a link of the monorepo), else in the `.js` of its `dist`. Only the files that name the
+   * class are read, unless the name does not say which class it is.
    */
-  private _classIn(dir: string, name: string): ClassDeclaration | undefined {
+  private _classIn(dir: string, module: string, name: string): ClassDeclaration | undefined {
     let project = this._packages.get(dir);
     if (project === undefined) {
       project = new Project({
@@ -174,26 +202,37 @@ class DirectionReaderImpl implements DirectionReader {
       });
       this._packages.set(dir, project);
     }
-    const found = this._findClass(project, name);
-    if (found !== undefined) {
-      return found;
-    }
-    const src = path.join(dir, 'src');
-    const isSource = fs.existsSync(src);
-    const root = isSource ? src : path.join(dir, 'dist');
-    const pattern = `class ${name}`;
-    for (const file of this._filesOf(root, isSource ? '.ts' : '.js')) {
-      if (
-        project.getSourceFile(file) === undefined &&
-        fs.readFileSync(file, 'utf8').includes(pattern)
-      ) {
-        const cls = project.addSourceFileAtPath(file).getClass(name);
-        if (cls !== undefined) {
-          return cls;
-        }
+    return (
+      this._onlyIn(project, dir, name) ??
+      this._readerOf(project, dir).exportedAs(`${module}/${name}`)
+    );
+  }
+
+  /** The class `name` of an installed package when nothing else in it goes by the name. */
+  private _onlyIn(project: Project, dir: string, name: string): ClassDeclaration | undefined {
+    const declared = new RegExp(String.raw`\bclass ${name}\b`);
+    const renamed = new RegExp(String.raw`\bas ${name}\b`);
+    const found: ClassDeclaration[] = [];
+    for (const file of this._sourcesOf(dir)) {
+      const text = fs.readFileSync(file, 'utf8');
+      if (renamed.test(text)) {
+        return undefined;
+      }
+      const cls = declared.test(text)
+        ? project.addSourceFileAtPath(file).getClass(name)
+        : undefined;
+      if (cls !== undefined) {
+        found.push(cls);
       }
     }
-    return undefined;
+    return found.length === 1 ? found[0] : undefined;
+  }
+
+  private _sourcesOf(dir: string): string[] {
+    const src = path.join(dir, 'src');
+    return fs.existsSync(src)
+      ? this._filesOf(src, '.ts')
+      : this._filesOf(path.join(dir, 'dist'), '.js');
   }
 
   /** The files of `root` with `extension`, without tests, declarations and assets. */

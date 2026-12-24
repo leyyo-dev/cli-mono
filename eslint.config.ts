@@ -6,6 +6,7 @@ import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 // The layout rule of @leyyo/cli-eslint, read from its source: the built package may be older.
 import { decoratorOwnLine } from './workspaces/eslint/src/rules/decorator-own-line.ts';
+import { developerWarningKey } from './workspaces/eslint/src/rules/developer-warning-key.ts';
 
 const NATIVE_ERROR =
   '/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError)$/';
@@ -158,8 +159,15 @@ export default defineConfig(
   },
   {
     // Every decorator of a class or a member on its own line above it (cli-672).
-    plugins: { leyyo: { rules: { 'decorator-own-line': decoratorOwnLine } } },
-    rules: { 'leyyo/decorator-own-line': 'error' },
+    plugins: {
+      leyyo: {
+        rules: {
+          'decorator-own-line': decoratorOwnLine,
+          'developer-warning-key': developerWarningKey,
+        },
+      },
+    },
+    rules: { 'leyyo/decorator-own-line': 'error', 'leyyo/developer-warning-key': 'error' },
   },
   {
     // Config files work with loosely typed external libraries.

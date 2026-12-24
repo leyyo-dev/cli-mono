@@ -494,6 +494,13 @@ describe('explain', () => {
       written[1] ?? '',
       /^CreateOrderDto\.email {2}field of CreateOrderDto\n {2}email: string\n {4}rules {3}Email\n$/,
     );
+    // A second class of the name: no place is better than the place of the other one.
+    const two = makeApp();
+    const folder = path.join(two, 'workspaces/api/src/other');
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, 'a.ts'), 'class OrdersController {}\n');
+    const unclear = explain(new TaskShell(), two, 'OrdersController.create');
+    assert.equal(unclear.kind === 'handler' ? unclear.host?.at : 'x', undefined);
   });
 
   test('[cli-t787] a missing target, app, script, build or answer and a failed start fail clearly', async () => {

@@ -77,10 +77,12 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   literals count; any other value leaves the direction out and is a warning of `leyyo gen`.
   `leyyo list providers` and `dist/llms.md` show it.
 - A field of the manifest that names a class holds a reference (`ManifestReference`: `Name`,
-  `ns.Name`, `@package/Name`; `docs/design.md`, "The references of a manifest entry follow one
-  rule"). Read one with `manifestRef` of `workspaces/manifest/src/manifest-ref.ts` (`parse`,
-  `nameOf`, `resolve`, `isSame`, `callOf`), never with a string test of your own; the extractor
+  `file#Name`, `ns.Name`, `@package/Name`; `docs/design.md`, "The references of a manifest entry
+  follow one rule"). Read one with `manifestRef` of `workspaces/manifest/src/manifest-ref.ts` (`parse`,
+  `nameOf`, `ofObject`, `resolve`, `isSame`, `callOf`), never with a string test of your own; the extractor
   writes one with `_ref`. A new field that names a class takes the same form.
+  Never key or look up a class by its name alone, two of a package may share it: in the sources ask
+  `packageClasses` (`find`, `refOf`), in a manifest compare `manifestRef.ofObject`.
 - The CLI runs `git` and `npm` through a `Shell`; tests give a fake one and never touch real
   repositories.
 - Tests import `describe`/`test` from `vitest` (never `it`) and assert with `node:assert`

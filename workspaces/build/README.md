@@ -30,9 +30,9 @@ Runtime: Node.js only (a command-line tool).
 The `leyyo-build` bin of a Leyyo package: `leyyo-build manifest [dir]` writes
 `dist/leyyo.manifest.json` at the end of every package's `build` (`cli.3.5`), so the manifest
 ships with the package. It fails, writing nothing, while a `@Field()` of the package is still
-empty (`leyyo fill`), or while two classes of the package have the same name: a manifest names a
-class of its package by the name alone, so both files and lines are printed and one is renamed
-(cli-t944).
+empty (`leyyo fill`). Two classes of the package may have one name (`src/billing/address.ts` and
+`src/shipping/address.ts`, each with an `Address`): the manifest refers to each with its file
+(`billing/address#Address`), and `llms.md` says how each is imported (cli-t944).
 
 ## The build writes two files
 

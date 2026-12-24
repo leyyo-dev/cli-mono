@@ -106,7 +106,6 @@ export {
   type ListingFormat,
 } from './listing.ts';
 export type {
-  DuplicateClass,
   Manifest,
   ManifestCrud,
   ManifestDeprecation,
@@ -121,6 +120,7 @@ export type {
   ManifestReference,
   ManifestRelation,
   ManifestRoute,
+  ManifestSameName,
   PackageObjects,
 } from './manifest.ts';
 export {

@@ -5,7 +5,7 @@ import { builtManifest } from './built-manifest.ts';
 import { dependencyFile } from './dependency-file.ts';
 import { readManifest } from './extract.ts';
 import { installedDir } from './installed.ts';
-import type { Manifest } from './manifest.ts';
+import type { Manifest, ManifestEntry } from './manifest.ts';
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'];
 
@@ -58,7 +58,7 @@ export function crossProblems(manifest: Manifest, deps: readonly Manifest[]): Ma
     }
   }
   const problems: ManifestProblem[] = [];
-  const seen = new Map<string, string>();
+  const seen = new Map<string, ManifestEntry>();
   for (const e of manifest.entries) {
     if (e.fqn === undefined) {
       continue;
@@ -75,10 +75,46 @@ export function crossProblems(manifest: Manifest, deps: readonly Manifest[]): Ma
       problems.push({
         rule: 'leyyo.core.fqn.duplicated',
         file: e.file,
-        message: `${e.name} and ${twice} have the same FQN ${e.fqn}`,
+        message: sameFqnText(e, twice, e.fqn, manifest.fqnPrefix),
       });
     }
-    seen.set(e.fqn, e.name);
+    seen.set(e.fqn, e);
   }
   return problems;
+}
+
+/** Two objects of a package with one FQN: where each is, and how one gets an FQN of its own. */
+function sameFqnText(
+  e: ManifestEntry,
+  other: ManifestEntry,
+  fqn: string,
+  prefix: string | undefined,
+): string {
+  const at = (o: ManifestEntry): string => `${o.name} (${o.file}:${String(o.line)})`;
+  const text = `${at(e)} and ${at(other)} have the same FQN ${fqn}; the start fails once both are loaded`;
+  // The name the FQN ends in: the one of the class, or the one written (`FQN.of('NewReview')`).
+  const last = fqn.slice(fqn.lastIndexOf('.') + 1);
+  if (e.name !== other.name || prefix === undefined || fqn !== `${prefix}.${last}`) {
+    return `${text}. Give one of them another FQN`;
+  }
+  // The folders of the two files, from the package down: the first that only this one has.
+  const folders = other.file.split('/');
+  const area = e.file
+    .split('/')
+    .slice(0, -1)
+    .find((f, index) => f !== folders[index] && /^[a-z][\w-]*$/.test(f));
+  const byName = `FQN.of('${area === undefined ? 'Other' : upperFirst(area)}${last}')`;
+  if (last !== e.name) {
+    return `${text}. Both are given the name ${last}: write ${byName} on one of them`;
+  }
+  return `${text}: @Fqn(FQN) names a class by the namespace and its name alone, whatever its folder. ${
+    area === undefined
+      ? `Write ${byName} in place of FQN on one of them`
+      : `Write FQN.sub('${area}') in place of FQN on ${e.file} (${prefix}.${area}.${e.name}), or ${byName}`
+  }`;
+}
+
+/** `back-office` → `BackOffice`. */
+function upperFirst(folder: string): string {
+  return folder.replace(/(?:^|-)(\w)/g, (_all, letter: string) => letter.toUpperCase());
 }
