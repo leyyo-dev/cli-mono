@@ -83,7 +83,7 @@ const VERSIONED: Readonly<Record<string, readonly [string, string]>> = {
   __V_BUILD__: ['@leyyo/build', '^2.0.0'],
   __V_CLI_ESLINT__: ['@leyyo/cli-eslint', '^2.0.21'],
   __V_CLI_RUNNER__: ['@leyyo/cli-runner', '^2.0.0'],
-  __V_TEST__: ['@leyyo/test', '^2.0.0'],
+  __V_TEST__: ['@leyyo/test', '^2.0.46'],
 };
 /** The placeholders of the monorepo templates, older names of the same versions. */
 const MONO_ALIASES: Readonly<Record<string, string>> = {

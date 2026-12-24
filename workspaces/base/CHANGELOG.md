@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.170 (2026-12-24)
+
+base: leyyo new writes the two-line Vitest config of @leyyo/test/vitest-config (nvl-1036)
+
 ## 2.0.169 (2026-12-24)
 
 a plugin for Claude Code; leyyo dev waits for the startup probe of a service (cli-t998, cli-t999, cli-t1000)
