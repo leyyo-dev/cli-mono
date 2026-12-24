@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.72 (2026-12-24)
+
+ranges raised
+
 ## 2.0.71 (2026-12-24)
 
 leyyo-build lists: writes the environment keys, errors, codes and literals of the READMEs from the source (broker-11)
