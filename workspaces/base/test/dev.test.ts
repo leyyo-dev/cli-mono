@@ -109,6 +109,9 @@ class FakeProbe implements DevProbe {
   isOpen(): Promise<boolean> {
     return Promise.resolve(this._isOpen);
   }
+  hasStarted(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
   sleep(): Promise<void> {
     this.sleeps++;
     return Promise.resolve();

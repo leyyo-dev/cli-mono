@@ -678,8 +678,10 @@ what carries each; the FQNs of the loaded modules come with them once `@leyyo/co
 
 - The agent works on the versions installed and the code as it is now.
 - The same answers as the CLI, from the same code.
+- In Claude Code one plugin brings the server and two skills, writing Leyyo code and converting a
+  NestJS project (`plugins/leyyo`, 2026-12-24).
 
-**cli-u822** cli-t810, cli-t811, cli-t812, cli-t813, cli-t814, cli-t836, cli-t837, cli-t838
+**cli-u822** cli-t810, cli-t811, cli-t812, cli-t813, cli-t814, cli-t836, cli-t837, cli-t838, cli-t998, cli-t999
 
 ## Update the leyyo packages together (2026-12-18)
 

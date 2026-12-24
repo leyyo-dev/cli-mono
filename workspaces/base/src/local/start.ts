@@ -11,6 +11,7 @@ interface AppJson {
   readonly name?: string;
   readonly keywords?: readonly string[];
   readonly scripts?: Readonly<Record<string, string>>;
+  readonly dependencies?: Readonly<Record<string, string>>;
 }
 
 /** An application of a project: its folder and package.json. */

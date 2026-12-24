@@ -54,6 +54,8 @@ export default defineConfig(
       '**/node_modules/',
       // The bin files of the runner and of create: two-line wrappers of their built entry points.
       'workspaces/*/bin/',
+      // The launcher of the Claude Code plugin: plain JavaScript that runs outside every tsconfig.
+      'plugins/*/bin/',
     ],
   },
   js.configs.recommended,

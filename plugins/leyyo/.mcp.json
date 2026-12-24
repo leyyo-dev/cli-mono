@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "leyyo": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/leyyo-mcp.mjs"]
+    }
+  }
+}

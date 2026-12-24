@@ -29,6 +29,9 @@ const LOCAL_HOST = '127.0.0.1';
 /** The variable the OpenTelemetry SDKs read the name of a service from. */
 const OTEL_SERVICE_NAME = 'OTEL_SERVICE_NAME';
 
+/** The package whose startup probe says when an application has started. */
+const APP_INFRA = '@leyyo/app-infra';
+
 /** What `leyyo dev` of several services was given. */
 export interface DevServicesOptions extends Omit<DevOptions, 'workspace'> {
   /** The services to run (folder or package names); every application of the project without it. */
@@ -171,7 +174,8 @@ export interface DevServices {
  *   or a `calls` entry that no service of the run answers gets no address and is named in the
  *   summary with the variable to set.
  * - Order: a service starts after the services it was given the address of answer on their
- *   ports (`serviceOrder`, `after` of the runner); a cycle is a warning and its members start
+ *   ports (`serviceOrder`, `after` of the runner) and, with `@leyyo/app-infra`, their startup probe
+ *   no longer answers 503; a cycle is a warning and its members start
  *   together; `isOrdered: false` starts all at once.
  * - `OTEL_SERVICE_NAME` of each process is its package name without the scope (what
  *   `systemInfo.serviceName` of `@leyyo/core` is), unless its `.env` sets the variable.
@@ -250,6 +254,7 @@ class DevServicesImpl implements DevServices {
       }) ?? { ...process.env },
       after: result.after,
       port: result.port,
+      ...this._startupOf(services.find((s) => s.name === result.name)),
     }));
     const ran = await serviceRunner.run(specs, {
       ...(options.probe === undefined ? {} : { probe: options.probe }),
@@ -290,7 +295,7 @@ class DevServicesImpl implements DevServices {
         log.info(isDryRun ? 'would start after' : 'starts after', {
           service,
           after: result.after,
-          note: 'once each answers on its port',
+          note: 'once each answers on its port and has started',
         });
       }
       for (const outside of result.outsideAddresses) {
@@ -330,6 +335,28 @@ class DevServicesImpl implements DevServices {
     }
     const name = service.app.json.name?.replace(/^@[^/]+\//, '');
     return name === undefined || name === '' ? service.name : name;
+  }
+
+  /**
+   * The startup probe of a service with `@leyyo/app-infra`, on its internal port when it has one.
+   * The context path stands in its code (`contextPath`), so both places are asked: below
+   * `PRJ_CONTEXT_PATH` or else the name of the package, as the convention has it, and at the root.
+   */
+  private _startupOf(service: Service | undefined): Pick<ServiceSpec, 'startup'> {
+    if (service?.app.json.dependencies?.[APP_INFRA] === undefined) {
+      return {};
+    }
+    const values = { ...envValuesOf(service.plan.envText), ...process.env };
+    const infra = (values['INFRA_HEALTH_PATH'] ?? 'infra').replace(/^\/+|\/+$/g, '');
+    const internal = Number(values['SERVER_INTERNAL_PORT']);
+    const name =
+      values['PRJ_CONTEXT_PATH'] ?? service.app.json.name?.replace(/^@[^/]+\//, '') ?? service.name;
+    return {
+      startup: {
+        port: Number.isInteger(internal) && internal > 0 ? internal : service.port,
+        paths: [`/${name}/${infra}/startup`, `/${infra}/startup`],
+      },
+    };
   }
 
   /** The services of the run, read: those named, else every application of the project. */

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,6 +38,12 @@ const DEPENDENCY_KINDS = ['dependencies', 'devDependencies', 'peerDependencies']
 export interface DevProbe {
   /** Whether something accepts connections on `127.0.0.1:port`. */
   isOpen(port: number): Promise<boolean>;
+  /**
+   * Whether the application behind an open port has started: `false` while one of the `paths` (its
+   * startup probe) answers 503. A path that is not there, or a port that speaks no HTTP, says
+   * nothing against it.
+   */
+  hasStarted(port: number, paths: readonly string[]): Promise<boolean>;
   sleep(ms: number): Promise<void>;
 }
 
@@ -60,12 +67,40 @@ class NodeProbe implements DevProbe {
     });
   }
 
+  async hasStarted(port: number, paths: readonly string[]): Promise<boolean> {
+    for (const path of paths) {
+      const status = await this._statusOf(port, path);
+      if (status === 200 || status === 503) {
+        return status === 200;
+      }
+    }
+    return true;
+  }
+
   sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
+
+  /** The status of a `GET`; `undefined` when no HTTP answer came within a second. */
+  private _statusOf(port: number, path: string): Promise<number | undefined> {
+    return new Promise((resolve) => {
+      const request = http.get({ host: '127.0.0.1', port, path, agent: false, timeout: 1000 });
+      request.once('response', (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      request.once('timeout', () => {
+        request.destroy();
+        resolve(undefined);
+      });
+      request.once('error', () => {
+        resolve(undefined);
+      });
+    });
+  }
 }
 
-/** The probe of the process: TCP connections and timers. */
+/** The probe of the process: TCP connections, HTTP requests and timers. */
 export const nodeProbe: DevProbe = new NodeProbe();
 
 /** What `leyyo dev` was given. */

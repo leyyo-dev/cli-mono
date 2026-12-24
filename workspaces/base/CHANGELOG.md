@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.169 (2026-12-24)
+
+a plugin for Claude Code; leyyo dev waits for the startup probe of a service (cli-t998, cli-t999, cli-t1000)
+
 ## 2.0.168 (2026-12-24)
 
 leyyo dev: a stop reaches each process of a service once, so a server under tsx watch drains (cli-t997)

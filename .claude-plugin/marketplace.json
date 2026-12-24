@@ -1,0 +1,12 @@
+{
+  "name": "leyyo",
+  "owner": { "name": "leyyo" },
+  "description": "The Leyyo plugin for Claude Code.",
+  "plugins": [
+    {
+      "name": "leyyo",
+      "source": "./plugins/leyyo",
+      "description": "Writes Leyyo code from the docs of the versions installed in the project, and converts NestJS projects."
+    }
+  ]
+}

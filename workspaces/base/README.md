@@ -148,7 +148,8 @@ registry:
 - `leyyoMcp.serve(context, transport?)` serves the project to coding agents over MCP (stdio by
   default) with the tools of `leyyoMcp.tools`: docs, list, manifest, search, doctor, fill,
   explain, the catalog of the running application, the to-dos of the last run and generate; `leyyoMcp.call(context, name, args)` answers
-  one call without a transport. `leyyo mcp`.
+  one call without a transport. `leyyo mcp`. The plugin for Claude Code
+  (`plugins/leyyo` of the repository) starts it and adds two skills.
 - `runtimeCatalog.read(shell, root, { workspace, isBuild })` is the catalog of the built
   application (cli-t836, cli-t837): its start script runs as the task `cli.catalog`
   (`catalogTask`, defined by the same `--import` hook as `leyyo explain`; `appTask.run` is the
@@ -533,8 +534,12 @@ in apps/web/.env`) and as a plain line when one does. `outsideAddresses` of a se
     result holds them (`key`, `remote`, `contract`, `calls`, `isSet`). A remote whose `baseUrl`
     is not read from a config section has no variable to name and is not listed.
 - **The order.** A service starts after the services it was given the address of are ready: the
-  port of each accepts connections (the port `leyyo dev` read for it; a health path is not
-  asked, the CLI does not know one). `starts after  service=web after=[orders]` says so in the
+  port of each accepts connections (the port `leyyo dev` read for it) and, for a service with
+  `@leyyo/app-infra` in its `dependencies`, its startup probe (`/{context path}/infra/startup` or
+  `/infra/startup`, on `SERVER_INTERNAL_PORT` when it is set) no longer answers 503, so a server
+  that listens before its connections are up is waited for. The context path is
+  `PRJ_CONTEXT_PATH` or the package name without the scope; a probe that is found at neither
+  place leaves the port to decide. `starts after  service=web after=[orders]` says so in the
   summary. Nothing is declared for it: the order is the calls the addresses already show (the
   remotes and `calls`). An address the developer kept gives no order (the caller does not call
   the service of the run).

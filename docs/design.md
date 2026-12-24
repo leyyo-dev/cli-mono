@@ -150,13 +150,18 @@ is by proposal, by the session that works the todo, not by the user yet.
   _given_ the address of. An address the developer kept points elsewhere, so it gives no order.
   A second list of "who waits for whom" beside the remotes would go stale; `calls` is the one
   place for what the code does not show.
-- **Ready is the port.** `leyyo dev` knows the port of each service and nothing else: a leyyo
-  application has no health path the CLI could read from its manifest, and asking a guessed
-  path would fail on services that have none. A TCP connection to `127.0.0.1:<port>` is the
-  probe the containers already use (`DevProbe`). Its weakness: a port something else holds
-  counts as ready at once, and a server that listens before its connections are up is ready too
-  early; the remotes' own retries cover that gap as they covered all of it before. The first
-  of the two is named since the second round (`portHeld`, below).
+- **Ready is the port, then the startup probe.** An application with `@leyyo/app-infra` answers
+  503 at `/{context path}/infra/startup` until it has started (2026-12-24, cli-t1000). The context
+  path is a value of the code the CLI cannot read, so two places are asked (the convention's and
+  the root) and only a 503 delays: a 404 or no HTTP leaves the port to decide. `/ready` is not
+  asked: a database that is down would hold back the callers for a minute. The port: a TCP connection to `127.0.0.1:<port>` is the
+  probe the containers already use (`DevProbe`). A port something else holds would count as
+  ready at once; it is named since the second round (`portHeld`, below).
+- **No registry of outside addresses, no restart key** (2026-12-24). The address of a service of
+  another repository is one variable in the caller's `.env`, which the summary names; a registry
+  would be a second place that goes stale. A key needs stdin in raw mode, which changes how
+  Ctrl-C arrives; the watch restarts on a change and `--restart` after a crash. An `https`
+  address waits for a dev TLS setting of the servers; until then the developer sets it.
 - **A wait never stops the run.** One minute per service (`readyTimeoutMs`), then a warning and
   the callers start anyway; the same when the service ended before it answered. A container
   that does not come up is an error (`DevNotReadyError`) because nothing works without it; a
@@ -752,6 +757,17 @@ without extra fields they are aliases, and `leyyo gen` writes them into one gene
 - They run after `npm install` and never stop the update: a codemod only reports and rewrites
   what it understands, as `leyyo convert nest` does; what it leaves is found by the build.
 - `formats` has no release: `text` and `integer` still cast the same way, so no version needs it.
+
+## The plugin for Claude Code (2026-12-24, cli-418)
+
+- It lives in this repository (`plugins/leyyo`) and the repository is its marketplace
+  (`.claude-plugin/marketplace.json`), so it needs no npm package. It has no `version`: with one,
+  users would stay on it until somebody raised it.
+- Its server is `bin/leyyo-mcp.mjs`, not `npx leyyo mcp`: Claude Code promises no working directory,
+  and `npx` would download a package named `leyyo` in a project without the runner.
+- The skills hold no API: they send the agent to the docs of the installed versions. The table of
+  what is not NestJS is the one of `AGENTS.md.tpl` (cli-t998 compares them).
+- `leyyo new` does not name the plugin yet: the marketplace is of use once the repository is public.
 
 ## The catalog of the running application (2026-12-19)
 

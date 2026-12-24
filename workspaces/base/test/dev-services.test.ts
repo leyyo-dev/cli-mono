@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, onTestFinished, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError, logger } from '@leyyo/core';
@@ -318,6 +319,9 @@ class DockerShell implements Shell {
 /** A probe whose ports are open; it never waits. */
 class FakeProbe implements DevProbe {
   isOpen(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+  hasStarted(): Promise<boolean> {
     return Promise.resolve(true);
   }
   sleep(): Promise<void> {
@@ -827,6 +831,10 @@ class PortProbe implements DevProbe {
   isOpen(port: number): Promise<boolean> {
     this.asked.push(port);
     return Promise.resolve(this.open.has(port));
+  }
+
+  hasStarted(port: number, paths: readonly string[]): Promise<boolean> {
+    return nodeProbe.hasStarted(port, paths);
   }
 
   sleep(ms: number): Promise<void> {
@@ -1414,6 +1422,7 @@ describe('a held port and a real stop of the runner (cli-22)', () => {
         new Promise<boolean>((resolve) => {
           answers.push(resolve);
         }),
+      hasStarted: () => Promise.resolve(true),
       sleep: () => Promise.resolve(),
     };
     const early = new FakeTerminal();
@@ -1436,6 +1445,52 @@ describe('a held port and a real stop of the runner (cli-22)', () => {
       [ended.notStarted, ended.portHeld, ended.stoppedBy],
       [['web', 'orders'], undefined, 'SIGINT'],
     );
+  });
+
+  test('[cli-t1000] a service whose port is open is ready only once its startup probe stops answering 503; a path that is not there, or no HTTP at all, leaves the port to decide', async () => {
+    let status = 503;
+    const asked: string[] = [];
+    const server = http.createServer((request, response) => {
+      asked.push(request.url ?? '');
+      response.writeHead(request.url === '/infra/startup' ? status : 404).end();
+    });
+    const raw = net.createServer((socket) => socket.end('no http\n'));
+    const portOf = async (item: net.Server): Promise<number> => {
+      await new Promise<void>((resolve) => item.listen(0, '127.0.0.1', resolve));
+      return (item.address() as net.AddressInfo).port;
+    };
+    const port = await portOf(server);
+    const rawPort = await portOf(raw);
+    onTestFinished(() => {
+      server.close();
+      raw.close();
+    });
+    const paths = ['/orders/infra/startup', '/infra/startup'];
+    const terminal = new FakeTerminal();
+    const probe = new PortProbe();
+    probe.isOpen = (p) => Promise.resolve(terminal.children.length > 0 && p === port);
+    const run = serviceRunner.run(
+      [
+        { ...spec('web'), after: ['orders'] },
+        { ...spec('orders'), port, startup: { port, paths } },
+      ],
+      terminal.options({ probe, readyStepMs: 5 }),
+    );
+    assert.ok(await waitFor(() => asked.length >= 4));
+    testMatch.same(asked.slice(0, 2), paths);
+    testMatch.same(
+      terminal.children.map((c) => c.spec.name),
+      ['orders'],
+    );
+    status = 200;
+    assert.ok(await waitFor(() => terminal.children.length === 2));
+    for (const child of terminal.children) {
+      child.end(0);
+    }
+    assert.equal((await run).notReady, undefined);
+
+    assert.equal(await nodeProbe.hasStarted(port, ['/nowhere']), true);
+    assert.equal(await nodeProbe.hasStarted(rawPort, paths), true);
   });
 
   test(

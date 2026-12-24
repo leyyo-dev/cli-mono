@@ -1,0 +1,10 @@
+{
+  "name": "leyyo",
+  "displayName": "Leyyo",
+  "description": "Writes Leyyo code from the docs of the versions installed in the project, and converts NestJS projects.",
+  "author": { "name": "leyyo" },
+  "homepage": "https://leyyo.dev",
+  "repository": "https://github.com/leyyo-dev/cli-mono",
+  "license": "ISC",
+  "keywords": ["leyyo", "nodejs", "typescript", "nestjs", "mcp"]
+}

@@ -62,6 +62,12 @@ export interface ServiceSpec {
    * is reported (`portHeld` of the result) and nothing is waited for.
    */
   readonly port?: number;
+  /**
+   * Where the startup probe of the service answers, when it has one: an open port is ready only
+   * once none of the paths answers 503 (`DevProbe.hasStarted`), so a server that listens before
+   * its connections are up is waited for.
+   */
+  readonly startup?: { readonly port: number; readonly paths: readonly string[] };
 }
 
 /** A running service as the runner sees it; tests give a fake one. */
@@ -259,7 +265,8 @@ interface ServiceState {
  * `stopWaitMs` for them to drain and sends `SIGKILL` to those still there; a second signal while
  * stopping kills at once.
  *
- * - Order: a service with `after` starts once each of those answers on its `port`. One that does
+ * - Order: a service with `after` starts once each of those answers on its `port` and, when it has a
+ *   startup probe (`startup`), has started. One that does
  *   not within `readyTimeoutMs`, or that ended first, is a warning and the waiting ones start
  *   anyway; a cycle is a warning too and its members start together. The port of a service
  *   others wait for is asked once before it starts: one that answers already is held by
@@ -389,16 +396,18 @@ class ServiceRunnerImpl implements ServiceRunner {
 
       // Asks the port of a service until it answers, it ended, a stop came or its time is up.
       const watchReady = async (spec: ServiceSpec, state: ServiceState): Promise<void> => {
-        const { port } = spec;
+        const { port, startup } = spec;
         const startedAt = Date.now();
         // It ended or a stop came while its port was asked.
         const isOver = (): boolean => state.isSettled;
         for (let steps = 0; port !== undefined && !isOver(); steps++) {
-          const isOpen = await probe.isOpen(port);
+          const isReady =
+            (await probe.isOpen(port)) &&
+            (startup === undefined || (await probe.hasStarted(startup.port, startup.paths)));
           if (isOver()) {
             return;
           }
-          if (isOpen) {
+          if (isReady) {
             log.info('service ready', { service: spec.name, port });
             break;
           }
