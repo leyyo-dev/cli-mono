@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.112 (2026-12-24)
+
+manifest names the @InEvent fields; rule leyyo/in-event-field
+
 ## 2.0.111 (2026-12-24)
 
 leyyo-build lists: writes the environment keys, errors, codes and literals of the READMEs from the source (broker-11)

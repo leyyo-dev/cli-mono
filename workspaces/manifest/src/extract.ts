@@ -1597,7 +1597,7 @@ class Extractor {
 
   /**
    * The model of an entity from the decorators of its fields, also those of the classes it
-   * extends in the package (`@Search`, `@Filterable`, `@Sortable`, `@InLookup`, `@Relation` with
+   * extends in the package (`@Search`, `@Filterable`, `@Sortable`, `@InEvent`, `@InLookup`, `@Relation` with
    * `@Unique`, `@Inverse`, `@Enum`) and the options of `@Entity` (`isolation`, `lookup`). The routes and the FQNs of the
    * targets are added once every class is read (`_linkModels`).
    */
@@ -1606,6 +1606,7 @@ class Extractor {
     const search = { high: [] as string[], middle: [] as string[] };
     const filterable: string[] = [];
     const sortable: string[] = [];
+    const inEvent: string[] = [];
     const ref: string[] = [];
     const relations: ManifestRelation[] = [];
     const enums: ManifestEnumField[] = [];
@@ -1643,6 +1644,9 @@ class Extractor {
       }
       if (p.getDecorator('Sortable') !== undefined) {
         sortable.push(name);
+      }
+      if (p.getDecorator('InEvent') !== undefined) {
+        inEvent.push(name);
       }
       const lookupKey = stringOf(p.getDecorator('InLookup')?.getArguments()[0]);
       if (lookupKey !== undefined) {
@@ -1683,6 +1687,7 @@ class Extractor {
       search,
       filterable,
       sortable,
+      ...(inEvent.length === 0 ? {} : { inEvent }),
     };
   }
 

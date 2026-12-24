@@ -267,6 +267,11 @@ export interface ManifestModel {
   readonly filterable: readonly string[];
   /** The fields marked `@Sortable()`. */
   readonly sortable: readonly string[];
+  /**
+   * The fields whose values go in the lifecycle events (`@InEvent()`): a contract with their
+   * subscribers, so removing one is breaking. Missing without one and in older manifests.
+   */
+  readonly inEvent?: readonly string[];
   /** The standard routes, when the package defines its contract. */
   readonly crud?: ManifestCrud;
 }

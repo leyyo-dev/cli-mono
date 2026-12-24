@@ -580,6 +580,7 @@ describe('recommended config', () => {
         'leyyo/file-name': 'error',
         'leyyo/config-folder': 'error',
         'leyyo/hook-import': 'error',
+        'leyyo/in-event-field': 'error',
         'leyyo/topic-name': 'error',
         'leyyo/developer-error-key': 'error',
         'leyyo/developer-warning-key': 'error',

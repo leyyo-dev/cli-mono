@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.60 (2026-12-24)
+
+manifest names the @InEvent fields; rule leyyo/in-event-field
+
 ## 2.0.59 (2026-12-23)
 
 cli: base and eslint need @leyyo/cli-manifest 2.0.104 for transportNames

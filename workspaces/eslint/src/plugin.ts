@@ -5,6 +5,7 @@ import { decoratorTarget } from './rules/decorator-target.ts';
 import { developerErrorKey } from './rules/developer-error-key.ts';
 import { developerWarningKey } from './rules/developer-warning-key.ts';
 import { fileName } from './rules/file-name.ts';
+import { inEventField } from './rules/in-event-field.ts';
 import { hookImport } from './rules/hook-import.ts';
 import { maxEndpoints } from './rules/max-endpoints.ts';
 import { maxMethods } from './rules/max-methods.ts';
@@ -56,6 +57,7 @@ const rules = {
   'test-only-call': testOnlyCall,
   'decorator-own-line': decoratorOwnLine,
   'decorator-target': decoratorTarget,
+  'in-event-field': inEventField,
 };
 
 /**
@@ -99,6 +101,7 @@ plugin.configs.recommended.push(
       'leyyo/no-node-assert': 'error',
       'leyyo/test-only-call': 'error',
       'leyyo/decorator-target': 'error',
+      'leyyo/in-event-field': 'error',
       'max-params': ['warn', 4],
       'max-lines-per-function': ['warn', { max: 60, skipBlankLines: true, skipComments: true }],
       complexity: ['warn', 15],

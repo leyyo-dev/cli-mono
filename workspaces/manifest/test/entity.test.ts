@@ -130,6 +130,32 @@ describe('entity models', () => {
     assert.equal(byName['ProductStatus'].fqn, 'velo.shop.ProductStatus');
   });
 
+  test('[cli-t1001] names the @InEvent fields, also those of a class it extends; an entity without one says nothing', () => {
+    const manifest = readManifest(
+      makePackage({
+        'entities.ts': `
+import { Field } from '@leyyo/core';
+import { Entity, InEvent } from '@leyyo/entity';
+export abstract class Placed {
+  @Field('text') @InEvent() location!: string;
+}
+@Entity('velo.shop.Bike', { mode: 'current' })
+export class Bike extends Placed {
+  @Field('text') @InEvent() status!: string;
+  @Field('text') note!: string;
+}
+@Entity('velo.shop.Note', { mode: 'current' })
+export class Note {
+  @Field('text') text!: string;
+}
+`,
+      }),
+    );
+    const model = (name: string) => manifest.entries.find((e) => e.name === name)?.model;
+    testMatch.same(model('Bike')?.inEvent, ['location', 'status']);
+    assert.equal('inEvent' in (model('Note') ?? { inEvent: [] }), false);
+  });
+
   test('[cli-t624] derives the kind and the role of a relation and mirrors them on its inverse', () => {
     // The rules of EntityMeta in @leyyo/entity, mirrored: cli-mono cannot load entity-mono.
     const manifest = readManifest(
