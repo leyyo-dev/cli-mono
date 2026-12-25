@@ -112,6 +112,7 @@ const VALUE_FLAGS = new Set([
   'option',
   'timeout',
   'values',
+  'reason',
   'set-once',
   'pii',
   'propagate',

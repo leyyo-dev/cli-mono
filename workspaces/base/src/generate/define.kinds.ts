@@ -4,6 +4,7 @@ import { findClass } from './basic.kinds.ts';
 import { fieldLine, parseFields, sampleOf } from './fields.ts';
 import { addTest, docOf, folderOf, fqnImport, type Kind, type KindInput, withFqn } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, sentenceOf, wordsOf } from './names.ts';
+import { valueForm } from './value-form.ts';
 
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -56,7 +57,7 @@ function optionOf(input: KindInput): { tsType: string; sample: string } | undefi
 /** An enum: `leyyo generate enum PaymentMethod --values credit-card,bank-transfer`. */
 const enumKind: Kind = {
   description:
-    'A TypeScript enum with string values and its FQN (a literal is preferred, lit.2.7): --values a,b',
+    'A TypeScript enum with string values and its FQN (a literal is preferred, lit.2.7): --values a,b [--reason "<why the values are not kebab-case>"]',
   /**
    *
    */
@@ -64,17 +65,18 @@ const enumKind: Kind = {
     const words = wordsOf(input.name);
     const name = pascalOf(words);
     const values = listOf(input, 'values');
-    if (values.length === 0 || values.some((v) => !KEBAB.test(v))) {
+    if (values.length === 0) {
       throw new DeveloperError(
         'leyyo.cli.generate.invalid-value',
-        'An enum needs kebab-case values: --values credit-card,bank-transfer',
+        'An enum needs its values: --values credit-card,bank-transfer',
         {
           values,
           hint: 'Enum values are kebab-case strings (leyyo nam.5); --values gives them, comma-separated.',
-          fix: `Give at least one kebab-case value: leyyo generate enum ${name} --values credit-card,bank-transfer.`,
+          fix: `Give at least one value: leyyo generate enum ${name} --values credit-card,bank-transfer.`,
         },
       );
     }
+    const form = valueForm.comment(input, values, `leyyo generate enum ${name}`);
     const file = path.join(folderOf(input), `${kebabOf(words)}.ts`);
     const fqn = `${input.workspace.fqnPrefix(input.draft)}.${name}`;
     input.draft.create(
@@ -83,6 +85,7 @@ const enumKind: Kind = {
         `import { defineEnum } from '@leyyo/core';`,
         fqnImport(input, file),
         '',
+        ...form,
         `/** ${docOf(input, words)} */`,
         `export enum ${name} {`,
         ...values.map((v) => `  ${pascalOf(wordsOf(v))} = '${v}',`),

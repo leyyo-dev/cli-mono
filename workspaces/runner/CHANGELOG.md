@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.106 (2026-12-25)
+
+generate literal and enum: values of another form than kebab-case take a reason, kept as a comment (cli-t1043, cli-t1044)
+
 ## 2.0.105 (2026-12-25)
 
 cli: a publish only raises ranges, stops behind upstream and puts everything back when it fails; inherited fields in the manifest

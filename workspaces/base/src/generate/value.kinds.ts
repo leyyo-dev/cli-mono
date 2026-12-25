@@ -2,11 +2,11 @@ import { DeveloperError } from '@leyyo/core';
 import { parseFields } from './fields.ts';
 import { addTest, docOf, fqnImport, type Kind, type KindInput } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, sentenceOf, wordsOf } from './names.ts';
+import { valueForm } from './value-form.ts';
 
 const MARKER = '// leyyo-define:literal';
-const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** The values of `--values`, checked to be kebab-case (`lit.2.4`). */
+/** The values of `--values`, at least one. */
 function valuesOf(input: KindInput): string[] {
   const values = (input.options['values'] ?? '')
     .split(',')
@@ -19,18 +19,6 @@ function valuesOf(input: KindInput): string[] {
       {
         hint: 'A literal is a fixed list of values (leyyo lit); the generator writes them from --values.',
         fix: `Give them comma-separated: leyyo generate literal ${input.name} --values draft,active.`,
-      },
-    );
-  }
-  const wrong = values.filter((v) => !KEBAB.test(v));
-  if (wrong.length > 0) {
-    throw new DeveloperError(
-      'leyyo.cli.generate.invalid-value',
-      `Literal values are kebab-case: ${wrong.join(', ')}`,
-      {
-        values: wrong,
-        hint: 'Literal values are kebab-case strings, never all caps (leyyo lit.2.4).',
-        fix: 'Write them in lowercase words joined by dashes: --values in-progress,on-hold.',
       },
     );
   }
@@ -82,10 +70,10 @@ function register(input: KindInput, items: string, file: string, fqnName: string
   }
 }
 
-/** A literal: `leyyo generate literal OrderStatus --values draft,active,closed [--no-type]`. */
+/** A literal: `leyyo generate literal OrderStatus --values draft,active,closed [--no-type] [--reason <text>]`. */
 const literal: Kind = {
   description:
-    'A literal (lit): its own file with the type, or with --no-type only the list in src/constants.ts: --values a,b,c',
+    'A literal (lit): its own file with the type, or with --no-type only the list in src/constants.ts: --values a,b,c [--reason "<why the values are not kebab-case>"]',
   /**
    *
    */
@@ -94,6 +82,7 @@ const literal: Kind = {
     const type = pascalOf(words);
     const items = `${type}Items`;
     const values = valuesOf(input);
+    const form = valueForm.comment(input, values, `leyyo generate literal ${input.name}`);
     const quoted = values.map((v) => `'${v}'`).join(', ');
     const doc = docOf(input, words);
     const isTyped = input.options['no-type'] !== 'true';
@@ -103,6 +92,7 @@ const literal: Kind = {
       input.draft.create(
         file,
         [
+          ...form,
           MARKER,
           `const ITEMS = [${quoted}] as const;`,
           `/** ${doc} */`,
@@ -125,6 +115,7 @@ const literal: Kind = {
       input.draft.edit(file, (text) =>
         [
           ...(text === undefined ? [] : [text.replace(/\n*$/, ''), '']),
+          ...form,
           MARKER,
           `/** ${doc} */`,
           `export const ${items} = [${quoted}] as const;`,

@@ -681,6 +681,42 @@ describe('generate', () => {
     );
   });
 
+  test('[cli-t1043] values of another form than kebab-case need a reason, written as a comment above them', () => {
+    const dir = makePackage();
+    const flags = { values: 'P1,in_review', reason: 'the codes\nof the ticket system' };
+    const line = '// leyyo-define:value-form -- the codes of the ticket system';
+    generate(dir, 'literal', 'TicketState', { flags });
+    assert.ok(
+      read(dir, 'src/ticket-state.ts').startsWith(
+        [line, '// leyyo-define:literal', "const ITEMS = ['P1', 'in_review'] as const;"].join('\n'),
+      ),
+    );
+    generate(dir, 'literal', 'TicketRank', { flags: { ...flags, 'no-type': 'true' } });
+    assert.ok(read(dir, 'src/constants.ts').includes(`${line}\n// leyyo-define:literal\n`));
+    generate(dir, 'enum', 'TicketKind', { flags });
+    const code = read(dir, 'src/ticket-kind.ts');
+    assert.ok(code.includes(`${line}\n/** Ticket kind. */\nexport enum TicketKind {`));
+    assert.ok(code.includes("  InReview = 'in_review',"));
+    // A reason for kebab-case values has nothing to explain.
+    generate(dir, 'literal', 'Plain', { flags: { values: 'a,b', reason: 'x' } });
+    assert.ok(!read(dir, 'src/plain.ts').includes('value-form'));
+  });
+
+  test('[cli-t1044] without a reason, or with characters no value may have, other forms are refused', () => {
+    const dir = makePackage();
+    for (const kind of ['literal', 'enum']) {
+      for (const flags of [
+        { values: 'P1' },
+        { values: 'P1', reason: ' ' },
+        { values: 'P1', reason: 'true' },
+        { values: "it's", reason: 'why' },
+      ]) {
+        const error = testTool.errorOf(() => generate(dir, kind, 'State', { flags }));
+        assert.equal(keyOf(error), 'leyyo.cli.generate.invalid-value', JSON.stringify(flags));
+      }
+    }
+  });
+
   test('[cli-t172] literal --no-type: lists in src/constants.ts, one import and one export line', () => {
     const dir = makePackage();
     generate(dir, 'literal', 'Priority', { flags: { values: 'low,high', 'no-type': 'true' } });
