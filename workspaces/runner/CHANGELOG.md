@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.105 (2026-12-25)
+
+cli: a publish only raises ranges, stops behind upstream and puts everything back when it fails; inherited fields in the manifest
+
 ## 2.0.104 (2026-12-24)
 
 an unreadable manifest of a dependency is a warning; doctor on cli-mono takes 1.7 s instead of 15 (common-2069)

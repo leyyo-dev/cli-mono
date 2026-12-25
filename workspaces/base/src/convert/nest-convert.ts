@@ -25,7 +25,7 @@ import { collectConfig, configClassText, type ConfigFacts } from './nest-config.
 import { moveDtos, typesIndex, typesTargetOf, type TypesTarget } from './nest-types.ts';
 import { GRAPHQL_TYPES, schemaTestText } from './nest-graphql.ts';
 import { testIds } from '../generate/test-ids.ts';
-import { pipelinePlan, type ConfigKeys, type PipelineKind } from './nest-pipeline.ts';
+import { classKey, pipelinePlan, type ConfigKeys, type PipelineKind } from './nest-pipeline.ts';
 import { nestToolchain, type ToolchainPlan } from './nest-toolchain.ts';
 import { appTemplates } from '../new/new-project.ts';
 import { channelsOf, PUBSUB_MODULES } from './nest-pubsub.ts';
@@ -816,6 +816,7 @@ function factsOf(
   entry: string | undefined;
   moduleFiles: Set<string>;
   pipeline: Map<string, PipelineKind>;
+  checks: Set<string>;
   tokens: Map<string, TokenFact>;
   idTokens: Map<string, TokenFact>;
   exposed: Set<string>;
@@ -828,6 +829,9 @@ function factsOf(
   const resolvers = new Set<string>();
   let schemaFile: string | undefined;
   const pipeline = new Map<string, PipelineKind>();
+  const checks = new Set<string>();
+  const planned = new Set<string>();
+  const differing = new Set<string>();
   const tokens = new Map<string, TokenFact>();
   const idTokens = new Map<string, TokenFact>();
   // The constants a key may be: `export const TIME_ZONE = 'TIME_ZONE'` or `Symbol('...')`.
@@ -919,8 +923,18 @@ function factsOf(
             (n) => nestName(n) !== undefined,
             configKeys,
           );
-          if ('kind' in plan) {
-            pipeline.set(name, plan.kind);
+          const kind = 'kind' in plan ? plan.kind : undefined;
+          if (kind === 'check') {
+            checks.add(classKey(sf.getFilePath(), name));
+          }
+          // A name is told by its uses alone (`@UseGuards(AuthGuard)`), so classes of one name that
+          // become different things leave the uses of all of them as they are.
+          if (planned.has(name) && pipeline.get(name) !== kind) {
+            differing.add(name);
+          }
+          planned.add(name);
+          if (kind !== undefined) {
+            pipeline.set(name, kind);
           }
         }
       }
@@ -1058,6 +1072,9 @@ function factsOf(
       }
     }
   }
+  for (const name of differing) {
+    pipeline.delete(name);
+  }
   return {
     dtos,
     enums,
@@ -1065,6 +1082,7 @@ function factsOf(
     entry,
     moduleFiles,
     pipeline,
+    checks,
     tokens,
     idTokens,
     exposed,

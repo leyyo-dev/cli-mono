@@ -11,6 +11,8 @@ import {
   publish as publishProject,
   publishTargets,
   type PublishTarget,
+  releaseCheck,
+  restoreFiles,
 } from './local/release.ts';
 import { nodeShell, type Shell } from './shell.ts';
 
@@ -176,6 +178,25 @@ export class Cluster {
     for (const project of this._projects.filter((p) => p.isChanged || p.isPending)) {
       this._affect(project, [project]);
     }
+    if (registryUrl === undefined) {
+      return;
+    }
+    // A publish that stopped halfway leaves projects behind a version that is out already.
+    for (const project of this._projects.filter((p) => this._isReleased(p))) {
+      const versions = new Map(project.packages.map((p) => [p.name, p.version]));
+      for (const user of project.descendants) {
+        if (this._isReleased(user) && user.leftBy(versions).length > 0) {
+          user.isAffected = true;
+          user.affectedBy = [project];
+          this._affect(user, [project, user]);
+        }
+      }
+    }
+  }
+
+  /** Whether every version of the project is in the registry, and this run leaves it so far. */
+  private _isReleased(project: Project): boolean {
+    return !project.isChanged && !project.isPending && !project.isAffected;
   }
 
   /** Runs a command in every project, one after another; a failure is logged and the rest go on. */
@@ -200,10 +221,15 @@ export class Cluster {
    * the package.json files and the lock are staged (a project where they hold a change nobody
    * staged fails), and `leyyo commit` commits what is staged with the staged message (or the
    * projects that made it publish; the build number is raised) and `leyyo publish` (push, test, build, publish what the registry lacks).
+   * A project behind a version an earlier publish put out is raised the same way, so a publish
+   * that stopped halfway is finished by the next one. A project whose install, check or commit
+   * fails gets the files this wrote back as they were, on disk and in the index.
    * A project that fails stops the projects that use it; the others go on. Only a project whose
    * publish put a package into the registry counts as published; the others are `upToDate`.
+   * A range is only raised: a used project whose checkout is older than the range changes nothing.
    * @throws {DeveloperError} `leyyo.cli.publish.not-staged` when a changed project has no
-   * staged message: every changed project gives its own.
+   * staged message: every changed project gives its own; `leyyo.cli.publish.behind` when a project
+   * to publish is behind its upstream, as the last fetch knows it.
    */
   async publish(options: PublishOptions = {}): Promise<PublishSummary> {
     const registry = options.registry ?? this.file.registry.default;
@@ -228,7 +254,26 @@ export class Cluster {
         },
       );
     }
+    const behind = targets.filter((p) => (p.git?.behind ?? 0) > 0);
+    if (behind.length > 0) {
+      throw new DeveloperError(
+        'leyyo.cli.publish.behind',
+        `Projects to publish are behind their upstream: ${behind.map((p) => p.name).join(', ')}`,
+        {
+          projects: behind.map((p) => p.name),
+          hint: 'The upstream has commits this checkout lacks, so its versions and ranges are old ones: it would publish without those commits, and its push would be refused after the commit.',
+          fix: 'In each listed project run git pull, check the result, then publish again.',
+        },
+      );
+    }
+    // The versions the ranges are held against: those the registry has already, then those of
+    // this run. A project behind a version of an earlier run is raised by them too.
     const versions = new Map<string, string>();
+    for (const project of this._projects.filter((p) => this._isReleased(p))) {
+      for (const pkg of project.packages) {
+        versions.set(pkg.name, pkg.version);
+      }
+    }
     const published: { project: string; version: string }[] = [];
     const failed: { project: string; error: unknown }[] = [];
     const skipped: string[] = [];
@@ -348,17 +393,43 @@ export class Cluster {
     const written = project.packages.map((p) =>
       path.relative(pwd, path.join(p.dir, 'package.json')).split(path.sep).join('/'),
     );
-    if (fs.existsSync(path.join(pwd, 'package-lock.json'))) {
-      written.push('package-lock.json');
-    }
+    const lock = path.join(pwd, 'package-lock.json');
+    const hasLock = fs.existsSync(lock);
+    written.push('package-lock.json');
     assertStaged(shell, pwd, written);
     const message = this._messageOf(project, versions) ?? '';
-    project.useVersions(versions);
-    shell.run('npm', ['install'], pwd);
-    shell.run('npm', ['run', 'check'], pwd);
-    shell.run('git', ['add', '--', ...written], pwd);
-    if (shell.capture('git', ['status', '--porcelain'], pwd) !== '') {
-      commitProject(shell, pwd, message);
+    // Checked above: none of them holds an unstaged change, so putting them back loses nothing, and
+    // staging them again gives the index back too.
+    const before = new Map(
+      written.map((file) => {
+        const full = path.join(pwd, file);
+        return [file, fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined];
+      }),
+    );
+    try {
+      project.useVersions(versions);
+      shell.run('npm', ['install'], pwd);
+      // `publishProject` asks the same, but only after the commit below.
+      releaseCheck(shell, pwd, this.registryUrl(registry));
+      shell.run('npm', ['run', 'check'], pwd);
+      // A new lock is committed too, unless npm wrote none or git ignores it.
+      const isLockStaged =
+        hasLock ||
+        (fs.existsSync(lock) &&
+          shell.capture('git', ['status', '--porcelain', '--', 'package-lock.json'], pwd) !== '');
+      shell.run(
+        'git',
+        ['add', '--', ...written.filter((f) => f !== 'package-lock.json' || isLockStaged)],
+        pwd,
+      );
+      if (shell.capture('git', ['status', '--porcelain'], pwd) !== '') {
+        commitProject(shell, pwd, message);
+      }
+    } catch (e) {
+      // Left behind, they would stop the next publish as changes nobody staged or gave a message.
+      restoreFiles(shell, pwd, before);
+      project.reload();
+      throw e;
     }
     project.stage(undefined);
     const done = await publishProject(shell, pwd, {

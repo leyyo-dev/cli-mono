@@ -17,7 +17,7 @@ project, which answers for the versions installed in it.
    - `leyyo_list` for what exists already (routes, decorators, config keys, errors), with `deps`
      for what the installed packages bring.
    - `leyyo_search` for a published package that brings what is missing; install it with
-     `npx leyyo add <package>`.
+     `npx --no-install leyyo add <package>`.
 3. Without the server, read `node_modules/@leyyo/<package>/dist/llms.md` of each package you use.
 
 When the docs do not show an API, it does not exist: say so instead of guessing a name.
@@ -36,7 +36,7 @@ When the docs do not show an API, it does not exist: say so instead of guessing 
 
 ## Writing
 
-- Make new files with `leyyo_generate` (or `npx leyyo generate <kind>`): it writes the file, its
+- Make new files with `leyyo_generate` (or `npx --no-install leyyo generate <kind>`): it writes the file, its
   export, its texts and a test.
 - Never edit what `leyyo gen` writes (`src/assets/leyyo/types.json`, `*.gen.ts`).
 - What applies to a handler, a class or a field: `leyyo_explain`.

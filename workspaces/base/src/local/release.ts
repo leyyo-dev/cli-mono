@@ -34,6 +34,7 @@ import {
   withoutVersions,
   type RaisedVersion,
 } from './version.ts';
+import { registryArgs } from './registry-args.ts';
 
 const log = logger.named('leyyo.cli.Release');
 
@@ -298,7 +299,7 @@ function inStep(
   try {
     work(remember);
   } catch (e) {
-    const isRestored = restore(shell, root, before);
+    const isRestored = restoreFiles(shell, root, before);
     if (e instanceof DeveloperError) {
       throw e;
     }
@@ -349,7 +350,7 @@ function inStep(
  * from the index too); answers whether the index was put back too. A failure to stage is logged,
  * never thrown, so the first failure stays the one told.
  */
-function restore(
+export function restoreFiles(
   shell: Shell,
   root: string,
   before: ReadonlyMap<string, string | undefined>,
@@ -519,7 +520,17 @@ function refusePublished(
   const found: string[] = [];
   for (const name of names) {
     for (const [key, url] of Object.entries(registries)) {
-      for (const published of versionsOf(shell, root, name, url)) {
+      const versions = versionsOf(shell, root, name, url);
+      const above = versions.filter((v) => (parseSemver(v)?.numbers[0] ?? 0) > (major ?? 0));
+      if (above.length > 0) {
+        log.warn('a higher major is published: npm refuses this version as the latest', {
+          package: name,
+          registry: key,
+          version,
+          published: above.at(-1),
+        });
+      }
+      for (const published of versions) {
         if (
           parseSemver(published)?.numbers[0] === major &&
           compareSemver(published, version) >= 0
@@ -550,7 +561,7 @@ function versionsOf(shell: Shell, root: string, name: string, url: string): stri
   try {
     output = shell.capture(
       'npm',
-      ['view', name, 'versions', '--json', '--registry', url, '--loglevel', 'error'],
+      ['view', name, 'versions', '--json', ...registryArgs(name, url), '--loglevel', 'error'],
       root,
       REGISTRY_TIMEOUT_MS,
     );
@@ -791,7 +802,7 @@ export async function publish(
     // Every command of a dry run goes through a shell that refuses to publish, commit or push.
     const dry = dryShellOf(shell);
     // What a release needs from the registry is read in a dry run too (common-1595).
-    checkFloors(dry, root, url);
+    releaseCheck(dry, root, url);
     const pending = pendingOf();
     if (pending.length > 0) {
       dry.run('npm', ['run', 'build'], root);
@@ -807,7 +818,7 @@ export async function publish(
     return pending;
   }
   // Before anything is committed or pushed: a floor to raise is one more change of the commit.
-  checkFloors(shell, root, url);
+  releaseCheck(shell, root, url);
   const changes = shell.capture('git', ['status', '--porcelain'], root);
   if (changes !== '') {
     if (options.message === undefined) {
@@ -855,7 +866,11 @@ export async function publish(
     const rel = path.relative(root, p.dir);
     try {
       // The leading ./ keeps npm from reading the path as a GitHub repository.
-      shell.run('npm', ['publish', rel === '' ? '.' : `./${rel}`, '--registry', url], root);
+      shell.run(
+        'npm',
+        ['publish', rel === '' ? '.' : `./${rel}`, ...registryArgs(p.label, url)],
+        root,
+      );
     } catch (e) {
       // npm refuses a version the registry has: another run published it meanwhile, or the
       // registry answered late. It is there, so the run goes on with the next package.
@@ -916,6 +931,16 @@ export function dryShellOf(shell: Shell): Shell {
 }
 
 /**
+ * What the registry must say before a release commits anything: the floors of the ranges and the
+ * latest versions.
+ * @throws {DeveloperError} `leyyo.cli.publish.floor`, `leyyo.cli.publish.below-latest`.
+ */
+export function releaseCheck(shell: Shell, root: string, url: string): void {
+  checkFloors(shell, root, url);
+  checkLatest(shell, root, url);
+}
+
+/**
  * Checks the floors of the `@leyyo/*` ranges (and those of the package's own scope) of every
  * published package of the project (`floorCheck`): each name a package imports from a dependency
  * or peer must exist in the lowest version of the registry its range accepts, or an application
@@ -946,6 +971,45 @@ function checkFloors(shell: Shell, root: string, url: string): void {
       fix: 'Raise each range named above (to the installed version the build used, where it is named), stage and commit it, then run leyyo publish again.',
     },
   );
+}
+
+/**
+ * Refuses a release below the `latest` of the registry (`create-leyyo` 2.0.107 while npm has
+ * 4.1.53): npm refuses it only at the publish itself, after the commit and the push, and
+ * `npm install <name>` would keep giving the higher one. A package the registry does not know, or
+ * a registry that does not answer, is not judged here.
+ * @throws {DeveloperError} `leyyo.cli.publish.below-latest` naming each package.
+ */
+function checkLatest(shell: Shell, root: string, url: string): void {
+  const below: string[] = [];
+  for (const target of publishTargets(root).filter((t) => !t.isPrivate)) {
+    let latest: string;
+    try {
+      latest = shell.capture(
+        'npm',
+        ['view', target.name, 'version', ...registryArgs(target.name, url), '--loglevel', 'error'],
+        root,
+        REGISTRY_TIMEOUT_MS,
+      );
+    } catch {
+      continue;
+    }
+    if (parseSemver(latest) !== undefined && compareSemver(latest, target.version) > 0) {
+      below.push(`${target.name}@${target.version} (latest is ${latest})`);
+    }
+  }
+  if (below.length > 0) {
+    throw new DeveloperError(
+      'leyyo.cli.publish.below-latest',
+      `The registry has a higher latest version: ${below.join(', ')}`,
+      {
+        root,
+        packages: below,
+        hint: 'npm refuses to make a lower version the latest one, and npm install would keep giving the higher one. Nothing was committed, pushed or published.',
+        fix: 'Pull the newer version when this checkout is behind. Else raise the version above the latest (leyyo reset <x.y.z>), or publish this one by hand under a tag and move the tag: npm publish --tag next, then npm dist-tag add <name>@<version> latest.',
+      },
+    );
+  }
 }
 
 /**
@@ -1043,7 +1107,7 @@ export function isPublished(
     return (
       shell.capture(
         'npm',
-        ['view', label, 'version', '--registry', url, '--loglevel', 'error'],
+        ['view', label, 'version', ...registryArgs(label, url), '--loglevel', 'error'],
         root,
         timeoutMs,
       ) !== ''

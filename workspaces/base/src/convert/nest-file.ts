@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   Node,
   SyntaxKind,
+  type CallExpression,
   type ClassDeclaration,
   type ConstructorDeclaration,
   type Decorator,
@@ -37,7 +38,7 @@ import {
   TYPE_DECORATORS,
   VALIDATORS,
 } from './nest-tables.ts';
-import { pipelinePlan, type PipelineKind } from './nest-pipeline.ts';
+import { classKey, pipelinePlan, type PipelineKind } from './nest-pipeline.ts';
 import { configReadOf, type ConfigFacts } from './nest-config.ts';
 import {
   federationOf,
@@ -109,8 +110,13 @@ export interface ConvertFacts {
   readonly entry: string | undefined;
   /** The files with a `@Module` class, absolute. */
   readonly moduleFiles: ReadonlySet<string>;
-  /** The pipeline classes that become Leyyo middleware or pipes, by name (same name in Leyyo). */
+  /**
+   * The pipeline classes that become Leyyo middleware or pipes, by name (same name in Leyyo);
+   * without a name that classes of several files share and that become different things.
+   */
   readonly pipeline: ReadonlyMap<string, PipelineKind>;
+  /** The guards that become checks (they answer a boolean), by `classKey`. */
+  readonly checks: ReadonlySet<string>;
   /** The tokens of `src/tokens.ts`, by the string key they replace. */
   readonly tokens: ReadonlyMap<string, TokenFact>;
   /** The constants used as keys (`const TIME_ZONE = 'TIME_ZONE'`), declared again as tokens. */
@@ -136,6 +142,59 @@ export interface ConvertFacts {
 interface Imported {
   readonly module: string;
   readonly name: string;
+}
+
+/** The fix of an option of `NestFactory.create` the converter does not take over. */
+const OPTION_FIX =
+  'its counterpart on the HTTP server (the limits and the address with .http({ ... }); it serves plain HTTP, so TLS ends in the proxy or gateway in front), the logger with @leyyo/core; leave it out when Leyyo needs none';
+
+/** The call an expression starts with: `bootstrap()` of `void bootstrap().catch(...)`. */
+function startOf(expr: Node): { readonly target: Node; readonly isPlain: boolean } | undefined {
+  let at = expr;
+  let isPlain = true;
+  for (;;) {
+    if (
+      Node.isVoidExpression(at) ||
+      Node.isAwaitExpression(at) ||
+      Node.isParenthesizedExpression(at)
+    ) {
+      at = at.getExpression();
+      continue;
+    }
+    if (!Node.isCallExpression(at)) {
+      return undefined;
+    }
+    const callee = at.getExpression();
+    if (!Node.isPropertyAccessExpression(callee)) {
+      return { target: callee, isPlain: isPlain && at.getArguments().length === 0 };
+    }
+    isPlain = false;
+    at = callee.getExpression();
+  }
+}
+
+/** Whether a statement only keeps the application (`const app = await NestFactory.create(...)`). */
+function isPlainCreate(statement: Node, create: Node): boolean {
+  let at = create.getParent();
+  if (Node.isAwaitExpression(at)) {
+    at = at.getParent();
+  }
+  return (
+    Node.isVariableDeclaration(at) &&
+    Node.isVariableStatement(statement) &&
+    statement.getDeclarations().length === 1
+  );
+}
+
+/** Whether a node reads the variable or function `name`. */
+function usesName(node: Node, name: string | undefined): boolean {
+  return node.getDescendantsOfKind(SyntaxKind.Identifier).some((i) => {
+    const parent = i.getParent();
+    return (
+      i.getText() === name &&
+      !(Node.isPropertyAccessExpression(parent) && parent.getNameNode() === i)
+    );
+  });
 }
 
 /** A place the converter leaves or flags: its kind, reason and `>` fields. */
@@ -618,6 +677,7 @@ export class NestFile {
       this._fqnArg(name),
       (n) => this._nest(n) !== undefined,
       this._facts.config.keys,
+      this._facts.checks.has(classKey(this._sf.getFilePath(), name)),
     );
     if ('kind' in plan) {
       for (const c of plan.configClasses) {
@@ -4226,6 +4286,94 @@ export class NestFile {
       : undefined;
   }
 
+  /**
+   * What the entry point holds besides its imports and the function that starts NestJS: the other
+   * statements, the calls of that function that do more than call it (`bootstrap().catch(...)`),
+   * and its name. Without such a function every statement is one of the start.
+   */
+  private _besidesBootstrap(
+    create: Node | undefined,
+    bootstrap: Node | undefined,
+  ): {
+    readonly statements: readonly Node[];
+    readonly calls: readonly Node[];
+    readonly name: string | undefined;
+  } {
+    const others = this._sf.getStatements().filter((s) => !Node.isImportDeclaration(s));
+    if (create === undefined || bootstrap === undefined) {
+      return { statements: others, calls: [], name: undefined };
+    }
+    const name = Node.isFunctionDeclaration(bootstrap)
+      ? bootstrap.getName()
+      : bootstrap.getParentIfKind(SyntaxKind.VariableDeclaration)?.getName();
+    const statements: Node[] = [];
+    const calls: Node[] = [];
+    for (const s of others) {
+      const isHome = s === bootstrap || s.getDescendants().includes(bootstrap);
+      if (isHome && !Node.isExpressionStatement(s)) {
+        // Other variables of the same statement (`const a = 1, bootstrap = ...`) are rare: kept.
+        if (Node.isVariableStatement(s) && s.getDeclarations().length > 1) {
+          statements.push(s);
+        }
+        continue;
+      }
+      const start = Node.isExpressionStatement(s) ? startOf(s.getExpression()) : undefined;
+      if (start === undefined || !(isHome || start.target.getText() === name)) {
+        statements.push(s);
+      } else if (!start.isPlain) {
+        calls.push(s);
+      }
+    }
+    return { statements, calls, name };
+  }
+
+  /**
+   * An item for every option of `NestFactory.create(AppModule, ...)`, which is gone; whether
+   * `cors: true` opened the server to every origin.
+   */
+  private _createOptions(create: CallExpression | undefined, body: string[]): boolean {
+    let isAllCors = false;
+    const manual = (reason: ConvertReason, text: string, fix: string): void => {
+      body.push(
+        ...this._region(
+          {
+            kind: 'manual',
+            reason,
+            fields: {
+              problem: `${shortText(text)}: an option of NestFactory.create, which is gone`,
+              fix,
+            },
+          },
+          [],
+        ),
+      );
+    };
+    for (const arg of create?.getArguments().slice(1) ?? []) {
+      if (!Node.isObjectLiteralExpression(arg)) {
+        manual('app-setup', arg.getText(), OPTION_FIX);
+        continue;
+      }
+      for (const property of arg.getProperties()) {
+        const text = property.getText();
+        if (/^cors\s*:\s*true$/.test(text)) {
+          isAllCors = true;
+          this._done(property.getStart(), `${text} → cors: { origins: '*' }`, 'statement');
+        } else if (/^cors\s*:\s*false$/.test(text)) {
+          this._done(property.getStart(), `${text} → no cors`, 'statement');
+        } else if (/^cors\b/.test(text)) {
+          manual(
+            'cors-options',
+            text,
+            'the cors option of the HTTP server: .http({ cors: { origins: [...] } })',
+          );
+        } else {
+          manual('app-setup', text, OPTION_FIX);
+        }
+      }
+    }
+    return isAllCors;
+  }
+
   /** Writes the entry point (`main.ts`) of the application anew: the side effects and the start. */
   private _entry(): string {
     const create = this._sf
@@ -4244,22 +4392,38 @@ export class NestFile {
       (a) =>
         Node.isFunctionDeclaration(a) || Node.isArrowFunction(a) || Node.isFunctionExpression(a),
     );
-    const statements =
+    const inner =
       bootstrap !== undefined &&
       (Node.isFunctionDeclaration(bootstrap) ||
         Node.isFunctionExpression(bootstrap) ||
         Node.isArrowFunction(bootstrap))
         ? (bootstrap.getBody()?.getChildrenOfKind(SyntaxKind.SyntaxList)[0]?.getChildren() ?? [])
         : [];
+    const outer = this._besidesBootstrap(create, bootstrap);
+    const statements: readonly Node[] = [...outer.statements, ...inner];
     const keep = (flag: Flag, text: string): void => {
       body.push(...this._region(flag, [text]));
     };
     const loggers = new Set<string>();
     let isRootLogger = false;
     const coreNames = new Set<string>(['lifecycle']);
+    let host: string | undefined;
+    const isAllCors = this._createOptions(create, body);
+    if (isAllCors) {
+      cors = "{ origins: '*' }";
+    }
     for (const s of statements) {
       const text = s.getText();
       if (create !== undefined && s.getDescendants().includes(create)) {
+        if (!isPlainCreate(s, create)) {
+          keep(this._entryFlag(undefined, text), text);
+          this._keepNode(s);
+        }
+        continue;
+      }
+      if (outer.statements.includes(s) && usesName(s, outer.name)) {
+        keep(this._entryFlag(undefined, text), text);
+        this._keepNode(s);
         continue;
       }
       const made = /^(?:const|let)\s+(\w+)\s*=\s*new\s+(\w+)\([^)]*\);?$/.exec(text);
@@ -4320,7 +4484,29 @@ export class NestFile {
       const argCount =
         s.getFirstDescendantByKind(SyntaxKind.CallExpression)?.getArguments().length ?? 0;
       if (method === 'listen') {
-        port = /^\d+$/.test(arg) ? arg : `Number(${arg.split(',')[0] ?? arg})`;
+        const [at, ...others] =
+          s.getFirstDescendantByKind(SyntaxKind.CallExpression)?.getArguments() ?? [];
+        const given = at?.getText() ?? port;
+        port = /^\d+$/.test(given) ? given : `Number(${given})`;
+        for (const other of others) {
+          if (host === undefined && Node.isStringLiteral(other)) {
+            host = other.getText();
+            continue;
+          }
+          body.push(
+            ...this._region(
+              {
+                kind: 'manual',
+                reason: 'app-setup',
+                fields: {
+                  problem: `${shortText(other.getText())}: an argument of listen the converter does not take over`,
+                  fix: 'an address goes into the host of .http({ host }); what a callback did goes after await lifecycle.start()',
+                },
+              },
+              [],
+            ),
+          );
+        }
         this._done(s.getStart(), `${shortText(text)} → .http({ port })`, 'statement');
       } else if (method === 'setGlobalPrefix' && /^['"][^'"]*['"]$/.test(arg)) {
         contextPath = arg.slice(1, -1).replace(/^\/+/, '');
@@ -4382,7 +4568,14 @@ export class NestFile {
             fields: { was: text, why: 'the lifecycle always handles the signals' },
           }),
         );
-      } else if (method !== undefined || /\bLogger\b|\bapp\b/.test(text)) {
+      } else if (
+        method !== undefined ||
+        /\bLogger\b|\bapp\b/.test(text) ||
+        usesName(s, app) ||
+        s
+          .getDescendantsOfKind(SyntaxKind.Identifier)
+          .some((i) => this._nest(i.getText()) !== undefined)
+      ) {
         if (/\bLogger\b/.test(text) && method === undefined) {
           keep(
             {
@@ -4400,8 +4593,16 @@ export class NestFile {
         }
         this._keepNode(s);
       } else {
-        // A statement of the application's own (`const port = ...`) stays.
-        body.push(text);
+        // A statement of the application's own (`const port = ...`) stays, with its comments.
+        body.push(
+          [
+            ...s
+              .getLeadingCommentRanges()
+              .map((c) => c.getText())
+              .filter((c) => !c.includes('leyyo-convert#')),
+            text,
+          ].join('\n'),
+        );
       }
     }
     if (create === undefined) {
@@ -4418,8 +4619,21 @@ export class NestFile {
     }
     const imports = this._sf
       .getImportDeclarations()
-      .filter((d) => d !== moduleImport && !isNestModule(d.getModuleSpecifierValue()))
-      .map((d) => d.getText());
+      .filter((d) => d !== moduleImport)
+      .map((d) => {
+        if (!isNestModule(d.getModuleSpecifierValue())) {
+          return d.getText();
+        }
+        // Only what a statement that stays in its region still reads.
+        const names = d
+          .getNamedImports()
+          .filter((n) => this._kept.has(n.getAliasNode()?.getText() ?? n.getName()))
+          .map((n) => n.getText());
+        return names.length === 0
+          ? ''
+          : `import { ${names.join(', ')} } from '${d.getModuleSpecifierValue()}';`;
+      })
+      .filter((t) => t !== '');
     const blocks = [
       ...new Set(
         this._facts.moduleBlocks.flatMap((b) => [
@@ -4447,6 +4661,7 @@ export class NestFile {
     }
     const options = [
       `port: ${port}`,
+      ...(host === undefined ? [] : [`host: ${host}`]),
       ...(contextPath === undefined ? [] : [`contextPath: '${contextPath}'`]),
       ...(cors === undefined ? [] : [`cors: ${cors}`]),
     ];
@@ -4462,6 +4677,16 @@ export class NestFile {
       '',
       ...moduleStatements,
       ...body,
+      ...outer.calls.map((c) =>
+        this._noteLine({
+          kind: 'review',
+          reason: 'app-setup',
+          fields: {
+            why: 'a start that fails rejects await lifecycle.start() below, which ends the process with code 1; what else the handler of the start did goes around it',
+            was: shortText(c.getText()),
+          },
+        }),
+      ),
       this._noteLine({
         kind: 'contract',
         reason: 'error-body',

@@ -424,7 +424,7 @@ class TaskShell implements Shell {
     if (this._mode === 'run' && env !== undefined) {
       shared[EXPLAIN_OUT] = env[EXPLAIN_OUT];
       const parsed: unknown = JSON.parse(env['LEYYO_TASK_ARGS'] ?? '[]');
-      void tasks.find(EXPLAIN_TASK)?.run(parsed as string[]);
+      void tasks.find(EXPLAIN_TASK)?.run(parsed as string[], new AbortController().signal);
     }
     return '';
   }

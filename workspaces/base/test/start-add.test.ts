@@ -212,6 +212,22 @@ describe('add', () => {
     });
   });
 
+  test('[cli-t1038] --dev adds a dev dependency only, to an application and to a component', async () => {
+    const root = makeRepo({ api: {} });
+    const shell = new RegistryShell({ '@leyyo/doc-openapi': '2.0.1' });
+    for (const workspace of ['api', 'base']) {
+      await cli.one(
+        ['add', '@leyyo/doc-openapi', '--dev', '-w', workspace, '--no-install'],
+        root,
+        shell,
+      );
+      const json = read(path.join(root, 'workspaces', workspace, 'package.json'));
+      testMatch.same(json['devDependencies'], { '@leyyo/doc-openapi': '^2.0.1' });
+      assert.equal(json['dependencies'], undefined);
+      assert.equal(json['peerDependencies'], undefined);
+    }
+  });
+
   test('[cli-t930] @leyyo/platform added to an application is noted with what makes a preset work: its import, @leyyo/caller-ip and CALLER_IP_TRUSTED_PROXIES; a component gets no note', () => {
     const root = makeRepo({ api: {} });
     const shell = new RegistryShell({ '@leyyo/platform': '0.1.1', '@leyyo/caller-ip': '2.0.18' });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.109 (2026-12-25)
+
+cli: a publish only raises ranges, stops behind upstream and puts everything back when it fails; inherited fields in the manifest
+
 ## 2.0.108 (2026-12-24)
 
 base: leyyo new writes the two-line Vitest config of @leyyo/test/vitest-config (nvl-1036)

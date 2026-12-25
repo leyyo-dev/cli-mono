@@ -40,6 +40,8 @@ export interface AddOptions {
   readonly workspace?: string;
   /** Runs `npm install`; `true` by default. */
   readonly isInstall?: boolean;
+  /** A dev dependency only: a tool, a package for the tests (`--dev`). */
+  readonly isDev?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -112,7 +114,7 @@ function platformNote(json: Json): string {
  * Adds packages to the package of `pwd` (`-w` at a monorepo root): to a published component as
  * a peer and a dev dependency (`one`), to anything else as a dependency, with `^<latest>` of the
  * registry unless the name carries a range (`@leyyo/log-pino@^4.1.0`). `specs` is one name or
- * several (`leyyo add a b c`); every name is checked before anything is written. The `@leyyo`
+ * several (`leyyo add a b c`); with `isDev` they are dev dependencies only. Every name is checked before anything is written. The `@leyyo`
  * peers they need and the package lacks are added the same way; then `npm install` at the root.
  * A provider is noted with the line that attaches it. A host package that only an import loads
  * (`@leyyo/graphql-http`, `@leyyo/graphql-ws`) gets `import '<name>';` in the entry of an
@@ -152,7 +154,12 @@ export function addPackage(
   const workspace = Workspace.find(pwd, options.workspace);
   const root = rootOf(workspace.dir);
   const file = path.join(workspace.dir, 'package.json');
-  const kinds = workspace.isPublished ? ['peerDependencies', 'devDependencies'] : ['dependencies'];
+  const kinds =
+    options.isDev === true
+      ? ['devDependencies']
+      : workspace.isPublished
+        ? ['peerDependencies', 'devDependencies']
+        : ['dependencies'];
   const added: AddedDependency[] = [];
   const rangeOf = (name: string, given: string | undefined): string => {
     if (given !== undefined) {

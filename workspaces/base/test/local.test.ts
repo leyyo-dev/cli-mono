@@ -935,7 +935,7 @@ describe('publish', () => {
       'demo-mono: git push',
       'demo-mono: npm test',
       'demo-mono: npm run build',
-      'demo-mono: npm publish ./workspaces/demo --registry https://registry.npmjs.org',
+      'demo-mono: npm publish ./workspaces/demo --registry https://registry.npmjs.org --@leyyo:registry=https://registry.npmjs.org',
     ]);
     shell.published['@leyyo/demo@2.0.1'] = '2.0.1';
     testMatch.same(await publish(shell, root), []);
@@ -970,7 +970,7 @@ describe('publish', () => {
       'demo-mono: npm test -- --coverage --coverage.reporter=json-summary --coverage.reporter=text-summary --coverage.thresholds.lines=0 --coverage.thresholds.functions=0 --coverage.thresholds.branches=0 --coverage.thresholds.statements=0',
       'demo-mono: npm run build',
       `demo: ${first.bin} coverage`,
-      'demo-mono: npm publish ./workspaces/demo --registry http://localhost:4873',
+      'demo-mono: npm publish ./workspaces/demo --registry http://localhost:4873 --@leyyo:registry=http://localhost:4873',
     ]);
     // A failed write leaves the package without the file; it is published all the same.
     const second = setup(true);
@@ -1058,7 +1058,7 @@ describe('publish', () => {
     await publish(racing, root);
     assert.ok(
       racing.runs.includes(
-        'demo-mono: npm publish ./workspaces/demo-two --registry http://localhost:4873',
+        'demo-mono: npm publish ./workspaces/demo-two --registry http://localhost:4873 --@leyyo:registry=http://localhost:4873',
       ),
     );
   });

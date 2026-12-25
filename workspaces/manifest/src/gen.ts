@@ -328,6 +328,7 @@ export function generateTypes(
   problems.push(
     ...unionProblems(types, new Map([...available.records, ...Object.entries(types)]), rules),
   );
+  problems.push(...aliasParentProblems(dir, shapes, types, available.records));
   const isApp = isApplication(dir);
   if (isApp) {
     // The runtime reads only the merged file, so the handlers of the packages (a controller of a
@@ -532,7 +533,9 @@ function recordOf(
     const explicit = decoratorOf(file, p.getDecorators(), 'Field');
     const given = explicit === undefined ? undefined : writer.fieldArgument(explicit, scope);
     if (given !== undefined) {
-      fields[p.getName()] = { type: given, ...docTagsOf(p) };
+      // Only the type: the marks and rules of the TypeScript type (`ServerSet`, `Secret`, a tag)
+      // stay, or a client could write a field the server sets.
+      fields[p.getName()] = { type: given, ...marksOf(reading), ...docTagsOf(p) };
       continue;
     }
     const field = fieldOf(reading, p.hasQuestionToken());
@@ -578,14 +581,21 @@ function fieldOf(reading: FieldReading, isOptional: boolean): TypeField | undefi
   return {
     type: formatType(type),
     ...('options' in reading ? { options: reading.options } : {}),
-    ...(reading.rules.length === 0 ? {} : { rules: reading.rules }),
-    ...(reading.serverSet ? { serverSet: true } : {}),
-    ...(reading.secret ? { secret: true } : {}),
-    ...(reading.source === undefined ? {} : { source: reading.source }),
+    ...marksOf(reading),
     ...(reading.discriminator === undefined ? {} : { discriminator: reading.discriminator }),
     ...(reading.discriminatorKeys === undefined
       ? {}
       : { discriminatorKeys: reading.discriminatorKeys }),
+  };
+}
+
+/** What a TypeScript type says of its field besides the type: its rules and its marks. */
+function marksOf(reading: FieldReading): Omit<TypeField, 'type'> {
+  return {
+    ...(reading.rules.length === 0 ? {} : { rules: reading.rules }),
+    ...(reading.serverSet ? { serverSet: true } : {}),
+    ...(reading.secret ? { secret: true } : {}),
+    ...(reading.source === undefined ? {} : { source: reading.source }),
   };
 }
 
@@ -696,18 +706,27 @@ const UTILITY_ALIASES: ReadonlySet<string> = new Set([
  * written with the global, not with a namesake the file imports.
  */
 function isUtilityAlias(alias: TypeAliasDeclaration): boolean {
-  const node = alias.getTypeNode();
+  return isUtilityRef(alias.getTypeNode());
+}
+
+/** Whether a type is a global utility type with its arguments (`Omit<Order, 'id'>`). */
+function isUtilityRef(node: TsTypeNode | undefined): boolean {
   if (node === undefined || !Node.isTypeReference(node) || node.getTypeArguments().length === 0) {
     return false;
   }
   const name = node.getTypeName().getText();
-  const file = alias.getSourceFile();
+  const file = node.getSourceFile();
   const isImported = file
     .getImportDeclarations()
     .some((d) =>
       d.getNamedImports().some((n) => (n.getAliasNode() ?? n.getNameNode()).getText() === name),
     );
   return UTILITY_ALIASES.has(name) && !isImported;
+}
+
+/** Whether a type is an intersection with a utility type (`Omit<Order, 'id'> & { note: string }`). */
+function isUtilityIntersection(node: TsTypeNode): boolean {
+  return Node.isIntersectionTypeNode(node) && node.getTypeNodes().some((n) => isUtilityRef(n));
 }
 
 /**
@@ -817,13 +836,18 @@ function shapeRecordOf(
   // the expression, which the core maps over the record it names.
   // `type Stored<T> = T & StoredFields`: an intersection with a type parameter of its own has no
   // fixed fields (they come with the argument), so it too is a record of its expression.
+  // `type CreateOrder = Omit<Order, 'id'> & { note: string }`: a utility type is no parent; the
+  // object type is recorded as `{alias FQN}.own` and the core merges the members.
   if (
     shape.alias !== undefined &&
     aliasNode !== undefined &&
-    (isUtilityAlias(shape.alias) || isParamIntersection(aliasNode, params))
+    (isUtilityAlias(shape.alias) ||
+      isUtilityIntersection(aliasNode) ||
+      isParamIntersection(aliasNode, params))
   ) {
     const scope = scopeOf();
-    const type = writer.convert(aliasNode, scope);
+    const at = isUtilityIntersection(aliasNode) ? `${shape.fqn}.own` : undefined;
+    const type = writer.convert(aliasNode, scope, at);
     if (type === undefined) {
       settle(scope, place, problems, foreign);
       // What left a field out leaves the whole type out here: never silently.
@@ -957,6 +981,39 @@ function isFunctionLike(node: TsTypeNode): boolean {
     return type.getCallSignatures().length > 0 && type.getProperties().length === 0;
   }
   return Node.isUnionTypeNode(node) && node.getTypeNodes().some((n) => isFunctionLike(n));
+}
+
+/**
+ * The shapes with a parent whose record is a type expression (`type Slim = Omit<Order, 'id'>`): it
+ * has no fields to inherit, so the core would take the shape without them.
+ */
+function aliasParentProblems(
+  dir: string,
+  shapes: ReadonlyMap<string, Shape>,
+  types: Readonly<Record<string, TypeRecord>>,
+  foreign: ReadonlyMap<string, TypeRecord>,
+): FillProblem[] {
+  return [...shapes.values()].flatMap((shape) => {
+    const declaration = shape.interfaces[0] ?? shape.alias;
+    if (declaration === undefined) {
+      return [];
+    }
+    return (types[shape.fqn]?.extends ?? []).flatMap((entry) => {
+      const [parent = entry] = entry.split('<');
+      if ((types[parent] ?? foreign.get(parent))?.alias === undefined) {
+        return [];
+      }
+      return [
+        {
+          file: relativeOf(dir, declaration.getSourceFile()),
+          line: declaration.getStartLineNumber(),
+          class: shape.name,
+          member: undefined,
+          message: `${parent} is a type expression, no type with fields of its own, so its fields would be missing from ${shape.name}; write its expression here in a type alias (type ${shape.name} = Omit<Order, 'id'> & { ... })`,
+        },
+      ];
+    });
+  });
 }
 
 /**

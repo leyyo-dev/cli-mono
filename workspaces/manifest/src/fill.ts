@@ -1699,6 +1699,12 @@ export class TypeWriter {
       // Not imported: the name is declared in this file, never another one of the package.
       if (!isDeclaredIn(scope.file, name)) {
         // A global of the platform (`AbortSignal`, `EventTarget`) is a runtime object, no data.
+        if (libGlobals.helpers().has(name)) {
+          scope.problems.push(
+            `${name} is a type helper of TypeScript and has no type expression here; write the type out, or, for fields, name it in a type alias (type NewOrder = Omit<Order, 'id'> & { note: string }) with Pick, Omit, Partial or Required`,
+          );
+          return undefined;
+        }
         if (libGlobals.names().has(name)) {
           scope.warnings?.push(`${name} is a global of JavaScript or the DOM, no data; left out`);
           return undefined;
@@ -1737,7 +1743,11 @@ export class TypeWriter {
       }
       return fqn;
     }
-    const shape = manifest === this._own ? this._shapes.get(original) : undefined;
+    // A name declared in this file is the shape of that name only when it is exported here; else
+    // it is another type, and the exported one is a namesake in another file.
+    const isShape =
+      manifest === this._own && (imported !== undefined || exportsShape(scope.file, name));
+    const shape = isShape ? this._shapes.get(original) : undefined;
     if (fqns.length === 0 && shape !== undefined) {
       return shape;
     }
@@ -2674,6 +2684,7 @@ function decoratorName(file: SourceFile, decorator: Decorator): string {
 /** The global names of the libraries of JavaScript, TypeScript and the DOM, read once. */
 class LibGlobals {
   private _names: ReadonlySet<string> | undefined;
+  private _helpers: ReadonlySet<string> = new Set();
   private _lowerCased: ReadonlySet<string> | undefined;
 
   /** The global names as declared (`AbortSignal`, `URL`). */
@@ -2686,18 +2697,30 @@ class LibGlobals {
       // The names in scope of an empty script are the globals (the libraries are minified, so
       // their text is no list to read).
       const probe = project.createSourceFile('probe.ts', '');
-      const names = new Set(
-        project
-          .getTypeChecker()
-          .compilerObject.getSymbolsInScope(
-            probe.compilerNode,
-            ts.SymbolFlags.Type | ts.SymbolFlags.Value | ts.SymbolFlags.Namespace,
+      const symbols = project
+        .getTypeChecker()
+        .compilerObject.getSymbolsInScope(
+          probe.compilerNode,
+          ts.SymbolFlags.Type | ts.SymbolFlags.Value | ts.SymbolFlags.Namespace,
+        );
+      this._helpers = new Set(
+        symbols
+          .filter((s) =>
+            s.declarations?.some(
+              (d) => ts.isTypeAliasDeclaration(d) && d.typeParameters !== undefined,
+            ),
           )
           .map((s) => s.getName()),
       );
-      this._names = names;
+      this._names = new Set(symbols.map((s) => s.getName()));
     }
     return this._names;
+  }
+
+  /** The generic type aliases among them (`Omit`, `Exclude`): they compute a type, no object. */
+  helpers(): ReadonlySet<string> {
+    this.names();
+    return this._helpers;
   }
 
   /** The global names in lower case. */
@@ -3051,6 +3074,12 @@ function fillShapes(
       }
     }
   }
+}
+
+/** Whether `file` itself exports an interface or a type alias of this name. */
+function exportsShape(file: SourceFile, name: string): boolean {
+  const shape = file.getInterface(name) ?? file.getTypeAlias(name);
+  return shape !== undefined && exportedNode.is(shape);
 }
 
 /**

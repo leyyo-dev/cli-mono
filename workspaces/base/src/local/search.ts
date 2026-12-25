@@ -5,6 +5,7 @@ import type { Manifest } from '@leyyo/cli-manifest';
 import { logger } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 import { isNotFound } from './floors.ts';
+import { registryArgs } from './registry-args.ts';
 
 const log = logger.named('leyyo.cli.PackageSearch');
 
@@ -148,7 +149,7 @@ class PackageSearchImpl implements PackageSearch {
         '--json',
         '--searchlimit',
         '1000',
-        ...(options.registry === undefined ? [] : ['--registry', options.registry]),
+        ...(options.registry === undefined ? [] : registryArgs(`${scope}/`, options.registry)),
         '--loglevel',
         'error',
       ],
@@ -251,7 +252,9 @@ class PackageSearchImpl implements PackageSearch {
         [
           'pack',
           ...batch.map((p) => `${p.name}@latest`),
-          ...(options.registry === undefined ? [] : ['--registry', options.registry]),
+          ...(options.registry === undefined
+            ? []
+            : registryArgs(batch[0]?.name ?? '', options.registry)),
           '--pack-destination',
           tmp,
           '--json',

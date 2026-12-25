@@ -3,6 +3,7 @@ import path from 'node:path';
 import { testKit } from '@leyyo/test';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { packageAssets, parseInput, typeRecords } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { generateTypes, readManifest, TYPES_FILE, typesText } from '@leyyo/cli-manifest';
 
@@ -2704,5 +2705,130 @@ export class Stock {
         'the package defines its namespace in several files (src/shop/namespace.ts, src/stock/namespace.ts), so none is taken; keep one, in src/namespace.ts',
       ],
     );
+  });
+});
+
+describe('fields that went missing from a record (2026-12-24)', () => {
+  /** Reads `value` as the type `fqn` of the records of `dir`, as an application would. */
+  function parsed(types: object, fqn: string, value: object): unknown {
+    const app = testKit.tempFolder({
+      'leyyo/types.json': JSON.stringify({
+        version: 1,
+        package: { name: 'app' },
+        packages: {},
+        types,
+      }),
+    });
+    packageAssets.$testReset();
+    packageAssets.useAppDir(app.path);
+    typeRecords.$testReset();
+    try {
+      return JSON.parse(JSON.stringify(parseInput(value, fqn)));
+    } finally {
+      packageAssets.$testReset();
+      typeRecords.$testReset();
+    }
+  }
+
+  test('[cli-t1004] an explicit @Field of an @Infer class keeps the marks and rules of the TypeScript type', () => {
+    const dir = makePackage({
+      'account.ts': `import { Field, Fqn, Infer } from '@leyyo/core';
+import type { InHeader, leyyo, Secret, ServerSet } from '@leyyo/rule-types';
+import { FQN } from './namespace.ts';
+@Infer()
+@Fqn(FQN)
+export class Account {
+  @Field('string') password!: Secret<string>;
+  @Field('leyyo.core.PlainText') ownerId!: ServerSet<string>;
+  @Field('string') tenant!: InHeader<string, 'x-tenant'>;
+  @Field('string') name!: string & leyyo.MaxLength<3>;
+}
+`,
+    });
+    addRuleTypes(dir);
+    const result = generateTypes(dir, []);
+    testMatch.same(result.problems, []);
+    testMatch.same(result.file.types['velo.sales.Account']?.fields, {
+      password: { type: 'string', secret: true },
+      ownerId: { type: 'leyyo.core.PlainText', serverSet: true },
+      tenant: { type: 'string', source: { from: 'header', name: 'x-tenant' } },
+      name: { type: 'string', rules: [{ fqn: 'leyyo.rule.MaxLength', options: 3 }] },
+    });
+  });
+
+  test('[cli-t1005] an intersection with a utility type is recorded as its expression, with all fields', () => {
+    const dir = makePackage({
+      'o.ts': `export interface Purchase { id: string; total: number; customerId: string }
+export type NewPurchase = Omit<Purchase, 'id'> & { note: string };
+export type PatchPurchase = Partial<Purchase> & { reason: string };
+export type PurchaseTotal = Pick<Purchase, 'total'> & { currency: string };
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same([...result.problems, ...result.warnings, ...result.foreign], []);
+    const { types } = result.file;
+    testMatch.same(types['velo.sales.NewPurchase'], {
+      alias: "Omit<velo.sales.Purchase, 'id'> & velo.sales.NewPurchase.own",
+    });
+    testMatch.same(types['velo.sales.NewPurchase.own'], { fields: { note: { type: 'string' } } });
+    testMatch.same(
+      parsed(types, 'velo.sales.NewPurchase', { id: 'x', total: 5, customerId: 'c', note: 'n' }),
+      { total: 5, customerId: 'c', note: 'n' },
+    );
+    testMatch.same(parsed(types, 'velo.sales.PatchPurchase', { total: 5, reason: 'r' }), {
+      total: 5,
+      reason: 'r',
+    });
+    testMatch.same(parsed(types, 'velo.sales.PurchaseTotal', { total: 5, currency: 'TRY' }), {
+      total: 5,
+      currency: 'TRY',
+    });
+  });
+
+  test('[cli-t1006] a type helper that has no type expression, or a parent without fields, is a problem', () => {
+    const dir = makePackage({
+      'o.ts': `export interface Order { id: string; total: number }
+export type Slim = Omit<Order, 'id'>;
+export interface A extends Omit<Order, 'id'> { note: string }
+export interface B { s: Exclude<'a' | 'b', 'b'>; name: string }
+export interface C extends Slim { note: string }
+export interface D { signal: AbortSignal; name: string }
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.class, p.member, p.message.split(' ').slice(0, 7).join(' ')]),
+      [
+        ['A', undefined, 'Omit is a type helper of TypeScript'],
+        ['B', 's', 'Exclude is a type helper of TypeScript'],
+        ['C', undefined, 'velo.sales.Slim is a type expression, no type'],
+      ],
+    );
+    testMatch.same(
+      result.warnings.map((p) => [p.class, p.member]),
+      [['D', 'signal']],
+    );
+  });
+
+  test('[cli-t1007] a type that is not exported is never taken for an exported namesake of another file', () => {
+    for (const local of [
+      'interface Address { city: string }',
+      'type Address = { city: string };',
+      'class Address { city!: string }',
+    ]) {
+      const dir = makePackage({
+        'a.ts': `${local}\nexport interface Customer { name: string; address: Address }\n`,
+        'b.ts': 'export interface Address { street: string; zip: string }\n',
+      });
+      const result = generateTypes(dir, []);
+      testMatch.same(
+        result.problems.map((p) => [p.class, p.member]),
+        [['Customer', 'address']],
+        local,
+      );
+      testMatch.same(result.file.types['velo.sales.Customer']?.fields, {
+        name: { type: 'string' },
+      });
+    }
   });
 });

@@ -2690,6 +2690,36 @@ export class RegionGuard implements CanActivate {
     });
   });
 
+  test('[cli-t1032] two guards of one name in two files are judged on their own; their uses stay when they differ', () => {
+    const guard = (answer: string, head = ''): string =>
+      `import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';\n${head}\n@Injectable()\nexport class SeatGuard implements CanActivate {\n  canActivate(context: ExecutionContext) {\n    return ${answer};\n  }\n}\n`;
+    const controller = (name: string): string =>
+      `import { Controller, Get, UseGuards } from '@nestjs/common';\nimport { SeatGuard } from './seat.guard';\n\n@Controller('${name.toLowerCase()}')\n@UseGuards(SeatGuard)\nexport class ${name}Controller {\n  @Get()\n  one(): string {\n    return 'one';\n  }\n}\n`;
+    const dir = makeApi({
+      'src/a/seat.guard.ts': guard("context.switchToHttp().getRequest().headers['seat'] === 'a'"),
+      'src/a/a.controller.ts': controller('Asia'),
+      'src/b/seat.guard.ts': guard(
+        "check(context.switchToHttp().getRequest().headers['seat'])",
+        "import { check } from './check';\n",
+      ),
+      'src/b/check.ts':
+        'export function check(seat: string) {\n  return { isAllowed: seat === "b" };\n}\n',
+      'src/b/b.controller.ts': controller('Baltic'),
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    assert.ok(read(dir, 'src/a/seat.guard.ts').includes('defineCheck('));
+    const other = read(dir, 'src/b/seat.guard.ts');
+    assert.ok(!other.includes('defineCheck('), other);
+    assert.ok(
+      report.items.some((i) => i.kind === 'manual' && i.file === 'src/b/seat.guard.ts'),
+      'no manual item',
+    );
+    for (const file of ['src/a/a.controller.ts', 'src/b/b.controller.ts']) {
+      assert.ok(read(dir, file).includes('UseGuards(SeatGuard)'), file);
+      assert.ok(!read(dir, file).includes('@SeatGuard()'), file);
+    }
+  });
+
   test('[cli-t639] APP_GUARD, APP_INTERCEPTOR, APP_PIPE and APP_FILTER are pipeline.use, a redundant pipe or a manual item of their kind (cli-543)', () => {
     const dir = makeApi({
       'src/app.module.ts': API_MODULE.replace(
@@ -2864,4 +2894,136 @@ export class AllFilter implements ExceptionFilter {
       assert.ok(read(dir, 'src/main.ts').includes('pipeline.use(registry.get(ApiKeyGuard));'));
     },
   );
+
+  test('[cli-t1011] a guard or an interceptor that reads more of the request than CALL_REQUEST has stays, with an item', () => {
+    const guardOf = (name: string, body: string): string =>
+      `import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';\n\n@Injectable()\nexport class ${name} implements CanActivate {\n  canActivate(context: ExecutionContext): boolean {\n${body}\n  }\n}\n`;
+    const bodies: Record<string, string> = {
+      BannedGuard:
+        '    const req = context.switchToHttp().getRequest();\n    return !req.user?.isBanned;',
+      ChainGuard: '    return context.switchToHttp().getRequest().session !== undefined;',
+      TakenGuard:
+        '    const { headers, user } = context.switchToHttp().getRequest();\n    return headers.a === user.a;',
+      WholeGuard:
+        '    const req = context.switchToHttp().getRequest();\n    return JSON.stringify(req) !== "";',
+    };
+    const files = Object.fromEntries(
+      Object.entries(bodies).map(([n, b]) => [`src/${n.toLowerCase()}.ts`, guardOf(n, b)]),
+    );
+    const dir = makeApi({
+      ...files,
+      'src/fine.guard.ts': guardOf(
+        'FineGuard',
+        "    const { headers, ip } = context.switchToHttp().getRequest();\n    return headers['a'] === ip;",
+      ),
+      'src/method.interceptor.ts': `import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';\n\n@Injectable()\nexport class MethodInterceptor implements NestInterceptor {\n  intercept(context: ExecutionContext, next: CallHandler) {\n    const req = context.switchToHttp().getRequest();\n    console.log(req.method);\n    return next.handle();\n  }\n}\n`,
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    for (const file of Object.keys(files)) {
+      const item = report.items.find((i) => i.file === file && i.kind === 'manual');
+      assert.match(String(item?.problem), /of the request; CALL_REQUEST has only/, file);
+      assert.ok(read(dir, file).includes('implements CanActivate'), file);
+    }
+    assert.ok(read(dir, 'src/method.interceptor.ts').includes('implements NestInterceptor'));
+    assert.ok(read(dir, 'src/fine.guard.ts').includes('defineCheck({'));
+  });
+
+  test('[cli-t1012] a guard whose answer is not surely a boolean stays: a check lets every truthy answer pass', () => {
+    const guardOf = (name: string, member: string): string =>
+      `import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';\nimport { of } from 'rxjs';\nimport { Keys } from './keys';\n\n@Injectable()\nexport class ${name} implements CanActivate {\n  constructor(private readonly keys: Keys) {}\n\n  ${member}\n}\n`;
+    const dir = makeApi({
+      'src/keys.ts': `import { Injectable } from '@nestjs/common';\n\n@Injectable()\nexport class Keys {\n  async has(key: string) {\n    return key === 'a';\n  }\n}\n`,
+      'src/token.guard.ts': guardOf(
+        'TokenGuard',
+        "canActivate(context: ExecutionContext) {\n    return of(context.switchToHttp().getRequest().headers['token'] === 'a');\n  }",
+      ),
+      'src/text.guard.ts': guardOf(
+        'TextGuard',
+        "async canActivate(context: ExecutionContext) {\n    return 'no';\n  }",
+      ),
+      'src/async.guard.ts': guardOf(
+        'AsyncGuard',
+        "async canActivate(context: ExecutionContext) {\n    if (context.switchToHttp().getRequest().ip === '') {\n      return false;\n    }\n    return this.keys.has('a');\n  }",
+      ),
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    for (const file of ['src/token.guard.ts', 'src/text.guard.ts']) {
+      const item = report.items.find((i) => i.file === file && i.kind === 'manual');
+      assert.match(String(item?.problem), /not surely a boolean/, file);
+      assert.ok(read(dir, file).includes('implements CanActivate'), file);
+    }
+    assert.ok(read(dir, 'src/async.guard.ts').includes('defineCheck({'));
+  });
+
+  test('[cli-t1013] nothing of the entry point goes without a trace: options, address, statements beside the start', () => {
+    const dir = makeApi({
+      'src/main.ts': `import { NestFactory } from '@nestjs/core';
+import { INestApplication, Logger } from '@nestjs/common';
+import { readFileSync } from 'node:fs';
+import { AppModule } from './app.module';
+
+const log = new Logger('Main');
+// The last word on a lost promise.
+process.on('unhandledRejection', (e) => console.error(e));
+
+function setup(app: INestApplication) {
+  app.enableCors({ origin: 'https://velo.test' });
+}
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule, {
+    cors: true,
+    rawBody: true,
+    httpsOptions: { key: readFileSync('key.pem') },
+  });
+  setup(app);
+  await app.listen(3000, '127.0.0.1', () => log.log('up'));
+}
+bootstrap().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
+`,
+    });
+    const report = convertNest(dir, { isWrite: true, shell: noGit });
+    const main = read(dir, 'src/main.ts');
+    assert.ok(
+      main.includes(".http({ port: 3000, host: '127.0.0.1', cors: { origins: '*' } })"),
+      main,
+    );
+    assert.ok(
+      main.includes(
+        "// The last word on a lost promise.\nprocess.on('unhandledRejection', (e) => console.error(e));",
+      ),
+      main,
+    );
+    assert.ok(main.includes("const log = rootLogger.named('"));
+    assert.ok(main.includes("import { INestApplication } from '@nestjs/common';"));
+    assert.match(main, /:start unknown unknown-setup\n.*\nfunction setup\(app: INestApplication\)/);
+    assert.match(main, /:start unknown unknown-setup\n.*\nsetup\(app\);/);
+    const problems = itemsOf(report.items, 'manual', 'app-setup').map((i) => String(i.problem));
+    for (const part of ['rawBody: true', 'httpsOptions: {', "() => log.log('up')"]) {
+      assert.ok(
+        problems.some((p) => p.startsWith(part)),
+        `${part}: ${problems.join(' | ')}`,
+      );
+    }
+    testMatch.like(itemOf(report.items, 'review', 'app-setup'), { file: 'src/main.ts' });
+    assert.ok(!main.includes('bootstrap();') && !main.includes('NestFactory.create('));
+  });
+
+  test('[cli-t1014] an application created outside a function keeps its setup; a chained create stays', () => {
+    const top = makeApi({
+      'src/main.ts': `import { NestFactory } from '@nestjs/core';\nimport { AppModule } from './app.module';\n\nconst app = await NestFactory.create(AppModule);\napp.set('trust proxy', 1);\nawait app.listen(7001);\n`,
+    });
+    convertNest(top, { isWrite: true, shell: noGit });
+    assert.match(read(top, 'src/main.ts'), /unknown-setup\n.*\napp\.set\('trust proxy', 1\);/);
+    assert.ok(read(top, 'src/main.ts').includes('port: 7001'));
+    const chained = makeApi({
+      'src/main.ts': `import { NestFactory } from '@nestjs/core';\nimport { AppModule } from './app.module';\n\nvoid (async () => {\n  await (await NestFactory.create(AppModule)).listen(7002);\n})();\n`,
+    });
+    const report = convertNest(chained, { isWrite: true, shell: noGit });
+    testMatch.like(itemOf(report.items, 'unknown', 'unknown-setup'), { file: 'src/main.ts' });
+    assert.ok(read(chained, 'src/main.ts').includes('.listen(7002)'));
+  });
 });

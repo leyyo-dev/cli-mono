@@ -63,9 +63,21 @@ registry:
   stops it (`leyyo.cli.publish.not-staged`): every changed project gives its own message, nothing
   bypasses it; a project that fails skips the projects using it, and only a project whose publish
   put a package into the registry counts as published.
+  **Behaviour change (2026-12-25):** a range is only raised, never lowered: a used project whose
+  checkout is older than the range changes nothing (cli-t1028; before, its users were published with
+  a lower range). A project to publish that is behind its upstream, as the last `git fetch` knows it,
+  stops the publish before it does anything, a dry run too (`leyyo.cli.publish.behind`, cli-t1029).
+  A commit that fails gives the raised ranges and the lock back too, on disk and staged (cli-t1030).
+  Each project asks the registry before its commit too: a range whose lowest version lacks an import,
+  or a version below the `latest`, stops it with nothing committed and its files put back (cli-t1036).
+  A project without a `package-lock.json` has none again after a failure; a publish that goes on
+  commits the new one (cli-t1037).
 - `cli.one(args, pwd)` and `cli.all(args, pwd)` are the commands of `@leyyo/cli-runner`. A
   `leyyo-all` command that fails in any project (and a publish with a failed or skipped project)
-  throws `CliCommandError` naming them, so `leyyo-all` exits with 1.
+  throws `CliCommandError` naming them, so `leyyo-all` exits with 1. A flag a command does not take is
+  refused before it does anything (`leyyo.cli.unknown-flag`), since 2026-12-25 also one with a single
+  dash: `publish -dry-run` was taken as a word and published (cli-t1031). A word that starts with a
+  dash goes after `--`; a commit message goes to `-m`.
 - `nodeShell` ends a captured command after 2 minutes (`CAPTURE_TIMEOUT_MS`) and a shown one
   after 30 minutes (`RUN_TIMEOUT_MS`); `leyyo new` asks the registry for 10 seconds at most.
 - `generate(pwd, kind, name, { flags, isDryRun, shell })` writes a new file of a kind (42 of them,
@@ -390,7 +402,7 @@ clear`) removes the notes and, once nothing is open, the record.
 - `start(shell, root, { workspace, isProd, isMigrate, isSeed })` runs the application's `dev`
   script (or `build` and `start`); `isMigrate` / `isSeed` (`leyyo start --migrate` / `--seed`)
   set the `*_MIGRATE_ON_START=true` / `*_SEED_ON_START=true` of every area of `@leyyo/migrate`
-  (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`, `GRAPHDB_`, `COLUMNAR_`, `SEARCH_`, `VECTOR_`, `TIMESERIES_`) in its environment, the same as setting them by hand; `addPackage(shell, pwd, specs, options)` adds one package or several (`leyyo add a b c`) with their `@leyyo` peers (so `@leyyo/server` brings `@leyyo/platform`, its peer since 2026-12-23; `@leyyo/server-node` no longer names it). `@leyyo/platform` added to an application is noted with what makes a preset work: the import of the preset, `@leyyo/caller-ip` (with its `leyyo add` when the application lacks it) and `CALLER_IP_TRUSTED_PROXIES` (cli-925, cli-t930). A host package that only an import loads (`@leyyo/graphql-http`, `@leyyo/graphql-ws`) also gets `import '<name>';` in the entry of an application (`src/main.ts`), once; `leyyo doctor` warns of an application with `@GraphqlResolver` classes that loads neither (`leyyo.cli.graphql`).
+  (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`, `GRAPHDB_`, `COLUMNAR_`, `SEARCH_`, `VECTOR_`, `TIMESERIES_`) in its environment, the same as setting them by hand; `addPackage(shell, pwd, specs, options)` adds one package or several (`leyyo add a b c`; with `isDev`, `--dev`, as dev dependencies only, cli-t1038) with their `@leyyo` peers (so `@leyyo/server` brings `@leyyo/platform`, its peer since 2026-12-23; `@leyyo/server-node` no longer names it). `@leyyo/platform` added to an application is noted with what makes a preset work: the import of the preset, `@leyyo/caller-ip` (with its `leyyo add` when the application lacks it) and `CALLER_IP_TRUSTED_PROXIES` (cli-925, cli-t930). A host package that only an import loads (`@leyyo/graphql-http`, `@leyyo/graphql-ws`) also gets `import '<name>';` in the entry of an application (`src/main.ts`), once; `leyyo doctor` warns of an application with `@GraphqlResolver` classes that loads neither (`leyyo.cli.graphql`).
   They are `leyyo start` and `leyyo add`.
 - `runTask(shell, root, task, args, { workspace, isBuild })` runs a task of the application
   (`tasks` of `@leyyo/core`, e.g. `entity.schema`): its `start` script with `LEYYO_TASK` and

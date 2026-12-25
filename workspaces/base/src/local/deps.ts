@@ -6,6 +6,7 @@ import { packageDirs } from './files.ts';
 import { leaves, satisfies } from './version.ts';
 import { jsonFile } from './json-file.ts';
 import { ownPackage } from './own-package.ts';
+import { registryArgs } from './registry-args.ts';
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
 type DependencyKind = (typeof KINDS)[number];
@@ -124,7 +125,7 @@ function latestOf(
     const args = ['view', name, 'version', '--loglevel', 'error'];
     const version = shell.capture(
       'npm',
-      registry === undefined ? args : [...args, '--registry', registry],
+      registry === undefined ? args : [...args, ...registryArgs(name, registry)],
       root,
     );
     return /^\d+\.\d+\.\d+/.test(version) ? version : undefined;
@@ -268,7 +269,7 @@ function peersOf(
     const args = ['view', spec, 'peerDependencies', '--json', '--loglevel', 'error'];
     const output = shell.capture(
       'npm',
-      registry === undefined ? args : [...args, '--registry', registry],
+      registry === undefined ? args : [...args, ...registryArgs(spec, registry)],
       root,
     );
     const parsed: unknown = JSON.parse(output === '' ? '{}' : output);

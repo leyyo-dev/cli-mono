@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { stagedFileOf } from './local/git.ts';
-import { compareSemver, leaves } from './local/version.ts';
+import { compareSemver, isAbove } from './local/version.ts';
 import type { Shell } from './shell.ts';
 
 /** One published package of a project: a workspace, or a library inside an Angular workspace. */
@@ -144,15 +144,16 @@ export class Project {
   }
 
   /**
-   * The ranges of the project that the given versions leave, as `name@version` (`*`,
-   * `workspace:`, `file:` and other specifiers that are no version range never do, `leaves`).
+   * The ranges of the project that the given versions are above, as `name@version` (never `*`,
+   * `workspace:`, `file:` and other specifiers that are no version range, `isAbove`). A version
+   * below a range is an older checkout of the used project, never a reason to lower the range.
    */
   leftBy(versions: ReadonlyMap<string, string>): string[] {
     const left = new Set<string>();
     for (const pkg of this._packages) {
       for (const [name, version] of versions) {
         const range = pkg.ranges[name];
-        if (range !== undefined && leaves(version, range)) {
+        if (range !== undefined && isAbove(version, range)) {
           left.add(`${name}@${version}`);
         }
       }
@@ -162,8 +163,8 @@ export class Project {
 
   /**
    * Sets the range `^<version>` in every package.json of the project whose range the version
-   * leaves, e.g. after it was published; a range that holds it and specifiers that are no
-   * version range (`*`, `workspace:`, `file:`) stay.
+   * is above, e.g. after it was published; a range that holds it, one that needs a newer version
+   * and specifiers that are no version range (`*`, `workspace:`, `file:`) stay.
    */
   useVersions(versions: ReadonlyMap<string, string>): void {
     for (const pkg of this._packages) {
@@ -174,7 +175,7 @@ export class Project {
         const ranges = json[kind] as Record<string, string> | undefined;
         for (const [name, version] of versions) {
           const current = ranges?.[name];
-          if (ranges !== undefined && current !== undefined && leaves(version, current)) {
+          if (ranges !== undefined && current !== undefined && isAbove(version, current)) {
             ranges[name] = `^${version}`;
             isChanged ||= current !== ranges[name];
           }

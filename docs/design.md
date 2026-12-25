@@ -1391,3 +1391,22 @@ is lost wrote it once; kept by hand since, 96 of them were stale (common todo `[
   repositories the keys, their order, secrets, aliases and defaults were the same as
   `fieldsOf` and the marks of the built classes give.
 - Tests: cli-t991, cli-t992, cli-t993, cli-t994, cli-t995.
+
+## Flags, the registry, a cascade that stops, the converter (2026-12-25)
+
+- **An unknown flag is an error.** Each command names its flags (`Command.flags`); ignoring one made
+  `publish --dryrun` a real publish.
+- **The scope's registry is given with `--registry`** (`registryArgs`): npm lets `@scope:registry`
+  of an `.npmrc` win over `--registry` for a scoped package.
+- **A cascade is finished from the versions, not from memory.** `readState` compares the ranges of
+  every released project with the released versions, so the second run of a publish that stopped
+  halfway raises what the first one left. A project whose install or check fails gets its files
+  back; left behind, they stopped the next run as changes nobody staged.
+- **Windows is refused, not emulated.** `npm` would need a shell there, with commit messages in its
+  arguments to escape, and a process group cannot be signalled.
+- **The converter leaves what it cannot prove.** A guard is only converted when its answer has a
+  boolean type and it reads parts of the request that `CALL_REQUEST` has. Classes of one name in
+  several files are judged each on its own; when they become different things, the places that use
+  the name stay as they are, each a `manual` item (2026-12-25, cli-t1032). The entry point is walked
+  from the statements of the file, not only from the body of `bootstrap`.
+- Tests: cli-t1004 to cli-t1015.

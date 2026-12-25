@@ -3,12 +3,21 @@
 // `NestFile`, so the project-wide facts (which names became decorators) and the conversion of
 // the file use the same answer.
 
-import { Node, SyntaxKind, type ClassDeclaration, type MethodDeclaration } from 'ts-morph';
+import {
+  Node,
+  SyntaxKind,
+  type ClassDeclaration,
+  type MethodDeclaration,
+  type Type,
+} from 'ts-morph';
 import type { ConvertReason } from './convert-reason.ts';
 import { configReadOf } from './nest-config.ts';
 
 /** What a pipeline class becomes in Leyyo. */
 export type PipelineKind = 'check' | 'interceptor' | 'pipe' | 'enricher';
+
+/** The key of a class by its file and name: two files may each have a class of one name. */
+export const classKey = (file: string, name: string): string => `${file}#${name}`;
 
 /** A change of the source of a pipeline class: the range `[start, end)` and its new text. */
 interface PipelineEdit {
@@ -77,6 +86,8 @@ const REASONS: Readonly<Record<PipelineKind, ConvertReason>> = {
 /** The properties of the request of the call (`CALL_REQUEST`) a converted body may read. */
 const REQUEST_PARTS = new Set(['headers', 'query', 'ip']);
 
+const WHOLE_REQUEST = 'the whole request';
+
 /** `context.switchToHttp().getRequest()`, the request a guard or an interceptor reads. */
 const GET_REQUEST = /^(\w+)\.switchToHttp\(\)\.getRequest(?:<[^>]*>)?\(\)$/;
 
@@ -87,7 +98,8 @@ const GET_REQUEST = /^(\w+)\.switchToHttp\(\)\.getRequest(?:<[^>]*>)?\(\)$/;
  * service gets `@InjectConfig` (cli-542); a read of a key they lack stops the class
  * (`config-service`). `face` is the NestJS interface it implements (the
  * name in `@nestjs/common`); `fqn` is the code of its FQN (`FQN.of('OpenGuard')`); `isNest` tells
- * a local name of NestJS.
+ * a local name of NestJS. `isAnswerKnown`: an earlier plan of the class found that a guard answers
+ * a boolean; its types may no longer resolve once other files are converted.
  */
 export function pipelinePlan(
   cls: ClassDeclaration,
@@ -95,6 +107,7 @@ export function pipelinePlan(
   fqn: string,
   isNest: (local: string) => boolean,
   configKeys: ConfigKeys = new Map(),
+  isAnswerKnown = false,
 ): PipelinePlan | PipelineStop {
   const spec = FACES[face];
   const name = cls.getName() ?? 'default';
@@ -146,6 +159,11 @@ export function pipelinePlan(
   const ret = method.getReturnTypeNode()?.getText() ?? '';
   if (ret.includes('Observable') && spec.kind !== 'interceptor') {
     return stop('it answers an Observable');
+  }
+  if (spec.kind === 'check' && !isAnswerKnown && !isBooleanAnswer(method.getReturnType())) {
+    return stop(
+      `it answers ${shortOf(method.getReturnType().getText(method))}, not surely a boolean or a promise of one; a check lets every truthy answer pass, an Observable too (write the return type: boolean or Promise<boolean>)`,
+    );
   }
   const params = method.getParameters().map((p) => p.getName());
   const valueType = method.getParameters()[0]?.getTypeNode()?.getText() ?? 'unknown';
@@ -334,6 +352,10 @@ function bodyEdits(
       if (chain === undefined || !GET_REQUEST.test(chain.getText())) {
         return `it reads the ExecutionContext of NestJS (${shortOf(parent.getText())})`;
       }
+      const other = foreignPart(chain, body);
+      if (other !== undefined) {
+        return `it reads ${other} of the request; CALL_REQUEST has only the headers, the query and the ip`;
+      }
       edits.push({ start: chain.getStart(), end: chain.getEnd(), text: 'ctx.get(CALL_REQUEST)' });
       needs.add('CALL_REQUEST');
       continue;
@@ -375,6 +397,69 @@ function bodyEdits(
     needs.add('container');
   }
   return edits;
+}
+
+/** Whether a guard surely answers a boolean, nothing, or a promise of them. */
+function isBooleanAnswer(type: Type): boolean {
+  if (type.isUnion()) {
+    return type.getUnionTypes().every((t) => isBooleanAnswer(t));
+  }
+  const [inner] = type.getTypeArguments();
+  if (type.getSymbol()?.getName() === 'Promise' && inner !== undefined) {
+    return isBooleanAnswer(inner);
+  }
+  return (
+    type.isBoolean() ||
+    type.isBooleanLiteral() ||
+    type.isUndefined() ||
+    type.isNull() ||
+    type.isVoid() ||
+    type.isNever()
+  );
+}
+
+/**
+ * What a body reads of the request at `chain` (`context.switchToHttp().getRequest()`) that
+ * `CALL_REQUEST` lacks (`user`, `the whole request`); `undefined` when it has all of it. The
+ * request may be read in place, taken apart, or kept in a variable.
+ */
+function foreignPart(chain: Node, body: Node): string | undefined {
+  const partOf = (node: Node): string | undefined => {
+    const parent = node.getParent();
+    if (!Node.isPropertyAccessExpression(parent) || parent.getExpression() !== node) {
+      return WHOLE_REQUEST;
+    }
+    return REQUEST_PARTS.has(parent.getName()) ? undefined : parent.getName();
+  };
+  const declaration = chain.getParent();
+  if (!Node.isVariableDeclaration(declaration)) {
+    return partOf(chain);
+  }
+  const target = declaration.getNameNode();
+  if (Node.isObjectBindingPattern(target)) {
+    return target
+      .getElements()
+      .map((e) =>
+        e.getDotDotDotToken() === undefined
+          ? (e.getPropertyNameNode() ?? e.getNameNode()).getText()
+          : WHOLE_REQUEST,
+      )
+      .find((n) => !REQUEST_PARTS.has(n));
+  }
+  if (!Node.isIdentifier(target)) {
+    return WHOLE_REQUEST;
+  }
+  return body
+    .getDescendantsOfKind(SyntaxKind.Identifier)
+    .filter((i) => {
+      const parent = i.getParent();
+      const isName =
+        (Node.isPropertyAccessExpression(parent) || Node.isPropertyAssignment(parent)) &&
+        parent.getNameNode() === i;
+      return i !== target && i.getText() === target.getText() && !isName;
+    })
+    .map(partOf)
+    .find((n) => n !== undefined);
 }
 
 /**

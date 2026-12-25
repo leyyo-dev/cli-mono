@@ -72,7 +72,7 @@ class TaskShell implements Shell {
     this.envs.push(env ?? {});
     if (env !== undefined) {
       shared[CATALOG_OUT] = env[CATALOG_OUT];
-      void tasks.find(CATALOG_TASK)?.run([]);
+      void tasks.find(CATALOG_TASK)?.run([], new AbortController().signal);
     }
     return '';
   }

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { CliCommandError } from './cli-command.error.ts';
 import { cacheTool } from './local/cache.ts';
+import { checkPlatform } from './local/platform-check.ts';
 
 /** How long a captured command (`git status`, `npm view`) may take: 2 minutes. */
 const CAPTURE_TIMEOUT_MS = 120_000;
@@ -52,6 +53,9 @@ function isOverflow(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 'ENOBUFS';
 }
 
+/** The commands that are scripts (`npm.cmd`) on Windows, which cannot be started as programs. */
+const SCRIPTS = new Set(['npm', 'npx', 'leyyo']);
+
 /**
  * The shell of the process: `execFileSync` with a timeout, so a command that hangs (a prompt for
  * a password, a registry that does not answer) never holds the CLI forever; failures and
@@ -66,6 +70,9 @@ class NodeShell implements Shell {
     env?: NodeJS.ProcessEnv,
   ): string {
     const line = [command, ...args].join(' ');
+    if (SCRIPTS.has(command)) {
+      checkPlatform(line);
+    }
     try {
       return execFileSync(command, args, {
         cwd,
@@ -95,6 +102,9 @@ class NodeShell implements Shell {
     env?: NodeJS.ProcessEnv,
     timeoutMs: number = RUN_TIMEOUT_MS,
   ): void {
+    if (SCRIPTS.has(command)) {
+      checkPlatform([command, ...args].join(' '));
+    }
     try {
       execFileSync(command, args, {
         cwd,

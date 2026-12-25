@@ -103,6 +103,7 @@ describe('dependencies', () => {
       'error',
       '--registry',
       'http://r',
+      '--@leyyo:registry=http://r',
     ]);
   });
 

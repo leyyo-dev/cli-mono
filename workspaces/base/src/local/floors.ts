@@ -6,6 +6,7 @@ import { logger } from '@leyyo/core';
 import { CliCommandError } from '../cli-command.error.ts';
 import type { Shell } from '../shell.ts';
 import { compareSemver, readPackage, satisfies } from './version.ts';
+import { registryArgs } from './registry-args.ts';
 
 const log = logger.named('leyyo.cli.Floors');
 
@@ -151,8 +152,7 @@ class FloorCheckImpl implements FloorCheck {
         [
           'pack',
           `${name}@${version}`,
-          '--registry',
-          options.url,
+          ...registryArgs(name, options.url),
           '--pack-destination',
           tmp,
           '--json',
@@ -431,7 +431,7 @@ class FloorCheckImpl implements FloorCheck {
     try {
       output = shell.capture(
         'npm',
-        ['view', name, 'versions', '--json', '--registry', url, '--loglevel', 'error'],
+        ['view', name, 'versions', '--json', ...registryArgs(name, url), '--loglevel', 'error'],
         cwd,
         REGISTRY_TIMEOUT_MS,
       );

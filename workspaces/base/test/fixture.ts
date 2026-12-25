@@ -138,6 +138,10 @@ export class FakeShell implements Shell {
   published: Record<string, string> = {};
   /** Commits not pushed, by project folder name (none by default). */
   ahead: Record<string, number> = {};
+  /** Commits of the upstream not pulled, by project folder name (none by default). */
+  behind: Record<string, number> = {};
+  /** Projects whose `git commit` fails (a hook that refuses), by folder name. */
+  refusing = new Set<string>();
   /** Whether `npm ping` fails. */
   isRegistryDown = false;
 
@@ -160,7 +164,9 @@ export class FakeShell implements Shell {
           );
         }
         case 'rev-list':
-          return rest.includes('--left-right') ? `0\t${String(this.ahead[name] ?? 0)}` : '0';
+          return rest.includes('--left-right')
+            ? `${String(this.behind[name] ?? 0)}\t${String(this.ahead[name] ?? 0)}`
+            : '0';
         case 'show': {
           const spec = rest[0] ?? '';
           const [rev, file] = spec.split(':') as [string, string];
@@ -209,6 +215,9 @@ export class FakeShell implements Shell {
       (command === 'npm' && args[1] === 'check' && this.failing.has(name))
     ) {
       throw new RangeError('check failed');
+    }
+    if (command === 'git' && args[0] === 'commit' && this.refusing.has(name)) {
+      throw new RangeError('hook refused');
     }
     if (command === 'git' && args[0] === 'commit') {
       this.dirty[name] = 0;

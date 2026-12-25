@@ -1251,7 +1251,7 @@ baggage budget, `LOG_LEVELS_CALL` and the transport exceptions.
 
 ```bash
 leyyo new my-api --platform fly
-cd my-api && npm install && npx leyyo doctor
+cd my-api && npm install && npx --no-install leyyo doctor
 # leyyo.cli.platform src/main.ts Fly.io: the platform publishes no address range for its proxy ...
 ```
 

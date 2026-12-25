@@ -13,7 +13,9 @@ change. Convert with it first; write by hand only what it leaves.
 1. The project is a git repository with a clean working tree. When it is not, stop and tell the
    user.
 2. Look first, in the folder of the project's `package.json`:
-   `npx --package @leyyo/cli-runner leyyo convert nest --dry-run`. Show the user what it would
+   `npx --package @leyyo/cli-runner leyyo convert nest --dry-run`. It downloads the CLI from the npm
+   registry when it is not installed: tell the user before. Never run `npx leyyo` without
+   `--package`: it would download whatever package is named `leyyo`. Show the user what it would
    change and what it leaves open.
 3. After the user agrees, run it without `--dry-run`, then `npm install`.
 
@@ -25,12 +27,13 @@ change. Convert with it first; write by hand only what it leaves.
    still there and fails the build), then `review`, `contract` and `config`. Read the docs of the
    package an item names before writing (the `leyyo` skill).
 3. A `contract` item changes what callers see: tell the user what changes, and let them decide.
-4. Once an item is solved, remove its marker and run `npx leyyo convert nest --check`: it closes the
-   items whose marker is gone. Never remove the marker of an item you did not solve.
+4. Once an item is solved, remove its marker and run
+   `npx --package @leyyo/cli-runner leyyo convert nest --check`: it closes the items whose marker is
+   gone. Never remove the marker of an item you did not solve.
 
 ## Finish
 
 1. `npm run fix`, then `npm run check`.
 2. Start the application once and read `leyyo_todos`.
-3. `npx leyyo convert clear` removes the notes, and the record once nothing is open. Run it only
-   when the user has seen the result.
+3. `npx --package @leyyo/cli-runner leyyo convert clear` removes the notes, and the record once
+   nothing is open. Run it only when the user has seen the result.

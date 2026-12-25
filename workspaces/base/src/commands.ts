@@ -69,6 +69,8 @@ import { commit, DEFAULT_REGISTRIES, publish, resetCommit } from './local/releas
 import { bump, readPackage, versionFiles } from './local/version.ts';
 import type { Project } from './project.ts';
 import { nodeShell, type Shell } from './shell.ts';
+import { checkPlatform } from './local/platform-check.ts';
+import { registryArgs } from './local/registry-args.ts';
 
 const log = logger.named('leyyo.cli.Cli');
 const genLog = logger.named('leyyo.cli.Gen');
@@ -79,6 +81,8 @@ interface Parsed {
   /** The command line as it was given. */
   readonly args: readonly string[];
   readonly words: readonly string[];
+  /** The words with one dash before `--` (`-dry-run`): no flag of the CLI is written so. */
+  readonly dashed: readonly string[];
   readonly registry: string | undefined;
   readonly message: string | undefined;
   readonly isDryRun: boolean;
@@ -251,6 +255,11 @@ function devWorkspaceOf(ctx: Context, parsed: Parsed): string | undefined | type
 /** One command: what it does and how it runs. */
 interface Command {
   readonly description: string;
+  /**
+   * The flags it takes, without `--` (`workspace` is `-w` too); any other one is refused, so a
+   * mistyped `--dry-run` never does the real thing. Left out: it reads its flags itself.
+   */
+  readonly flags?: readonly string[];
   run(ctx: Context, parsed: Parsed): void | Promise<void>;
 }
 
@@ -272,10 +281,16 @@ export interface Cli {
   all(args: readonly string[], pwd: string, shell?: Shell): Promise<void>;
   /** The commands of `one` or `all` with their descriptions. */
   help(kind: 'one' | 'all'): Readonly<Record<string, string>>;
+  /**
+   * The flags each command of `one` or `all` takes, without the dashes; `undefined` for a command
+   * that reads its flags itself (`generate`, `run`).
+   */
+  flags(kind: 'one' | 'all'): Readonly<Record<string, readonly string[] | undefined>>;
 }
 
 const each = (description: string, command: string, ...args: string[]): Command => ({
   description,
+  flags: [],
   run: (ctx) => {
     const failed = ctx.cluster.runEach(command, args);
     if (failed.length > 0) {
@@ -293,6 +308,7 @@ const remove = (paths: readonly string[]): readonly string[] => ['rimraf', '--gl
 const ONE: Readonly<Record<string, Command>> = {
   status: {
     description: 'Shows the version, git state, staged message and graph of this project',
+    flags: [],
     run: (ctx) => {
       ctx.cluster.readState();
       const project = ctx.cluster.projectOf(ctx.pwd);
@@ -301,6 +317,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   stage: {
     description: 'Stages the commit message of this project: leyyo stage "<message>"',
+    flags: [],
     run: (ctx, parsed) => {
       const message = (parsed.message ?? parsed.words.join(' ')).trim();
       if (message === '') {
@@ -316,6 +333,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   unstage: {
     description: 'Drops the staged commit message of this project',
+    flags: [],
     run: (ctx) => {
       const project = ctx.cluster.projectOf(ctx.pwd);
       project.stage(undefined);
@@ -324,6 +342,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   version: {
     description: 'Shows the local version of each package and the one in the registry',
+    flags: [],
     run: (ctx, parsed) => {
       const project = ctx.cluster.projectOf(ctx.pwd);
       const url = ctx.cluster.registryUrl(parsed.registry);
@@ -332,7 +351,7 @@ const ONE: Readonly<Record<string, Command>> = {
         try {
           published = ctx.shell.capture(
             'npm',
-            ['view', pkg.name, 'version', `--registry=${url}`],
+            ['view', pkg.name, 'version', ...registryArgs(pkg.name, url)],
             project.pwd,
           );
         } catch {
@@ -344,6 +363,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   assets: {
     description: 'Copies src/assets to dist/assets in every package folder',
+    flags: [],
     run: (ctx) => {
       for (const dir of copyAssets(ctx.root)) {
         log.info('assets copied', { dir });
@@ -352,6 +372,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   banner: {
     description: 'Writes the ASCII banner at the top of every README.md of the project',
+    flags: [],
     run: (ctx) => {
       for (const file of writeBanners(ctx.root)) {
         log.info('banner written', { file });
@@ -361,6 +382,7 @@ const ONE: Readonly<Record<string, Command>> = {
   bump: {
     description:
       'Raises the version of the packages that changed against HEAD (or of one: -w <workspace|package>): the build number, or minor | major | patch | beta | rc | <x.y.z>',
+    flags: ['workspace'],
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
       const files =
@@ -398,6 +420,7 @@ const ONE: Readonly<Record<string, Command>> = {
   commit: {
     description:
       'Commits what is staged with a message, raising the build number when needed and adding the section of each raised published package to its CHANGELOG.md: leyyo commit "<message>"',
+    flags: [],
     run: (ctx, parsed) => {
       const root = ctx.root;
       const message = (parsed.message ?? parsed.words.join(' ')).trim() || stagedMessage(root);
@@ -412,6 +435,7 @@ const ONE: Readonly<Record<string, Command>> = {
   reset: {
     description:
       'Sets every package of the project to one version and every range on the packages of its scope to ^<version>, and commits only that; the pre-commit hook takes this one commit: leyyo reset <x.y.z> [-m "<message>"]',
+    flags: [],
     run: (ctx, parsed) => {
       const version = parsed.words[0] ?? '';
       const message = parsed.message?.trim();
@@ -431,6 +455,7 @@ const ONE: Readonly<Record<string, Command>> = {
   publish: {
     description:
       'Commits what is staged (with -m) and pushes, then tests, builds and publishes what the registry lacks: [--registry k] [-m "<message>"] [--minify] [--dry-run]',
+    flags: ['minify', 'dry-run'],
     run: async (ctx, parsed) => {
       const root = ctx.root;
       const message = parsed.message ?? stagedMessage(root);
@@ -451,6 +476,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   list: {
     description: `Lists what the packages define, read from their sources: list <${LIST_WORDS.join('|')}> [--deps] [--json|--md] [-w <workspace>]; list asl [--expand] [--propagated]`,
+    flags: ['deps', 'json', 'md', 'workspace', 'expand', 'propagated'],
     run: (ctx, parsed) => {
       printListing(ctx, parsed, parsed.words[0]);
     },
@@ -458,6 +484,7 @@ const ONE: Readonly<Record<string, Command>> = {
   routes: {
     description:
       'The HTTP routes of the contracts and controllers (leyyo list routes) [--json|--md] [-w <workspace>]',
+    flags: ['deps', 'json', 'md', 'workspace'],
     run: (ctx, parsed) => {
       printListing(ctx, parsed, 'routes');
     },
@@ -465,12 +492,14 @@ const ONE: Readonly<Record<string, Command>> = {
   config: {
     description:
       'The config keys: environment name, type, default, secret (leyyo list config) [--json|--md] [-w <workspace>]',
+    flags: ['deps', 'json', 'md', 'workspace'],
     run: (ctx, parsed) => {
       printListing(ctx, parsed, 'config');
     },
   },
   texts: {
     description: `The texts of the project as catalog files { version, name, type, data }: texts export --languages en,tr [--out texts] [-w <workspace>]; texts send <dir|file>... --url <text server> (adds only what the server lacks; token in ${TEXT_SERVER_TOKEN})`,
+    flags: ['languages', 'out', 'workspace', 'url'],
     run: async (ctx, parsed) => {
       const [action, ...sources] = parsed.words;
       if (action === 'export') {
@@ -510,6 +539,7 @@ const ONE: Readonly<Record<string, Command>> = {
   start: {
     description:
       'Starts the application of the project: its dev script (watching the sources); --prod builds and runs start; --migrate and --seed run the migrations and seeds of every area at bootstrap (SQL_MIGRATE_ON_START=true, DOCUMENT_MIGRATE_ON_START=true, WIDECOLUMN_MIGRATE_ON_START=true, GRAPHDB_MIGRATE_ON_START=true, COLUMNAR_MIGRATE_ON_START=true, SEARCH_MIGRATE_ON_START=true, VECTOR_MIGRATE_ON_START=true, TIMESERIES_MIGRATE_ON_START=true, and the same for seeds) [--prod] [--migrate] [--seed] [-w <workspace>]',
+    flags: ['prod', 'migrate', 'seed', 'workspace'],
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
       const app = start(ctx.shell, ctx.root, {
@@ -524,6 +554,17 @@ const ONE: Readonly<Record<string, Command>> = {
   dev: {
     description:
       'Starts the service with its servers: gets the containers of its drivers ready with docker compose (the project leyyo-resources of the leyyo test containers, a compose file written from its catalog to ~/.leyyo/dev/compose.yaml; up -d --no-recreate, never removed), writes their missing variables into its .env, starts the Aspire trace dashboard and runs the dev script with OTEL_EXPORTER_OTLP_ENDPOINT at it; Ctrl-C stops the service, the containers keep running; --stop stops its containers (docker compose stop) and starts nothing. At the root of a monorepo with several applications it runs them all together, or those named (dev <name> <name>; one name or -w runs that one alone, as inside its folder): one container per server, each service on the port of its .env (two on one port is an error before anything starts), the address of a service given to those whose remotes call it (the variable of the config field @Remote reads its baseUrl from, or calls of leyyo.dev; in the environment of the process, never written to .env), the lines of all in one terminal with the service name in front; a service starts after the services it was given the address of answer on their ports (a cycle and a wait of over a minute are warnings, never a stop; --no-wait starts all at once), each process gets OTEL_SERVICE_NAME (its package name without the scope, unless its .env sets it), and an address no service of the run answers at is named with the variable to set; a service that ends is reported with its code and the others keep running (--restart starts one that failed again, after 1 s, 2 s, 4 s ... up to 30 s), Ctrl-C stops them all, and the command fails when one failed: dev [<name>...] [--no-dashboard] [--no-env] [--dry-run] [--stop] [--migrate] [--seed] [--restart] [--no-wait] [-w <workspace>]',
+    flags: [
+      'no-dashboard',
+      'no-env',
+      'dry-run',
+      'stop',
+      'migrate',
+      'seed',
+      'restart',
+      'no-wait',
+      'workspace',
+    ],
     run: async (ctx, parsed) => {
       const options = {
         isDashboard: parsed.flags['no-dashboard'] !== 'true',
@@ -581,6 +622,7 @@ const ONE: Readonly<Record<string, Command>> = {
   explain: {
     description:
       'What applies to a handler (Class.method: route, middleware in run order, security, input and output types with their rules, masks and PII, limits, @Throws, dependencies), a class (stereotype, FQN, scope, dependencies) or a field (Type.field: rules, pipes), read from the registry and the container of the built application after the lock (its start script runs as the task cli.explain: the bootstrap stage with its config and connections, nothing serves): explain <target> [--json] [--build] [-w <workspace>]',
+    flags: ['json', 'build', 'workspace'],
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
       const explanation = explain(ctx.shell, ctx.root, parsed.words[0] ?? '', {
@@ -605,6 +647,7 @@ const ONE: Readonly<Record<string, Command>> = {
   search: {
     description:
       'Finds what the published packages define (drivers, validators, pipes, literals, errors, config sections, ...), read from their manifests on the registry and cached per version: search <words>... [--kind driver|validator|pipe|literal|error|config] [--json] [--scope @x] [--registry k]; leyyo add <package> installs what it found',
+    flags: ['kind', 'json', 'scope'],
     run: (ctx, parsed) => {
       const kind = parsed.flags['kind'];
       const hits = packageSearch.find(ctx.shell, ctx.pwd, parsed.words, {
@@ -631,7 +674,8 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   mcp: {
     description:
-      'Serves the project to a coding agent as an MCP server on stdio (cli-417): the docs of the installed leyyo versions, list, manifest, search, doctor and generate as tools; add it to the agent: claude mcp add leyyo -- npx leyyo mcp',
+      'Serves the project to a coding agent as an MCP server on stdio (cli-417): the docs of the installed leyyo versions, list, manifest, search, doctor and generate as tools; add it to the agent: claude mcp add leyyo -- npx --no-install leyyo mcp',
+    flags: [],
     run: async (ctx) => {
       await leyyoMcp.serve({
         pwd: ctx.pwd,
@@ -646,11 +690,13 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   add: {
     description:
-      'Adds packages: a peer and dev dependency of a component, a dependency of an app, with their missing @leyyo peers: add <name[@range]>... [-w <workspace>] [--no-install]',
+      'Adds packages: a peer and dev dependency of a component, a dependency of an app, with their missing @leyyo peers, or a dev dependency only with --dev (a tool, a package for the tests): add <name[@range]>... [-w <workspace>] [--dev] [--no-install]',
+    flags: ['workspace', 'dev', 'no-install'],
     run: (ctx, parsed) => {
       const workspace = parsed.flags['workspace'];
       const result = addPackage(ctx.shell, ctx.pwd, parsed.words, {
         isInstall: parsed.flags['no-install'] !== 'true',
+        isDev: parsed.flags['dev'] === 'true',
         ...(workspace === undefined ? {} : { workspace }),
       });
       for (const dep of result.added) {
@@ -675,6 +721,7 @@ const ONE: Readonly<Record<string, Command>> = {
   fill: {
     description:
       'Fills an empty @Field() from the TypeScript type of its field, an empty @Input() / @Output() from its method (names as their FQNs) and @Dto() of a generic DTO with its params; written types that do not fit are reported, and fail --check [--check] [--dry-run] [--update] [-w <workspace>]',
+    flags: ['check', 'dry-run', 'update', 'workspace'],
     run: (ctx, parsed) => {
       const isCheck = parsed.flags['check'] === 'true';
       const isWrite = !isCheck && !parsed.isDryRun;
@@ -744,6 +791,7 @@ const ONE: Readonly<Record<string, Command>> = {
   gen: {
     description:
       'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs), src/leyyo.lazy.gen.ts, the records of the @Lazy() classes (src/leyyo.lazy.<entry>.gen.ts per entry when package.json names several: main, exports, bin), and src/leyyo.models.gen.ts, the lookup and ref types of the entities, literals and enums; --check fails when a file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
+    flags: ['check', 'dry-run', 'watch', 'run', 'workspace'],
     run: (ctx, parsed): void | Promise<void> => {
       if (parsed.flags['watch'] === 'true') {
         return watchTypes(packageDirsOf(ctx, parsed), ctx.pwd, parsed.flags['run']);
@@ -807,6 +855,7 @@ const ONE: Readonly<Record<string, Command>> = {
   convert: {
     description:
       'Converts a NestJS project into a Leyyo one (ts-morph) and records every place in leyyo-convert.json (leyyo-convert.md for people), marked // leyyo-convert#N in the code: convert nest [<dir>] [--dry-run] [--fqn <prefix>] [--json] [--check]; convert clear [<dir>] [--dry-run] removes the notes (replaced, new, moved, redundant), and the record once nothing is open',
+    flags: ['dry-run', 'fqn', 'json', 'check'],
     run: (ctx, parsed) => {
       const [from, target] = parsed.words;
       const dir = target === undefined ? nearestPackage(ctx.pwd) : path.resolve(ctx.pwd, target);
@@ -862,6 +911,7 @@ const ONE: Readonly<Record<string, Command>> = {
   codemod: {
     description:
       'Rewrites the code of the packages; without a name it lists the codemods. codemod formats writes the built-ins text and integer of @Field / @Input / @Output as the formats leyyo.core.PlainText and leyyo.core.Integer; leyyo update runs the codemod of a breaking release it takes the project over [--dry-run] [-w <workspace>]',
+    flags: ['dry-run', 'workspace'],
     run: (ctx, parsed) => {
       // The words after the command (cli-33: `args` starts with the command name).
       const [name] = parsed.words;
@@ -893,6 +943,7 @@ const ONE: Readonly<Record<string, Command>> = {
   doctor: {
     description:
       'Checks the project against the mechanical rules (keywords, the stability of a published package, package.json, scripts, .gitignore, hook, .nvmrc, banners, assets, guard; README promises without a test id are warnings; lists the transport exceptions: *_INSECURE_REASON keys, insecure options, TRANSPORT_TRUSTED_HOSTS) and runs the rules of @leyyo/cli-eslint with the ESLint of the project; an application of leyyo new gets the rules that fit it (.gitignore, .nvmrc, its sources, types.json of leyyo gen, and, when it deploys to a platform with a preset in the catalog of @leyyo/platform, seen by a deployment file the catalog names for it (fly.toml, ...) or by the variable of the platform, warnings that name the start warning they stand for: a preset no source imports (leyyo.platform.preset.missing), a preset imported without @leyyo/caller-ip, its only reader (leyyo.platform.preset.unread), and CALLER_IP_TRUSTED_PROXIES not set (leyyo.platform.proxy.untrusted), without which the caller is the proxy) and keeps its own scripts; --fix fixes what it can',
+    flags: ['fix'],
     run: async (ctx, parsed) => {
       const isFix = parsed.flags['fix'] === 'true';
       // Only reading, the ESLint run (a process of its own) goes on beside the other checks; a
@@ -947,6 +998,7 @@ const ONE: Readonly<Record<string, Command>> = {
   editor: {
     description:
       'Writes the editor files: VS Code tasks and IntelliJ run configurations for leyyo commit, bump, publish and leyyo-all, and the schema mappings of @leyyo/cli-schemas (texts, settings, cluster.yaml); merges, never drops your entries [--idea] [--vscode]',
+    flags: ['idea', 'vscode'],
     run: (ctx, parsed) => {
       const result = editorFiles.write(ctx.root, {
         isIdea: parsed.flags['idea'] === 'true',
@@ -966,6 +1018,7 @@ const ONE: Readonly<Record<string, Command>> = {
   info: {
     description:
       'Shows every @leyyo dependency: its ranges, installed copies and the registry version; warns on ranges the registry version is outside of and on second copies [--scope @x] [--registry k]',
+    flags: ['scope'],
     run: (ctx, parsed) => {
       const infos = dependencyInfo(ctx.shell, ctx.root, depOptions(ctx, parsed));
       for (const info of infos) {
@@ -994,6 +1047,7 @@ const ONE: Readonly<Record<string, Command>> = {
   update: {
     description:
       'Raises every @leyyo range the registry version is outside of to ^<version>, together: a package whose new version needs peers the project would not get is held back; then npm install, then the codemods of the breaking releases the raises crossed [--dry-run] [--no-install] [--no-codemods] [--scope @x] [--registry k]',
+    flags: ['dry-run', 'no-install', 'no-codemods', 'scope'],
     run: (ctx, parsed) => {
       const changes = updateDependencies(ctx.shell, ctx.root, {
         ...depOptions(ctx, parsed),
@@ -1039,6 +1093,19 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   new: {
     description: `Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --template starts it with a use case instead (crud: an entity on SQLite with its routes; scheduler: a timed job and a route that runs it; serverless: a function on AWS Lambda; events: an event published to NATS and its listener, which needs the container ly-nats running); --platform imports the preset of the container platform it deploys to (a platform of the catalog of @leyyo/platform with a preset: the header its proxy writes the client address into), adds @leyyo/caller-ip, the reader of that header, for every call (src/caller-ip.ts) and notes CALLER_IP_TRUSTED_PROXIES in the README, with any template but serverless; --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--template crud|scheduler|serverless|events] [--platform ${platformPresets.ids().join('|')}] [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]`,
+    flags: [
+      'template',
+      'platform',
+      'mono',
+      'scope',
+      'github',
+      'doc',
+      'fqn',
+      'author',
+      'core',
+      'no-git',
+      'no-banner',
+    ],
     run: (ctx, parsed) => {
       const { flags } = parsed;
       const pick = (key: string): Record<string, string> => {
@@ -1117,6 +1184,7 @@ const ONE: Readonly<Record<string, Command>> = {
   minify: {
     description:
       'Minifies dist/**/*.js with terser and source maps (class and function names kept)',
+    flags: [],
     run: async (ctx) => {
       for (const file of await minify(ctx.root)) {
         log.info('minified', { file: file.file, before: file.before, after: file.after });
@@ -1125,6 +1193,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   guard: {
     description: 'The pre-commit check of the versions; `leyyo guard install` sets up the hook',
+    flags: [],
     run: (ctx, parsed) => {
       if (parsed.words[0] === 'install') {
         installGuard(ctx.shell, ctx.root);
@@ -1137,6 +1206,7 @@ const ONE: Readonly<Record<string, Command>> = {
   proto: {
     description:
       'Generates the code and the API document of the .proto files of this workspace with buf, then lints them; proto init writes buf.yaml and buf.gen.yaml of a {name}-contracts package (leyyo rules mon.2.2.7, mon.2.2.10)',
+    flags: [],
     run: (ctx, parsed) => {
       if (parsed.words[0] === 'init') {
         for (const file of protoTool.init(ctx.pwd)) {
@@ -1152,6 +1222,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   'clean-check': {
     description: 'Fails unless the working tree matches a pushed commit',
+    flags: [],
     run: (ctx) => {
       cleanCheck(ctx.shell, ctx.root);
       log.info('clean', { root: ctx.root });
@@ -1159,12 +1230,14 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   'clear-dist': {
     description: 'Deletes dist/ of this project',
+    flags: [],
     run: (ctx) => {
       ctx.shell.run('npx', remove(['dist', 'workspaces/*/dist']), ctx.root);
     },
   },
   'clear-nm': {
     description: 'Deletes node_modules/ of this project (the lock file stays)',
+    flags: [],
     run: (ctx) => {
       ctx.shell.run('npx', remove(['node_modules', 'workspaces/*/node_modules']), ctx.root);
     },
@@ -1172,6 +1245,7 @@ const ONE: Readonly<Record<string, Command>> = {
   id: {
     description:
       "Takes the next ids of a project from the org's docs/ids.json (found upwards, or --root <folder>): id <project> [count] [--kind t|u|e|d]; --check checks every id of the org",
+    flags: ['root', 'kind', 'check'],
     run: (ctx, parsed) => {
       const root = parsed.flags['root'];
       const file =
@@ -1197,6 +1271,7 @@ const ONE: Readonly<Record<string, Command>> = {
   hub: {
     description:
       "Signs a hub message by hand and prints it as one line of JSON: hub sign <channel> '<json>' [--key-file <file>]; the key of HUB_SIGNING_KEY without --key-file",
+    flags: ['key-file'],
     run: async (ctx, parsed) => {
       const [action = '', channel = '', json = ''] = parsed.words;
       if (action !== 'sign') {
@@ -1223,6 +1298,7 @@ const ONE: Readonly<Record<string, Command>> = {
   caches: {
     description:
       "Shows the caches the tools grow on this machine (Node's compile cache, leyyo-* temp folders); --apply removes the stale ones (another Node.js version, or a day untouched); never npm's cache",
+    flags: ['apply'],
     run: (_ctx, parsed) => {
       const entries = cacheTool.scan();
       for (const entry of entries.filter((e) => e.kind === 'compile-cache')) {
@@ -1262,6 +1338,7 @@ const ALIASES: Readonly<Record<string, string>> = { g: 'generate' };
 const ALL: Readonly<Record<string, Command>> = {
   show: {
     description: 'Shows the version, git state and staged message of every project',
+    flags: [],
     run: (ctx) => {
       ctx.cluster.readState();
       for (const project of ctx.cluster.projects) {
@@ -1271,6 +1348,7 @@ const ALL: Readonly<Record<string, Command>> = {
   },
   graph: {
     description: 'Shows which projects every project uses, in publish order',
+    flags: [],
     run: (ctx) => {
       for (const project of ctx.cluster.projects) {
         log.info('uses', { project: project.name, uses: project.ancestors.map((p) => p.name) });
@@ -1297,6 +1375,7 @@ const ALL: Readonly<Record<string, Command>> = {
   publish: {
     description:
       'Publishes every changed project and every project that uses one, in dependency order; --dry-run only lists them [--registry k] [--dry-run] [<project> ...]',
+    flags: ['dry-run'],
     run: async (ctx, parsed) => {
       report(
         await ctx.cluster.publish({
@@ -1322,6 +1401,11 @@ class CliImpl implements Cli {
   help(kind: 'one' | 'all'): Readonly<Record<string, string>> {
     const commands = kind === 'one' ? ONE : ALL;
     return Object.fromEntries(Object.entries(commands).map(([k, c]) => [k, c.description]));
+  }
+
+  flags(kind: 'one' | 'all'): Readonly<Record<string, readonly string[] | undefined>> {
+    const commands = kind === 'one' ? ONE : ALL;
+    return Object.fromEntries(Object.entries(commands).map(([k, c]) => [k, c.flags]));
   }
 
   private async _run(
@@ -1402,7 +1486,48 @@ class CliImpl implements Cli {
         },
       );
     }
+    this._refuseUnknownFlags(command, parsed);
+    // Before it commits, writes or starts anything.
+    if (parsed.command === 'dev' || parsed.command === 'publish') {
+      checkPlatform(`leyyo ${parsed.command}`);
+    }
     await command.run(new Context(pwd, shell), parsed);
+  }
+
+  /**
+   * Refuses a flag the command does not take, before it does anything: `publish --dryrun` and
+   * `publish -dry-run` would publish, and `commit --dry-run` would commit.
+   * @throws {DeveloperError} `leyyo.cli.unknown-flag`.
+   */
+  private _refuseUnknownFlags(command: Command, parsed: Parsed): void {
+    const known = command.flags;
+    // Only `--dry-run` takes a value among the flags without one.
+    const names = Object.keys(parsed.flags).map((f) => (f.startsWith('dry-run=') ? 'dry-run' : f));
+    const mistyped = (f: string): boolean => f !== '--dry-run' && /^--?dry/i.test(f);
+    // A command that reads its flags itself still never takes a mistyped `--dry-run`.
+    const unknown =
+      known !== undefined
+        ? (parsed.dashed[0] ?? names.filter((f) => !known.includes(f)).map((f) => `--${f}`)[0])
+        : command === ONE['generate']
+          ? [...parsed.dashed, ...names.map((f) => `--${f}`)].find(mistyped)
+          : undefined;
+    if (unknown === undefined) {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.cli.unknown-flag',
+      `leyyo ${parsed.command} takes no ${unknown}`,
+      {
+        command: parsed.command,
+        flag: unknown,
+        ...(known === undefined ? {} : { flags: known.map((f) => `--${f}`) }),
+        hint: 'A flag the command does not know is refused before it does anything: ignored, a mistyped --dry-run would publish, commit or write for real.',
+        fix:
+          unknown === '--dry-run'
+            ? `leyyo ${parsed.command} has no dry run; leave the flag out to run it for real.`
+            : `Correct the flag or leave it out; leyyo ${parsed.command} --help shows the ones it takes. A word that starts with a dash goes after --.`,
+      },
+    );
   }
 
   /** Warns of the files of dependencies a command skipped; `doctor` reports them as findings. */
@@ -1458,6 +1583,7 @@ class CliImpl implements Cli {
 
   private _parse(args: readonly string[], fallback: string): Parsed {
     const words: string[] = [];
+    const dashed: string[] = [];
     let registry: string | undefined;
     let message: string | undefined;
     const flags = new Set<string>();
@@ -1490,6 +1616,9 @@ class CliImpl implements Cli {
         values[arg.slice(2)] = 'true';
       } else {
         words.push(arg);
+        if (arg.startsWith('-') && arg !== '-') {
+          dashed.push(arg);
+        }
       }
     }
     const [command = fallback, ...rest] = words;
@@ -1497,6 +1626,7 @@ class CliImpl implements Cli {
       command,
       args,
       words: rest,
+      dashed,
       registry,
       message,
       // `--dry-run=true` is a dry run too, never a real publish (03b-01); only `=false` is not.
