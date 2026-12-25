@@ -1256,25 +1256,88 @@ class Extractor {
         if (kind === undefined || !this._isOwn(file, d.getName())) {
           return [];
         }
-        const args = d
-          .getArguments()
-          .map((a) => stringOf(a))
-          .filter((a) => a !== undefined);
         // `@OnEvent('a.b', 'c.d')` and `@OnChannel('a.b', 'c.*')` take several, `@OnTopic` one
         // filter or a list of them (`@OnTopic(['a/+', 'b/#'], { qos })`); the others one or none.
-        const [first] = d.getArguments();
-        const names =
-          kind === 'event' || kind === 'channel'
-            ? args
-            : kind === 'topic' && Node.isArrayLiteralExpression(first)
-              ? first
-                  .getElements()
-                  .map((a) => stringOf(a))
-                  .filter((a) => a !== undefined)
-              : [args[0] ?? ''];
-        return names.map((name) => ({ member: m.getName(), kind, name, input }));
+        const args = d.getArguments();
+        const [first] = args;
+        const targets =
+          first === undefined
+            ? [{ name: '' }]
+            : kind === 'event' || kind === 'channel'
+              ? args.map((a) => this._target(a))
+              : kind === 'topic'
+                ? this._targets(first)
+                : [this._target(first)];
+        return targets.map((t) => ({ member: m.getName(), kind, ...t, input }));
       });
     });
+  }
+
+  /**
+   * The name a handler decorator is given: a string, a policy (`MessagingPolicy`, its `target`),
+   * or a `const` of the package holding one, also as a member (`TOPICS.created`). Anything else (a
+   * call, a constant of another package) is told by its text in `unread`, never left out.
+   */
+  private _target(node: Node): Pick<ManifestHandler, 'name' | 'unread'> {
+    const value = this._constValue(node);
+    const text = stringOf(value);
+    if (text !== undefined) {
+      return { name: text };
+    }
+    if (value !== undefined && Node.isObjectLiteralExpression(value)) {
+      const target = this._member(value, 'target');
+      if (target === 'absent') {
+        // Options without a name (`@GrpcMethod({ ... })`).
+        return { name: '' };
+      }
+      const name = target === 'unknown' ? undefined : stringOf(this._constValue(target));
+      if (name !== undefined) {
+        return { name };
+      }
+    }
+    return { name: '', unread: node.getText() };
+  }
+
+  /** The names of a list of targets, or of a single one. */
+  private _targets(node: Node, depth = 0): Pick<ManifestHandler, 'name' | 'unread'>[] {
+    const value = this._constValue(node);
+    if (value === undefined || !Node.isArrayLiteralExpression(value) || depth > 5) {
+      return [this._target(node)];
+    }
+    return value
+      .getElements()
+      .flatMap((e) =>
+        Node.isSpreadElement(e) ? this._targets(e.getExpression(), depth + 1) : [this._target(e)],
+      );
+  }
+
+  /**
+   * The value a node stands for: itself without `as`, `satisfies` and parentheses, or what the
+   * `const` of the package it names holds (`_constant`), also a member of one (`TOPICS.created`).
+   * `undefined` when it cannot be followed.
+   */
+  private _constValue(node: Node | undefined, depth = 0): Node | undefined {
+    let at = node;
+    while (
+      at !== undefined &&
+      (Node.isAsExpression(at) ||
+        Node.isSatisfiesExpression(at) ||
+        Node.isParenthesizedExpression(at))
+    ) {
+      at = at.getExpression();
+    }
+    if (at === undefined || depth > 5) {
+      return undefined;
+    }
+    if (Node.isIdentifier(at)) {
+      return this._constValue(this._constant(at)?.getInitializer(), depth + 1);
+    }
+    if (Node.isPropertyAccessExpression(at)) {
+      const owner = this._constValue(at.getExpression(), depth + 1);
+      const member = owner === undefined ? 'unknown' : this._member(owner, at.getName());
+      return typeof member === 'string' ? undefined : this._constValue(member, depth + 1);
+    }
+    return at;
   }
 
   private _operations(cls: ClassDeclaration): ManifestOperation[] {

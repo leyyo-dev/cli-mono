@@ -155,8 +155,16 @@ export interface ManifestHandler {
   readonly member: string;
   /** `event` (listened), `publish`, `message`, `connect`, `disconnect` or `grpc`. */
   readonly kind: string;
-  /** The topic, the message type or the gRPC method; empty for `connect` and `disconnect`. */
+  /**
+   * The topic, the message type or the gRPC method; empty for `connect` and `disconnect`, and when
+   * it could not be read (`unread`).
+   */
   readonly name: string;
+  /**
+   * The name as it is written in the source, when the reader cannot follow it (a constant of
+   * another package, a call): the handler exists, its name is not known here. Missing otherwise.
+   */
+  readonly unread?: string;
   /** The DTO of `@Input`, when it has one: a reference. */
   readonly input: ManifestReference | undefined;
 }

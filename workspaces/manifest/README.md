@@ -265,6 +265,15 @@ package      kind     message              handler                      permissi
 @acme/sales  event    (unknown)            wsLive (src/main.ts:12)  (unknown)      (unknown)
 ```
 
+### Names of handlers
+
+A topic, channel, queue, message or gRPC method in `handlers` is read from a string, from a policy
+(its `target`), and from a `const` of the package that holds one, also as a member
+(`TOPICS.created`) or in a list (cli-t1040). A name the reader cannot follow (a constant of another
+package, a call, a template with a value) is not left out: the handler has an empty `name` and
+`unread`, the text of the source, and `leyyo list events` shows `(unknown) OrderCreated`
+(cli-t1041). A reader that needs every name checks that no handler has `unread`.
+
 ### Context fields (cli-727)
 
 Every field of a `defineAslRules` set carries its rule in the manifest: its type (a string as

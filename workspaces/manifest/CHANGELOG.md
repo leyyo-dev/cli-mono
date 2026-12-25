@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.114 (2026-12-25)
+
+manifest: handler names are read from constants and policies; one that cannot be read is kept as unread (cli-t1040, cli-t1041)
+
 ## 2.0.113 (2026-12-25)
 
 cli: a publish only raises ranges, stops behind upstream and puts everything back when it fails; inherited fields in the manifest

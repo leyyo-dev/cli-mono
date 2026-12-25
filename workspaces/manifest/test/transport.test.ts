@@ -374,3 +374,123 @@ export const plugs = [
     );
   });
 });
+
+describe('names of handlers that are not written as a string', () => {
+  test('[cli-t1040] a const, a member of one, a policy and a list of them are read', () => {
+    const dir = makePackage({
+      'topics.ts': `
+export const TOPICS = { created: 'orders.order-created', paid: 'orders.order-paid' } as const;
+export const OrderShipped = {
+  target: 'orders.order-shipped',
+  owner: 'order-service',
+} as const satisfies MessagingPolicy;
+const BASE = ['devices/+/telemetry'] as const;
+export const FILTERS = [...BASE, 'alerts/#'] as const;
+`,
+      'order.listener.ts': `
+import { OrderShipped as Shipped, TOPICS } from './topics.ts';
+const LOCAL = 'orders.order-closed';
+@Listener()
+export class OrderListener {
+  @OnEvent(TOPICS.created, Shipped, LOCAL, 'orders.order-moved') changed(): Promise<void> { return x(); }
+}
+`,
+      'mail.worker.ts': `
+const QUEUE = 'emails.send-welcome';
+@Worker()
+export class MailWorker {
+  @OnJob(QUEUE, { concurrency: 5 }) send(): Promise<void> { return x(); }
+}
+`,
+      'device.subscriber.ts': `
+import { FILTERS } from './topics.ts';
+@MqttSubscriber()
+export class DeviceSubscriber {
+  @OnTopic(FILTERS, { qos: 1 }) received(): Promise<void> { return x(); }
+}
+`,
+    });
+    const { entries } = readManifest(dir);
+    const namesOf = (name: string): unknown =>
+      entries.find((e) => e.name === name)?.handlers?.map((h) => [h.name, h.unread]);
+    testMatch.same(namesOf('OrderListener'), [
+      ['orders.order-created', undefined],
+      ['orders.order-shipped', undefined],
+      ['orders.order-closed', undefined],
+      ['orders.order-moved', undefined],
+    ]);
+    testMatch.same(namesOf('MailWorker'), [['emails.send-welcome', undefined]]);
+    testMatch.same(namesOf('DeviceSubscriber'), [
+      ['devices/+/telemetry', undefined],
+      ['alerts/#', undefined],
+    ]);
+  });
+
+  test('[cli-t1041] a name that cannot be followed is kept as unread and listed as (unknown)', () => {
+    const dir = makePackage({
+      'order.listener.ts': `
+import { OrderCreated } from '@acme/orders-types';
+let moved = 'orders.order-moved';
+@Listener()
+export class OrderListener {
+  @OnEvent('orders.order-paid', OrderCreated, moved) changed(): Promise<void> { return x(); }
+}
+`,
+      'mail.worker.ts': `
+@Worker()
+export class MailWorker {
+  @OnJob(queueOf('welcome')) send(): Promise<void> { return x(); }
+}
+`,
+      'device.subscriber.ts': `
+@MqttSubscriber()
+export class DeviceSubscriber {
+  @OnTopic(['alerts/#', filter]) received(): Promise<void> { return x(); }
+}
+`,
+      'order.ws.ts': `
+@WsController()
+export class OrderSocket {
+  @OnConnect() connected(): Promise<void> { return x(); }
+}
+`,
+    });
+    const manifest = readManifest(dir);
+    const handlers = manifest.entries.flatMap((e) => e.handlers ?? []);
+    testMatch.same(
+      handlers
+        .filter((h) => h.unread !== undefined)
+        .map((h) => [h.kind, h.name, h.unread])
+        .sort(),
+      [
+        ['event', '', 'OrderCreated'],
+        ['event', '', 'moved'],
+        ['job', '', "queueOf('welcome')"],
+        ['topic', '', 'filter'],
+      ],
+    );
+    testMatch.same(
+      handlers
+        .filter((h) => h.unread === undefined)
+        .map((h) => `${h.kind} ${h.name}`)
+        .sort(),
+      ['connect ', 'event orders.order-paid', 'topic alerts/#'],
+    );
+    testMatch.same(
+      listOf('events', [manifest])
+        ?.rows.map((r) => r[2])
+        .sort(),
+      [
+        '(unknown) OrderCreated',
+        '(unknown) filter',
+        '(unknown) moved',
+        'alerts/#',
+        'orders.order-paid',
+      ],
+    );
+    testMatch.same(
+      listOf('jobs', [manifest])?.rows.map((r) => r[2]),
+      ["(unknown) queueOf('welcome')"],
+    );
+  });
+});

@@ -1,5 +1,11 @@
 import { baggageCount } from './baggage.ts';
-import type { Manifest, ManifestEntry, ManifestField, ManifestLimits } from './manifest.ts';
+import type {
+  Manifest,
+  ManifestEntry,
+  ManifestField,
+  ManifestHandler,
+  ManifestLimits,
+} from './manifest.ts';
 import { manifestRef } from './manifest-ref.ts';
 
 /**
@@ -98,8 +104,12 @@ export function emptyNoteOf(
 
 const where = (e: ManifestEntry): string => `${e.file}:${String(e.line)}`;
 
-/** What `leyyo list sockets` shows for a value the manifest could not read. */
+/** What `leyyo list` shows for a value the manifest could not read. */
 const UNKNOWN = '(unknown)';
+
+/** The name of a handler; `(unknown)` with what the source says for one that could not be read. */
+const nameOf = (h: ManifestHandler): string =>
+  h.unread === undefined ? h.name : `${UNKNOWN} ${h.unread}`;
 
 /**
  * The rows of a Live plug in `leyyo list sockets`: the reserved types it takes (`message`: `http`
@@ -386,7 +396,7 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
       return (e.handlers ?? []).map((h) => [
         pkg,
         DIRECTIONS[h.kind] ?? h.kind,
-        h.name,
+        nameOf(h),
         `${name}.${h.member}`,
         shown(h.input),
       ]);
@@ -394,7 +404,7 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
       return (e.handlers ?? []).map((h) => [
         pkg,
         h.kind === 'job' ? 'run' : 'enqueue',
-        h.name,
+        nameOf(h),
         `${name}.${h.member}`,
         shown(h.input),
       ]);
@@ -403,9 +413,14 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
     case 'sockets':
       return e.kind === 'ws-live'
         ? liveRows(e, pkg)
-        : (e.handlers ?? []).map((h) => [pkg, h.kind, h.name, `${name}.${h.member}`, '', '']);
+        : (e.handlers ?? []).map((h) => [pkg, h.kind, nameOf(h), `${name}.${h.member}`, '', '']);
     case 'grpc':
-      return (e.handlers ?? []).map((h) => [pkg, e.service ?? '', h.name, `${name}.${h.member}`]);
+      return (e.handlers ?? []).map((h) => [
+        pkg,
+        e.service ?? '',
+        nameOf(h),
+        `${name}.${h.member}`,
+      ]);
     case 'resolvers':
       return (e.operations ?? []).map((o) => [
         pkg,
