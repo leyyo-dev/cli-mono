@@ -419,6 +419,10 @@ under the FQN of the field's path, with a warning: an exported interface without
 parameters, or a type alias of an object type, and the types it names in its own declaration
 files (cli-17, cli-t804). A generic one or one with parents keeps waiting for its package, as
 before; the project's `ignore` / `replace` settings still come first.
+A type of a package that has leyyo records but is not in the project's `package.json` (it came in
+through another dependency, as `@leyyo/http` through `@leyyo/common-http`) is a problem with the fix
+"add it to its dependencies": its records are read only for a dependency, and without them a parent
+such as `PageQuery` would lose its fields without a word (cli-t1042).
 The README of `@leyyo/cli-runner` ("The records of `leyyo gen`") has the examples.
 
 `leyyo-build manifest [dir]` (the bin of `@leyyo/build`) writes `dist/leyyo.manifest.json` at the

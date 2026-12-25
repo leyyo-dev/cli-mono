@@ -1984,6 +1984,57 @@ export class Customer {
     );
   });
 
+  test('[cli-t1042] a type of an installed package with leyyo records that is not a dependency is a problem: add it to the dependencies', () => {
+    const dir = makePackage({
+      'customer.ts': `import { Fqn, Infer } from '@leyyo/core';
+import type { PageQuery } from '@acme/paging';
+import { FQN } from './namespace.ts';
+
+export interface CustomerQuery extends PageQuery {
+  name?: string;
+}
+
+@Infer()
+@Fqn(FQN.of('Customer'))
+export class Customer {
+  name!: string;
+  page!: PageQuery;
+  query!: CustomerQuery;
+}
+`,
+    });
+    // It came in through another dependency: installed, with a manifest, not in package.json.
+    const lib = path.join(dir, 'node_modules', '@acme', 'paging');
+    fs.mkdirSync(path.join(lib, 'dist'), { recursive: true });
+    fs.writeFileSync(
+      path.join(lib, 'package.json'),
+      JSON.stringify({ name: '@acme/paging', version: '1.0.0', types: './dist/index.d.ts' }),
+    );
+    fs.writeFileSync(
+      path.join(lib, 'dist', 'index.d.ts'),
+      'export interface PageQuery { limit?: number; offset?: number }\n',
+    );
+    fs.writeFileSync(
+      path.join(lib, 'dist', 'leyyo.manifest.json'),
+      JSON.stringify({
+        manifestVersion: 1,
+        package: { name: '@acme/paging', version: '1.0.0' },
+        fqnPrefix: 'acme.paging',
+        entries: [],
+      }),
+    );
+    const result = generateTypes(dir, []);
+    testMatch.same(
+      result.problems.map((p) => [p.class, p.member, p.message]),
+      ['CustomerQuery', 'Customer'].map((cls, index) => [
+        cls,
+        index === 0 ? undefined : 'page',
+        'PageQuery comes from @acme/paging, which is not a dependency of @acme/sales; add @acme/paging to its dependencies, so leyyo gen reads its records',
+      ]),
+    );
+    testMatch.same(result.foreign, []);
+  });
+
   test('[cli-t543] an inline object type is a record under the FQN of its path', () => {
     const dir = makePackage({
       'runs.ts': `import { Fqn, Infer } from '@leyyo/core';

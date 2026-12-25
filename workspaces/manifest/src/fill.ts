@@ -39,7 +39,9 @@ import {
   ts,
   type TypeReferenceNode,
 } from 'ts-morph';
+import { builtManifest } from './built-manifest.ts';
 import { dependencyFile } from './dependency-file.ts';
+import { installedDir } from './installed.ts';
 import { readManifest } from './extract.ts';
 import { exportedNode } from './exported-node.ts';
 import type { Manifest, ManifestRuleRelation } from './manifest.ts';
@@ -1308,7 +1310,8 @@ export class TypeWriter {
       from = imported.from;
       const hasRecords =
         this._deps.some((m) => from === m.package.name || from.startsWith(`${m.package.name}/`)) ||
-        this._foreignFqn(from, imported.name) !== undefined;
+        this._foreignFqn(from, imported.name) !== undefined ||
+        this._undeclaredWithRecords(from) !== undefined;
       if (hasRecords) {
         return undefined;
       }
@@ -1663,6 +1666,35 @@ export class TypeWriter {
     return file;
   }
 
+  /**
+   * The package of module `from` when the project's package.json does not list it while it is
+   * installed with a leyyo manifest (it came in through another dependency); `undefined` else.
+   */
+  private _undeclaredWithRecords(from: string): string | undefined {
+    if (from.startsWith('.') || from.startsWith('node:')) {
+      return undefined;
+    }
+    const pkg = manifestRef.packageOf(from);
+    if (this._declared === undefined) {
+      const json = dependencyFile.read(this._dir, 'package.json') ?? {};
+      this._declared = new Set(
+        ['dependencies', 'peerDependencies', 'devDependencies'].flatMap((k) =>
+          Object.keys((json[k] as Record<string, unknown> | undefined) ?? {}),
+        ),
+      );
+    }
+    if (this._declared.has(pkg)) {
+      return undefined;
+    }
+    const installed = installedDir(this._dir, pkg);
+    return installed !== undefined && builtManifest.read(fs.realpathSync(installed)) !== undefined
+      ? pkg
+      : undefined;
+  }
+
+  /** The names of the dependencies in the project's package.json, read once. */
+  private _declared: Set<string> | undefined;
+
   /** The FQN of a name of a file: from the package's manifest, or the one it is imported from. */
   private _fqnOf(name: string, scope: Scope): string | undefined {
     const imported = this._importsOf(scope.file).get(name);
@@ -1689,6 +1721,15 @@ export class TypeWriter {
       }
     }
     if (manifest === undefined) {
+      const undeclared = from === undefined ? undefined : this._undeclaredWithRecords(from);
+      if (undeclared !== undefined) {
+        // Its records exist but are read only for a dependency: the type would lose its fields
+        // without a word (nvl-1081).
+        scope.problems.push(
+          `${name} comes from ${undeclared}, which is not a dependency of ${this._own.package.name}; add ${undeclared} to its dependencies, so leyyo gen reads its records`,
+        );
+        return undefined;
+      }
       (scope.foreign ?? scope.problems).push(
         `${name} comes from ${String(from)}, which has no leyyo manifest`,
       );

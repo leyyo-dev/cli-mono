@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.115 (2026-12-25)
+
+manifest: a type of an installed package with leyyo records that is not a dependency is a problem with the fix 'add it to the dependencies' (nvl-1081)
+
 ## 2.0.114 (2026-12-25)
 
 manifest: handler names are read from constants and policies; one that cannot be read is kept as unread (cli-t1040, cli-t1041)
