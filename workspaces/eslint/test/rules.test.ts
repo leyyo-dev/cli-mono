@@ -128,6 +128,7 @@ describe('recommended config', () => {
       'leyyo/config-folder': 'error',
       'leyyo/hook-import': 'error',
       'leyyo/topic-name': 'error',
+      'leyyo/value-form': 'warn',
       'leyyo/developer-error-key': 'error',
       'leyyo/developer-warning-key': 'error',
       'leyyo/prefer-fqn-of': 'warn',

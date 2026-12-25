@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.61 (2026-12-25)
+
+eslint: leyyo/value-form warns for values of another form than kebab-case without a reason (cli-t1045)
+
 ## 2.0.60 (2026-12-24)
 
 manifest names the @InEvent fields; rule leyyo/in-event-field

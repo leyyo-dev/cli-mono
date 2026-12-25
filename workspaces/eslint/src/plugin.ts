@@ -18,6 +18,7 @@ import { oneNamespace } from './rules/one-namespace.ts';
 import { errorDefFqn } from './rules/error-def-fqn.ts';
 import { testOnlyCall } from './rules/test-only-call.ts';
 import { topicName } from './rules/topic-name.ts';
+import { valueForm } from './rules/value-form.ts';
 
 /** The files whose length and nesting are not limited: tests. */
 const TEST_FILES = ['**/*.test.ts', '**/*.spec.ts'];
@@ -45,6 +46,7 @@ const rules = {
   'config-folder': configFolder,
   'hook-import': hookImport,
   'topic-name': topicName,
+  'value-form': valueForm,
   'developer-error-key': developerErrorKey,
   'developer-warning-key': developerWarningKey,
   'prefer-fqn-of': preferFqnOf,
@@ -62,14 +64,14 @@ const rules = {
 
 /**
  * The plugin: the size rules (`leyyo/max-methods`, `leyyo/max-endpoints`) and the naming rules of
- * single files (`leyyo/file-name`, `leyyo/config-folder`, `leyyo/hook-import`, `leyyo/topic-name`,
+ * single files (`leyyo/file-name`, `leyyo/config-folder`, `leyyo/hook-import`, `leyyo/topic-name`, `leyyo/value-form`,
  * `leyyo/developer-error-key`, `leyyo/developer-warning-key`, `leyyo/prefer-fqn-of`,
  * `leyyo/fqn-short-form`, `leyyo/namespace-private`, `leyyo/one-namespace`, `leyyo/error-def-fqn`) and the
  * rules of errors and tests (`leyyo/no-native-error`, `leyyo/no-node-assert`,
  * `leyyo/test-only-call`, cli-33: until then every repository wrote them in its own config) and
  * the layout rule `leyyo/decorator-own-line` (cli-672), which a project turns on in its own config.
  * `configs.recommended` turns them on with the size rules of ESLint itself: the size rules and
- * `prefer-fqn-of`, `fqn-short-form` and `error-def-fqn` `warn`, the others `error`; it leaves out the length and nesting of tests, and
+ * `value-form`, `prefer-fqn-of`, `fqn-short-form` and `error-def-fqn` `warn`, the others `error`; it leaves out the length and nesting of tests, and
  * lets tests create native errors, import node:assert and call $test methods. A
  * project changes a limit or a level in its own `eslint.config`, after the recommended config.
  */
@@ -90,6 +92,7 @@ plugin.configs.recommended.push(
       'leyyo/config-folder': 'error',
       'leyyo/hook-import': 'error',
       'leyyo/topic-name': 'error',
+      'leyyo/value-form': 'warn',
       'leyyo/developer-error-key': 'error',
       'leyyo/developer-warning-key': 'error',
       'leyyo/prefer-fqn-of': 'warn',
