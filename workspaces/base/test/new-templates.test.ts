@@ -164,7 +164,7 @@ describe('new --template', () => {
     );
     testMatch.same(
       newProject(parent, 'notes-api', { shell: new RecordingShell(), template: 'crud' }).next,
-      ['cd notes-api', 'npm install', 'npm run dev', 'curl http://localhost:8040/notes'],
+      ['cd notes-api', 'npm run dev', 'curl http://localhost:8040/notes'],
     );
   });
 
@@ -194,7 +194,6 @@ describe('new --template', () => {
     assert.ok(read('src/order.listener.ts').includes("@Listener({ purpose: 'receipts' })"));
     testMatch.same(result.next, [
       'cd shop',
-      'npm install',
       'docker start ly-nats (the NATS server of .env, BROKER_NATS_SERVERS)',
       'npm run dev',
       'curl -X POST http://localhost:8040/orders -H "Content-Type: application/json" -d \'{"product":"bike","quantity":2}\'',

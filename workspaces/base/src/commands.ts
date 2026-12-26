@@ -1098,7 +1098,7 @@ const ONE: Readonly<Record<string, Command>> = {
     },
   },
   new: {
-    description: `Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start), with AGENTS.md for coding agents; --template starts it with a use case instead (crud: an entity on SQLite with its routes; scheduler: a timed job and a route that runs it; serverless: a function on AWS Lambda; events: an event published to NATS and its listener, which needs the container ly-nats running); --platform imports the preset of the container platform it deploys to (a platform of the catalog of @leyyo/platform with a preset: the header its proxy writes the client address into), adds @leyyo/caller-ip, the reader of that header, for every call (src/caller-ip.ts) and notes CALLER_IP_TRUSTED_PROXIES in the README, with any template but serverless; --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--template crud|scheduler|serverless|events] [--platform ${platformPresets.ids().join('|')}] [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-banner]`,
+    description: `Creates a Leyyo application <name> here (with . in this folder, named after it) that answers GET /hello (npm run dev, npm test, npm start) and installs its packages (npm install, unless --no-install), with AGENTS.md for coding agents; --template starts it with a use case instead (crud: an entity on SQLite with its routes; scheduler: a timed job and a route that runs it; serverless: a function on AWS Lambda; events: an event published to NATS and its listener, which needs the container ly-nats running); --platform imports the preset of the container platform it deploys to (a platform of the catalog of @leyyo/platform with a preset: the header its proxy writes the client address into), adds @leyyo/caller-ip, the reader of that header, for every call (src/caller-ip.ts) and notes CALLER_IP_TRUSTED_PROXIES in the README, with any template but serverless; --mono creates a library monorepo <name>-mono with its base workspace instead: new <name> [--template crud|scheduler|serverless|events] [--platform ${platformPresets.ids().join('|')}] [--mono] [--scope @acme] [--github acme] [--doc "<text>"] [--fqn x.y] [--no-git] [--no-install] [--no-banner]`,
     flags: [
       'template',
       'platform',
@@ -1110,6 +1110,7 @@ const ONE: Readonly<Record<string, Command>> = {
       'author',
       'core',
       'no-git',
+      'no-install',
       'no-banner',
     ],
     run: (ctx, parsed) => {
@@ -1131,6 +1132,7 @@ const ONE: Readonly<Record<string, Command>> = {
         ...pick('platform'),
         isMono: flags['mono'] === 'true',
         isGitInit: flags['no-git'] !== 'true',
+        isInstall: flags['no-install'] !== 'true',
         isBanner: flags['no-banner'] !== 'true',
         shell: ctx.shell,
       });

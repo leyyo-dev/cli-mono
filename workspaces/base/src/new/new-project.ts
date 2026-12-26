@@ -49,6 +49,11 @@ export interface NewProjectOptions {
   readonly core?: string;
   /** Runs `git init` and sets the hooks folder (`.githooks`); `true` by default. */
   readonly isGitInit?: boolean;
+  /**
+   * Runs `npm install` in the new project, after `git init` so its `prepare` script sets the
+   * hooks and runs `leyyo gen`; `true` by default, as `nest new` installs (nvl-1038).
+   */
+  readonly isInstall?: boolean;
   /** Writes the README banners of a monorepo; `true` by default. */
   readonly isBanner?: boolean;
   readonly shell?: Shell;
@@ -567,6 +572,10 @@ export function newProject(
   if (isMono) {
     markStable(path.join(dir, 'workspaces', 'base'));
   }
+  const isInstall = options.isInstall !== false;
+  if (isInstall) {
+    shell.run('npm', ['install'], dir);
+  }
   return {
     dir,
     files,
@@ -583,7 +592,9 @@ export function newProject(
           'npm install',
           ...(template === undefined ? APP_NEXT : TEMPLATE_NEXT[template]),
         ]
-    ).filter((step) => !(isHere && step.startsWith('cd '))),
+    ).filter(
+      (step) => !(isHere && step.startsWith('cd ')) && !(isInstall && step === 'npm install'),
+    ),
   };
 }
 

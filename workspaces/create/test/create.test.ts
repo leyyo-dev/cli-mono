@@ -23,11 +23,11 @@ const readPackage = (file: string): PackageJson =>
 describe('npm create @leyyo', () => {
   test('[cli-t269] creates the application, or with --mono the monorepo, with leyyo new', async () => {
     const dir = vitestKit.tempFolder({}).path;
-    const code = await create(['sales', '--no-git', '--core', '^4.1.44'], dir);
+    const code = await create(['sales', '--no-git', '--no-install', '--core', '^4.1.44'], dir);
     assert.equal(code, 0);
     assert.equal(fs.existsSync(path.join(dir, 'sales', 'src', 'main.ts')), true);
     const mono = await create(
-      ['sales', '--mono', '--no-git', '--no-banner', '--core', '^4.1.44'],
+      ['sales', '--mono', '--no-git', '--no-install', '--no-banner', '--core', '^4.1.44'],
       dir,
     );
     assert.equal(mono, 0);

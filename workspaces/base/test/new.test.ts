@@ -93,7 +93,11 @@ describe('new', () => {
     assert.ok(!result.files.some((f) => f.startsWith('docs/')));
     assert.ok(!read('.gitignore').includes('docs/private/'));
     assert.notEqual(fs.statSync(path.join(result.dir, '.githooks/pre-commit')).mode & 0o111, 0);
-    testMatch.same(shell.runs, ['git init -b main', 'git config core.hooksPath .githooks']);
+    testMatch.same(shell.runs, [
+      'git init -b main',
+      'git config core.hooksPath .githooks',
+      'npm install',
+    ]);
     assert.equal(result.next[0], 'cd sales-report-mono');
   });
 
@@ -386,6 +390,29 @@ describe('new', () => {
     assert.equal(defaultFqnPrefix('orders'), 'orders');
   });
 
+  test('[cli-t1058] npm install runs after git init, as nest new installs; --no-install leaves it and keeps it among the next steps (nvl-1038)', async () => {
+    const parent = testKit.tempFolder({}).path;
+    const shell = new RecordingShell();
+    await cli.one(['new', 'bike-api'], parent, shell);
+    testMatch.same(shell.runs, [
+      'git init -b main',
+      'git config core.hooksPath .githooks',
+      'npm install',
+    ]);
+    const bare = new RecordingShell();
+    const result = newProject(parent, 'trail-api', { shell: bare, isInstall: false });
+    testMatch.same(bare.runs, ['git init -b main', 'git config core.hooksPath .githooks']);
+    testMatch.same(result.next, [
+      'cd trail-api',
+      'npm install',
+      'npm run dev',
+      'curl http://localhost:8040/hello',
+    ]);
+    const flagged = new RecordingShell();
+    await cli.one(['new', 'road-api', '--no-install', '--no-git'], parent, flagged);
+    testMatch.same(flagged.runs, []);
+  });
+
   test('[cli-t427] an application by default: a server on GET /hello, its test, the agent files and a locked namespace', async () => {
     const parent = testKit.tempFolder({}).path;
     const shell = new RecordingShell();
@@ -440,13 +467,12 @@ describe('new', () => {
     assert.ok(read('CLAUDE.md').includes('@AGENTS.md'));
     assert.ok(read('.cursor/rules/leyyo.mdc').includes('AGENTS.md'));
     assert.ok(read('AGENTS.md').includes('dist/llms.md'));
-    testMatch.same(shell.runs, ['git init -b main', 'git config core.hooksPath .githooks']);
-    testMatch.same(result.next, [
-      'cd my-api',
+    testMatch.same(shell.runs, [
+      'git init -b main',
+      'git config core.hooksPath .githooks',
       'npm install',
-      'npm run dev',
-      'curl http://localhost:8040/hello',
     ]);
+    testMatch.same(result.next, ['cd my-api', 'npm run dev', 'curl http://localhost:8040/hello']);
     await cli.one(['new', 'other-api', '--no-git'], parent, new RecordingShell());
     assert.equal(fs.existsSync(path.join(parent, 'other-api', 'src', 'main.ts')), true);
   });

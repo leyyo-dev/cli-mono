@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.109 (2026-12-26)
+
+new: npm install runs after git init, as nest new installs; --no-install (nvl-1038, cli-t1058)
+
 ## 2.0.108 (2026-12-26)
 
 manifest: gen refuses a decorator on a wrong target and a misspelt @Field type (nvl-1062); cli: the dev type check runs after each restart (nvl-1057)
