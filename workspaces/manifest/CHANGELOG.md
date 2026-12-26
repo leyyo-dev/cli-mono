@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.123 (2026-12-27)
+
+leyyo gen: take back the lines of another session's work that 26496d1 took in with the same-name warning; only that warning stays (nvl-1025)
+
 ## 2.0.122 (2026-12-27)
 
 leyyo gen: classes with @Field fields, one name and no FQN are a warning that names the other files (nvl-1025, cli-t1076)

@@ -18,7 +18,6 @@ import {
 } from 'ts-morph';
 import { HANDLER_KINDS, readManifest, VERBS } from './extract.ts';
 import { packageNamespace } from './package-namespace.ts';
-import { projectLayout } from './project-layout.ts';
 import {
   decoratorOf,
   relativeOf,
@@ -178,12 +177,12 @@ export interface GenResult {
    */
   readonly foreign: readonly FillProblem[];
   /**
-   * The records of the `@Lazy()` classes (`src/leyyo/gen/lazy.ts`), written with `types.json`;
+   * The records of the `@Lazy()` classes (`src/leyyo.lazy.gen.ts`), written with `types.json`;
    * their problems are in `problems` too.
    */
   readonly lazy: LazyGenResult;
   /**
-   * The lookup and ref types of the entities, literals and enums (`src/leyyo/gen/models.ts`,
+   * The lookup and ref types of the entities, literals and enums (`src/leyyo.models.gen.ts`,
    * leyyo `nam.6.3`), written with `types.json`; their warnings are in `warnings` too.
    */
   readonly models: ModelsGenResult;
@@ -206,9 +205,8 @@ export function typesText(file: TypesFile): string {
  * and of its dependencies (`deps`) as their FQNs, a format type as its validator's FQN; an explicit
  * `@Field(...)` wins over the TypeScript type. A class without an FQN, or a field whose type has no
  * type expression, is a problem and is left out; so is a second type under an FQN taken already.
- * With them it writes `src/leyyo/gen/lazy.ts`, the records of the `@Lazy()` classes (`lazy`), and
- * `src/leyyo/gen/models.ts`, the lookup and ref types of the models (`models`); a package without
- * `src/leyyo/` keeps the paths of the old layout (`projectLayout`).
+ * With them it writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes (`lazy`), and
+ * `src/leyyo.models.gen.ts`, the lookup and ref types of the models (`models`).
  */
 export function generateTypes(
   dir: string,
@@ -655,7 +653,7 @@ function shapesOf(
         class: '(shapes)',
         member: undefined,
         message:
-          'the package has no FQN prefix for its interfaces; write src/leyyo/namespace.ts, or "leyyo": { "fqn": "..." } in a types-only package.json',
+          'the package has no FQN prefix for its interfaces; write src/namespace.ts, or "leyyo": { "fqn": "..." } in a types-only package.json',
       });
       return shapes;
     }
@@ -1677,9 +1675,8 @@ function classNameOf(identifier: Node): string | undefined {
 }
 
 /**
- * Several `namespace.ts` files below `src` and none at the place of the layout (`projectLayout`):
- * the package has one namespace, so none of them is taken and no `@Fqn(FQN)` gets an FQN
- * (common-1778).
+ * Several `namespace.ts` files below `src` and none at its root: the package has one namespace,
+ * so none of them is taken and no `@Fqn(FQN)` gets an FQN (common-1778).
  */
 function namespaceFileProblems(dir: string): FillProblem[] {
   const files = packageNamespace.filesOf(dir);
@@ -1692,19 +1689,18 @@ function namespaceFileProblems(dir: string): FillProblem[] {
       line: 1,
       class: '(namespace)',
       member: undefined,
-      message: `the package defines its namespace in several files (${files.join(', ')}), so none is taken; keep one, in ${projectLayout.namespaceIn(dir)}`,
+      message: `the package defines its namespace in several files (${files.join(', ')}), so none is taken; keep one, in src/namespace.ts`,
     },
   ];
 }
 
 /**
  * The namespace read from a `namespace.ts` below `src` (`src/shop/namespace.ts`): taken, with a
- * warning, as `leyyo generate` imports `FQN` from the place of the layout (common-1778).
+ * warning, as `leyyo generate` imports `FQN` from `src/namespace.ts` (common-1778).
  */
 function namespaceFileWarnings(dir: string): FillProblem[] {
   const file = packageNamespace.fileOf(dir);
-  const own = projectLayout.namespaceIn(dir);
-  if (file === undefined || file === own) {
+  if (file === undefined || file === 'src/namespace.ts') {
     return [];
   }
   return [
@@ -1713,7 +1709,7 @@ function namespaceFileWarnings(dir: string): FillProblem[] {
       line: 1,
       class: '(namespace)',
       member: undefined,
-      message: `the namespace is read from ${file}; move it to ${own}, where leyyo generate imports FQN from`,
+      message: `the namespace is read from ${file}; move it to src/namespace.ts, where leyyo generate imports FQN from`,
     },
   ];
 }
