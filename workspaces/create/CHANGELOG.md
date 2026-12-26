@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.124 (2026-12-26)
+
+banner: bundle the font module in the build script, no commands/ folder (cli.1.1, nvl-1063)
+
 ## 2.0.123 (2026-12-26)
 
 banner: figlet's engine and the Terrace font bundled into @leyyo/cli, figlet a dev dependency (21 MB less in every application, nvl-1063)
