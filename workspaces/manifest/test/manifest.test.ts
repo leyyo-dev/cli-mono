@@ -1252,7 +1252,7 @@ export class BikesController {
           file: 'src/bikes.controller.ts',
           line: 3,
           class: 'BikesController',
-          member: '@Get',
+          member: undefined,
           message: '@Get cannot be used on a class (BikesController); allowed: method',
         },
         {

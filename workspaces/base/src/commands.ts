@@ -843,14 +843,15 @@ const ONE: Readonly<Record<string, Command>> = {
       if ((isCheck && stale > 0) || (problems > 0 && !parsed.isDryRun)) {
         throw new DeveloperError(
           'leyyo.cli.gen.open',
-          `${String(stale)} generated files are out of date, ${String(problems)} types cannot be written`,
+          `${String(stale)} generated files are out of date, ${String(problems)} problems found`,
           {
             stale,
             problems,
             hint: 'The runtime reads the types of an @Infer class from types.json and starts the @Lazy() classes from src/leyyo.lazy.gen.ts, and the code types its lookups and refs from src/leyyo.models.gen.ts; an out-of-date file checks the input against old types, starts a lazy class by an old declaration or types a lookup or a ref wrong.',
-            fix: isCheck
-              ? 'Run leyyo gen and commit src/assets/leyyo/types.json, the lazy modules (src/leyyo.lazy.gen.ts, or src/leyyo.lazy.<entry>.gen.ts per entry) and src/leyyo.models.gen.ts.'
-              : 'Give the classes reported above an FQN (@Fqn(FQN)) and write the types that have no type expression, then run leyyo gen again.',
+            fix:
+              problems === 0
+                ? 'Run leyyo gen and commit src/assets/leyyo/types.json, the lazy modules (src/leyyo.lazy.gen.ts, or src/leyyo.lazy.<entry>.gen.ts per entry) and src/leyyo.models.gen.ts.'
+                : 'Fix the problems reported above (each line names its file and line: a class without an FQN, a type without a type expression, a decorator on a target it does not take, a misspelt type name, ...), then run leyyo gen again.',
           },
         );
       }

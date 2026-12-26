@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.121 (2026-12-26)
+
+cli: leyyo.cli.gen.open counts problems, not types, and its fix names the kinds (nvl-1062)
+
 ## 2.0.120 (2026-12-26)
 
 manifest: gen refuses a decorator on a wrong target and a misspelt @Field type (nvl-1062); cli: the dev type check runs after each restart (nvl-1057)

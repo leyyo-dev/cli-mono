@@ -1907,7 +1907,7 @@ function decoratorTargetProblems(
         file: relativeOf(dir, file),
         line: decorator.getStartLineNumber(),
         class: cls,
-        member: target === 'class' ? `@${name}` : memberName(decorator.getParent()),
+        member: target === 'class' ? undefined : memberName(decorator.getParent()),
         message: `@${name} cannot be used on a ${target} (${cls}); allowed: ${targets.join(', ')}`,
       });
     }
