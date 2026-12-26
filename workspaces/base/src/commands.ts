@@ -47,6 +47,7 @@ import {
 } from './local/git.ts';
 import { installGuard } from './local/hook.ts';
 import { minify } from './local/minify.ts';
+import { devCheck } from './local/dev-check.ts';
 import { protoTool } from './local/proto.ts';
 import { runTask } from './local/run-task.ts';
 import { exportTexts, sendTexts, TEXT_SERVER_TOKEN } from './local/texts.ts';
@@ -792,10 +793,12 @@ const ONE: Readonly<Record<string, Command>> = {
   gen: {
     description:
       'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs), src/leyyo.lazy.gen.ts, the records of the @Lazy() classes (src/leyyo.lazy.<entry>.gen.ts per entry when package.json names several: main, exports, bin), and src/leyyo.models.gen.ts, the lookup and ref types of the entities, literals and enums; --check fails when a file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
-    flags: ['check', 'dry-run', 'watch', 'run', 'workspace'],
+    flags: ['check', 'dry-run', 'watch', 'run', 'no-type-check', 'workspace'],
     run: (ctx, parsed): void | Promise<void> => {
       if (parsed.flags['watch'] === 'true') {
-        return watchTypes(packageDirsOf(ctx, parsed), ctx.pwd, parsed.flags['run']);
+        return watchTypes(packageDirsOf(ctx, parsed), ctx.pwd, parsed.flags['run'], {
+          isTypeCheck: parsed.flags['no-type-check'] !== 'true',
+        });
       }
       const isCheck = parsed.flags['check'] === 'true';
       const isWrite = !isCheck && !parsed.isDryRun;
@@ -2022,13 +2025,46 @@ export const cli: Cli = new CliImpl();
  * added while the server runs is typed before the server sees it (a watcher of its own, such as
  * `tsx watch`, would restart first). A command that fails waits for the next change; one that
  * ends with 0 ends the watch.
+ *
+ * With `run`, a change that leaves a syntax error in a saved file restarts nothing: the error is
+ * logged and the command of before keeps answering, so the port is never left empty. And the
+ * package is type-checked beside the command (an incremental TypeScript watch, nothing emitted):
+ * its type errors are logged as warnings while the code is served; `--no-type-check` turns it
+ * off (nvl-1057).
  */
-function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise<void> {
+function watchTypes(
+  dirs: readonly string[],
+  pwd: string,
+  run?: string,
+  options: { readonly isTypeCheck?: boolean } = {},
+): Promise<void> {
   const command = run === undefined || run.trim() === '' ? undefined : new WatchedCommand(run, pwd);
   const watchers: fs.FSWatcher[] = [];
+  const stops: (() => void)[] = [];
   for (const dir of dirs) {
     const workspace = path.relative(pwd, dir) || '.';
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const changed = new Set<string>();
+    if (command !== undefined && options.isTypeCheck !== false) {
+      let hadErrors = false;
+      const stop = devCheck.watchTypes(dir, (problems) => {
+        for (const p of problems) {
+          genLog.warn('type error, served as it is', {
+            workspace,
+            file: p.file,
+            ts: p.ts,
+            message: p.message,
+          });
+        }
+        if (problems.length === 0 && hadErrors) {
+          genLog.info('no type errors', { workspace });
+        }
+        hadErrors = problems.length > 0;
+      });
+      if (stop !== undefined) {
+        stops.push(stop);
+      }
+    }
     const write = (): void => {
       const result = generateTypes(dir, dependencyManifests(dir), { isWrite: true });
       for (const p of result.problems) {
@@ -2057,7 +2093,24 @@ function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise
       } catch (e) {
         genLog.error('types could not be written', e, { workspace });
       }
-      command?.restart();
+      const files = [...changed];
+      changed.clear();
+      if (command === undefined) {
+        return;
+      }
+      const syntax = devCheck.syntaxErrors(dir, files);
+      if (syntax.length > 0) {
+        for (const p of syntax) {
+          genLog.error('syntax error, the running command is kept', undefined, {
+            workspace,
+            file: p.file,
+            ts: p.ts,
+            message: p.message,
+          });
+        }
+        return;
+      }
+      command.restart();
     };
     const watcher = fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
       // The files it writes itself never start it again.
@@ -2069,6 +2122,7 @@ function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise
       ) {
         return;
       }
+      changed.add(path.join(dir, 'src', file));
       clearTimeout(timer);
       timer = setTimeout(rewrite, 250);
     });
@@ -2084,6 +2138,9 @@ function watchTypes(dirs: readonly string[], pwd: string, run?: string): Promise
   return command.start().then(() => {
     for (const watcher of watchers) {
       watcher.close();
+    }
+    for (const stop of stops) {
+      stop();
     }
   });
 }
