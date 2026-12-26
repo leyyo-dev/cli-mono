@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { projectLayout } from '@leyyo/cli-manifest/names';
 import { DeveloperError } from '@leyyo/core';
 import { Node, Project, QuoteKind, SyntaxKind, type SourceFile } from 'ts-morph';
 import { nodeShell, type Shell } from '../shell.ts';
@@ -31,8 +32,7 @@ import { appTemplates } from '../new/new-project.ts';
 import { channelsOf, PUBSUB_MODULES } from './nest-pubsub.ts';
 import {
   literalTypeOf,
-  NAMESPACE_FILE,
-  NAMESPACE_IMPORT,
+  namespaceImport,
   tokenOf,
   tokensText,
   TOKENS_FILE,
@@ -183,6 +183,8 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     ),
   };
   const drafts: DraftItem[] = [];
+  /** The namespace file: the one the project has, else the one the conversion writes. */
+  const namespaceFile = projectLayout.namespaceIn(dir);
   const texts = new Map<string, string>();
   for (const cls of configFacts.classes.values()) {
     const item = draft(ids, 'new', 'config-class', cls.file, {
@@ -192,7 +194,7 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     drafts.push(item);
     const text = configClassText(
       cls,
-      prefix === undefined ? undefined : specOf(cls.file, NAMESPACE_FILE),
+      prefix === undefined ? undefined : specOf(cls.file, namespaceFile),
       convertMarkers.note(item.id, 'new', 'config-class', item.fields),
     );
     const file = path.join(dir, cls.file);
@@ -215,16 +217,18 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     });
     drafts.push(item);
     const old = project.getSourceFile(tokensPath)?.getFullText() ?? readOr(tokensPath);
-    const hasNamespace = prefix !== undefined;
+    const namespaceSpec = prefix === undefined ? undefined : specOf(TOKENS_FILE, namespaceFile);
     const made = tokensText(
       fresh,
       convertMarkers.note(item.id, 'new', 'token-file', item.fields),
-      hasNamespace,
+      namespaceSpec,
     );
     const kept =
-      old === undefined || !hasNamespace || old.includes(NAMESPACE_IMPORT)
+      old === undefined ||
+      namespaceSpec === undefined ||
+      old.includes(namespaceImport(namespaceSpec))
         ? old
-        : `${NAMESPACE_IMPORT}\n${old}`;
+        : `${namespaceImport(namespaceSpec)}\n${old}`;
     const text =
       kept === undefined
         ? made
@@ -310,15 +314,15 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     drafts.push(item);
     texts.set('tsconfig.json', tsconfig.text);
   }
-  if (prefix !== undefined && !fs.existsSync(path.join(dir, NAMESPACE_FILE))) {
-    const item = draft(ids, 'new', 'namespace-file', NAMESPACE_FILE, {
+  if (prefix !== undefined && !fs.existsSync(path.join(dir, namespaceFile))) {
+    const item = draft(ids, 'new', 'namespace-file', namespaceFile, {
       why: `the FQNs of the converted classes are built from the namespace ${prefix} (@Fqn(FQN), FQN.of('Name')), never typed by hand`,
     });
     drafts.push(item);
     texts.set(
-      NAMESPACE_FILE,
+      namespaceFile,
       `${convertMarkers.note(item.id, 'new', 'namespace-file', item.fields)}\n${appTemplates.fileOf(
-        NAMESPACE_FILE,
+        projectLayout.current.namespace,
         { __NAMESPACE_ARG__: `'${prefix}'` },
       )}`,
     );

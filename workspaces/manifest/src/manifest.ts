@@ -511,7 +511,7 @@ export interface Manifest {
    * from here (`systemInfo.project`), since its image has no monorepo; missing when none is given.
    */
   readonly project?: string;
-  /** The FQN prefix of `src/namespace.ts`. */
+  /** The FQN prefix of `src/leyyo/namespace.ts`. */
   readonly fqnPrefix: string | undefined;
   /**
    * The namespace and where it comes from: `derivedFrom` names the package name a

@@ -7,6 +7,7 @@ import {
   errorRoot,
   folderOf,
   fqnImport,
+  namespaceText,
   type Kind,
   type KindInput,
 } from './kind.ts';
@@ -39,7 +40,7 @@ const PARENTS = new Set([
   'GatewayTimeoutError',
 ]);
 
-/** The FQN prefix in `src/namespace.ts`, or `undefined` when it cannot be read. */
+/** The FQN prefix in the namespace file, or `undefined` when it cannot be read. */
 function currentPrefix(input: Parameters<Kind['run']>[0]): string | undefined {
   try {
     return input.workspace.fqnPrefix(input.draft);
@@ -48,32 +49,24 @@ function currentPrefix(input: Parameters<Kind['run']>[0]): string | undefined {
   }
 }
 
-/** `src/namespace.ts`: `leyyo generate fqn velo.sales`. */
+/** `src/leyyo/namespace.ts`: `leyyo generate fqn velo.sales`. */
 const fqn: Kind = {
-  description: 'src/namespace.ts with the FQN prefix of the project: fqn <prefix>',
+  description: 'src/leyyo/namespace.ts with the FQN prefix of the project: fqn <prefix>',
   /**
    *
    */
   run: (input) => {
     // Fails with leyyo.core.fqn.invalid before anything is written.
     new Namespace(input.name);
-    input.draft.create(
-      input.workspace.src('namespace.ts'),
-      [
-        `import { defineNamespace } from '@leyyo/core';`,
-        '',
-        '/** The FQN prefix of this project; never exported from the package. */',
-        `export const FQN = defineNamespace('${input.name}');`,
-        '',
-      ].join('\n'),
-      () => {
-        const current = currentPrefix(input);
-        return {
-          hint: `The project has its FQN prefix already${current === undefined ? '' : ` (${current})`}, in src/namespace.ts: leyyo new writes it, and a project has one.`,
-          fix: `Change it in src/namespace.ts by hand: export const FQN = defineNamespace('${input.name}'); and leyyo.namespace.prefix of package.json with it when it is set. Errors, events and other names written with the old prefix keep it until they are changed too.`,
-        };
-      },
-    );
+    const file = input.workspace.namespaceFile(input.draft);
+    const place = path.relative(input.workspace.dir, file).split(path.sep).join('/');
+    input.draft.create(file, namespaceText(input.name), () => {
+      const current = currentPrefix(input);
+      return {
+        hint: `The project has its FQN prefix already${current === undefined ? '' : ` (${current})`}, in ${place}: leyyo new writes it, and a project has one.`,
+        fix: `Change it in ${place} by hand: export const FQN = defineNamespace('${input.name}'); and leyyo.namespace.prefix of package.json with it when it is set. Errors, events and other names written with the old prefix keep it until they are changed too.`,
+      };
+    });
   },
 };
 

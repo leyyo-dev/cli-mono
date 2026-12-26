@@ -1,6 +1,6 @@
 ---
 name: leyyo
-description: Write, change or review code of a Leyyo application or package (imports from @leyyo/*, a src/namespace.ts, leyyo gen). Leyyo looks like NestJS but is not; use this before writing a controller, service, DTO, config, entity, consumer or test in such a project.
+description: Write, change or review code of a Leyyo application or package (imports from @leyyo/*, a src/leyyo folder, leyyo gen). Leyyo looks like NestJS but is not; use this before writing a controller, service, DTO, config, entity, consumer or test in such a project.
 ---
 
 # Leyyo code
@@ -32,13 +32,13 @@ When the docs do not show an API, it does not exist: say so instead of guessing 
 | `class-validator`, `class-transformer`         | The TypeScript types (`leyyo gen`), or `@Field(...)` and the rules of Leyyo |
 | `ValidationPipe`, `ClassSerializerInterceptor` | Built in: the input is checked, the output is a whitelist of its type       |
 | `HttpException`                                | The error classes of `@leyyo/core` (`NotFoundError`, ...), or a subclass    |
-| `NestFactory.create(AppModule)`                | A server in `src/app-setup.service.ts`, then `await lifecycle.start()`      |
+| `NestFactory.create(AppModule)`                | `attach.apply()` (`src/leyyo/attach.ts`), then `await lifecycle.start()`    |
 
 ## Writing
 
 - Make new files with `leyyo_generate` (or `npx --no-install leyyo generate <kind>`): it writes the file, its
   export, its texts and a test.
-- Never edit what `leyyo gen` writes (`src/assets/leyyo/types.json`, `*.gen.ts`).
+- Never edit what `leyyo gen` writes (`src/assets/leyyo/types.json`, `src/leyyo/gen/`, `*.gen.ts`).
 - What applies to a handler, a class or a field: `leyyo_explain`.
 
 ## Before saying it is done

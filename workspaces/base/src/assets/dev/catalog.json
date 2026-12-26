@@ -20,13 +20,7 @@
         "POSTGRES_DB": "{{database}}"
       },
       "ready": {
-        "command": [
-          "pg_isready",
-          "-U",
-          "{{user}}",
-          "-d",
-          "{{database}}"
-        ]
+        "command": ["pg_isready", "-U", "{{user}}", "-d", "{{database}}"]
       }
     },
     "mysql": {
@@ -48,15 +42,7 @@
         "MYSQL_DATABASE": "{{database}}"
       },
       "ready": {
-        "command": [
-          "mysqladmin",
-          "ping",
-          "-h",
-          "127.0.0.1",
-          "-uroot",
-          "-p{{password}}",
-          "--silent"
-        ]
+        "command": ["mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p{{password}}", "--silent"]
       }
     },
     "mssql": {
@@ -121,9 +107,7 @@
         "APP_USER_PASSWORD": "{{password}}"
       },
       "ready": {
-        "command": [
-          "healthcheck.sh"
-        ],
+        "command": ["healthcheck.sh"],
         "timeoutSec": 300
       }
     },
@@ -153,13 +137,7 @@
         "+@all"
       ],
       "ready": {
-        "command": [
-          "redis-cli",
-          "-a",
-          "{{password}}",
-          "--no-auth-warning",
-          "ping"
-        ]
+        "command": ["redis-cli", "-a", "{{password}}", "--no-auth-warning", "ping"]
       }
     },
     "memcached": {
@@ -168,11 +146,7 @@
       "ports": {
         "11211": 41211
       },
-      "command": [
-        "memcached",
-        "-m",
-        "64"
-      ]
+      "command": ["memcached", "-m", "64"]
     },
     "kafka": {
       "description": "Apache Kafka 4.1 (KRaft), one broker, topic auto-creation off",
@@ -216,11 +190,7 @@
         "RABBITMQ_DEFAULT_PASS": "{{password}}"
       },
       "ready": {
-        "command": [
-          "rabbitmq-diagnostics",
-          "-q",
-          "ping"
-        ]
+        "command": ["rabbitmq-diagnostics", "-q", "ping"]
       },
       "compose": {
         "hostname": "{{name}}"
@@ -236,13 +206,7 @@
       "volumes": {
         "": "/data"
       },
-      "command": [
-        "-js",
-        "-sd",
-        "/data",
-        "-m",
-        "8222"
-      ]
+      "command": ["-js", "-sd", "/data", "-m", "8222"]
     },
     "mongo": {
       "description": "MongoDB 8, a one-node replica set",
@@ -255,11 +219,7 @@
         "db": "/data/db",
         "configdb": "/data/configdb"
       },
-      "command": [
-        "--replSet",
-        "rs0",
-        "--bind_ip_all"
-      ],
+      "command": ["--replSet", "rs0", "--bind_ip_all"],
       "compose": {
         "healthcheck": {
           "test": [
@@ -331,12 +291,7 @@
         "MINIO_ROOT_USER": "{{user}}",
         "MINIO_ROOT_PASSWORD": "{{password}}"
       },
-      "command": [
-        "server",
-        "/data",
-        "--console-address",
-        ":9001"
-      ]
+      "command": ["server", "/data", "--console-address", ":9001"]
     },
     "clickhouse": {
       "description": "ClickHouse 25.8",
@@ -382,13 +337,7 @@
         "ES_JAVA_OPTS": "-Xms512m -Xmx512m"
       },
       "ready": {
-        "command": [
-          "curl",
-          "-sf",
-          "-o",
-          "/dev/null",
-          "http://127.0.0.1:9200"
-        ],
+        "command": ["curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:9200"],
         "timeoutSec": 300
       }
     },

@@ -385,7 +385,7 @@ function camelToSnake(name: string): string {
 
 /**
  * The text of a config section file (`note` first, when given). With `namespace`, the import
- * specifier of `src/namespace.ts` from the file, `@Config(FQN, ...)` names the class from the
+ * specifier of the namespace file from the file, `@Config(FQN, ...)` names the class from the
  * namespace; without it the class name alone is its FQN.
  */
 export function configClassText(

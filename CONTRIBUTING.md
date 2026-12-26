@@ -36,7 +36,7 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   2026-11-15), so VS Code needs `typescript.tsserver.nodePath` on a Node 26 when its own Node is
   older.
 - The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are.
-- `leyyo gen` writes `src/leyyo.lazy.gen.ts` beside `types.json` (`generateLazy` of
+- `leyyo gen` writes `src/leyyo/gen/lazy.ts` beside `types.json` (`generateLazy` of
   `workspaces/manifest/src/lazy.ts`): a `lazyRecords.register(...)` of `@leyyo/core` per `@Lazy()`
   class, with the literal options of its area's decorator. An area that becomes lazy adds its
   decorator to `LAZY_KINDS` there and reads `lazyRecords.of(kind)` at its start. A host area
@@ -58,10 +58,10 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   version; a base outside the package is a problem, and so is a route that another controller of
   the package serves (the lazy side is the one reported, as the server mounts it after the eager
   ones). The server builds the same from a loaded class. A package whose package.json names
-  several entries (`main`, `exports`, `bin`) gets `src/leyyo.lazy.<entry>.gen.ts` per entry
+  several entries (`main`, `exports`, `bin`) gets `src/leyyo/gen/lazy.<entry>.ts` per entry
   instead (`entryModules` there, cli-651): the records the entry's imports reach, the routes
   checked per entry, since the server mounts every record of the modules an entry imports.
-- `leyyo gen` also writes `src/leyyo.models.gen.ts` (`generateModels` of
+- `leyyo gen` also writes `src/leyyo/gen/models.ts` (`generateModels` of
   `workspaces/manifest/src/models.ts`): the `{Model}Lookup` and `{Model}Ref` aliases of the
   entities, literals and enums that the package does not write itself (leyyo `nam.6.3`), read
   statically from the decorators (`@InLookup`, the `lookup` option of `@Entity`, `inRef`, the `id`
@@ -98,6 +98,13 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   in it when the file ends. A run cut short (Ctrl-C, a crashed worker) leaves its folder behind; the
   next run removes the folders of this repository nothing changed for a day. Nothing else of the
   machine's temp folder is touched.
+
+- The end-to-end tests of the templates (`workspaces/base/test/new-templates.test.ts`) install the
+  published CLI, so after a change that a published CLI cannot run they are skipped until it is
+  published. To run them before, build, pack every workspace into one folder (`npm pack
+--pack-destination <folder>`) and name it: `LEYYO_CLI_PACKS=<folder> npx vitest run new-templates`.
+- A path of leyyo in a package (`src/leyyo/...`, `src/namespace.ts`, a generated module) comes from
+  `projectLayout` of `@leyyo/cli-manifest/names`, never from a string typed in another place.
 
 ## Before committing
 

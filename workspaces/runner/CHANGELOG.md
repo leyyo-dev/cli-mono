@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.111 (2026-12-27)
+
+src/leyyo/: gen, new, generate, doctor, the manifest, the lint rules and the editor know namespace.ts, guard.ts, attach.ts and gen/ there; the old places are still read (fil.2, cli-t1065 to cli-t1075)
+
 ## 2.0.110 (2026-12-27)
 
 gen: an application keeps the ref interfaces of other services' entities, which relations name only as a text (cli-t1062, cli-t1063)

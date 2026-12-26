@@ -2,7 +2,7 @@ import { Get, Post } from '@leyyo/common-http';
 import { Fqn, Input, NoInput, Output, inject } from '@leyyo/core';
 import { Public } from '@leyyo/security';
 import { Controller } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { OrderPlacedDto } from './order-placed.dto.ts';
 import { OrderProducer } from './order.producer.ts';
 import { ReceiptService } from './receipt.service.ts';

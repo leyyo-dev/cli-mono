@@ -17,12 +17,6 @@ export interface TokenFact {
 /** The file of the tokens, relative to the project. */
 export const TOKENS_FILE = 'src/tokens.ts';
 
-/**
- * The namespace of the project (`export const FQN = defineNamespace('<prefix>')`), relative to
- * it: the converted FQNs are built from it (`FQN.of('TimeZone')`, `@Fqn(FQN)`).
- */
-export const NAMESPACE_FILE = 'src/namespace.ts';
-
 /** The code of the FQN of a token: from the namespace, or the plain FQN without a prefix. */
 export function tokenFqnArg(token: TokenFact, hasNamespace: boolean): string {
   return hasNamespace ? `FQN.of('${token.local}')` : `'${token.fqn}'`;
@@ -68,25 +62,30 @@ export function literalTypeOf(text: string): string | undefined {
 
 /**
  * The lines of `src/tokens.ts`: one typed token per key, in the order of the keys; with
- * `hasNamespace` their FQNs come from `src/namespace.ts`.
+ * `namespaceSpec`, the specifier of the namespace file, their FQNs come from it.
  */
 export function tokensText(
   tokens: Iterable<TokenFact>,
   note: string,
-  hasNamespace: boolean,
+  namespaceSpec: string | undefined,
 ): string {
   const list = [...tokens];
   return [
     note,
     "import { token } from '@leyyo/core';",
-    ...(hasNamespace ? [NAMESPACE_IMPORT] : []),
+    ...(namespaceSpec === undefined ? [] : [namespaceImport(namespaceSpec)]),
     '',
     ...list.flatMap((t) => [
-      `export const ${t.name} = token<${t.type}>(${tokenFqnArg(t, hasNamespace)});`,
+      `export const ${t.name} = token<${t.type}>(${tokenFqnArg(t, namespaceSpec !== undefined)});`,
     ]),
     '',
   ].join('\n');
 }
 
-/** The import of the namespace in `src/tokens.ts`. */
-export const NAMESPACE_IMPORT = "import { FQN } from './namespace.ts';";
+/**
+ * The import of the namespace of the project (`export const FQN = defineNamespace('<prefix>')`) at
+ * `spec`: the converted FQNs are built from it (`FQN.of('TimeZone')`, `@Fqn(FQN)`).
+ */
+export function namespaceImport(spec: string): string {
+  return `import { FQN } from '${spec}';`;
+}

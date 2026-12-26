@@ -97,7 +97,7 @@ describe('doctor', { timeout: 30_000 }, () => {
       scripts: { ...scripts, 'publish:npm': 'npm publish' },
     });
     write(
-      path.join(base, 'src/guard.ts'),
+      path.join(base, 'src/leyyo/guard.ts'),
       "import { packageGuard } from '@leyyo/core';\npackageGuard.register('@leyyo/sales');\n",
     );
     write(path.join(base, 'src/assets/i18n/en.json'), {});
@@ -121,7 +121,7 @@ describe('doctor', { timeout: 30_000 }, () => {
         'g:npm.5.1 workspaces/base/package.json',
         'cli.3.2 workspaces/base/package.json',
         'cli.3 workspaces/base/package.json',
-        'txt.1.7 workspaces/base/src/guard.ts',
+        'txt.1.7 workspaces/base/src/leyyo/guard.ts',
       ].sort(),
     );
     assert.equal(problems.find((p) => p.rule === 'cli.1.1')?.isFixable, false);
@@ -166,11 +166,41 @@ export class PlainTask {}
     ]);
   });
 
+  test('[cli-t1075] takes the guard of a package in src/leyyo/, and names one left in src beside it', () => {
+    const root = healthy();
+    const base = path.join(root, 'workspaces/base');
+    const old = path.join(base, 'src/guard.ts');
+    const moved = path.join(base, 'src/leyyo/guard.ts');
+    fs.rmSync(old, { force: true });
+    write(
+      moved,
+      "import { packageGuard } from '@leyyo/core';\npackageGuard.register('@leyyo/sales');\n",
+    );
+    testMatch.same(doctor(root).problems, []);
+    // With texts it needs the URL, which --fix writes into the file where it stands.
+    write(path.join(base, 'src/assets/i18n/en.json'), {});
+    const { fixed, problems } = doctor(root, { isFix: true });
+    testMatch.same(
+      fixed.map((p) => `${p.rule} ${p.file}`),
+      ['txt.1.7 workspaces/base/src/leyyo/guard.ts'],
+    );
+    testMatch.same(problems, []);
+    assert.ok(fs.readFileSync(moved, 'utf8').includes("('@leyyo/sales', import.meta.url)"));
+    fs.renameSync(moved, old);
+    testMatch.same(
+      doctor(root).problems.map((p) => `${p.rule} ${p.file}`),
+      ['leyyo.cli.layout workspaces/base/src/guard.ts'],
+    );
+    fs.rmSync(old);
+    const found = doctor(root).problems.find((p) => p.rule === 'one.1.2.1');
+    assert.ok(found?.message.includes('in src/leyyo/guard.ts (or src/guard.ts, src/index.ts)'));
+  });
+
   test('[cli-t142] --fix fixes what it can and leaves the rest', () => {
     const root = healthy();
     const base = path.join(root, 'workspaces/base');
     write(
-      path.join(base, 'src/guard.ts'),
+      path.join(base, 'src/leyyo/guard.ts'),
       "import { packageGuard } from '@leyyo/core';\npackageGuard.register('@leyyo/sales');\n",
     );
     write(path.join(base, 'src/assets/i18n/en.json'), {});
@@ -186,7 +216,7 @@ export class PlainTask {}
     );
     assert.ok(
       fs
-        .readFileSync(path.join(base, 'src/guard.ts'), 'utf8')
+        .readFileSync(path.join(base, 'src/leyyo/guard.ts'), 'utf8')
         .includes("packageGuard.register('@leyyo/sales', import.meta.url)"),
     );
     assert.equal(
@@ -203,7 +233,7 @@ export class PlainTask {}
     () => {
       const root = healthy();
       const base = path.join(root, 'workspaces/base');
-      fs.writeFileSync(path.join(base, 'src/guard.ts'), '');
+      fs.writeFileSync(path.join(base, 'src/leyyo/guard.ts'), '');
       const json = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')) as Record<
         string,
         unknown
@@ -617,30 +647,30 @@ export class PlainTask {}
   );
 
   test(
-    '[cli-t559] an application whose src/leyyo.lazy.gen.ts is out of date gets a warning; --fix writes it with types.json',
+    '[cli-t559] an application whose src/leyyo/gen/lazy.ts is out of date gets a warning; --fix writes it with types.json',
     { timeout: 30_000 },
     () => {
       const root = app();
       doctor(root, { isFix: true });
       const job = (pattern: string): string => `import { Fqn, Lazy } from '@leyyo/core';
 import { Scheduler } from '@leyyo/scheduler';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Fqn(FQN.of('ReportScheduler'))
 @Lazy()
 @Scheduler({ pattern: '${pattern}' })
 export class ReportScheduler {}
 `;
-      const lazyFile = path.join(root, 'src/leyyo.lazy.gen.ts');
+      const lazyFile = path.join(root, 'src/leyyo/gen/lazy.ts');
       fs.mkdirSync(path.join(root, 'src/jobs'));
       fs.writeFileSync(path.join(root, 'src/jobs/report.scheduler.ts'), job('0 3 * * *'));
       const stale = (): string[] =>
         doctor(root)
-          .problems.filter((p) => p.file === 'src/leyyo.lazy.gen.ts')
+          .problems.filter((p) => p.file === 'src/leyyo/gen/lazy.ts')
           .map((p) => `${p.rule} ${String(p.isWarning)} ${String(p.isFixable)}`);
       testMatch.same(stale(), ['leyyo.cli.gen true true']);
       const fixed = doctor(root, { isFix: true }).fixed.filter(
-        (p) => p.file === 'src/leyyo.lazy.gen.ts',
+        (p) => p.file === 'src/leyyo/gen/lazy.ts',
       );
       assert.equal(fixed.length, 1);
       assert.match(fixed[0]?.message ?? '', /@Lazy\(\) classes by their old declaration/);
@@ -695,7 +725,40 @@ export class Cart {
   );
 
   test(
-    '[cli-t608] an application whose src/leyyo.models.gen.ts is out of date gets a warning; --fix writes it',
+    '[cli-t1071] a package with src/leyyo/ and files of the old layout beside it is a problem that names where each goes; one layout alone, old or new, is none',
+    { timeout: 30_000 },
+    () => {
+      const root = app();
+      doctor(root, { isFix: true });
+      const layoutOf = (dir: string): string[] =>
+        doctor(dir)
+          .problems.filter((p) => p.rule === 'leyyo.cli.layout')
+          .map((p) => `${p.file} ${String(p.isWarning)} ${String(p.isFixable)}: ${p.message}`);
+      testMatch.same(layoutOf(root), []);
+      const from = (file: string): string => path.join(root, file);
+      fs.copyFileSync(from('src/leyyo/namespace.ts'), from('src/namespace.ts'));
+      fs.writeFileSync(from('src/leyyo.models.gen.ts'), 'export {};\n');
+      const left = layoutOf(root);
+      assert.equal(left.length, 2);
+      assert.match(
+        left[0] ?? '',
+        /^src\/namespace\.ts undefined false: .*point the imports of src\/namespace\.ts to src\/leyyo\/namespace\.ts, then delete src\/namespace\.ts$/,
+      );
+      assert.match(
+        left[1] ?? '',
+        /^src\/leyyo\.models\.gen\.ts undefined false: .*leyyo gen writes src\/leyyo\/gen\/models\.ts now/,
+      );
+      // Only the old place: a move, since nothing is at the new one.
+      fs.rmSync(from('src/leyyo/namespace.ts'));
+      assert.match(layoutOf(root)[0] ?? '', /move it to src\/leyyo\/namespace\.ts/);
+      // A project that has not moved at all is no finding.
+      fs.rmSync(from('src/leyyo'), { recursive: true });
+      testMatch.same(layoutOf(root), []);
+    },
+  );
+
+  test(
+    '[cli-t608] an application whose src/leyyo/gen/models.ts is out of date gets a warning; --fix writes it',
     { timeout: 30_000 },
     () => {
       const root = app();
@@ -714,7 +777,7 @@ export class Cart {
       doctor(root, { isFix: true });
       const entity = (lookup: string): string => `import { Field } from '@leyyo/core';
 import { Entity } from '@leyyo/entity';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Entity(FQN.of('Order')${lookup})
 export class Order {
@@ -722,16 +785,16 @@ export class Order {
   @Field('leyyo.core.PlainText') name!: string;
 }
 `;
-      const modelsFile = path.join(root, 'src/leyyo.models.gen.ts');
+      const modelsFile = path.join(root, 'src/leyyo/gen/models.ts');
       fs.mkdirSync(path.join(root, 'src/entities'));
       fs.writeFileSync(path.join(root, 'src/entities/order.ts'), entity(''));
       const stale = (): string[] =>
         doctor(root)
-          .problems.filter((p) => p.file === 'src/leyyo.models.gen.ts')
+          .problems.filter((p) => p.file === 'src/leyyo/gen/models.ts')
           .map((p) => `${p.rule} ${String(p.isWarning)} ${String(p.isFixable)}`);
       testMatch.same(stale(), ['leyyo.cli.gen true true']);
       const fixed = doctor(root, { isFix: true }).fixed.filter(
-        (p) => p.file === 'src/leyyo.models.gen.ts',
+        (p) => p.file === 'src/leyyo/gen/models.ts',
       );
       assert.equal(fixed.length, 1);
       assert.match(fixed[0]?.message ?? '', /lookup and ref types/);

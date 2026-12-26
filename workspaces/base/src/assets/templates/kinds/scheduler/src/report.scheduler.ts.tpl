@@ -1,6 +1,6 @@
 import { Fqn } from '@leyyo/core';
 import { BaseScheduler, Scheduler, type SchedulerContext } from '@leyyo/scheduler';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Writes the report of the day every morning at 06:00; `POST /reports/run` runs it now. */
 @Scheduler({ pattern: '0 6 * * *', description: 'the report of the day' })

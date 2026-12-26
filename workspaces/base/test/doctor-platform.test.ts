@@ -285,7 +285,7 @@ describe('doctor on the platform of an application (server-34)', { timeout: 30_0
       assert.match(
         main,
         new RegExp(
-          `import '${entry.preset?.module ?? ''}';\\n(//[^\\n]*\\n)+import './caller-ip\\.ts';\\nimport './app-setup\\.service\\.ts';\\n`,
+          `import '${entry.preset?.module ?? ''}';\\n(//[^\\n]*\\n)+import './caller-ip\\.ts';\\nimport \\{ attach \\} from './leyyo/attach\\.ts';\\n`,
         ),
         entry.id,
       );

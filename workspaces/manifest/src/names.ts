@@ -9,6 +9,12 @@
 import { kebabCase } from './kebab-case.ts';
 
 export {
+  projectLayout,
+  type LayoutLeftover,
+  type LayoutPaths,
+  type ProjectLayout,
+} from './project-layout.ts';
+export {
   transportNames,
   type TopicProblem,
   type TransportNameRule,
@@ -150,7 +156,7 @@ export interface KeyFix {
 const ERROR_KEY = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
 /** The key of a developer warning (`err.9.2`): dot case, as `DeveloperWarning.isKey`. */
 const WARNING_KEY = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/;
-/** The FQN prefix of `src/namespace.ts`: `export const FQN = defineNamespace('<prefix>')`. */
+/** The FQN prefix of `src/leyyo/namespace.ts`: `export const FQN = defineNamespace('<prefix>')`. */
 const NAMESPACE_CALL = /defineNamespace\(\s*['"]([^'"]+)['"]\s*\)/;
 /** A namespace derived from the package name: `export const FQN = defineNamespace()`. */
 const NAMESPACE_DERIVED = /defineNamespace\(\s*\)/;
@@ -182,11 +188,11 @@ export interface SourceNames {
   /** The fixes of a developer warning key: `-` to `.` as the fix, lower dot case as a suggestion. */
   warningKeyFix(key: string): KeyFix;
   /**
-   * The prefix of `defineNamespace('<prefix>')` in the text of a `src/namespace.ts`; for
+   * The prefix of `defineNamespace('<prefix>')` in the text of a `src/leyyo/namespace.ts`; for
    * `defineNamespace()` the one derived from `packageName` (common-220), when it is given.
    */
   fqnPrefixOf(text: string, packageName?: string): string | undefined;
-  /** Whether the text of a `src/namespace.ts` derives its prefix: `defineNamespace()`. */
+  /** Whether the text of a `src/leyyo/namespace.ts` derives its prefix: `defineNamespace()`. */
   isNamespaceDerived(text: string): boolean;
   /**
    * The namespace derived from a package name, the rule of `namespaceTool.derive` of

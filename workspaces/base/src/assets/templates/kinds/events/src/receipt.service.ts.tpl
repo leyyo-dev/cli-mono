@@ -1,5 +1,5 @@
 import { Fqn, Injectable } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import type { OrderPlacedDto } from './order-placed.dto.ts';
 
 /**

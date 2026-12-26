@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.184 (2026-12-27)
+
+src/leyyo/: gen, new, generate, doctor, the manifest, the lint rules and the editor know namespace.ts, guard.ts, attach.ts and gen/ there; the old places are still read (fil.2, cli-t1065 to cli-t1075)
+
 ## 2.0.183 (2026-12-27)
 
 generate decorator: an option type goes with the targets as the second type argument, so the decorator is typed by its targets (nvl-1021, cli-t1064)

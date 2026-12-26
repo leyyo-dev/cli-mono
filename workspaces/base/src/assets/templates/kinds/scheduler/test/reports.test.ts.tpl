@@ -2,10 +2,13 @@ import { strict as assert } from 'node:assert';
 import { describe, test } from 'vitest';
 import { testKit } from '@leyyo/test';
 import { vitestKit } from '@leyyo/test/vitest';
+import { CronerProvider } from '@leyyo/scheduler-croner';
 import { schedulerTesting } from '@leyyo/scheduler/testing';
-import '../src/timing.ts';
 import { ReportScheduler } from '../src/report.scheduler.ts';
 import '../src/reports.controller.ts';
+
+// The timing of src/leyyo/attach.ts, without its HTTP server.
+CronerProvider.create().attach();
 
 describe('reports', () => {
   // The application, started for these tests without a server; the runs are kept in memory.

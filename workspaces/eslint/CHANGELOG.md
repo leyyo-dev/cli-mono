@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.62 (2026-12-27)
+
+src/leyyo/: gen, new, generate, doctor, the manifest, the lint rules and the editor know namespace.ts, guard.ts, attach.ts and gen/ there; the old places are still read (fil.2, cli-t1065 to cli-t1075)
+
 ## 2.0.61 (2026-12-25)
 
 eslint: leyyo/value-form warns for values of another form than kebab-case without a reason (cli-t1045)

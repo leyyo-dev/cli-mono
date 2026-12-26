@@ -281,7 +281,7 @@ Decided by the user on 2026-11-18 (todo [8]).
   template literal without expressions to quotes. A name others compare (a topic, a key whose words
   split) or an awaited import changes behaviour, so it is a suggestion. File names and folders are
   moves, so they get neither.
-- **Conservative FQN rule.** `prefer-fqn-of` checks only the package's own prefix of `src/namespace.ts`,
+- **Conservative FQN rule.** `prefer-fqn-of` checks only the package's own prefix of `src/leyyo/namespace.ts`,
   only where an FQN is given (`@Fqn`, `@Config`, `@Settings`, `@Entity`, the definers, `builtin`,
   `token`, an `fqn:` property) and only `<prefix>.<Name>` with a PascalCase last segment, so text
   roots (`x.error`), developer error keys and other packages' FQNs are never flagged; it is `warn`.
@@ -335,7 +335,7 @@ The first step of the TypeScript plugin (todo [7], decided by the user on 2026-1
   one). The todo asked to export `fqnPrefix` from `@leyyo/cli`; the light `names` module was taken
   instead, because the plugin reads the prefix on every keystroke and `@leyyo/cli` (with
   `@leyyo/http`, `@leyyo/i18n`, terser) is loaded only for the quick fix. The prefix comes from the
-  program's `src/namespace.ts` (what the editor holds, saved or not), else from the disk. The manifest
+  program's `src/leyyo/namespace.ts` (what the editor holds, saved or not), else from the disk. The manifest
   reader is not run in the editor: it builds a ts-morph project of its own, too slow per keystroke.
 - **What is checked.** The class name only where a class decorator gives the FQN: other
   definitions name their FQN in several ways (`ReportUnit` of `reportUnit`, `OrderStatus` of
@@ -345,7 +345,7 @@ The first step of the TypeScript plugin (todo [7], decided by the user on 2026-1
   284 packages of the leyyo repositories on 2026-11-18 it found five, all in
   playbook-mono's `orders.api.ts` (`@Fqn('leyyo.playbook.orders.Order')` on `OrderDto`).
 - **"Add FQN" as edits.** The fix runs `generate(dir, 'fqn', prefix, { isDryRun: true })` and
-  hands the editor a new `src/namespace.ts`; it never writes from tsserver, so the developer sees it and
+  hands the editor a new `src/leyyo/namespace.ts`; it never writes from tsserver, so the developer sees it and
   undoes it like any edit. The prefix is `defaultFqnPrefix` of `@leyyo/cli`, the one `leyyo new`
   gives (`@velo/orders` → `velo.orders`). `@leyyo/cli` is an optional peer: without it the warning
   stays and names the command. A types-only package (`"leyyo": { "fqn" }`) is not warned.
@@ -459,7 +459,7 @@ ctx.get(GRAPHQL_SIGNAL) }); for await (const { data } of events) { if (filter) y
 
 ## The URL and the isolated mark of a lazy record (2026-11-28)
 
-`leyyo gen` writes two more fields on each record of `src/leyyo.lazy.gen.ts` (leyyo/common-mono
+`leyyo gen` writes two more fields on each record of `src/leyyo/gen/lazy.ts` (leyyo/common-mono
 common-1463, common-1475):
 
 - **`url`, beside `load`, on every record.** A worker imports the file of an isolated class by
@@ -480,7 +480,7 @@ common-1463, common-1475):
 
 ## A stale lazy module is caught before the commit (2026-11-28)
 
-`src/leyyo.lazy.gen.ts` is committed, and the start reads a `@Lazy()` class by its record; a module
+`src/leyyo/gen/lazy.ts` is committed, and the start reads a `@Lazy()` class by its record; a module
 left behind its sources starts the class by its old declaration until the class loads and the core
 warns (leyyo/common-mono common-1475).
 
@@ -703,11 +703,11 @@ CycloneDX 1.6 JSON.
 
 leyyo `nam.6.3` gives every entity, literal and enum a `{Model}Lookup` and a `{Model}Ref` type;
 without extra fields they are aliases, and `leyyo gen` writes them into one generated module,
-`src/leyyo.models.gen.ts` (`generateModels`), rather than into the files of the models:
+`src/leyyo/gen/models.ts` (`generateModels`), rather than into the files of the models:
 
 - **One module, not a region in each model's file.** A generated region inside a hand-written file
   would be rewritten by `leyyo gen` and Prettier both, and a model file would mix the developer's
-  code with generated code. A module of its own has the life of `src/leyyo.lazy.gen.ts`: one text
+  code with generated code. A module of its own has the life of `src/leyyo/gen/lazy.ts`: one text
   compared as it is (`--check`, the commit hook, `leyyo doctor`), committed, never edited by hand,
   kept with `export {};` once nothing is left in it.
 - **The developer wins by name.** A type of that name declared or imported anywhere in the package
@@ -753,7 +753,7 @@ without extra fields they are aliases, and `leyyo gen` writes them into one gene
 - **Exported by the library's index, not by a template.** Most packages never get the module, so
   `leyyo new` and the monorepo template do not add an export of a file that does not exist; a
   library that gets the module is warned until its index has `export type * from
-'./leyyo.models.gen.ts';`. An application exports nothing and imports the module directly.
+'./leyyo/gen/models.ts';`. An application exports nothing and imports the module directly.
 
 ## Codemods by release, run by `leyyo update` (2026-12-19)
 
@@ -819,7 +819,7 @@ server-34, the CLI part: `leyyo new --platform` and the platform check of `leyyo
 - **`--fix` writes only the import.** Only when `@leyyo/platform` is among the dependencies; it
   never adds a dependency (that needs an install) and never writes `CALLER_IP_TRUSTED_PROXIES`.
 - **`leyyo new --platform`.** The platforms are the entries of the catalog with a preset; the
-  import goes before `./app-setup.service.ts` in `src/main.ts`, the package into the dependencies
+  import goes before `./leyyo/attach.ts` in `src/main.ts`, the package into the dependencies
   with those of the template, a section into the README of the application or of the template.
   A template that leaves out the package the platform runs (`packageName` of the entry:
   `serverless` drops `@leyyo/server-node`) is refused, as is `--mono`. No deployment file
@@ -1437,3 +1437,38 @@ Decided by proposal, by the session that works the nvl items, not by the user ye
   bundle is the same code.
 - Not taken: figlet as an optional peer (the global `@leyyo/cli-runner` would have had no
   banner), and a renderer of its own (the smushing rules of FIGlet for one font).
+
+## The files of leyyo stand in `src/leyyo/`, and both layouts are read (2026-12-27)
+
+Decided by the user: the namespace, the attach and the generated sources of a package stand in one
+folder (leyyo `fil.2`). About 130 packages still have `src/namespace.ts`, and they move later.
+
+- **One place for the paths.** `projectLayout` of `@leyyo/cli-manifest/names`; the engine, the ESLint
+  plugin, the editor plugin and `leyyo-build` ask it. The names in `gen/` are plain (`lazy.ts`,
+  `models.ts`), so a module is recognized by its path below `src`, never by its base name: an
+  import is resolved to a file first.
+- **The folder decides, not a setting.** `leyyo gen` writes to `src/leyyo/gen/` once `src/leyyo/`
+  exists. A package without the folder is left as it is, so an update of the CLI changes no
+  committed file. A new namespace goes to `src/leyyo/`, except in a package whose guard or generated
+  files are at the old places: the folder would split them over two layouts.
+- **Both at once is an error of doctor, not fixed.** The tools read the new place only, while code
+  that imports the old one runs with another copy. A fix would have to rewrite the imports, which
+  is the command that moves a project (not built yet).
+- **The templates attach in one class.** `src/leyyo/attach.ts` replaces `src/app-setup.service.ts`,
+  `src/store.ts`, `src/timing.ts` and `src/broker.ts`; `src/main.ts` (`src/handler.ts` of
+  `serverless`) calls `attach.apply()`. The tests of a template attach what they need themselves,
+  since applying the attach would open the HTTP server too.
+- **`convert nest` writes the namespace there too**, but no attach: it keeps the server where it
+  puts it today.
+- **The guard stands there too** (the user, the same day): `src/leyyo/guard.ts`, imported by the
+  index as `./leyyo/guard.ts`. It needs the core whose `guardFolder` takes the folder above
+  `leyyo/` as the package's (common-t2280 to common-t2282); an older core looks for the texts in
+  `src/leyyo/assets`. `src/guard.ts` counts as the old layout only when it calls
+  `packageGuard.register`, since an application may name a guard of its own so.
+- **Every new workspace has its own namespace** (the user, the same day), a driver too: the prefix
+  of the monorepo and the role, `leyyo.legacy.ftp` for `@leyyo/legacy-ftp`, as its config token has
+  it. It is written, not derived: the package name alone gives `leyyo.legacyftp`. The types
+  package has neither file, as it does not depend on the core. The root's `knip.json` of
+  `leyyo new --mono` leaves the namespace file out of the unused files, until the first class
+  uses it.
+- Tests: cli-t1065 to cli-t1075.

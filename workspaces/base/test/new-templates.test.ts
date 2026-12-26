@@ -11,6 +11,7 @@ import type { DeveloperError } from '@leyyo/core';
 import { logger } from '@leyyo/core';
 import { platformCatalog } from '@leyyo/platform';
 import { testKit } from '@leyyo/test';
+import { projectLayout } from '@leyyo/cli-manifest';
 import {
   cli,
   devServices,
@@ -66,7 +67,7 @@ const EXPECTED: Readonly<
       'src/note.repo.ts',
       'src/note.api.ts',
       'src/note.controller.ts',
-      'src/store.ts',
+      'src/leyyo/attach.ts',
       'test/notes.test.ts',
     ],
     absent: ['src/hello.controller.ts', 'test/hello.test.ts'],
@@ -78,7 +79,7 @@ const EXPECTED: Readonly<
       'src/main.ts',
       'src/report.scheduler.ts',
       'src/reports.controller.ts',
-      'src/timing.ts',
+      'src/leyyo/attach.ts',
       'test/reports.test.ts',
     ],
     absent: ['src/hello.controller.ts', 'test/hello.test.ts'],
@@ -88,7 +89,7 @@ const EXPECTED: Readonly<
   events: {
     files: [
       'src/main.ts',
-      'src/broker.ts',
+      'src/leyyo/attach.ts',
       'src/broker.check.ts',
       'src/order-placed.dto.ts',
       'src/order.producer.ts',
@@ -103,8 +104,13 @@ const EXPECTED: Readonly<
     droppedPackages: [],
   },
   serverless: {
-    files: ['src/handler.ts', 'src/hello.controller.ts', 'test/handler.test.ts'],
-    absent: ['src/main.ts', 'src/app-setup.service.ts'],
+    files: [
+      'src/handler.ts',
+      'src/leyyo/attach.ts',
+      'src/hello.controller.ts',
+      'test/handler.test.ts',
+    ],
+    absent: ['src/main.ts'],
     packages: ['@leyyo/server-aws'],
     droppedPackages: ['@leyyo/server-node', '@leyyo/app-web'],
   },
@@ -132,6 +138,11 @@ describe('new --template', () => {
         assert.doesNotMatch(content, /__[A-Z_]+__/, `${template}: ${file}`);
       }
       const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
+      // The files of Leyyo stand in src/leyyo/ only, and the attach is applied before the start.
+      testMatch.same(projectLayout.leftovers(result.dir), []);
+      const entry = read(template === 'serverless' ? 'src/handler.ts' : 'src/main.ts');
+      assert.ok(entry.includes("import { attach } from './leyyo/attach.ts';"), template);
+      assert.ok(entry.includes('\nattach.apply();\n'), template);
       const json = JSON.parse(read('package.json')) as {
         dependencies: Record<string, string>;
         scripts: Record<string, string>;
@@ -175,12 +186,16 @@ describe('new --template', () => {
     // The entry attaches the NATS driver and never a testing entry point.
     const sources = result.files.filter((f) => f.startsWith('src/')).map(read);
     assert.ok(sources.every((s) => !/from '[^']*\/testing'/.test(s)));
-    assert.ok(read('src/main.ts').includes("import './broker.ts';\nimport './broker.check.ts';"));
-    assert.ok(read('src/broker.ts').includes('BrokerNats.create().configure(BROKER_NATS_CONFIG)'));
+    assert.ok(read('src/main.ts').includes("import './broker.check.ts';"));
+    assert.ok(
+      read('src/leyyo/attach.ts').includes(
+        'this.add(BrokerNats.create().configure(BROKER_NATS_CONFIG));',
+      ),
+    );
     // The tests run on the memory broker and import neither file of the real one.
     const tests = read('test/orders.test.ts');
     assert.ok(tests.includes("import { BrokerMemory } from '@leyyo/broker/testing';"));
-    assert.doesNotMatch(tests, /import '\.\.\/src\/(?:broker|main)/);
+    assert.doesNotMatch(tests, /'\.\.\/src\/(?:broker|main|leyyo\/attach)/);
     // The values of the container of the catalog, and the failure that names it.
     assert.ok(read('.env').includes('\nBROKER_NATS_SERVERS=127.0.0.1:44222\n'));
     const check = read('src/broker.check.ts');
@@ -247,7 +262,7 @@ describe('new --platform (server-34)', () => {
       // Once, as the last line before the import of the setup.
       assert.equal(main.split(`import '${module}';`).length, 2, label);
       assert.ok(
-        main.includes(`import './caller-ip.ts';\nimport './app-setup.service.ts';\n`),
+        main.includes(`import './caller-ip.ts';\nimport { attach } from './leyyo/attach.ts';\n`),
         label,
       );
       assert.ok(
@@ -324,7 +339,7 @@ describe('new --platform (server-34)', () => {
     const main = fs.readFileSync(path.join(parent, 'jobs', 'src', 'main.ts'), 'utf8');
     assert.match(
       main,
-      /import '@leyyo\/platform\/render';\n(\/\/[^\n]*\n)+import '\.\/caller-ip\.ts';\nimport '\.\/app-setup\.service\.ts';/,
+      /import '@leyyo\/platform\/render';\n(\/\/[^\n]*\n)+import '\.\/caller-ip\.ts';\nimport \{ attach \} from '\.\/leyyo\/attach\.ts';/,
     );
     assert.match(main, /import '\.\/report\.scheduler\.ts';/);
     await assert.rejects(
@@ -340,6 +355,65 @@ const REGISTRY = 'http://localhost:4873/';
 const isRegistryUp = await fetch(`${REGISTRY}-/ping`, { signal: AbortSignal.timeout(2000) })
   .then((r) => r.ok)
   .catch(() => false);
+
+/**
+ * A folder of tarballs (`npm pack`) of the packages of this repository, installed instead of the
+ * published ones: `LEYYO_CLI_PACKS=<folder>` runs the end-to-end tests on a CLI that is not
+ * published yet (CONTRIBUTING.md).
+ */
+const PACKS = process.env['LEYYO_CLI_PACKS'];
+
+/**
+ * Whether the CLI a generated project installs knows the layout of the templates: its own
+ * `npm run check` runs `leyyo gen --check` of the installed CLI, and an older one writes the
+ * generated files to their old place.
+ */
+function knowsLayout(): boolean {
+  if (PACKS !== undefined) {
+    return true;
+  }
+  // By the module itself, not by a version: another release may come before the one with the
+  // layout. Through npm, as the registry answers its packages only with the login of `.npmrc`.
+  const listed = spawnSync(
+    'npm',
+    ['pack', '@leyyo/cli-manifest', '--dry-run', '--json', `--@leyyo:registry=${REGISTRY}`],
+    { encoding: 'utf8', timeout: 20_000 },
+  );
+  return listed.stdout.includes('"dist/project-layout.js"');
+}
+const isCliReady = isRegistryUp && knowsLayout();
+
+/** Takes the `@leyyo` packages of the projects in `root` from the local registry, or the packs. */
+function useRegistry(root: string, projects: readonly string[] = [root]): void {
+  fs.writeFileSync(path.join(root, '.npmrc'), `@leyyo:registry=${REGISTRY}\n`);
+  if (PACKS === undefined) {
+    return;
+  }
+  // `leyyo-cli-manifest-2.0.121.tgz` holds `@leyyo/cli-manifest`.
+  const packs = Object.fromEntries(
+    fs.readdirSync(PACKS).flatMap((file) => {
+      const name = /^leyyo-(.+?)-\d+\.\d+\.\d+.*\.tgz$/.exec(file)?.[1];
+      return name === undefined ? [] : [[`@leyyo/${name}`, `file:${path.resolve(PACKS, file)}`]];
+    }),
+  );
+  for (const dir of new Set([root, ...projects])) {
+    const file = path.join(dir, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<
+      string,
+      Record<string, string> | undefined
+    >;
+    for (const section of ['dependencies', 'devDependencies']) {
+      const ranges = json[section] ?? {};
+      for (const name of Object.keys(ranges).filter((n) => packs[n] !== undefined)) {
+        ranges[name] = packs[name] ?? '';
+      }
+    }
+    if (dir === root) {
+      json['overrides'] = packs;
+    }
+    fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+  }
+}
 
 /** A free port of 127.0.0.1. */
 async function freePort(): Promise<number> {
@@ -369,7 +443,7 @@ function installed(template: NewTemplate | undefined): string {
     ...(template === undefined ? {} : { template }),
     isGitInit: false,
   });
-  fs.writeFileSync(path.join(dir, '.npmrc'), `@leyyo:registry=${REGISTRY}\n`);
+  useRegistry(dir);
   npm(dir, 'install', '--no-audit', '--no-fund');
   return dir;
 }
@@ -449,8 +523,8 @@ async function serve(
 }
 
 // Slow: each installs a project from the registry (about 10 s each with npm's cache); they run
-// only when the local registry answers.
-describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 }, () => {
+// only when the local registry answers and the CLI it has knows the layout of the templates.
+describe.skipIf(!isCliReady)('new --template, end to end', { timeout: 300_000 }, () => {
   test('[cli-t827] crud: installed, built and checked, the server adds a note to SQLite and lists it', async () => {
     const dir = made('crud');
     const env = { SQL_SQLITE_FILE: path.join(dir, 'e2e.db') };
@@ -481,7 +555,7 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
   test('[cli-t887] --platform fly: installed, built and checked; on the platform the start warns of a missing preset only without the import (server-34)', async () => {
     const parent = testKit.tempFolder({}).path;
     const { dir } = newProject(parent, 'e2e-fly', { platform: 'fly', isGitInit: false });
-    fs.writeFileSync(path.join(dir, '.npmrc'), `@leyyo:registry=${REGISTRY}\n`);
+    useRegistry(dir);
     npm(dir, 'install', '--no-audit', '--no-fund');
     npm(dir, 'run', 'build');
     npm(dir, 'run', 'check');
@@ -557,7 +631,6 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
       path.join(root, 'package.json'),
       JSON.stringify({ name: 'e2e-mono', private: true, workspaces: ['greeter', 'web'] }),
     );
-    fs.writeFileSync(path.join(root, '.npmrc'), `@leyyo:registry=${REGISTRY}\n`);
     const greeter = newProject(root, 'greeter', { isGitInit: false }).dir;
     const web = newProject(root, 'web', { isGitInit: false }).dir;
     // greeter serves GreetingApi; web has the remote of it and its config section.
@@ -572,7 +645,7 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
         "import { Public } from '@leyyo/security';",
         "import { Controller } from '@leyyo/server';",
         "import { GreetingRemoteConfig } from './config/greeting-remote.config.ts';",
-        "import { FQN } from './namespace.ts';",
+        "import { FQN } from './leyyo/namespace.ts';",
         '',
         '/** Asks the greeter service. */',
         '@Controller()',
@@ -607,6 +680,7 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
     fs.appendFileSync(path.join(greeter, '.env'), `PORT=${String(greeterPort)}\n`);
     fs.appendFileSync(path.join(web, '.env'), `PORT=${String(webPort)}\n`);
     const webEnv = fs.readFileSync(path.join(web, '.env'), 'utf8');
+    useRegistry(root, [greeter, web]);
     npm(root, 'install', '--no-audit', '--no-fund');
 
     /** Docker answers and has nothing to do: without the dashboard neither needs a container. */
@@ -809,7 +883,7 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
           "import { Get } from '@leyyo/common-http';",
           "import { Public } from '@leyyo/security';",
           "import { Controller } from '@leyyo/server';",
-          "import { FQN } from '../namespace.ts';",
+          "import { FQN } from '../leyyo/namespace.ts';",
           '',
           `/** Answers \`GET /${route}\`; its file loads with its unit. */`,
           "@Lazy({ unit: 'RentalsUnit' })",
@@ -830,7 +904,7 @@ describe.skipIf(!isRegistryUp)('new --template, end to end', { timeout: 300_000 
     // The CLI of this repository writes the generated files; the project's own check
     // (`leyyo gen --check` of the installed CLI) then agrees with them.
     await cli.one(['gen'], dir);
-    const lazy = fs.readFileSync(path.join(dir, 'src/leyyo.lazy.gen.ts'), 'utf8');
+    const lazy = fs.readFileSync(path.join(dir, 'src/leyyo/gen/lazy.ts'), 'utf8');
     assert.ok(lazy.includes('export const rentalsUnit = defineUnit("e2eapp.RentalsUnit", {'));
     assert.equal(lazy.match(/unit: "e2eapp\.RentalsUnit",/g)?.length, 2);
     npm(dir, 'run', 'check');

@@ -88,15 +88,15 @@ registry:
 - `newProject(parent, name, options)` creates the application `<name>` from the templates in
   `src/assets/templates/app`: `src/main.ts` serving `GET /hello` and, through `WebHost` of
   `@leyyo/app-web`, the files asked for at the root of the host (`/favicon.ico`, `/robots.txt`,
-  `/llms.txt`, `security.txt`, the API catalog; cli-529), `src/app-setup.service.ts`
-  attaching the HTTP server on bootstrap on the port the server reads itself (`SERVER_PORT`, else
+  `/llms.txt`, `security.txt`, the API catalog; cli-529), `src/leyyo/attach.ts`
+  (`BaseAttach` of `@leyyo/core`, applied by `src/main.ts` before the start) adding the HTTP server on the port the server reads itself (`SERVER_PORT`, else
   `PORT`, 1 to 65535, 8040 by default; a bad value fails the start with `ConfigLoadError` naming
   `SERVER_PORT`), a test on the test kit, `npm run dev`
   (`leyyo gen --watch --run`; the server ends with npm however npm is stopped, also by `SIGKILL`),
   `npm start` (`prestart` builds a checkout without `dist/main.js`, cli-1046), `npm test` (its
   `vitest.config.ts` sets
   `LEYYO_LAZY=off`, so the `@Lazy()` classes load before the start in tests),
-  `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes that `leyyo gen` writes (empty at
+  `src/leyyo/gen/lazy.ts`, the records of the `@Lazy()` classes that `leyyo gen` writes (empty at
   first, imported first by `src/main.ts`, left out of Prettier), `npm run check` starting with
   `leyyo gen --check` (the step a CI runs: a stale `types.json` or lazy module fails it instead of
   being written by `npm test`), `npm run fix` starting with `leyyo gen`, a commit hook
@@ -106,7 +106,8 @@ registry:
   `CLAUDE.md` and `.cursor/rules` pointing to it, and the namespace derived from the package name
   (`namespaceTool.derive` of `@leyyo/core`) locked in package.json. With `isMono` (`--mono`) it
   creates the monorepo `<name>-mono` from `src/assets/templates/mono`, whose hook guards the
-  versions (it has no check of `leyyo gen` yet), whose packages version on their own, whose test
+  versions (it has no check of `leyyo gen` yet), whose base package has its guard and its namespace in
+  `src/leyyo/`, whose packages version on their own, whose test
   titles carry `[<project>-tN]` (the name without dashes, as `leyyo id` takes it; a `describe`
   carries none), whose Vitest leaves out Vite's `module` condition, and which has no `docs/` (leyyo
   keeps one to-do list for every project). Templates are `*.tpl`,
@@ -124,11 +125,12 @@ registry:
   `__RUN_BUILT__`). A template with `isMono`, or an unknown one, is `leyyo.cli.new.invalid-option`.
   `test/new-templates.test.ts` makes each template, installs it from the local registry
   (`http://localhost:4873`), builds it, runs its `npm run check` and answers one request with the
-  built application (cli-t827 to cli-t829; skipped when the registry does not answer).
+  built application (cli-t827 to cli-t829; skipped when the registry does not answer or its CLI is older than the
+  layout of the templates; `LEYYO_CLI_PACKS` runs them on local tarballs, see `CONTRIBUTING.md`).
   `platform` (`leyyo new --platform`, server-34) is the id of a platform of `platformCatalog` of
   `@leyyo/platform` that has a preset (`platformPresets` of `local/platform-presets.ts` reads the
   catalog; the CLI keeps no list of platforms): `src/main.ts` imports the preset and then
-  `./caller-ip.ts` before `./app-setup.service.ts`, `src/caller-ip.ts` adds `CallerIp` of
+  `./caller-ip.ts` before `./leyyo/attach.ts`, `src/caller-ip.ts` adds `CallerIp` of
   `@leyyo/caller-ip` for every call (the only reader of the header a preset names; without it the
   start warns `leyyo.platform.preset.unread`), `@leyyo/platform` and `@leyyo/caller-ip` join the
   dependencies at the registry's latest versions and the README gets the section
@@ -178,7 +180,7 @@ registry:
 - `doctor(root, { isFix })` checks a project against the mechanical rules and answers the
   problems with their rule ids (`cli.3.2`, `g:npm.5.5`, `txt.1.7`...); with `isFix` it fixes what
   it can. The scripts it expects are the ones of the `leyyo new` templates. In an application a
-  `src/assets/leyyo/types.json`, a `src/leyyo.lazy.gen.ts` or a `src/leyyo.models.gen.ts` that is
+  `src/assets/leyyo/types.json`, a `src/leyyo/gen/lazy.ts` or a `src/leyyo/gen/models.ts` that is
   missing or out of date (also a module edited by hand) is a warning under `leyyo.cli.gen`; a stale
   lazy module would start the `@Lazy()` classes by their old declaration, a stale models module
   types the lookups and refs wrong. `isFix` writes them with one run of `leyyo gen`. A field that
@@ -367,7 +369,7 @@ production code`). A known defect that breaks a promise goes to the package's `l
   `lifecycle.start()` with the `NodeHttpProvider` (`enableCors()` → `cors`), relative imports the
   `.ts` extension and `import type` for the names that are only types (in every file of `src`), the
   `X-` form of a header the core names plainly its plain name (`headers['x-api-key']` →
-  `headers['api-key']`, `headerAliases` of `@leyyo/core`), and the FQNs come from `src/namespace.ts`,
+  `headers['api-key']`, `headerAliases` of `@leyyo/core`), and the FQNs come from `src/leyyo/namespace.ts`,
   written with the prefix (`@Fqn(FQN)`, `FQN.of('Name')`). A single project gets the toolchain of
   `leyyo new` from the same templates (`appTemplates`): tsconfig.json on ES modules with the TC39
   decorators transformed (the strictness options it set stay), tsconfig.build.json, Vitest, ESLint,

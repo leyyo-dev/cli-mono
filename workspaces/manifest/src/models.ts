@@ -10,12 +10,7 @@ import {
 import { exportedNode } from './exported-node.ts';
 import type { FillProblem } from './fill.ts';
 import type { Manifest, ManifestEntry } from './manifest.ts';
-
-/**
- * Where `leyyo gen` writes the lookup and ref types of the entities, literals and enums of a
- * package (leyyo `nam.6.3`), relative to the package.
- */
-export const MODELS_FILE = 'src/leyyo.models.gen.ts';
+import { projectLayout } from './project-layout.ts';
 
 /** The package the base types come from. */
 const TYPES_PACKAGE = '@leyyo/entity-types';
@@ -47,7 +42,9 @@ export interface ModelAlias {
 
 /** What `leyyo gen` found of the lookup and ref types, and whether their module is out of date. */
 export interface ModelsGenResult {
-  /** The path of `leyyo.models.gen.ts`, absolute. */
+  /** The module, relative to the package (`src/leyyo/gen/models.ts`, `projectLayout`). */
+  readonly file: string;
+  /** The module, absolute. */
   readonly path: string;
   readonly aliases: readonly ModelAlias[];
   /** The text the module has when it is up to date. */
@@ -72,16 +69,16 @@ export interface ModelsGenOptions {
 }
 
 /**
- * Generates `src/leyyo.models.gen.ts` of the package in `dir` (`leyyo gen`, leyyo `nam.6.3`): per
- * entity `{Model}Lookup` and `{Model}Ref`, per literal and enum the same, as aliases of the types of
- * `@leyyo/entity-types`, unless the package declares or imports a type of that name itself (a
- * hand-written one wins). An entity is on `DisplayLookup` when a display key has a source (an
- * `@InLookup('icon')` field, a `color` function in `@Entity(fqn, { lookup })`), its id type is the
- * one of its `id` field (`string` when it cannot be read); a literal or an enum is on
- * `DisplayLookup` when its `defineLiteral` / `defineEnum` gives `display` values. An entity whose
- * ref embeds fields (`inRef`) gets no ref alias: its ref is an interface the developer writes. A
- * package that does not depend on `@leyyo/entity-types` gets nothing, with a warning when it has
- * entities.
+ * Generates `src/leyyo/gen/models.ts` (`projectLayout`) of the package in `dir` (`leyyo gen`, leyyo
+ * `nam.6.3`): per entity `{Model}Lookup` and `{Model}Ref`, per literal and enum the same, as
+ * aliases of the types of `@leyyo/entity-types`, unless the package declares or imports a type of
+ * that name itself (a hand-written one wins). An entity is on `DisplayLookup` when a display key
+ * has a source (an `@InLookup('icon')` field, a `color` function in `@Entity(fqn, { lookup })`),
+ * its id type is the one of its `id` field (`string` when it cannot be read); a literal or an enum
+ * is on `DisplayLookup` when its `defineLiteral` / `defineEnum` gives `display` values. An entity
+ * whose ref embeds fields (`inRef`) gets no ref alias: its ref is an interface the developer
+ * writes. A package that does not depend on `@leyyo/entity-types` gets nothing, with a warning when
+ * it has entities.
  *
  * The aliases of a type belong to the package that declares the type: a `-types` package writes
  * those of its own literals (read from the literal marker, leyyo `lit.1.1`) and exported enums,
@@ -96,11 +93,13 @@ export function generateModels(
   project: Project,
   options: ModelsGenOptions,
 ): ModelsGenResult {
-  const target = path.join(dir, MODELS_FILE);
+  const module = projectLayout.of(dir).models;
+  const target = path.join(dir, module);
   const pkg = packageOf(dir);
   if (pkg.name.startsWith(LEYYO_SCOPE)) {
     // leyyo's own libraries: their models are typed in their -types packages by hand.
     return {
+      file: module,
       path: target,
       aliases: [],
       text: modelsText([]),
@@ -119,7 +118,9 @@ export function generateModels(
       message,
     });
   };
-  const sources = project.getSourceFiles().filter((s) => s.getFilePath() !== target);
+  const sources = project
+    .getSourceFiles()
+    .filter((s) => !projectLayout.isModelsModule(s.getFilePath()));
   const taken = takenNamesOf(sources);
   const entities = own.entries.filter((e) => e.kind === 'entity' && e.model !== undefined);
   const values = own.entries.filter(
@@ -148,7 +149,7 @@ export function generateModels(
     if (first !== undefined) {
       warn(
         first,
-        `the package has ${entities.length > 0 ? 'entities' : 'literals or enums for its users'} but does not depend on ${TYPES_PACKAGE}; add it to its dependencies, and leyyo gen writes their lookup and ref types into ${MODELS_FILE}`,
+        `the package has ${entities.length > 0 ? 'entities' : 'literals or enums for its users'} but does not depend on ${TYPES_PACKAGE}; add it to its dependencies, and leyyo gen writes their lookup and ref types into ${module}`,
       );
     }
   }
@@ -177,24 +178,27 @@ export function generateModels(
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
   const isStale = (unique.length > 0 || current !== undefined) && current !== text;
   if (isStale && options.isWrite) {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, text);
   }
   const index = path.join(dir, 'src/index.ts');
+  const specifier = `./${path.posix.relative('src', module)}`;
   if (
     !options.isApp &&
     unique.length > 0 &&
     fs.existsSync(index) &&
-    !fs.readFileSync(index, 'utf8').includes('leyyo.models.gen')
+    !fs.readFileSync(index, 'utf8').includes(specifier.replace(/\.ts$/, ''))
   ) {
     warnings.push({
       file: 'src/index.ts',
       line: 1,
       class: '(index)',
       member: undefined,
-      message: `the package does not export its lookup and ref types; add export type * from './leyyo.models.gen.ts';`,
+      message: `the package does not export its lookup and ref types; add export type * from '${specifier}';`,
     });
   }
   return {
+    file: module,
     path: target,
     aliases: unique,
     text,
@@ -318,7 +322,8 @@ function takenNamesOf(sources: readonly SourceFile[]): ReadonlySet<string> {
     }
     for (const i of source.getImportDeclarations()) {
       // The imports of the generated module itself are its own aliases, not hand-written ones.
-      if (/(^|\/)leyyo\.models\.gen(\.[jt]s)?$/.test(i.getModuleSpecifierValue())) {
+      const from = path.posix.dirname(source.getFilePath());
+      if (projectLayout.isModelsModule(path.posix.join(from, i.getModuleSpecifierValue()))) {
         continue;
       }
       for (const n of i.getNamedImports()) {
@@ -651,13 +656,11 @@ function isTypeScript(name: string): boolean {
   return /\.(ts|mts|cts)$/.test(name);
 }
 
-/** The specifier of a file of the package from the generated module in `src`. */
+/** The specifier of a file of the package from the generated module. */
 function importOf(dir: string, file: SourceFile): string {
-  const relative = path
-    .relative(path.join(dir, 'src'), file.getFilePath())
-    .split(path.sep)
-    .join('/');
-  return `./${relative}`;
+  const folder = path.dirname(path.join(dir, projectLayout.of(dir).models));
+  const relative = path.relative(folder, file.getFilePath()).split(path.sep).join('/');
+  return relative.startsWith('.') ? relative : `./${relative}`;
 }
 
 /** The text of the generated module: the imports, then the aliases sorted by name. */

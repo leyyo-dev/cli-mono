@@ -264,7 +264,7 @@ describe('FQNs', () => {
     assert.equal(leyyoDiagnostics(service, 'src/bike.test.ts').length, 0);
   });
 
-  test('[cli-t368] FQN without src/namespace.ts, with the fix "add FQN" of leyyo generate fqn', () => {
+  test('[cli-t368] FQN without a namespace file, with the fix "add FQN" of leyyo generate fqn', () => {
     const dto =
       "import { FQN } from './namespace.ts';\n@Fqn(FQN)\n@Dto()\nexport class BikeDto {}\n";
     const service = serviceOf({ 'src/bike.dto.ts': dto });
@@ -272,7 +272,7 @@ describe('FQNs', () => {
     const [found] = leyyoDiagnostics(service, 'src/bike.dto.ts');
     assert.equal(
       textOf(found ?? ({} as ts.Diagnostic)),
-      'FQN is used, but src/namespace.ts has no defineNamespace(...): leyyo generate fqn velo.orders (leyyo.fqn.scope)',
+      'FQN is used, but src/leyyo/namespace.ts has no defineNamespace(...): leyyo generate fqn velo.orders (leyyo.fqn.scope)',
     );
     const start = found?.start ?? 0;
     const [fix] = service.ls.getCodeFixesAtPosition(
@@ -286,17 +286,22 @@ describe('FQNs', () => {
     assert.equal(fix?.fixName, 'leyyo-add-fqn');
     assert.equal(
       fix.description,
-      "Add FQN: src/namespace.ts with defineNamespace('velo.orders') (leyyo generate fqn)",
+      "Add FQN: src/leyyo/namespace.ts with defineNamespace('velo.orders') (leyyo generate fqn)",
     );
     const [change] = fix.changes;
-    assert.equal(change?.fileName, service.file('src/namespace.ts'));
+    assert.equal(change?.fileName, service.file('src/leyyo/namespace.ts'));
     assert.equal(change.isNewFile, true);
     assert.match(
       change.textChanges[0]?.newText ?? '',
       /export const FQN = defineNamespace\('velo\.orders'\);/,
     );
     // Nothing is written: the editor applies the change.
-    assert.equal(fs.existsSync(service.file('src/namespace.ts')), false);
+    assert.equal(fs.existsSync(service.file('src/leyyo/namespace.ts')), false);
+    // The class imports the old place: the fix points it to the file it writes.
+    const own = fix.changes.find((c) => c.fileName === file);
+    assert.ok(
+      apply(dto, own?.textChanges ?? []).startsWith("import { FQN } from './leyyo/namespace.ts';"),
+    );
     // [cli-t761] Besides, defineNamespace() without a prefix, derived from the package name (cli-435).
     const fixes = service.ls.getCodeFixesAtPosition(
       file,
@@ -309,7 +314,7 @@ describe('FQNs', () => {
     const derived = fixes.find((f) => f.fixName === 'leyyo-add-fqn-derived');
     assert.equal(
       derived?.description,
-      'Add FQN: src/namespace.ts with defineNamespace(), the prefix of the package name (velo.orders)',
+      'Add FQN: src/leyyo/namespace.ts with defineNamespace(), the prefix of the package name (velo.orders)',
     );
     assert.match(
       derived.changes[0]?.textChanges[0]?.newText ?? '',

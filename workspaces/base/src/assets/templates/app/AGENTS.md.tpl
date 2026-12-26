@@ -22,12 +22,12 @@ __RUN_DEV__
 | `class-validator`, `class-transformer`         | The TypeScript types (`leyyo gen`), or `@Field(...)` and the rules of Leyyo |
 | `ValidationPipe`, `ClassSerializerInterceptor` | Built in: the input is checked, the output is a whitelist of its type       |
 | `HttpException`                                | The error classes of `@leyyo/core` (`NotFoundError`, ...), or a subclass    |
-| `NestFactory.create(AppModule)`                | A server in `src/app-setup.service.ts`, then `await lifecycle.start()`      |
+| `NestFactory.create(AppModule)`                | `attach.apply()` (`src/leyyo/attach.ts`), then `await lifecycle.start()`    |
 
 ## The few rules of a first service
 
 - A controller is a class with `@Controller()` and `@Fqn(FQN)` (the class name is added; write
-  `FQN.of('Other')` only for another name); `FQN` comes from `src/namespace.ts`. Its routes use `@Get`, `@Post`, ... of `@leyyo/common-http`.
+  `FQN.of('Other')` only for another name); `FQN` comes from `src/leyyo/namespace.ts`. Its routes use `@Get`, `@Post`, ... of `@leyyo/common-http`.
 - Every route says who may call it: a security decorator of `@leyyo/security` (`@Authenticate`,
   a permission rule) or `@Public()` for a route open to everyone; in production and staging a
   route that says neither is closed. The usual setup secures the whole app once
@@ -40,7 +40,9 @@ __RUN_DEV__
   under the namespace's prefix, an interface that is not exported has no FQN) or a class.
 - Read settings through a `@Config` class in `src/config/` (`@Field` with its rules, e.g. `@Port()`),
   never `process.env`: a bad value fails the start at the config load, naming the key.
-- Never edit `src/assets/leyyo/types.json`; `leyyo gen` writes it (`npm install`, `dev`, `build` and `test` run it).
+- What the application runs on (its server, databases, brokers) is attached in one place, `process()`
+  of `src/leyyo/attach.ts`, one `this.add(...)` each; the tests attach what they need themselves.
+- Never edit `src/assets/leyyo/types.json` or `src/leyyo/gen/`; `leyyo gen` writes them (`npm install`, `dev`, `build` and `test` run it).
 - Import every controller from `__ENTRY__`, so it is registered before the start.
 - Tests call handlers through the whole pipeline with `app().call(Controller, 'method', input)`.
 

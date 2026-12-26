@@ -4,7 +4,7 @@ import { testKit } from '@leyyo/test';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { generateTypes, MODELS_FILE } from '@leyyo/cli-manifest';
+import { generateTypes, projectLayout } from '@leyyo/cli-manifest';
 
 /** A package `@acme/shop` (FQN prefix `velo.shop`) with the given files under `src`. */
 function makePackage(
@@ -25,7 +25,8 @@ function makePackage(
   }).path;
 }
 
-const read = (dir: string): string => fs.readFileSync(path.join(dir, MODELS_FILE), 'utf8');
+const read = (dir: string): string =>
+  fs.readFileSync(path.join(dir, projectLayout.old.models), 'utf8');
 
 /** The aliases a run would write, as `Name = Type`. */
 const aliasesOf = (dir: string): string[] =>
@@ -233,11 +234,11 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
       const plain = generateTypes(literals, [], { isWrite: true });
       assert.equal(plain.models.isStale, false);
       testMatch.same(plain.models.warnings, []);
-      assert.equal(fs.existsSync(path.join(literals, MODELS_FILE)), false);
+      assert.equal(fs.existsSync(path.join(literals, projectLayout.old.models)), false);
 
       const entities = makePackage(ENTITIES, {});
       const result = generateTypes(entities, [], { isWrite: true });
-      assert.equal(fs.existsSync(path.join(entities, MODELS_FILE)), false);
+      assert.equal(fs.existsSync(path.join(entities, projectLayout.old.models)), false);
       assert.equal(result.models.warnings.length, 1);
       assert.match(
         result.models.warnings[0]?.message ?? '',
@@ -253,7 +254,7 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
       const dir = makePackage(ENTITIES);
       const before = generateTypes(dir, []);
       assert.equal(before.models.isStale, true);
-      assert.equal(fs.existsSync(path.join(dir, MODELS_FILE)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.models)), false);
       generateTypes(dir, [], { isWrite: true });
       // A display source added to Ticket moves it to DisplayLookup.
       const ticket = path.join(dir, 'src/entities/ticket.ts');
@@ -269,7 +270,7 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
       assert.equal(generateTypes(dir, []).models.isStale, true);
       generateTypes(dir, [], { isWrite: true });
       assert.match(read(dir), /export type TicketLookup = DisplayLookup<bigint>;/);
-      fs.appendFileSync(path.join(dir, MODELS_FILE), '// edited\n');
+      fs.appendFileSync(path.join(dir, projectLayout.old.models), '// edited\n');
       assert.equal(generateTypes(dir, []).models.isStale, true);
       // Every model gone: the module is kept, empty, as its index may export it.
       for (const file of Object.keys(ENTITIES)) {
@@ -322,7 +323,7 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
       testMatch.same(result.models.aliases, []);
       testMatch.same(result.models.warnings, []);
       assert.equal(result.models.isStale, false);
-      assert.equal(fs.existsSync(path.join(dir, MODELS_FILE)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.models)), false);
       // Without the dependency either: no warning of its entities.
       const plain = makePackage(ENTITIES, {}, '@leyyo/shop');
       testMatch.same(generateTypes(plain, []).models.warnings, []);
@@ -391,7 +392,7 @@ export type StatusRef = BaseRef<Status>;
       // The same package without @leyyo/entity-types gets nothing and a warning.
       const plain = makePackage(files, {}, '@acme/shop-types');
       const without = generateTypes(plain, [], { isWrite: true });
-      assert.equal(fs.existsSync(path.join(plain, MODELS_FILE)), false);
+      assert.equal(fs.existsSync(path.join(plain, projectLayout.old.models)), false);
       testMatch.same(
         without.models.warnings.map((w) => w.message),
         [

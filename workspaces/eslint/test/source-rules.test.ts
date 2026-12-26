@@ -405,7 +405,7 @@ describe('leyyo/prefer-fqn-of', () => {
         errors: [
           {
             message:
-              "the FQN 'velo.sales.OrdersConfig' is typed by hand; write FQN.of('OrdersConfig') of src/namespace.ts",
+              "the FQN 'velo.sales.OrdersConfig' is typed by hand; write FQN.of('OrdersConfig') of the namespace file of the package",
             suggestions: [
               {
                 messageId: 'useFqnOf',
@@ -494,12 +494,15 @@ describe('leyyo/namespace-private', () => {
 
 describe('leyyo/one-namespace', () => {
   const root = testKit.tempFolder({}).path;
+  /** A package that has moved to `src/leyyo/`. */
+  const movedRoot = testKit.tempFolder({ 'src/leyyo/namespace.ts': '' }).path;
   const file = (name: string): string => path.join(root, name);
   const define =
     "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');";
   tester.run('leyyo/one-namespace', ruleOf('one-namespace'), {
     valid: [
       { code: define, filename: file('src/namespace.ts') },
+      { code: define, filename: file('src/leyyo/namespace.ts') },
       {
         code: "import { FQN } from './namespace.ts';\nexport const ORDERS = FQN.sub('orders');",
         filename: file('src/orders/namespace.ts'),
@@ -519,6 +522,17 @@ describe('leyyo/one-namespace', () => {
         code: define,
         filename: file('src/orders/namespace.ts'),
         errors: [{ messageId: 'elsewhere' }],
+      },
+      // The old place beside src/leyyo/namespace.ts is a second namespace.
+      {
+        code: define,
+        filename: path.join(movedRoot, 'src/namespace.ts'),
+        errors: [
+          {
+            message:
+              "defineNamespace is called outside src/leyyo/namespace.ts; a workspace has one namespace: import FQN from there and use FQN.sub('part') for a part of it",
+          },
+        ],
       },
       {
         code: "import * as core from '@leyyo/core';\nexport const SHOP = core.defineNamespace('velo.shop');",

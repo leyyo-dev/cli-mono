@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { sourceNames } from '@leyyo/cli-manifest/names';
+import { projectLayout, sourceNames } from '@leyyo/cli-manifest/names';
 
-/** The FQN prefix of a `src/namespace.ts`, read once per change of the file. */
+/** The FQN prefix of a namespace file, read once per change of the file. */
 interface CachedPrefix {
   readonly mtimeMs: number;
   readonly prefix: string | undefined;
@@ -10,16 +10,22 @@ interface CachedPrefix {
 
 /**
  * Where a linted file stands in its package: its path below the package (`src/orders/order.ts`)
- * and the FQN prefix of the package's `src/namespace.ts`. A package is the folder above the last `src/`
- * of the path, as the manifest reader reads `src` of a package.
+ * and the FQN prefix of the package's namespace file (`src/leyyo/namespace.ts`, or
+ * `src/namespace.ts` in a package that has not moved: `projectLayout`). A package is the folder
+ * above the last `src/` of the path, as the manifest reader reads `src` of a package.
  */
 export interface SourceFiles {
   /** The path relative to the package, starting with `src/`; `undefined` outside a `src` folder. */
   relativeOf(filename: string): string | undefined;
-  /** The `src/namespace.ts` of the package of a file; `undefined` outside a `src` folder. */
+  /** The namespace file of the package of a file; `undefined` outside a `src` folder. */
   fqnFileOf(filename: string): string | undefined;
   /**
-   * The prefix of `defineNamespace('<prefix>')` in the package's `src/namespace.ts`, or the one
+   * Whether a file is the place of the namespace of its package: `src/leyyo/namespace.ts`, or
+   * `src/namespace.ts` while the package has no other.
+   */
+  isNamespaceFile(filename: string): boolean;
+  /**
+   * The prefix of `defineNamespace('<prefix>')` in the package's namespace file, or the one
    * derived from the package name for `defineNamespace()`; `undefined` without one.
    */
   fqnPrefixOf(filename: string): string | undefined;
@@ -40,12 +46,19 @@ class SourceFilesImpl implements SourceFiles {
   }
 
   fqnFileOf(filename: string): string | undefined {
+    const dir = this._dirOf(filename);
+    return dir === undefined ? undefined : `${dir}${projectLayout.namespaceIn(dir)}`;
+  }
+
+  isNamespaceFile(filename: string): boolean {
     const relative = this.relativeOf(filename);
-    if (relative === undefined) {
-      return undefined;
+    if (relative === projectLayout.current.namespace) {
+      return true;
     }
-    const file = filename.split(path.sep).join('/');
-    return `${file.slice(0, file.length - relative.length)}src/namespace.ts`;
+    return (
+      relative === projectLayout.old.namespace &&
+      !fs.existsSync(`${this._dirOf(filename) ?? ''}${projectLayout.current.namespace}`)
+    );
   }
 
   fqnPrefixOf(filename: string): string | undefined {
@@ -67,7 +80,9 @@ class SourceFilesImpl implements SourceFiles {
     // `defineNamespace()` derives the prefix from the package name (common-220).
     const prefix = sourceNames.fqnPrefixOf(
       text,
-      sourceNames.isNamespaceDerived(text) ? this._packageNameOf(file) : undefined,
+      sourceNames.isNamespaceDerived(text)
+        ? this._packageNameOf(this._dirOf(filename) ?? '')
+        : undefined,
     );
     this._prefixes.set(file, { mtimeMs, prefix });
     return prefix;
@@ -77,15 +92,22 @@ class SourceFilesImpl implements SourceFiles {
     return /\.(test|spec)\.[cm]?[jt]sx?$/.test(filename);
   }
 
-  /** The name in the package.json next to the `src` folder of `namespaceFile`. */
-  private _packageNameOf(namespaceFile: string): string | undefined {
+  /** The package of a file, with a `/` at its end (`''`: the folder ESLint runs in). */
+  private _dirOf(filename: string): string | undefined {
+    const relative = this.relativeOf(filename);
+    if (relative === undefined) {
+      return undefined;
+    }
+    const file = filename.split(path.sep).join('/');
+    return file.slice(0, file.length - relative.length);
+  }
+
+  /** The name in the package.json of the package in `dir`. */
+  private _packageNameOf(dir: string): string | undefined {
     try {
-      const json = JSON.parse(
-        fs.readFileSync(
-          path.join(path.dirname(path.dirname(namespaceFile)), 'package.json'),
-          'utf8',
-        ),
-      ) as { name?: unknown };
+      const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+        name?: unknown;
+      };
       return typeof json.name === 'string' ? json.name : undefined;
     } catch {
       return undefined;

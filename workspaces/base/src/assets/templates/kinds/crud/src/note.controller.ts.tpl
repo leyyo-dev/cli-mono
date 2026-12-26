@@ -2,7 +2,7 @@ import { Fqn } from '@leyyo/core';
 import { EntityController } from '@leyyo/entity-http';
 import { Public } from '@leyyo/security';
 import { Controller } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { NoteApi } from './note.api.ts';
 import { Note } from './note.ts';
 

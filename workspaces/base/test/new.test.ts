@@ -69,7 +69,8 @@ describe('new', () => {
         'package.json',
         'tsconfig.base.json',
         'workspaces/base/package.json',
-        'workspaces/base/src/guard.ts',
+        'workspaces/base/src/leyyo/guard.ts',
+        'workspaces/base/src/leyyo/namespace.ts',
         'workspaces/base/src/assets/.gitkeep',
         'workspaces/base/test/package.test.ts',
       ]),
@@ -88,7 +89,11 @@ describe('new', () => {
     assert.equal(base['name'], 'sales-report');
     testMatch.same(base['peerDependencies'], { '@leyyo/core': '^4.1.50' });
     assert.ok(read('tsconfig.base.json').includes('"customConditions": ["sales-report-mono"]'));
-    assert.ok(read('CONTRIBUTING.md').includes('leyyo g fqn salesreport -w base'));
+    assert.ok(read('CONTRIBUTING.md').includes('prefix `salesreport` in `base`'));
+    assert.equal(read('workspaces/base/src/index.ts'), "import './leyyo/guard.ts';\n");
+    assert.ok(
+      read('workspaces/base/src/leyyo/namespace.ts').includes("defineNamespace('salesreport')"),
+    );
     // No to-do list of its own: leyyo keeps one for every project (leyyo tdo.1.1).
     assert.ok(!result.files.some((f) => f.startsWith('docs/')));
     assert.ok(!read('.gitignore').includes('docs/private/'));
@@ -165,7 +170,6 @@ describe('new', () => {
       [...text.matchAll(new RegExp(`\\b${fn}(?:\\.todo)?\\('((?:[^'\\\\]|\\\\.)*)'`, 'g'))].map(
         (m) => m[1] ?? '',
       );
-    generate(base, 'fqn', 'bike.rental');
     const first = generate(base, 'error', 'OrderLocked', { flags: { params: 'orderId' } });
     const flow = generate(base, 'test', 'order-flow', { flags: { cases: 'lists,adds' } });
     const written = [...first.files, ...flow.files]
@@ -227,9 +231,12 @@ describe('new', () => {
     assert.ok(read('workspaces/base/README.md').includes('<!-- banner:start -->'));
     assert.ok(read('workspaces/base/README.md').includes('Billing of Acme'));
     assert.ok(
-      read('workspaces/base/src/guard.ts').includes("packageGuard.register('@acme/billing'"),
+      read('workspaces/base/src/leyyo/guard.ts').includes("packageGuard.register('@acme/billing'"),
     );
     assert.ok(read('CONTRIBUTING.md').includes('prefix `velo.billing`'));
+    assert.ok(
+      read('workspaces/base/src/leyyo/namespace.ts').includes("defineNamespace('velo.billing')"),
+    );
   });
 
   test('[cli-t233] a wrong name or an existing folder fails', async () => {
@@ -426,9 +433,10 @@ describe('new', () => {
         '.cursor/rules/leyyo.mdc',
         'package.json',
         'src/main.ts',
-        'src/app-setup.service.ts',
         'src/hello.controller.ts',
-        'src/namespace.ts',
+        'src/leyyo/attach.ts',
+        'src/leyyo/gen/lazy.ts',
+        'src/leyyo/namespace.ts',
         'test/hello.test.ts',
         'vitest.config.ts',
         'eslint.config.js',
@@ -460,8 +468,8 @@ describe('new', () => {
       // The files asked for at the root of the host (cli-529).
       '@leyyo/app-web': '^4.1.50',
     });
-    assert.ok(read('src/namespace.ts').includes('defineNamespace();'));
-    assert.ok(read('src/main.ts').includes('await lifecycle.start();'));
+    assert.ok(read('src/leyyo/namespace.ts').includes('defineNamespace();'));
+    assert.ok(read('src/main.ts').endsWith('\nattach.apply();\nawait lifecycle.start();\n'));
     assert.ok(read('src/main.ts').includes("import '@leyyo/app-web';"));
     assert.ok(read('src/hello.controller.ts').includes("@Get('/hello')"));
     assert.ok(read('CLAUDE.md').includes('@AGENTS.md'));
@@ -571,10 +579,10 @@ describe('new', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'my-api', { shell: new RecordingShell(), isGitInit: false });
     const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
-    for (const file of ['src/main.ts', 'src/app-setup.service.ts']) {
+    for (const file of ['src/main.ts', 'src/leyyo/attach.ts']) {
       assert.doesNotMatch(read(file), /process\.env|PRJ_|PrjConfig|\bport\b/, file);
     }
-    assert.ok(read('src/app-setup.service.ts').includes('NodeHttpProvider.create().attach();'));
+    assert.ok(read('src/leyyo/attach.ts').includes('this.add(NodeHttpProvider.create());'));
     assert.equal(fs.existsSync(path.join(result.dir, 'src', 'config')), false);
     assert.doesNotMatch(read('AGENTS.md'), /PRJ_|PrjConfig/);
   });
@@ -597,7 +605,7 @@ describe('new', () => {
     assert.equal(json['leyyo'], undefined);
     assert.ok(
       fs
-        .readFileSync(path.join(result.dir, 'src/namespace.ts'), 'utf8')
+        .readFileSync(path.join(result.dir, 'src/leyyo/namespace.ts'), 'utf8')
         .includes("defineNamespace('acme.orders');"),
     );
   });

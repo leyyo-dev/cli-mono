@@ -1,6 +1,6 @@
 import { Field } from '@leyyo/core';
 import { Entity, InLookup } from '@leyyo/entity';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** A note: a title and a text, kept in the collection `notes` of the entity store `main`. */
 @Entity(FQN)

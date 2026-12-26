@@ -288,7 +288,7 @@ todoFile)` gives the lines, `limitWarnings.itemsOf(text, name)` the ids.
 
 ## The namespace lock
 
-A package whose `src/namespace.ts` derives its prefix (`defineNamespace()`, from the package name,
+A package whose `src/leyyo/namespace.ts` derives its prefix (`defineNamespace()`, from the package name,
 `@acme/sales-api` → `acme.salesapi`) keeps it in package.json, which is committed:
 `"leyyo": { "namespace": { "prefix": "acme.salesapi", "derivedFrom": "@acme/sales-api" } }`.
 `leyyo-build manifest` writes the lock when it is missing and copies the namespace into the
@@ -297,7 +297,7 @@ package was renamed and the derived prefix left the lock, it fails with
 `leyyo.core.namespace.changed`, since every FQN of the package (errors revived by other services,
 text keys, stored values) would change: keep the old prefix by writing it
 (`defineNamespace('acme.salesapi')`), or confirm the new one with
-`leyyo-build manifest --rename-namespace`. A prefix written in `src/namespace.ts` always wins and
+`leyyo-build manifest --rename-namespace`. A prefix written in `src/leyyo/namespace.ts` always wins and
 is not locked (cli-t424). `checkNamespace(dir, isRename)` is the check.
 
 ## Next to a bundle

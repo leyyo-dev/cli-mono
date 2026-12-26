@@ -1,10 +1,15 @@
 import { strict as assert } from 'node:assert';
 import { describe, test } from 'vitest';
 import { testKit } from '@leyyo/test';
+import { SqliteRecordStore } from '@leyyo/record-sqlite';
+import { SQL_SQLITE_CONFIG, SqlSqlite } from '@leyyo/sql-sqlite';
 import { vitestKit } from '@leyyo/test/vitest';
-import '../src/store.ts';
 import '../src/note.repo.ts';
 import '../src/note.controller.ts';
+
+// The entity store `main` of src/leyyo/attach.ts, without its HTTP server.
+SqlSqlite.create().configure(SQL_SQLITE_CONFIG).attach();
+SqliteRecordStore.create().database('main').attach();
 
 describe('notes', () => {
   // The application, started for these tests without a server, on SQLite in memory; the start

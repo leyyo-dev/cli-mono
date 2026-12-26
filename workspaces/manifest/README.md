@@ -72,7 +72,7 @@ and answers what it defines:
 - definitions: literals and enums (their values, followed into other files), types, validators,
   pipes, decorators (targets, repeat), middleware (enricher, check, interceptor; contexts), class
   rules, units, context fields, views, groups and provider areas;
-- the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/namespace.ts`,
+- the FQN of each, from a string, `FQN.of('X')` or `@Fqn(FQN)` and the prefix of `src/leyyo/namespace.ts`,
   also through a `const` of the package that holds one (`@Config(BROKER_KAFKA_CONFIG, ...)` with
   `export const BROKER_KAFKA_CONFIG = 'leyyo.broker.kafka.BrokerKafkaConfig'`, in the same file or
   imported from another file, also renamed or through a barrel); a name imported from another
@@ -341,20 +341,31 @@ stream of NATS, a subscription of Google Pub/Sub per group and topic, a `$share`
 driver's, and the rules are those the base packages enforce at start (`@leyyo/broker`,
 `@leyyo/pubsub`, `@leyyo/mqtt`), where a version out of place is only warned about.
 
-`generateLazy(dir, manifest, project, isWrite)` (`LAZY_FILE`, `LazyGenRecord`, `LazyGenMethod`,
-`LazyGenUnit`, `LazyGenModule`, `LazyGenResult`) writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()`
+`projectLayout` (also of `@leyyo/cli-manifest/names`, without ts-morph) is the one place of the
+paths of leyyo in a package. `current` holds the places in `src/leyyo/` (`namespace.ts`, `guard.ts`,
+`gen/lazy.ts`, `gen/lazy.<entry>.ts` by `lazyOf(entry)`, `gen/isolated.ts`, `gen/models.ts`), `old`
+those of a package that has not moved (`src/namespace.ts`, `src/guard.ts`,
+`src/leyyo.<name>.gen.ts`). `of(dir)`
+answers the paths `leyyo gen` writes (`current` once the package has `src/leyyo/`), `namespaceIn(dir,
+exists?)` the namespace file, the new place before the old one, or where a new one goes;
+`isLazyModule`, `isModelsModule` and `isGenerated` recognize a path of either layout, and
+`leftovers(dir)` lists the files at an old place in a package that has the folder. The paths below
+are those of `current`.
+
+`generateLazy(dir, manifest, project, isWrite)` (`LazyGenRecord`, `LazyGenMethod`,
+`LazyGenUnit`, `LazyGenModule`, `LazyGenResult`) writes `src/leyyo/gen/lazy.ts`, the records of the `@Lazy()`
 classes, as part of `generateTypes` (its `lazy` result; its problems join `problems`). A package
 whose package.json names several entries (`main`, `exports` but `types`, `bin`, read as their
 sources: `./dist/eager-main.js` → `src/eager-main.ts`) gets one module per entry instead,
-`src/leyyo.lazy.<entry>.gen.ts` (`modules`, each with its `entry`, `file`, `records`, `text`,
+`src/leyyo/gen/lazy.<entry>.ts` (`modules`, each with its `entry`, `file`, `records`, `text`,
 `isStale`, `isWritten`): the records whose class files the entry's imports reach (type imports
 and literal `import()` too, the generated modules not followed), plus, for an entry that imports a
 lazy module, those no entry reaches; the route conflicts are checked per entry, against the eager
-controllers it loads. An import of another entry's lazy module (or of `src/leyyo.lazy.gen.ts`) and
-a lazy class in no module are problems, and `src/leyyo.lazy.gen.ts` is removed (a module with
+controllers it loads. An import of another entry's lazy module (or of `src/leyyo/gen/lazy.ts`) and
+a lazy class in no module are problems, and `src/leyyo/gen/lazy.ts` is removed (a module with
 `text: undefined`). Classes marked `@Lazy({ unit: 'RentalsUnit' })` share a unit: a module's `units` (`fqn`, `name`,
 `entries`) are written as one `defineUnit` per name and each of their records carries `unit`.
-With one entry or none, `modules` is the one `src/leyyo.lazy.gen.ts`, as
+With one entry or none, `modules` is the one `src/leyyo/gen/lazy.ts`, as
 before; `path`, `text`, `isStale` and `isWritten` of the result sum the modules up. Per class the
 module holds its FQN, its area
 (`scheduler` for `@Scheduler`, `listener` for `@Listener` with its `@OnEvent` methods, its own
@@ -379,15 +390,15 @@ from 1 is a problem and leaves the controller out.
 `@Isolated()` on one of these without `@Lazy()`, or on
 a controller with an `@EventStream` route, is one of its problems, as is a lazy host or controller
 whose base class is no class of the package. A class of `@Isolated()` that no area runs gets a
-typed handle in `src/leyyo.isolated.gen.ts` (`ISOLATED_FILE`, `IsolatedGenHandle`, the result's
+typed handle in `src/leyyo/gen/isolated.ts` (`IsolatedGenHandle`, the result's
 `handles`; the module is the last of `modules`): `isolated.entry<T>(fqn, new URL(file,
 import.meta.url))`, so callers type neither the FQN nor the URL. `isolatedProblems(dir)` gives the problems of the
 `@Isolated()` classes alone (an area that runs none, a class without `@Lazy()` or without an FQN)
 without generating anything; `leyyo doctor` repeats them for every package (common-1683). The README of
 `@leyyo/cli-runner` ("Lazy classes") shows the module and its problems.
 
-`generateModels(dir, manifest, project, { isWrite, isApp })` (`MODELS_FILE`, `ModelAlias`,
-`ModelsGenOptions`, `ModelsGenResult`) writes `src/leyyo.models.gen.ts`, the lookup and ref
+`generateModels(dir, manifest, project, { isWrite, isApp })` (`ModelAlias`,
+`ModelsGenOptions`, `ModelsGenResult`) writes `src/leyyo/gen/models.ts`, the lookup and ref
 types of the entities, literals and enums (leyyo `nam.6.3`), as part of `generateTypes` (its
 `models` result; its warnings join `warnings`, it never fails; cli-t605, cli-t611): `{Model}Lookup` on `BaseLookup` or
 `DisplayLookup` by the lookup sources of the entity (the display keys of `model.lookup`) or the

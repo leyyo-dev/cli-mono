@@ -7,7 +7,7 @@ import { RULES_URL } from '../constants.ts';
  * `@Config(FQN, ...)` and `@Settings(FQN)`; the older `@ErrorDef({ fqn, message })` is rewritten
  * when its FQN comes from the namespace (`FQN`, `FQN.of('X')`). A hand-typed text is reported
  * without a fix: `ErrorDef` takes a namespace or an `FqnName`, never a plain string, so moving the
- * text first would not compile; the developer names it from `src/namespace.ts` instead.
+ * text first would not compile; the developer names it from `src/leyyo/namespace.ts` instead.
  */
 export const errorDefFqn: Rule.RuleModule = {
   meta: {
@@ -21,7 +21,7 @@ export const errorDefFqn: Rule.RuleModule = {
     messages: {
       first: 'the FQN of @ErrorDef comes first: @ErrorDef({{fqn}}, { ... })',
       typed:
-        'the FQN of @ErrorDef comes first, from the namespace of the package: @ErrorDef(FQN, { ... }) with FQN of src/namespace.ts (not the text {{fqn}})',
+        'the FQN of @ErrorDef comes first, from the namespace of the package: @ErrorDef(FQN, { ... }) with FQN of src/leyyo/namespace.ts (not the text {{fqn}})',
     },
   },
   create(context) {

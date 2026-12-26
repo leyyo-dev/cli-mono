@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { projectLayout } from '@leyyo/cli-manifest/names';
 import {
   Node,
   SyntaxKind,
@@ -58,7 +59,7 @@ import {
   PUBSUB_MODULES,
   resolverTypeOf,
 } from './nest-pubsub.ts';
-import { NAMESPACE_FILE, TOKENS_FILE, tokenFqnArg, type TokenFact } from './nest-tokens.ts';
+import { TOKENS_FILE, tokenFqnArg, type TokenFact } from './nest-tokens.ts';
 import { relativeImports } from './relative-imports.ts';
 import { requestHeaders } from './request-headers.ts';
 import { TextEdits } from './text-edits.ts';
@@ -4033,7 +4034,7 @@ export class NestFile {
       }
       const hasNamespace = this._facts.prefix !== undefined;
       if (hasNamespace) {
-        this._needLocal(NAMESPACE_FILE, 'FQN');
+        this._needLocal(projectLayout.namespaceIn(this._root()), 'FQN');
       }
       this._edits.replace(
         init.getStart(),
@@ -4997,7 +4998,7 @@ export class NestFile {
   }
 
   /**
-   * The FQN of `name` as code, built from the namespace of the project (`src/namespace.ts`,
+   * The FQN of `name` as code, built from the namespace of the project (its namespace file,
    * written by the conversion), so `leyyo/prefer-fqn-of` passes: `FQN` where a class decorator
    * names its own class (`@Fqn(FQN)` adds the class name), `FQN.of('Name')` elsewhere; a string
    * without a prefix.
@@ -5011,7 +5012,7 @@ export class NestFile {
     if (this._facts.prefix === undefined) {
       return `'${name}'`;
     }
-    this._needLocal(NAMESPACE_FILE, 'FQN');
+    this._needLocal(projectLayout.namespaceIn(this._root()), 'FQN');
     return isOwnClass ? 'FQN' : `FQN.of('${name}')`;
   }
 

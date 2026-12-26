@@ -2,26 +2,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { NamespaceLock } from '@leyyo/core';
 import { sourceNames } from './names.ts';
+import { projectLayout } from './project-layout.ts';
 
 /**
- * The namespace of a package as the CLI sees it (common-220): what its `src/namespace.ts` says,
- * and the lock its package.json keeps (`"leyyo": { "namespace": { prefix, derivedFrom } }`), so
- * a derived namespace never changes silently when the package is renamed. The lock lives in
- * package.json, which is committed, not in `dist/` alone, which every build removes first; the
- * build copies it into `dist/leyyo.manifest.json` and its summary, which a service reads at the start.
+ * The namespace of a package as the CLI sees it (common-220): what its `src/leyyo/namespace.ts`
+ * says (`src/namespace.ts` in a package that has not moved, `projectLayout`), and the lock its
+ * package.json keeps (`"leyyo": { "namespace": { prefix, derivedFrom } }`), so a derived namespace
+ * never changes silently when the package is renamed. The lock lives in package.json, which is
+ * committed, not in `dist/` alone, which every build removes first; the build copies it into
+ * `dist/leyyo.manifest.json` and its summary, which a service reads at the start.
  */
 export interface PackageNamespace {
   /**
-   * The namespace of the package in `dir`: the prefix written in `src/namespace.ts`, the one
+   * The namespace of the package in `dir`: the prefix written in its namespace file, the one
    * derived from the package name for `defineNamespace()` (with `derivedFrom`), or the
    * `leyyo.fqn` of package.json of a types-only package; `undefined` without one.
    */
   of(dir: string): NamespaceLock | undefined;
   /**
    * The file that defines the namespace of the package in `dir`, relative to it:
-   * `src/namespace.ts`, else the one `namespace.ts` below `src` that calls `defineNamespace` (`src/shop/namespace.ts`,
-   * common-1778); `undefined` when there is none, or several and none at the root (`filesOf` names
-   * them).
+   * `src/leyyo/namespace.ts`, else `src/namespace.ts`, else the one `namespace.ts` below `src` that
+   * calls `defineNamespace` (`src/shop/namespace.ts`, common-1778); `undefined` when there is none,
+   * or several and none at those places (`filesOf` names them).
    */
   fileOf(dir: string): string | undefined;
   /**
@@ -39,9 +41,6 @@ export interface PackageNamespace {
    */
   dropLock(dir: string): boolean;
 }
-
-/** Where a package defines its namespace (the leyyo rule of `CONTRIBUTING.md`). */
-const ROOT_FILE = 'src/namespace.ts';
 
 interface PackageJson {
   name?: unknown;
@@ -61,13 +60,14 @@ class PackageNamespaceImpl implements PackageNamespace {
       }
       return sourceNames.isNamespaceDerived(text) ? { prefix, derivedFrom: name } : { prefix };
     }
-    // A types-only package has no core and no src/namespace.ts; its package.json names the prefix.
+    // A types-only package has no core and no namespace file; its package.json names the prefix.
     return typeof json.leyyo?.fqn === 'string' ? { prefix: json.leyyo.fqn } : undefined;
   }
 
   fileOf(dir: string): string | undefined {
-    if (fs.existsSync(path.join(dir, ROOT_FILE))) {
-      return ROOT_FILE;
+    const own = projectLayout.namespaceIn(dir);
+    if (fs.existsSync(path.join(dir, own))) {
+      return own;
     }
     const files = this.filesOf(dir);
     return files.length === 1 ? files[0] : undefined;

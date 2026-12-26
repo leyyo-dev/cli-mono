@@ -4,14 +4,15 @@
 import { fileURLToPath } from 'node:url';
 import { packageAssets } from '@leyyo/core';
 // The records of the @Lazy() classes, written by `leyyo gen`: imported first, never their files.
-import './leyyo.lazy.gen.ts';
+import './leyyo/gen/lazy.ts';
 import { AwsLambdaProvider } from '@leyyo/server-aws';
+import { attach } from './leyyo/attach.ts';
 import './hello.controller.ts';
 
 // The assets of the application (the types `leyyo gen` wrote) are next to this module: the
 // process Lambda runs is its own runtime, so the folder of the main script is not the default.
 packageAssets.useAppDir(fileURLToPath(new URL('assets', import.meta.url)));
-AwsLambdaProvider.create().attach();
+attach.apply();
 
 /** The handler Lambda calls. */
 export const handler = AwsLambdaProvider.handler();

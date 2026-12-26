@@ -35,7 +35,7 @@ export class Draft {
 
   /**
    * Adds a new file. `whenExists` gives the hint and the fix of a kind whose file has one place
-   * only (`src/namespace.ts`), where another name is no way out.
+   * only (`src/leyyo/namespace.ts`), where another name is no way out.
    * @throws {DeveloperError} `leyyo.cli.generate.exists` when it exists already.
    */
   create(

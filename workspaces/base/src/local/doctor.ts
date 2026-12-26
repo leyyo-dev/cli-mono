@@ -10,9 +10,7 @@ import {
   fieldReview,
   fillTypes,
   generateTypes,
-  ISOLATED_FILE,
   isolatedProblems,
-  MODELS_FILE,
   type Manifest,
   manifestProblems,
   manifestRef,
@@ -24,6 +22,7 @@ import {
   readManifest,
   TYPES_FILE,
   type UnreadableFile,
+  projectLayout,
 } from '@leyyo/cli-manifest';
 import { checkConvert } from '../convert/convert-check.ts';
 import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
@@ -873,6 +872,25 @@ function variationFindings(
   return found;
 }
 
+/**
+ * The files Leyyo gives a package stand in one folder, `src/leyyo/` (leyyo rule `fil.2`): a
+ * package that has the folder and still an old place (`src/namespace.ts`,
+ * `src/leyyo.<name>.gen.ts`) has both layouts. The tools read the new place only, so an import of
+ * the old one runs with another copy. A package that has not moved at all is no finding.
+ */
+function layoutFindings(dir: string, folder: string): Finding[] {
+  return projectLayout.leftovers(dir).map(({ file, target }) => ({
+    rule: 'leyyo.cli.layout',
+    file: path.join(folder, file),
+    message: fs.existsSync(path.join(dir, target))
+      ? `${file} is left beside ${target}: the tools read ${target} only; point the imports of ${file} to ${target}, then delete ${file}`
+      : projectLayout.isGenerated(file)
+        ? `${file} is left beside src/leyyo/: leyyo gen writes ${target} now; run it, point the imports of ${file} to ${target}, then delete ${file}`
+        : `${file} is left beside src/leyyo/: move it to ${target} and point its imports there`,
+    isFixable: false,
+  }));
+}
+
 /** The checks of the sources of a package: `src/assets` and its guard. */
 function checkSources(
   root: string,
@@ -899,6 +917,7 @@ function checkSources(
     message: p.message,
     isFixable: false,
   }));
+  found.push(...layoutFindings(dir, folder));
   found.push(...fillFindings(dir, folder, deps));
   found.push(...fieldFindings(dir, folder, deps));
   found.push(...propagationFindings(dir, folder, manifest, deps));
@@ -962,8 +981,8 @@ function checkSources(
   if (!isGuarded) {
     return found;
   }
-  const files = ['guard.ts', 'index.ts']
-    .map((f) => path.join(src, f))
+  const files = [projectLayout.current.guard, projectLayout.old.guard, 'src/index.ts']
+    .map((f) => path.join(dir, f))
     .filter((f) => fs.existsSync(f));
   const call = new RegExp(
     `packageGuard\\.register\\(\\s*['"]${name.replace(/[/.@-]/g, '\\$&')}['"]\\s*(,[^)]*)?\\)`,
@@ -973,7 +992,7 @@ function checkSources(
     found.push({
       rule: 'one.1.2.1',
       file: path.join(folder, 'src'),
-      message: `no packageGuard.register('${name}') in src/guard.ts or src/index.ts`,
+      message: `no packageGuard.register('${name}') in ${projectLayout.current.guard} (or ${projectLayout.old.guard}, src/index.ts)`,
       isFixable: false,
     });
     return found;
@@ -1152,8 +1171,8 @@ function isApplication(json: Json | undefined, isMonorepo: boolean): boolean {
 /**
  * The checks of a user's application: `.gitignore` (dependencies, the build and `.env` stay out,
  * the lock is committed), `.nvmrc`, its sources as any package's (the manifest, the decorators,
- * `leyyo fill`, `src/assets`), its `types.json`, its `src/leyyo.lazy.gen.ts` and its
- * `src/leyyo.models.gen.ts` (`leyyo gen`).
+ * `leyyo fill`, `src/assets`), its `types.json`, and the modules `leyyo gen`
+ * writes.
  */
 function checkApplication(root: string, json: Json, env: DoctorEnv): Finding[] {
   const found: Finding[] = [];
@@ -1265,10 +1284,10 @@ function platformFindings(dir: string, json: Json, env: DoctorEnv): Finding[] {
 }
 
 /**
- * What `leyyo gen` says of an application: a `types.json`, a `src/leyyo.lazy.gen.ts` or a
- * `src/leyyo.models.gen.ts` that is missing or out of date is a warning (`npm run dev`, `build`
- * and `test` write them; `--fix` writes them now, with one run of `leyyo gen`), a type it cannot record a problem (the core
- * refuses such a handler at the start), a type of another package it waits for a warning.
+ * What `leyyo gen` says of an application: a `types.json` or a module of `src/leyyo/gen/` that is
+ * missing or out of date is a warning (`npm run dev`, `build` and `test` write them; `--fix` writes
+ * them now, with one run of `leyyo gen`), a type it cannot record a problem (the core refuses such
+ * a handler at the start), a type of another package it waits for a warning.
  */
 function typesFindings(dir: string): Finding[] {
   const deps = dependencyManifests(dir);
@@ -1293,16 +1312,15 @@ function typesFindings(dir: string): Finding[] {
       .map((m) => ({
         file: m.file,
         message:
-          m.file === ISOLATED_FILE
+          m.file === projectLayout.of(dir).isolated
             ? `${m.file} is missing or out of date: the handles of the @Isolated() classes do not fit their sources; leyyo gen writes it`
             : `${m.file} is missing or out of date: the start would run the @Lazy() classes by their old declaration; leyyo gen writes it`,
       })),
     ...(result.models.isStale
       ? [
           {
-            file: MODELS_FILE,
-            message:
-              'leyyo.models.gen.ts is missing or out of date: the lookup and ref types of the entities, literals and enums do not fit their sources; leyyo gen writes it',
+            file: result.models.file,
+            message: `${result.models.file} is missing or out of date: the lookup and ref types of the entities, literals and enums do not fit their sources; leyyo gen writes it`,
           },
         ]
       : []),

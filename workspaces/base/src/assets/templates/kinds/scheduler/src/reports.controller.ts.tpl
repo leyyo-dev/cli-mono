@@ -5,7 +5,7 @@ import { Public } from '@leyyo/security';
 import { Controller } from '@leyyo/server';
 import { ReportRunDto } from './report-run.dto.ts';
 import { ReportScheduler } from './report.scheduler.ts';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Runs the report now, besides its time; open to everyone (`@Public`) in this sample. */
 @Controller({ path: '/reports' })

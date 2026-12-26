@@ -157,7 +157,7 @@ scripts the doctor expects.
 library monorepo set up like the team's other repositories.
 
 **What Leyyo offers.** `leyyo new my-api` creates one application: `src/main.ts` starts it,
-`src/app-setup.service.ts` attaches the node server on bootstrap on port 3000 (`PrjConfig`),
+`src/leyyo/attach.ts` adds the node server (port 8040, `SERVER_PORT` or `PORT`),
 `src/hello.controller.ts` answers `GET /hello`, a test calls it through the whole pipeline without a
 server, and `npm run dev`, `npm test` and `npm start` run it. Leyyo's own concepts stay out of
 sight: no guard written by hand, no scope or GitHub organization unless given, the namespace derived
@@ -183,7 +183,7 @@ cd my-api && npm install && npm run dev
 - The templates follow the root files of the leyyo monorepos, so a change there is a change of
   the templates, not of forty repositories by hand.
 
-**What Leyyo plans.** A class marked `@Lazy()` already gets its unit from `leyyo.lazy.gen.ts`,
+**What Leyyo plans.** A class marked `@Lazy()` already gets its unit from `src/leyyo/gen/lazy.ts`,
 written by `leyyo gen`, and classes that name one unit (`@Lazy({ unit: 'RentalsUnit' })`) share a
 generated `defineUnit` (cli-u859); an `events` template (an outbox and a broker) waits for a decision on the broker
 it runs on without a server.
@@ -286,8 +286,8 @@ only when the server listens (`ERR_SOCKET_BAD_PORT`), and Node.js takes a value 
 as the path of a pipe.
 
 **What Leyyo offers.** `leyyo new` (and `npm create leyyo`) writes no config class for the port and
-no code that reads it: `src/app-setup.service.ts` only attaches the HTTP server
-(`NodeHttpProvider.create().attach()`). The server reads the port itself through `ServerConfig` of
+no code that reads it: `src/leyyo/attach.ts` only adds the HTTP server
+(`this.add(NodeHttpProvider.create())`). The server reads the port itself through `ServerConfig` of
 `@leyyo/server`: `SERVER_PORT`, else `PORT` (the key Kubernetes, Cloud Run and most platforms set),
 checked by `@Port()` (1 to 65535) when the config loads at the start, so `PORT=abc` or
 `SERVER_PORT=70000` fails there with `ConfigLoadError`, its item naming the key. No generated file
@@ -329,7 +329,7 @@ pattern from the source ahead of time, and a controller cannot be lazy at all (`
 registers no controllers).
 
 **What Leyyo offers.** `leyyo gen` reads every class marked `@Lazy()` with ts-morph and writes
-`src/leyyo.lazy.gen.ts`: per class its FQN, its area, the literal options of `@Scheduler` or of
+`src/leyyo/gen/lazy.ts`: per class its FQN, its area, the literal options of `@Scheduler` or of
 `@Listener` with the arguments of each `@OnEvent`, its own and those of the classes of the package
 it extends (and the same for workers, subscribers and MQTT subscribers), the
 routes of a `@Controller` with those of the contract it extends (method, path, version, event
@@ -358,7 +358,7 @@ cli-t558
 ## A stale lazy module never reaches a commit or a deploy (2026-11-28)
 
 **Situation.** A developer changes the pattern of a `@Lazy()` job or the topic of a lazy listener
-and commits without running `leyyo gen`. The committed `src/leyyo.lazy.gen.ts` still holds the old
+and commits without running `leyyo gen`. The committed `src/leyyo/gen/lazy.ts` still holds the old
 declaration, and the start times the job or subscribes the listener by it until the class loads
 and the core warns that the record is stale.
 
@@ -370,7 +370,7 @@ places: its commit hook (`.githooks/pre-commit`, `npx --no leyyo gen --check`, s
 and by the `prepare` script on `npm install`), its `npm run check`, which starts with
 `leyyo gen --check` and is the step a CI runs (so a stale module fails there instead of being
 written by `npm test`), and `leyyo doctor`, which reports a missing or out-of-date
-`src/leyyo.lazy.gen.ts` (also one edited by hand) as a warning under `leyyo.cli.gen`. `npm run fix`
+`src/leyyo/gen/lazy.ts` (also one edited by hand) as a warning under `leyyo.cli.gen`. `npm run fix`
 and `leyyo doctor --fix` write the module and `types.json` with one run of `leyyo gen`.
 
 **What it brings.**
@@ -1044,7 +1044,7 @@ loaded together writes a `defineUnit` by hand and keeps its list of files curren
 the code that needs it; nothing groups classes from a decorator, and nothing checks the list.
 
 **What Leyyo offers.** `@Lazy({ unit: 'RentalsUnit' })` on each class. `leyyo gen` writes one
-`defineUnit` per unit name into `leyyo.lazy.gen.ts`, with the files of its classes as entries, and
+`defineUnit` per unit name into `src/leyyo/gen/lazy.ts`, with the files of its classes as entries, and
 each record names its unit; the first use of one class loads all of them. A class without the
 option is as before.
 

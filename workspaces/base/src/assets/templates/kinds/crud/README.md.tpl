@@ -4,7 +4,7 @@ __DESCRIPTION__
 
 Notes kept in a database and served over HTTP: an entity (`src/note.ts`) with its repository
 (`src/note.repo.ts`) and the standard routes of `@leyyo/entity-http` (`src/note.controller.ts`),
-on SQLite (`src/store.ts`, the built-in `node:sqlite`: nothing to install or run).
+on SQLite (`src/leyyo/attach.ts`, the built-in `node:sqlite`: nothing to install or run).
 
 ```bash
 npm install
@@ -40,15 +40,16 @@ run `leyyo run entity.schema` once as a deploy step, or the first write meets a 
 ## Production
 
 SQLite serves one process on one machine. A service of several pods runs on a server database:
-install `@leyyo/sql-postgres` and `@leyyo/record-postgres`, and attach them in `src/store.ts`
-instead of the SQLite lines (`SQL_POSTGRES_*` in the environment):
+install `@leyyo/sql-postgres` and `@leyyo/record-postgres`, and add them in
+`src/leyyo/attach.ts` instead of the SQLite lines (`SQL_POSTGRES_*` in the environment):
 
 ```ts
 import { PostgresRecordStore } from '@leyyo/record-postgres';
 import { SQL_POSTGRES_CONFIG, SqlPostgres } from '@leyyo/sql-postgres';
 
-const database = SqlPostgres.create().configure(SQL_POSTGRES_CONFIG).attach();
-PostgresRecordStore.create().database(database).attach();
+// In process():
+this.add(SqlPostgres.create().configure(SQL_POSTGRES_CONFIG));
+this.add(PostgresRecordStore.create().database('main'));
 ```
 
 The entity, its repository, its routes and the tests stay as they are. Before it goes live, put the

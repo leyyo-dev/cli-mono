@@ -7,7 +7,7 @@ import '../src/order.producer.ts';
 import '../src/order.listener.ts';
 import '../src/orders.controller.ts';
 
-// The broker `main` in the memory of the test, instead of src/broker.ts: no server to run.
+// The broker `main` in the memory of the test, instead of the one of src/leyyo/attach.ts: no server to run.
 BrokerMemory.create().configure({}).attach();
 
 describe('orders', () => {

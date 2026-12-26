@@ -5,6 +5,7 @@ import { fieldLine, parseFields } from './fields.ts';
 import {
   addTest,
   folderOf,
+  fqnImport,
   needs,
   needsAtLeast,
   withFqn,
@@ -182,7 +183,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     [
       `import { ${sorted(core)} } from '@leyyo/core';`,
       `import { ${sorted(http)} } from '@leyyo/common-http';`,
-      `import { FQN } from '${input.workspace.specifier(file, input.workspace.src('namespace.ts'))}';`,
+      fqnImport(input, file),
       `import { ${dto} } from '${input.workspace.specifier(file, dtoFile)}';`,
       '',
       ...inputs,

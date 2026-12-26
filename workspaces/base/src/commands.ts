@@ -14,6 +14,7 @@ import {
   readManifest,
   renderListing,
   type UnreadableFile,
+  projectLayout,
 } from '@leyyo/cli-manifest';
 import { Cluster, CLUSTER_FILE } from './cluster.ts';
 import { generate, generateKinds } from './generate/generate.ts';
@@ -792,7 +793,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   gen: {
     description:
-      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs), src/leyyo.lazy.gen.ts, the records of the @Lazy() classes (src/leyyo.lazy.<entry>.gen.ts per entry when package.json names several: main, exports, bin), and src/leyyo.models.gen.ts, the lookup and ref types of the entities, literals and enums; --check fails when a file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
+      'Writes src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs), src/leyyo/gen/lazy.ts, the records of the @Lazy() classes (src/leyyo/gen/lazy.<entry>.ts per entry when package.json names several: main, exports, bin), src/leyyo/gen/isolated.ts, the handles of the @Isolated() classes, and src/leyyo/gen/models.ts, the lookup and ref types of the entities, literals and enums; a package without a src/leyyo folder keeps src/leyyo.<name>.gen.ts; --check fails when a file is out of date, --watch writes it again on every change of src, --run runs a command next to the watch and starts it again after each write (the server of npm run dev) [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]',
     flags: ['check', 'dry-run', 'watch', 'run', 'no-type-check', 'workspace'],
     run: (ctx, parsed): void | Promise<void> => {
       if (parsed.flags['watch'] === 'true') {
@@ -847,10 +848,10 @@ const ONE: Readonly<Record<string, Command>> = {
           {
             stale,
             problems,
-            hint: 'The runtime reads the types of an @Infer class from types.json and starts the @Lazy() classes from src/leyyo.lazy.gen.ts, and the code types its lookups and refs from src/leyyo.models.gen.ts; an out-of-date file checks the input against old types, starts a lazy class by an old declaration or types a lookup or a ref wrong.',
+            hint: 'The runtime reads the types of an @Infer class from types.json and starts the @Lazy() classes from the lazy module (src/leyyo/gen/lazy.ts), and the code types its lookups and refs from the models module (src/leyyo/gen/models.ts); an out-of-date file checks the input against old types, starts a lazy class by an old declaration or types a lookup or a ref wrong.',
             fix:
               problems === 0
-                ? 'Run leyyo gen and commit src/assets/leyyo/types.json, the lazy modules (src/leyyo.lazy.gen.ts, or src/leyyo.lazy.<entry>.gen.ts per entry) and src/leyyo.models.gen.ts.'
+                ? 'Run leyyo gen and commit what it writes: src/assets/leyyo/types.json and the modules in src/leyyo/gen/ (src/leyyo.<name>.gen.ts in a package without a src/leyyo folder).'
                 : 'Fix the problems reported above (each line names its file and line: a class without an FQN, a type without a type expression, a decorator on a target it does not take, a misspelt type name, ...), then run leyyo gen again.',
           },
         );
@@ -2133,8 +2134,7 @@ function watchTypes(
       if (
         file === null ||
         file.startsWith('assets') ||
-        /^leyyo\.lazy(?:\.[^/\\]+)?\.gen\.ts$/.test(file) ||
-        file === 'leyyo.models.gen.ts'
+        projectLayout.isGenerated(`src/${file.split(path.sep).join('/')}`)
       ) {
         return;
       }

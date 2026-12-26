@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { ClearProto, defineEndpoint, defineHost, lazyRecords } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
-import { generateTypes, ISOLATED_FILE, isolatedProblems, LAZY_FILE } from '@leyyo/cli-manifest';
+import { generateTypes, isolatedProblems, projectLayout } from '@leyyo/cli-manifest';
 
 /** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
@@ -35,7 +35,8 @@ import { FQN } from '../namespace.ts';
 ${head} ReportScheduler extends BaseScheduler {}
 `;
 
-const read = (dir: string): string => fs.readFileSync(path.join(dir, LAZY_FILE), 'utf8');
+const read = (dir: string): string =>
+  fs.readFileSync(path.join(dir, projectLayout.old.lazy), 'utf8');
 
 describe('leyyo gen of @Lazy() classes', () => {
   test(
@@ -124,7 +125,7 @@ export class OrderService {}
       testMatch.same(result.lazy.records, []);
       // Nothing to record and no module yet: nothing is written.
       assert.equal(result.lazy.isWritten, false);
-      assert.equal(fs.existsSync(path.join(dir, LAZY_FILE)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.lazy)), false);
     },
   );
 
@@ -144,7 +145,7 @@ export class OrderService {}
       const plain = makePackage({});
       const none = generateTypes(plain, [], { isWrite: true });
       assert.equal(none.lazy.isStale, false);
-      assert.equal(fs.existsSync(path.join(plain, LAZY_FILE)), false);
+      assert.equal(fs.existsSync(path.join(plain, projectLayout.old.lazy)), false);
     },
   );
 
@@ -155,11 +156,11 @@ export class OrderService {}
       const template = fs.readFileSync(
         path.join(
           import.meta.dirname,
-          '../../base/src/assets/templates/app/src/leyyo.lazy.gen.ts.tpl',
+          '../../base/src/assets/templates/app/src/leyyo/gen/lazy.ts.tpl',
         ),
         'utf8',
       );
-      const dir = makePackage({ 'leyyo.lazy.gen.ts': template });
+      const dir = makePackage({ 'leyyo/gen/lazy.ts': template });
       const result = generateTypes(dir, []);
       assert.equal(result.lazy.text, template);
       assert.equal(result.lazy.isStale, false);
@@ -169,7 +170,8 @@ export class OrderService {}
       );
       // Imported before the classes of the application, so a lazy one is never imported first.
       assert.ok(
-        main.indexOf("import './leyyo.lazy.gen.ts';") < main.indexOf("import './app-setup"),
+        main.indexOf("import './leyyo/gen/lazy.ts';") <
+          main.indexOf("import { attach } from './leyyo/attach.ts';"),
       );
     },
   );
@@ -772,7 +774,10 @@ export class SharedController {
       const line = "  url: new URL('./jobs/report.scheduler.ts', import.meta.url).href,";
       assert.ok(text.includes(`  load: () => import('./jobs/report.scheduler.ts'),\n${line}\n});`));
       // The module's own URL, as import.meta.url gives it, joined as the generated line joins it.
-      const url = new URL('./jobs/report.scheduler.ts', pathToFileURL(path.join(dir, LAZY_FILE)));
+      const url = new URL(
+        './jobs/report.scheduler.ts',
+        pathToFileURL(path.join(dir, projectLayout.old.lazy)),
+      );
       assert.equal(fileURLToPath(url), path.join(dir, 'src/jobs/report.scheduler.ts'));
       assert.ok(fs.existsSync(url));
       assert.ok(!text.includes('isolated'));
@@ -932,7 +937,7 @@ export class ReportWorker {
       );
       assert.equal(read(dir).match(/isolated: true/g)?.length, 2);
       // No class of @Isolated() without an area: no module of handles.
-      assert.equal(fs.existsSync(path.join(dir, ISOLATED_FILE)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.isolated)), false);
     },
   );
 
@@ -1070,7 +1075,7 @@ export class ReportTask {}
         isolatedProblems(dir).map((p) => [p.class, p.message.split(';')[0]]),
         [['PlainTask', '@Isolated() PlainTask has no FQN']],
       );
-      assert.equal(fs.existsSync(path.join(dir, ISOLATED_FILE)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.isolated)), false);
     },
   );
 
@@ -1134,7 +1139,7 @@ export class ${name} {
           ['ReportsTask', 'velo.sales.ReportsTask', 'src/isolated/reports.task.ts'],
         ],
       );
-      const text = fs.readFileSync(path.join(dir, ISOLATED_FILE), 'utf8');
+      const text = fs.readFileSync(path.join(dir, projectLayout.old.isolated), 'utf8');
       assert.ok(text.includes("import { isolated, type IsolatedEntry } from '@leyyo/core';"));
       assert.ok(text.includes("import type { AdminTask } from './isolated/admin.task.ts';"));
       assert.ok(
@@ -1148,7 +1153,10 @@ export class ${name} {
         ),
       );
       // The URL resolves to the file of the class.
-      const url = new URL('./isolated/admin.task.ts', pathToFileURL(path.join(dir, ISOLATED_FILE)));
+      const url = new URL(
+        './isolated/admin.task.ts',
+        pathToFileURL(path.join(dir, projectLayout.old.isolated)),
+      );
       assert.ok(fs.existsSync(url));
       assert.equal(generateTypes(dir, []).lazy.isStale, false);
       // A handle that is gone makes the module stale; the module stays, empty.
@@ -1156,7 +1164,11 @@ export class ${name} {
       fs.rmSync(path.join(dir, 'src/isolated/admin.task.ts'));
       assert.equal(generateTypes(dir, []).lazy.isStale, true);
       generateTypes(dir, [], { isWrite: true });
-      assert.ok(fs.readFileSync(path.join(dir, ISOLATED_FILE), 'utf8').endsWith('export {};\n'));
+      assert.ok(
+        fs
+          .readFileSync(path.join(dir, projectLayout.old.isolated), 'utf8')
+          .endsWith('export {};\n'),
+      );
     },
   );
 
@@ -1213,7 +1225,7 @@ class HiddenTask {}
         ['PlainTask', '@Isolated() PlainTask has no FQN'],
       ]);
       testMatch.same(result.lazy.handles, []);
-      assert.equal(fs.existsSync(path.join(dir, ISOLATED_FILE)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.isolated)), false);
     },
   );
 
@@ -1530,7 +1542,7 @@ export class ${name} {
       assert.ok(text.includes("load: () => import('./records/orders.controller.ts'),"));
       // An entry without records and without a module gets none; the one module is never written.
       assert.equal(fs.existsSync(path.join(dir, 'src/leyyo.lazy.eager-main.gen.ts')), false);
-      assert.equal(fs.existsSync(path.join(dir, LAZY_FILE)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.lazy)), false);
       assert.equal(generateTypes(dir, []).lazy.isStale, false);
 
       // The same files as one application: the route is served twice.
@@ -1586,7 +1598,7 @@ export type Rows = OrderController;
       const before = generateTypes(plain, [], { isWrite: true });
       testMatch.same(
         result.lazy.modules.map((m) => [m.entry, m.file]),
-        [[undefined, LAZY_FILE]],
+        [[undefined, projectLayout.old.lazy]],
       );
       assert.equal(result.lazy.text, before.lazy.text);
       assert.equal(read(named), read(plain));
@@ -1610,7 +1622,7 @@ export type Rows = OrderController;
         'leyyo.lazy.gen.ts': 'export {};\n',
       });
       const check = generateTypes(old, []);
-      const removed = check.lazy.modules.find((m) => m.file === LAZY_FILE);
+      const removed = check.lazy.modules.find((m) => m.file === projectLayout.old.lazy);
       assert.equal(removed?.text, undefined);
       assert.equal(removed?.isStale, true);
       assert.ok(
@@ -1627,7 +1639,7 @@ export type Rows = OrderController;
         ['OrderController'],
       );
       generateTypes(old, [], { isWrite: true });
-      assert.equal(fs.existsSync(path.join(old, LAZY_FILE)), false);
+      assert.equal(fs.existsSync(path.join(old, projectLayout.old.lazy)), false);
       assert.ok(fs.existsSync(path.join(old, 'src/leyyo.lazy.main.gen.ts')));
 
       // No entry imports a lazy module: the lazy class would never start.

@@ -1060,7 +1060,7 @@ describe('convert nest', () => {
     const tokens = itemOf(report.items, 'new', 'token-file');
     assert.equal(
       read(dir, 'src/tokens.ts'),
-      `${convertMarkers.note(tokens.id, 'new', 'token-file', tokens)}\nimport { token } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\n\nexport const TIME_ZONE = token<string>(FQN.of('TimeZone'));\nexport const MAX_RENTAL_DAYS = token<number>(FQN.of('MaxRentalDays'));\nexport const BRANCH_NAME = token<string>(FQN.of('BranchName'));\n`,
+      `${convertMarkers.note(tokens.id, 'new', 'token-file', tokens)}\nimport { token } from '@leyyo/core';\nimport { FQN } from './leyyo/namespace.ts';\n\nexport const TIME_ZONE = token<string>(FQN.of('TimeZone'));\nexport const MAX_RENTAL_DAYS = token<number>(FQN.of('MaxRentalDays'));\nexport const BRANCH_NAME = token<string>(FQN.of('BranchName'));\n`,
     );
     const branch = itemsOf(report.items, 'new', 'config-class').find(
       (i) => i.file === 'src/config/branch.config.ts',
@@ -1125,7 +1125,7 @@ describe('convert nest', () => {
     const error = read(dir, 'src/rentals/bike-taken.error.ts');
     assert.match(
       error,
-      /^\/\/ leyyo-convert#\d+:moved exception-file > was: BikeTakenException > from: src\/rentals\/bike-taken\.exception\.ts\n\/\/ leyyo-convert#\d+:replaced > 1 change: 1 error\nimport \{ ConflictError, ErrorDef \} from '@leyyo\/core';\nimport \{ FQN \} from '\.\.\/namespace\.ts';\n\n@ErrorDef\(FQN\)\nexport class BikeTakenError extends ConflictError \{/,
+      /^\/\/ leyyo-convert#\d+:moved exception-file > was: BikeTakenException > from: src\/rentals\/bike-taken\.exception\.ts\n\/\/ leyyo-convert#\d+:replaced > 1 change: 1 error\nimport \{ ConflictError, ErrorDef \} from '@leyyo\/core';\nimport \{ FQN \} from '\.\.\/leyyo\/namespace\.ts';\n\n@ErrorDef\(FQN\)\nexport class BikeTakenError extends ConflictError \{/,
     );
   });
 
@@ -1693,7 +1693,7 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     assert.equal(
       read(dir, 'src/shop.tokens.ts').split('\n').slice(1).join('\n'),
-      "import { token } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\n\nexport const SHOP_NAME = token<string>(FQN.of('ShopName'));\n",
+      "import { token } from '@leyyo/core';\nimport { FQN } from './leyyo/namespace.ts';\n\nexport const SHOP_NAME = token<string>(FQN.of('ShopName'));\n",
     );
     assert.ok(!fs.existsSync(path.join(dir, 'src/tokens.ts')));
     assert.ok(
@@ -2775,18 +2775,18 @@ export class AllFilter implements ExceptionFilter {
     });
   });
 
-  test('[cli-t642] FQNs come from src/namespace.ts; a guard file is named by its role; env-keys is never skipped (cli-546)', () => {
+  test('[cli-t642] FQNs come from src/leyyo/namespace.ts; a guard file is named by its role; env-keys is never skipped (cli-546)', () => {
     const dir = makeApi({
       '.env': '# leyyo-convert#90:config env-keys > to: OLD → AppConfig.old\nSHOP_API_KEY=secret\n',
     });
     const report = convertNest(dir, { isWrite: true, shell: noGit });
     const namespace = itemOf(report.items, 'new', 'namespace-file');
     assert.equal(
-      read(dir, 'src/namespace.ts'),
+      read(dir, 'src/leyyo/namespace.ts'),
       `${convertMarkers.note(namespace.id, 'new', 'namespace-file', namespace)}\nimport { defineNamespace } from '@leyyo/core';\n\n/** Names the classes of this application: \`@Fqn(FQN)\` adds the class name, \`FQN.of('Other')\` gives another. */\nexport const FQN = defineNamespace('velo.shopapi');\n`,
     );
     const controller = read(dir, 'src/products/products.controller.ts');
-    assert.ok(controller.includes("import { FQN } from '../namespace.ts';"));
+    assert.ok(controller.includes("import { FQN } from '../leyyo/namespace.ts';"));
     assert.ok(controller.includes('@Fqn(FQN)\n@Controller({ path: '));
     assert.ok(read(dir, 'src/api-key.guard.ts').includes("fqn: FQN.of('ApiKeyGuard'),"));
     assert.ok(read(dir, 'src/config/app.config.ts').includes("@Config(FQN, { prefix: '' })"));

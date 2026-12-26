@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.124 (2026-12-27)
+
+src/leyyo/: gen, new, generate, doctor, the manifest, the lint rules and the editor know namespace.ts, guard.ts, attach.ts and gen/ there; the old places are still read (fil.2, cli-t1065 to cli-t1075)
+
 ## 2.0.123 (2026-12-27)
 
 leyyo gen: take back the lines of another session's work that 26496d1 took in with the same-name warning; only that warning stays (nvl-1025)

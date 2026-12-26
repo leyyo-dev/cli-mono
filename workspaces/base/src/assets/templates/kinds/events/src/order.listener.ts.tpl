@@ -1,6 +1,6 @@
 import { Fqn, Input, inject } from '@leyyo/core';
 import { Listener, OnEvent } from '@leyyo/broker';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { OrderPlacedDto } from './order-placed.dto.ts';
 import { ReceiptService } from './receipt.service.ts';
 

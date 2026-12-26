@@ -49,7 +49,7 @@ const NOT_DEFINED = new Set(['builtin', 'token']);
  * `@leyyo/cli-manifest/names`, the ones `leyyo/prefer-fqn-of` reads, and an `fqn:` property).
  */
 export interface FqnSites {
-  /** The places of `sourceFile`, their FQNs made with `prefix` (of its `src/namespace.ts`). */
+  /** The places of `sourceFile`, their FQNs made with `prefix` (of its namespace file). */
   of(ts: TypeScript, sourceFile: ts.SourceFile, prefix: string | undefined): FqnSite[];
   /**
    * The string literal of `FQN.of('…')` or `@Fqn('…')` the cursor is in, with what it completes:

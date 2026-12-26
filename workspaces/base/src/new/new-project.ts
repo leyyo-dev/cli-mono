@@ -39,7 +39,7 @@ export interface NewProjectOptions {
   /** One sentence for the package.json files and the READMEs. */
   readonly description?: string;
   /**
-   * The FQN prefix, written in `src/namespace.ts`; by default it is derived from the package
+   * The FQN prefix, written in `src/leyyo/namespace.ts`; by default it is derived from the package
    * name (`namespaceTool.derive` of `@leyyo/core`, common-220) and locked in package.json.
    */
   readonly fqn?: string;
@@ -76,10 +76,11 @@ const SCOPE = /^@[a-z0-9][a-z0-9._-]*$/;
 const GITHUB = /^(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 /**
  * The packages whose latest version a new project asks the registry for, by placeholder, with
- * the range used when the registry cannot be asked.
+ * the range used when the registry cannot be asked: for `@leyyo/core` the first version with
+ * `BaseAttach`, which `src/leyyo/attach.ts` extends.
  */
 const VERSIONED: Readonly<Record<string, readonly [string, string]>> = {
-  __V_CORE__: ['@leyyo/core', '^2.0.0'],
+  __V_CORE__: ['@leyyo/core', '^2.0.316'],
   __V_APP_WEB__: ['@leyyo/app-web', '^2.0.9'],
   __V_COMMON_HTTP__: ['@leyyo/common-http', '^2.0.0'],
   __V_SECURITY__: ['@leyyo/security', '^2.0.0'],
@@ -158,7 +159,7 @@ const TEMPLATE_SPECS: Readonly<Record<NewTemplate, TemplateSpec>> = {
   serverless: {
     packages: { '@leyyo/server-aws': '^2.0.33' },
     droppedPackages: ['@leyyo/app-web', '@leyyo/server-node'],
-    droppedFiles: ['src/main.ts', 'src/app-setup.service.ts'],
+    droppedFiles: ['src/main.ts'],
     droppedScripts: ['dev', 'prestart', 'start'],
     values: {
       __ENTRY__: 'src/handler.ts',
@@ -196,7 +197,7 @@ function targetOf(relative: string): string {
 /**
  * The FQN prefix `leyyo new` gives a package, from its name: the namespace derived from it
  * (`namespaceTool.derive` of `@leyyo/core`: `@velo/orders` → `velo.orders`, `bike-rental` →
- * `bikerental`). The quick fix of `@leyyo/cli-ts` that adds `src/namespace.ts` proposes it.
+ * `bikerental`). The quick fix of `@leyyo/cli-ts` that adds `src/leyyo/namespace.ts` proposes it.
  * @throws {DeveloperError} `leyyo.core.fqn.underivable` when the name gives no valid prefix.
  */
 export function defaultFqnPrefix(packageName: string): string {
@@ -291,7 +292,7 @@ export interface AppTemplates {
   files(): string[];
   /**
    * The content of a file of the application template by its target (`tsconfig.json`,
-   * `src/namespace.ts`), with `values` filled in (`__V_CORE__`, `__NAMESPACE_ARG__`, ...).
+   * `src/leyyo/namespace.ts`), with `values` filled in (`__V_CORE__`, `__NAMESPACE_ARG__`, ...).
    * @throws {DeveloperError} `leyyo.cli.new.no-template` for a file the template lacks.
    */
   fileOf(target: string, values: Readonly<Record<string, string>>): string;
@@ -324,7 +325,7 @@ class AppTemplatesImpl implements AppTemplates {
       throw new DeveloperError('leyyo.cli.new.no-template', `No template writes ${target}`, {
         target,
         hint: 'leyyo new and leyyo convert nest write the files of the application template in src/assets/templates/app of @leyyo/cli.',
-        fix: 'Name a file of that template (tsconfig.json, vitest.config.ts, src/namespace.ts, ...).',
+        fix: 'Name a file of that template (tsconfig.json, vitest.config.ts, src/leyyo/namespace.ts, ...).',
       });
     }
     return fill(fs.readFileSync(path.join(templates, source), 'utf8'), target, values);
@@ -585,7 +586,6 @@ export function newProject(
           'npm install',
           'npm run check',
           `leyyo commit "${folder}: the first commit"`,
-          `leyyo g fqn ${fqn} -w base (before the first leyyo g of a kind with an FQN)`,
         ]
       : [
           `cd ${folder}`,

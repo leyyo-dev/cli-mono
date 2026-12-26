@@ -117,7 +117,7 @@ export interface PlatformPresets {
   /**
    * The entry module of an application (`src/main.ts` of `leyyo new`) with the import of the
    * preset and of the module that adds its reader (`readerFile`), before the import of its setup
-   * (`./app-setup.service.ts`), else after its last import.
+   * (`./leyyo/attach.ts`), else after its last import.
    */
   withImport(text: string, entry: PlatformEntry): string;
   /**
@@ -194,7 +194,7 @@ class PlatformPresetsImpl implements PlatformPresets {
       `import './${path.basename(READER_FILE)}';`,
       '',
     ].join('\n');
-    const setup = /^import '\.\/app-setup\.service\.ts';$/m.exec(text);
+    const setup = /^import \{ attach \} from '\.\/leyyo\/attach\.ts';$/m.exec(text);
     if (setup !== null) {
       return `${text.slice(0, setup.index)}${lines}${text.slice(setup.index)}`;
     }

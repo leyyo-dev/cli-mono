@@ -5,7 +5,7 @@ __DESCRIPTION__
 An event published to a broker and handled by a listener: `POST /orders`
 (`src/orders.controller.ts`) publishes `orders.order-placed` (`src/order.producer.ts`, `@Producer`
 of `@leyyo/broker`), and `src/order.listener.ts` (`@Listener`) writes a receipt for every order it
-gets, which `GET /receipts` shows. The broker is NATS JetStream (`src/broker.ts`,
+gets, which `GET /receipts` shows. The broker is NATS JetStream (`src/leyyo/attach.ts`,
 `@leyyo/broker-nats`), at the servers of `BROKER_NATS_SERVERS` in `.env`: the container `ly-nats`
 of a developer machine.
 
@@ -39,15 +39,15 @@ curl http://localhost:8040/receipts
 
 The listener reads in the consumer group `<service>.receipts`: the instances of the service share
 the messages, a message whose handling fails comes again, and after its retries it goes to
-`orders.order-placed.dlq`. The tests attach the memory broker of `@leyyo/broker/testing` instead
-of `src/broker.ts`; `src/main.ts` never imports a testing entry point.
+`orders.order-placed.dlq`. The tests attach the memory broker of `@leyyo/broker/testing` and
+never apply `src/leyyo/attach.ts`; `src/main.ts` never imports a testing entry point.
 
 ## Production
 
 Set `BROKER_NATS_SERVERS` to the servers of the deployment (`tls://host:4222;...`; off loopback
 the connection needs TLS) with `BROKER_NATS_USER` and `BROKER_NATS_PASSWORD` or `BROKER_NATS_TOKEN`.
-Another broker changes only `src/broker.ts` and `src/broker.check.ts`: install its driver
-(`@leyyo/broker-kafka`, `@leyyo/broker-rabbitmq`, ...) and attach it instead; the producer, the
+Another broker changes only `src/leyyo/attach.ts` and `src/broker.check.ts`: install its driver
+(`@leyyo/broker-kafka`, `@leyyo/broker-rabbitmq`, ...) and add it instead; the producer, the
 listener and the tests stay as they are.
 
 A publish is not part of a database transaction. An event that must go out exactly when a change

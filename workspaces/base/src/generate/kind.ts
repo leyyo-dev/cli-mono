@@ -173,17 +173,28 @@ export function addTest(
   draft.create(test, lines.join('\n'));
 }
 
-/** The import of `src/namespace.ts` in a file. */
+/** The text of a namespace file with `prefix`. */
+export function namespaceText(prefix: string): string {
+  return [
+    `import { defineNamespace } from '@leyyo/core';`,
+    '',
+    '/** The FQN prefix of this project; never exported from the package. */',
+    `export const FQN = defineNamespace('${prefix}');`,
+    '',
+  ].join('\n');
+}
+
+/** The import of the namespace file (`src/leyyo/namespace.ts`) in a file. */
 export function fqnImport(input: KindInput, file: string): string {
-  return `import { FQN } from '${input.workspace.specifier(file, input.workspace.src('namespace.ts'))}';`;
+  return `import { FQN } from '${input.workspace.specifier(file, input.workspace.namespaceFile(input.draft))}';`;
 }
 
 /**
  * Names the classes of a generated file from the namespace of the package: `@Fqn(FQN)` right above
  * each `export class` line that has none, so the FQN is set before the stereotype decorator reads
- * it. `Fqn` joins the import of `@leyyo/core`, and the import of `src/namespace.ts` follows the
+ * it. `Fqn` joins the import of `@leyyo/core`, and the import of the namespace file follows the
  * other imports.
- * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` when the package has no `src/namespace.ts`.
+ * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` when the package has no namespace file.
  */
 export function withFqn(input: KindInput, file: string, lines: readonly string[]): string[] {
   if (!lines.some((l) => l.startsWith('export class '))) {

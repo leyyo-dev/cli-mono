@@ -2829,7 +2829,7 @@ export class Stock {
       [
         [
           'src/shop/namespace.ts',
-          'the namespace is read from src/shop/namespace.ts; move it to src/namespace.ts, where leyyo generate imports FQN from',
+          'the namespace is read from src/shop/namespace.ts; move it to src/leyyo/namespace.ts, where leyyo generate imports FQN from',
         ],
       ],
     );
@@ -2844,7 +2844,7 @@ export class Stock {
         .problems.filter((p) => p.class === '(namespace)')
         .map((p) => p.message),
       [
-        'the package defines its namespace in several files (src/shop/namespace.ts, src/stock/namespace.ts), so none is taken; keep one, in src/namespace.ts',
+        'the package defines its namespace in several files (src/shop/namespace.ts, src/stock/namespace.ts), so none is taken; keep one, in src/leyyo/namespace.ts',
       ],
     );
   });

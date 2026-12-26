@@ -19,7 +19,7 @@ afterEach(() => {
 const keyOf = (e: unknown): unknown => (e as DeveloperError).params['$code'];
 
 /**
- * A package with `src/index.ts` and, when `hasFqn`, `src/namespace.ts` of `velo.sales`; `deps`
+ * A package with `src/index.ts` and, when `hasFqn`, `src/leyyo/namespace.ts` of `velo.sales`; `deps`
  * are the other fields of its package.json (`dependencies`, ...).
  */
 function makePackage(
@@ -43,15 +43,33 @@ function makePackage(
 const read = (dir: string, file: string): string => fs.readFileSync(path.join(dir, file), 'utf8');
 
 describe('generate', () => {
-  test('[cli-t160] fqn writes src/namespace.ts and refuses a malformed prefix', () => {
+  test('[cli-t160] fqn writes src/leyyo/namespace.ts and refuses a malformed prefix', () => {
     const dir = makePackage();
     assert.ok(
-      read(dir, 'src/namespace.ts').includes("export const FQN = defineNamespace('velo.sales');"),
+      read(dir, 'src/leyyo/namespace.ts').includes(
+        "export const FQN = defineNamespace('velo.sales');",
+      ),
     );
     assert.equal(
       keyOf(testTool.errorOf(() => generate(makePackage(undefined, false), 'fqn', 'Not Valid'))),
       'leyyo.core.fqn.invalid',
     );
+  });
+
+  test('[cli-t1072] a package with src/namespace.ts keeps it: the generated files import it, and fqn names it instead of writing a second one', () => {
+    const dir = makePackage(undefined, false);
+    fs.writeFileSync(
+      path.join(dir, 'src/namespace.ts'),
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+    );
+    generate(dir, 'service', 'pricing');
+    assert.ok(
+      read(dir, 'src/pricing.service.ts').includes("import { FQN } from './namespace.ts';"),
+    );
+    const refused = testTool.errorOf(() => generate(dir, 'fqn', 'velo.other')) as DeveloperError;
+    assert.equal(refused.params['$code'], 'leyyo.cli.generate.exists');
+    assert.match(String(refused.params['fix']), /in src\/namespace\.ts by hand/);
+    assert.equal(fs.existsSync(path.join(dir, 'src/leyyo')), false);
   });
 
   test('[cli-t752] --dir stays inside src: .., an absolute path and a symbolic link out of it are refused', () => {
@@ -90,7 +108,7 @@ describe('generate', () => {
     );
     const code = read(dir, 'src/errors/order-locked.error.ts');
     assert.ok(code.includes("import { ConflictError, ErrorDef } from '@leyyo/core';"));
-    assert.ok(code.includes("import { FQN } from '../namespace.ts';"));
+    assert.ok(code.includes("import { FQN } from '../leyyo/namespace.ts';"));
     assert.ok(
       code.includes("@ErrorDef(FQN, { message: 'Order locked: {{orderId}}, {{lockedBy}}' })"),
     );
@@ -296,7 +314,7 @@ describe('generate', () => {
     generate(dir, 'contract', 'Order', { flags: { routes: 'one' } });
     const api = read(dir, 'src/order.api.ts');
     assert.ok(api.includes("@HttpApi('/orders')\n@Fqn(FQN)\nexport class OrderApi {"));
-    assert.ok(api.includes("import { FQN } from './namespace.ts';"));
+    assert.ok(api.includes("import { FQN } from './leyyo/namespace.ts';"));
     assert.ok(api.includes("import { Field, Fqn, Input, Output } from '@leyyo/core';"));
     const listing = listOf('contracts', [readManifest(dir)]);
     testMatch.same(
@@ -378,16 +396,16 @@ describe('generate', () => {
 
   test('[cli-t753] g fqn on a project with its prefix names that prefix and how to change it', () => {
     const dir = makePackage();
-    const before = read(dir, 'src/namespace.ts');
+    const before = read(dir, 'src/leyyo/namespace.ts');
     const error = testTool.errorOf(() => generate(dir, 'fqn', 'velo.fleet'));
     assert.equal(keyOf(error), 'leyyo.cli.generate.exists');
     testMatch.like(error, {
       params: {
-        hint: testMatch.text(/has its FQN prefix already \([a-z.]+\), in src\/namespace.ts/),
+        hint: testMatch.text(/has its FQN prefix already \([a-z.]+\), in src\/leyyo\/namespace.ts/),
         fix: testMatch.text(/defineNamespace\('velo\.fleet'\)/),
       },
     });
-    assert.equal(read(dir, 'src/namespace.ts'), before);
+    assert.equal(read(dir, 'src/leyyo/namespace.ts'), before);
   });
 
   test('[cli-t693] test ids come from the docs/ids.json of the org, which a dry run never moves', () => {
@@ -569,7 +587,7 @@ describe('generate', () => {
       'leyyo.cli.generate.unknown-workspace',
     );
     generate(root, 'fqn', 'velo.sales', { flags: { workspace: 'sales' } });
-    assert.equal(fs.existsSync(path.join(dir, 'src/namespace.ts')), true);
+    assert.equal(fs.existsSync(path.join(dir, 'src/leyyo/namespace.ts')), true);
   });
 
   test('[cli-t713] leyyo g writes the type records of the new classes, so the check needs no leyyo gen', async () => {
@@ -1075,7 +1093,7 @@ describe('generate', () => {
       '@leyyo/core': '^4.1.44',
     });
     assert.ok(
-      read(root, 'workspaces/api/src/guard.ts').includes(
+      read(root, 'workspaces/api/src/leyyo/guard.ts').includes(
         "packageGuard.register('@acme/sales-api', import.meta.url);",
       ),
     );
@@ -1261,7 +1279,7 @@ describe('generate', () => {
       ),
     );
     assert.ok(listener.includes("import { DeveloperError, Fqn, Input } from '@leyyo/core';"));
-    assert.ok(listener.includes("import { FQN } from './namespace.ts';"));
+    assert.ok(listener.includes("import { FQN } from './leyyo/namespace.ts';"));
     assert.ok(result.notes.some((n) => n.includes('leyyo.core.security.none')));
     assert.ok(
       listener.includes(
@@ -1779,7 +1797,9 @@ describe('generate', () => {
     const deps = { '@im/iam-types': '*', '@leyyo/core': '^4.1.195' };
     testMatch.same(json['peerDependencies'], deps);
     testMatch.same(json['devDependencies'], deps);
-    assert.ok(read(root, 'workspaces/contracts/src/guard.ts').includes("'@im/iam-contracts'"));
+    assert.ok(
+      read(root, 'workspaces/contracts/src/leyyo/guard.ts').includes("'@im/iam-contracts'"),
+    );
     generate(root, 'workspace', 'iam-service');
     const service = JSON.parse(read(root, 'workspaces/service/package.json')) as Record<
       string,
@@ -1788,6 +1808,52 @@ describe('generate', () => {
     assert.equal(service['name'], '@im/iam-service');
     testMatch.same(service['keywords'], ['typescript', 'x-bare-app', 'x-mr-child']);
     assert.equal(service['private'], true);
+  });
+
+  test('[cli-t1073] workspace: its guard and its own namespace in src/leyyo/, the prefix of the monorepo and its role', () => {
+    const makeMono = (scope: string, mono: string, baseFiles: Record<string, string>): string => {
+      const root = path.join(testKit.tempFolder({}).path, `${mono}-mono`);
+      const files: Record<string, string> = {
+        'package.json': JSON.stringify({ name: mono, workspaces: ['workspaces/base'] }),
+        'workspaces/base/package.json': JSON.stringify({
+          name: `${scope}${mono}`,
+          version: '1.0.0',
+          keywords: ['x-be-component'],
+        }),
+        ...baseFiles,
+      };
+      for (const [file, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), text);
+      }
+      return root;
+    };
+    const prefixOf = (root: string, role: string): string | undefined =>
+      /defineNamespace\('(.*)'\)/.exec(
+        read(root, `workspaces/${role}/src/leyyo/namespace.ts`),
+      )?.[1];
+    const legacy = makeMono('@leyyo/', 'legacy', {});
+    generate(legacy, 'workspace', 'ftp');
+    assert.equal(prefixOf(legacy, 'ftp'), 'leyyo.legacy.ftp');
+    assert.equal(read(legacy, 'workspaces/ftp/src/index.ts'), "import './leyyo/guard.ts';\n");
+    assert.equal(fs.existsSync(path.join(legacy, 'workspaces/ftp/src/guard.ts')), false);
+    // The kinds take the namespace as it is, and the types package has neither file.
+    generate(path.join(legacy, 'workspaces/ftp'), 'config', 'LegacyFtp');
+    generate(legacy, 'workspace', 'types');
+    assert.equal(fs.existsSync(path.join(legacy, 'workspaces/types/src/leyyo')), false);
+    // The base package wrote a prefix of its own, in either layout.
+    const billing = makeMono('@acme/', 'billing', {
+      'workspaces/base/src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.billing');\n",
+    });
+    generate(billing, 'workspace', 'pay-pal');
+    assert.equal(prefixOf(billing, 'pay-pal'), 'velo.billing.paypal');
+    // A name of its own has its own prefix; one that gives no valid prefix is said.
+    generate(billing, 'workspace', 'tools', { flags: { package: '@acme/toolbox' } });
+    assert.equal(prefixOf(billing, 'tools'), 'acme.toolbox');
+    const made = generate(billing, 'workspace', '2fa');
+    assert.ok(made.notes.some((n) => n.includes('leyyo g fqn <prefix> -w 2fa')));
+    assert.equal(fs.existsSync(path.join(billing, 'workspaces/2fa/src/leyyo/namespace.ts')), false);
   });
 
   test('[cli-t192] a new export joins an export Prettier broke over lines, and goes after one', () => {
@@ -2025,7 +2091,7 @@ describe('generate command', () => {
     const code = read(dir, 'src/commands/import-users.command.ts');
     assert.ok(
       code.startsWith(
-        "import { Command, DeveloperError, Dto, Field, Fqn, type CommandHandler } from '@leyyo/core';\nimport { FQN } from '../namespace.ts';\n",
+        "import { Command, DeveloperError, Dto, Field, Fqn, type CommandHandler } from '@leyyo/core';\nimport { FQN } from '../leyyo/namespace.ts';\n",
       ),
       code,
     );

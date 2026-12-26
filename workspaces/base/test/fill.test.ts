@@ -140,7 +140,7 @@ if (!fs.existsSync('src/later.ts')) {
     async () => {
       const job = (pattern: string): string => `import { Fqn, Lazy } from '@leyyo/core';
 import { Scheduler } from '@leyyo/scheduler';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN.of('ReportScheduler'))
 @Lazy()
@@ -149,7 +149,7 @@ export class ReportScheduler {}
 `;
       const dir = testKit.tempFolder({
         'package.json': JSON.stringify({ name: 'my-api', version: '0.1.0' }, null, 2),
-        'src/namespace.ts':
+        'src/leyyo/namespace.ts':
           "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace();\n",
         'src/report.scheduler.ts': job('0 3 * * *'),
         // The first run changes the job, so the watch writes a new lazy module; the second run
@@ -166,7 +166,7 @@ setTimeout(() => process.exit(0), 1500);
       await cli.one(['gen', '--watch', '--run', 'node run.cjs'], dir);
       assert.equal(fs.readFileSync(path.join(dir, 'runs.txt'), 'utf8'), 'run\nrun\n');
       assert.ok(
-        fs.readFileSync(path.join(dir, 'src/leyyo.lazy.gen.ts'), 'utf8').includes('0 4 * * *'),
+        fs.readFileSync(path.join(dir, 'src/leyyo/gen/lazy.ts'), 'utf8').includes('0 4 * * *'),
       );
     },
   );

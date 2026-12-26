@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.50 (2026-12-27)
+
+src/leyyo/: gen, new, generate, doctor, the manifest, the lint rules and the editor know namespace.ts, guard.ts, attach.ts and gen/ there; the old places are still read (fil.2, cli-t1065 to cli-t1075)
+
 ## 2.0.49 (2026-12-27)
 
 cli-ts: a rename of a class renames its name in the strings of its FQN (nvl-1039, cli-t1061)

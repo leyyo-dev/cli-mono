@@ -48,6 +48,12 @@ export {
   type ConfigSectionKey,
   type ConfigSections,
 } from './config-sections.ts';
+export {
+  projectLayout,
+  type LayoutLeftover,
+  type LayoutPaths,
+  type ProjectLayout,
+} from './project-layout.ts';
 export { packageNamespace, type PackageNamespace } from './package-namespace.ts';
 export { packageReading, type PackageReading } from './package-reading.ts';
 export { rewriteFormats, type CodemodChange, type CodemodResult } from './codemod.ts';
@@ -66,9 +72,7 @@ export {
 } from './gen.ts';
 export {
   generateLazy,
-  ISOLATED_FILE,
   isolatedProblems,
-  LAZY_FILE,
   type LazyGenControllerData,
   type LazyGenMethod,
   type IsolatedGenHandle,
@@ -81,7 +85,6 @@ export {
 } from './lazy.ts';
 export {
   generateModels,
-  MODELS_FILE,
   type ModelAlias,
   type ModelsGenOptions,
   type ModelsGenResult,

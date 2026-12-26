@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { errorTexts } from '@leyyo/cli-manifest';
-import { sourceNames } from '@leyyo/cli-manifest/names';
+import { projectLayout, sourceNames } from '@leyyo/cli-manifest/names';
 import type { Draft } from './draft.ts';
 import { ENTRY_FILE, entryImports } from '../local/entry-imports.ts';
 import { testIds } from './test-ids.ts';
@@ -197,23 +197,36 @@ export class Workspace {
   }
 
   /**
-   * The FQN prefix of `src/namespace.ts` (`defineNamespace('velo.sales')` → `velo.sales`; for
+   * The namespace file of the package, drafted or on disk: `src/leyyo/namespace.ts`, or
+   * `src/namespace.ts` in a package that has not moved; where a new one goes when there is none
+   * (`projectLayout` of `@leyyo/cli-manifest`).
+   */
+  namespaceFile(draft: Draft): string {
+    return path.join(
+      this.dir,
+      projectLayout.namespaceIn(this.dir, (file) => draft.exists(file)),
+    );
+  }
+
+  /**
+   * The FQN prefix of the namespace file (`defineNamespace('velo.sales')` → `velo.sales`; for
    * `defineNamespace()` the one derived from the package name, common-220), read
    * by `sourceNames.fqnPrefixOf` of `@leyyo/cli-manifest/names`, as `@leyyo/cli-eslint`,
    * `@leyyo/cli-ts` and the manifest reader read it.
    * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` without the file or its prefix.
    */
   fqnPrefix(draft: Draft): string {
-    const file = this.src('namespace.ts');
+    const file = this.namespaceFile(draft);
+    const place = path.relative(this.dir, file).split(path.sep).join('/');
     const prefix = sourceNames.fqnPrefixOf(draft.read(file) ?? '', this.name);
     if (prefix === undefined) {
       throw new DeveloperError(
         'leyyo.cli.generate.no-fqn',
-        'No FQN prefix in src/namespace.ts; create it with: leyyo generate fqn <prefix>',
+        `No FQN prefix in ${place}; create it with: leyyo generate fqn <prefix>`,
         {
           file,
-          hint: 'Generated code names its classes by FQN, whose prefix comes from defineNamespace(...) in src/namespace.ts.',
-          fix: "Create the file: leyyo generate fqn velo.sales; or write export const FQN = defineNamespace('velo.sales'); in src/namespace.ts.",
+          hint: `Generated code names its classes by FQN, whose prefix comes from defineNamespace(...) in ${place}.`,
+          fix: `Create the file: leyyo generate fqn velo.sales; or write export const FQN = defineNamespace('velo.sales'); in ${place}.`,
         },
       );
     }

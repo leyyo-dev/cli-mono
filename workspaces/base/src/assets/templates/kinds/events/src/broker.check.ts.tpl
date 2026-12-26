@@ -2,7 +2,7 @@ import net from 'node:net';
 import { DeveloperError, Fqn, InjectConfig, Injectable, OnBootstrap } from '@leyyo/core';
 import { BrokerHost } from '@leyyo/broker';
 import { BrokerNatsConfig } from '@leyyo/broker-nats';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** How long a server may take to accept a connection before it counts as not running. */
 const ANSWER_TIMEOUT_MS = 2000;
@@ -31,7 +31,7 @@ export class BrokerCheck {
       `No NATS server answers at ${servers.join(', ')}`,
       {
         servers,
-        hint: 'The events of this application go through NATS JetStream (src/broker.ts), at the servers of BROKER_NATS_SERVERS; .env names the container ly-nats of a developer machine, 127.0.0.1:44222.',
+        hint: 'The events of this application go through NATS JetStream (src/leyyo/attach.ts), at the servers of BROKER_NATS_SERVERS; .env names the container ly-nats of a developer machine, 127.0.0.1:44222.',
         fix: 'Start the container: docker start ly-nats (without it: docker run -d --name ly-nats -p 44222:4222 nats:2 -js). Or set BROKER_NATS_SERVERS in .env to a NATS server of yours that runs with JetStream.',
       },
     );

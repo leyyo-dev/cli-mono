@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DeveloperError } from '@leyyo/core';
-import type { Kind, KindInput } from './kind.ts';
+import { DeveloperError, namespaceTool } from '@leyyo/core';
+import { packageNamespace, projectLayout } from '@leyyo/cli-manifest';
+import { namespaceText, type Kind, type KindInput } from './kind.ts';
 import { kebabOf, sentenceOf, wordsOf } from './names.ts';
 
 /** The package types a workspace can have (`key`). */
@@ -187,6 +188,39 @@ function coreRangeOf(rootDir: string, folders: readonly string[]): string | unde
   return undefined;
 }
 
+/**
+ * The FQN prefix of a new workspace: the one of the monorepo and its role, `leyyo.legacy.ftp` for
+ * `@leyyo/legacy-ftp` in `legacy-mono`, the prefix its config token has. The prefix of the monorepo
+ * is the one its base package (`@leyyo/legacy`) has, else the one derived from that name. A package
+ * named otherwise has the one derived from its own name; `undefined` when that is no valid prefix.
+ */
+function prefixOf(
+  rootDir: string,
+  folders: readonly string[],
+  name: string,
+  mono: string | undefined,
+): string | undefined {
+  const [, scope = '', plain = name] = /^(@[^/]+\/)?(.+)$/.exec(name) ?? [];
+  const base = `${scope}${mono ?? ''}`;
+  const derived = (value: string): string | undefined => {
+    try {
+      return namespaceTool.derive(value);
+    } catch {
+      // Every other failure is impossible here: the name only gives no prefix (`2fa`).
+      return undefined;
+    }
+  };
+  if (mono === undefined || !plain.startsWith(`${mono}-`)) {
+    return derived(name);
+  }
+  const folder = folders.find((w) => packagesOf(rootDir, [w])[0] === base);
+  const head =
+    (folder === undefined ? undefined : packageNamespace.of(path.join(rootDir, folder))?.prefix) ??
+    derived(base);
+  const role = derived(plain.slice(mono.length + 1));
+  return head === undefined || role === undefined ? undefined : `${head}.${role}`;
+}
+
 /** The package names of the workspaces of the root. */
 function packagesOf(rootDir: string, folders: readonly string[]): string[] {
   return folders.flatMap((w) => {
@@ -257,11 +291,19 @@ const workspaceKind: Kind = {
     if (isTypes) {
       draft.create(path.join(dir, 'src', 'index.ts'), 'export {};\n');
     } else {
-      draft.create(path.join(dir, 'src', 'index.ts'), "import './guard.ts';\n");
+      draft.create(path.join(dir, 'src', 'index.ts'), "import './leyyo/guard.ts';\n");
       draft.create(
-        path.join(dir, 'src', 'guard.ts'),
+        path.join(dir, projectLayout.current.guard),
         `import { packageGuard } from '@leyyo/core';\n\npackageGuard.register('${name}', import.meta.url);\n`,
       );
+      const prefix = prefixOf(root.dir, root.workspaces, name, mono);
+      if (prefix === undefined) {
+        input.notes.push(
+          `no namespace: ${name} gives no valid FQN prefix; write one with leyyo g fqn <prefix> -w ${folderName}`,
+        );
+      } else {
+        draft.create(path.join(dir, projectLayout.current.namespace), namespaceText(prefix));
+      }
     }
     draft.create(path.join(dir, 'src', 'assets', '.gitkeep'), '');
     draft.create(path.join(dir, 'README.md'), `# ${name}\n\n${doc}\n`);

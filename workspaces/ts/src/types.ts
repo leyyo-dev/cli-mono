@@ -13,7 +13,7 @@ export interface EditorPackage {
   readonly dir: string;
   /** The package name. */
   readonly name: string;
-  /** The prefix of `defineNamespace('<prefix>')` in its `src/namespace.ts`; `undefined` without. */
+  /** The prefix of `defineNamespace('<prefix>')` in its `src/leyyo/namespace.ts`; `undefined` without. */
   readonly fqnPrefix: string | undefined;
   /** Its package.json. */
   readonly json: Readonly<Record<string, unknown>>;
