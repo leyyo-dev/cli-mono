@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli",
-  "version": "2.0.180",
+  "version": "2.0.181",
   "description": "The engine of the leyyo command line: the cluster of monorepos, their graph, status and cascade publish",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "rimraf dist && tsc -p tsconfig.build.json && node ../../commands/bundle-banner-font.cjs && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -77,11 +77,11 @@
     "@leyyo/test": "^2.0.38",
     "@types/js-yaml": "^4.0.9",
     "eslint": "^10.13.0",
+    "figlet": "~1.12.0",
     "vitest": "^5.0.5"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "~1.32.3",
-    "figlet": "~1.12.0",
     "js-yaml": "~4.3.2",
     "terser": "~5.51.2",
     "ts-morph": "^28.0.0"

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import figlet from 'figlet';
+import { bannerFiglet } from './banner-font.ts';
 import { readPackage, type PackageFile } from './version.ts';
 
 const GITKEEP = '.gitkeep';
@@ -51,7 +51,7 @@ const END = '<!-- banner:end -->';
 const MAX_WIDTH = 80;
 
 function render(value: string): string {
-  return figlet
+  return bannerFiglet
     .textSync(value, {
       font: 'Terrace',
       horizontalLayout: 'controlled smushing',

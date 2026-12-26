@@ -1420,3 +1420,20 @@ is lost wrote it once; kept by hand since, 96 of them were stale (common todo `[
   the name stay as they are, each a `manual` item (2026-12-25, cli-t1032). The entry point is walked
   from the statements of the file, not only from the body of `bootstrap`.
 - Tests: cli-t1004 to cli-t1015.
+
+## The banner's font is bundled, figlet is not installed (2026-12-26, nvl-1063)
+
+Decided by proposal, by the session that works the nvl items, not by the user yet.
+
+- `figlet` was a dependency of `@leyyo/cli`, so every application made by `leyyo new` installed
+  it through `@leyyo/cli-runner`: 21 MB of its 23 MB of fonts (330, as `.flf` files and again as
+  modules), where the banner uses one, Terrace (19 KB), and only in a monorepo. It was most of
+  the gap of the development install against NestJS (164.5 against 140.3 MB on 2026-11-28; 205
+  against 178 MB on 2026-12-26).
+- `src/local/banner-font.ts` imports figlet and `figlet/importable-fonts/Terrace.js` and parses
+  the font; after tsc, `commands/bundle-banner-font.cjs` bundles that module with esbuild over its
+  own output, so `dist/local/banner-font.js` (64 KB) holds the engine and the one font, and
+  `figlet` is a development dependency. Tests run on the sources, with figlet installed; the
+  bundle is the same code.
+- Not taken: figlet as an optional peer (the global `@leyyo/cli-runner` would have had no
+  banner), and a renderer of its own (the smushing rules of FIGlet for one font).
