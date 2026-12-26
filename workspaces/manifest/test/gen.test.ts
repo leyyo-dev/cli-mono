@@ -1449,6 +1449,45 @@ export class Customer {
     ]);
   });
 
+  test('[cli-t1062] an application keeps the ref interfaces of its packages, which relations name as texts', () => {
+    const dir = makeShop(['x-bare-app']);
+    const bank = path.join(dir, 'node_modules/@acme/bank');
+    fs.mkdirSync(path.join(bank, 'dist/assets/leyyo'), { recursive: true });
+    fs.writeFileSync(
+      path.join(bank, 'package.json'),
+      JSON.stringify({ name: '@acme/bank', version: '1.0.0' }),
+    );
+    fs.writeFileSync(
+      path.join(bank, 'dist/assets/leyyo/types.json'),
+      JSON.stringify({
+        version: 1,
+        package: { name: '@acme/bank' },
+        packages: {},
+        types: {
+          'velo.pay.AccountRef': {
+            extends: ['leyyo.entity.BaseRef'],
+            fields: { payer: { type: 'velo.pay.PayerRef' } },
+          },
+          'velo.pay.PayerRef': { extends: ['leyyo.entity.BaseRef<string>'], fields: {} },
+          'velo.pay.Other': { fields: { a: { type: 'string' } } },
+        },
+        handlers: {},
+      }),
+    );
+    const manifest = path.join(dir, 'package.json');
+    const own = JSON.parse(fs.readFileSync(manifest, 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({ ...own, dependencies: { ...own.dependencies, '@acme/bank': '^1.0.0' } }),
+    );
+    const names = Object.keys(generateTypes(dir, []).file.types);
+    assert.ok(names.includes('velo.pay.AccountRef'));
+    assert.ok(names.includes('velo.pay.PayerRef'));
+    assert.ok(!names.includes('velo.pay.Other'));
+  });
+
   test('[cli-t504] an application keeps the handlers of its packages and the records they reach', () => {
     const dir = makeShop(['x-bare-app']);
     const jobs = path.join(dir, 'node_modules/@acme/jobs-http');
@@ -2432,6 +2471,58 @@ export interface ServerOptions {
     testMatch.same(Object.keys(generateTypes(app({ shapes: 'all' }), []).file.types), [
       'velo.sales.PriceTable',
     ]);
+  });
+
+  test('[cli-t1063] an application records the ref interfaces of other services, not its own', () => {
+    const { path: dir } = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/sales',
+        version: '1.2.3',
+        keywords: ['x-bare-app'],
+        dependencies: { '@leyyo/entity-types': '*', '@leyyo/rule-types': '*' },
+      }),
+      'node_modules/@leyyo/entity-types/package.json': JSON.stringify({
+        name: '@leyyo/entity-types',
+        version: '2.0.0',
+        types: 'index.d.ts',
+      }),
+      'node_modules/@leyyo/entity-types/index.d.ts':
+        'export interface BaseRef<I = string> { id: I }\n',
+      'node_modules/@leyyo/entity-types/dist/leyyo.manifest.json': JSON.stringify({
+        schemaVersion: 1,
+        package: { name: '@leyyo/entity-types', version: '2.0.0' },
+        fqnPrefix: 'leyyo.entity',
+        entries: [],
+      }),
+      'node_modules/@leyyo/entity-types/dist/assets/leyyo/types.json': JSON.stringify({
+        version: 1,
+        package: { name: '@leyyo/entity-types' },
+        packages: {},
+        types: { 'leyyo.entity.BaseRef': { params: ['I'], fields: { id: { type: 'I' } } } },
+        handlers: {},
+      }),
+      'node_modules/@leyyo/rule-types/package.json': JSON.stringify({
+        name: '@leyyo/rule-types',
+        version: '2.0.0',
+        types: 'index.d.ts',
+      }),
+      'node_modules/@leyyo/rule-types/index.d.ts':
+        'export declare namespace leyyo { interface Namespace<N extends string> {} }\n',
+      'src/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'src/remotes.ts': `import type { BaseRef } from '@leyyo/entity-types';
+import type { leyyo } from '@leyyo/rule-types';
+export interface PayerRef extends BaseRef, leyyo.Namespace<'velo.pay'> {}
+export interface AccountRef extends BaseRef, leyyo.Namespace<'velo.pay.cash'> { payer: PayerRef; }
+export interface OrderRef extends BaseRef { payer: PayerRef; }
+`,
+    });
+    const { types } = generateTypes(dir, []).file;
+    testMatch.same(types['velo.pay.cash.AccountRef']?.fields, {
+      payer: { type: 'velo.pay.PayerRef' },
+    });
+    assert.ok('velo.pay.PayerRef' in types);
+    assert.ok(!('velo.sales.OrderRef' in types));
   });
 
   test('[cli-t596] a type alias of a utility type left out for a warning is a problem, never silent', () => {

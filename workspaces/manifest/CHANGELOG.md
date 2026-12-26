@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.121 (2026-12-27)
+
+gen: an application keeps the ref interfaces of other services' entities, which relations name only as a text (cli-t1062, cli-t1063)
+
 ## 2.0.120 (2026-12-26)
 
 cli: leyyo.cli.gen.open counts problems, not types, and its fix names the kinds (nvl-1062)

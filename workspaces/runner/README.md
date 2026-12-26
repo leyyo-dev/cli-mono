@@ -234,7 +234,9 @@ T[K] }` (`StoredValue<JobPause>`) is recorded as `ReplaceFields<velo.sales.JobPa
   `@leyyo/http` `HookPollResponse` and `HookAckRequest`. An application
   (`x-bare-app`, `x-nest-app`) records by default only what its handlers and `@Infer` classes
   reach, as an empty list (`"shapes": []`) does anywhere (cli-t766, cli-t768): its other exported
-  interfaces are no DTOs. `"shapes": "all"` records every one there too.
+  interfaces are no DTOs. `"shapes": "all"` records every one there too. The ref interfaces of other
+  services' entities stay too (`extends BaseRef, leyyo.Namespace<'velo.tax'>`, and those of its
+  packages): `@Relation('velo.tax.TaxCode')` names them only as a text (cli-t1062, cli-t1063).
 - **`PropertyKey` is `string`.** The keys of data are texts (`Record<PropertyKey, unknown>` is
   `Record<string, unknown>`). A type alias of a utility type that a warning leaves without a type
   is a problem, never left out silently (cli-t596).

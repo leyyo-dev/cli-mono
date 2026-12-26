@@ -2211,6 +2211,15 @@ function keepListedShapes(
     }
     queue.push(shape.fqn);
   }
+  // The ref interface of another service's entity (it names that namespace) is read by the FQN a
+  // relation gives as a text, so nothing here names it (cli-t1063).
+  for (const shape of shapes.values()) {
+    const isNamed = shape.interfaces.some((i) => namespaceMarkerOf(i) !== undefined);
+    const record = types[shape.fqn];
+    if (isNamed && record !== undefined && isRefRecord(record)) {
+      queue.push(shape.fqn);
+    }
+  }
   // The records of @Infer classes (and their inline types) and the signatures stay; so does what
   // they name.
   for (const [key, record] of Object.entries(types)) {
@@ -2257,10 +2266,19 @@ function keepListedShapes(
   }
 }
 
+/** The parent of every ref interface (`@leyyo/entity-types`). */
+const BASE_REF = 'leyyo.entity.BaseRef';
+
+/** Whether the record is of a ref interface (`interface BikeRef extends BaseRef`). */
+function isRefRecord(record: TypeRecord): boolean {
+  return record.extends?.some((parent) => parent.split('<')[0] === BASE_REF) === true;
+}
+
 /**
  * The records of the packages (`available`) an application reaches from its own records and
  * handlers (those of its packages included): every type named in a field, a parent, a union or a
- * signature, and what those name in turn.
+ * signature, and what those name in turn. The ref interfaces are always kept (cli-t1062): the
+ * relation that reads one names its entity as a text, `@Relation('velo.tax.TaxCode')`.
  */
 function reachedRecords(
   available: ReadonlyMap<string, TypeRecord>,
@@ -2274,6 +2292,11 @@ function reachedRecords(
   }
   for (const handler of Object.values(handlers)) {
     queue.push(...namesOf(handler.input ?? ''), ...namesOf(handler.output ?? ''));
+  }
+  for (const [fqn, record] of available) {
+    if (isRefRecord(record)) {
+      queue.push(fqn);
+    }
   }
   while (queue.length > 0) {
     const fqn = queue.pop();

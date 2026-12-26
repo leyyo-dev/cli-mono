@@ -418,7 +418,9 @@ no `types.json`; type-fest and the like) is written into the record that uses it
 under the FQN of the field's path, with a warning: an exported interface without parents or type
 parameters, or a type alias of an object type, and the types it names in its own declaration
 files (cli-17, cli-t804). A generic one or one with parents keeps waiting for its package, as
-before; the project's `ignore` / `replace` settings still come first.
+before; the project's `ignore` / `replace` settings still come first. An application's file also keeps
+every ref interface of its packages (`extends BaseRef`): `@Relation('velo.tax.TaxCode')` of
+`@leyyo/entity` reads the fields of a ref from the record `velo.tax.TaxCodeRef` (cli-t1062).
 A type of a package that has leyyo records but is not in the project's `package.json` (it came in
 through another dependency, as `@leyyo/http` through `@leyyo/common-http`) is a problem with the fix
 "add it to its dependencies": its records are read only for a dependency, and without them a parent

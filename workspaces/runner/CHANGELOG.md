@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.110 (2026-12-27)
+
+gen: an application keeps the ref interfaces of other services' entities, which relations name only as a text (cli-t1062, cli-t1063)
+
 ## 2.0.109 (2026-12-26)
 
 new: npm install runs after git init, as nest new installs; --no-install (nvl-1038, cli-t1058)
