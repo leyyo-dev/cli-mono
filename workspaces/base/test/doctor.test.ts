@@ -658,6 +658,43 @@ export class ReportScheduler {}
   );
 
   test(
+    '[cli-t1049] a field of an input typed by a package without records is a problem in an application: the input would lose it',
+    { timeout: 30_000 },
+    () => {
+      const root = app();
+      const lib = path.join(root, 'node_modules/coin-lib');
+      fs.mkdirSync(lib, { recursive: true });
+      fs.writeFileSync(
+        path.join(lib, 'package.json'),
+        JSON.stringify({ name: 'coin-lib', version: '1.0.0', types: 'index.d.ts' }),
+      );
+      fs.writeFileSync(
+        path.join(lib, 'index.d.ts'),
+        'export interface Coin<T> { amount: T; currency: string }\n',
+      );
+      fs.writeFileSync(
+        path.join(root, 'src/cart.ts'),
+        `import { Fqn, Infer } from '@leyyo/core';
+import type { Coin } from 'coin-lib';
+import { FQN } from './namespace.ts';
+
+@Fqn(FQN.of('Cart'))
+@Infer()
+export class Cart {
+  note!: string;
+  price!: Coin<number>;
+}
+`,
+      );
+      const found = doctor(root).problems.filter((p) => p.message.includes('Coin comes from'));
+      assert.equal(found.length, 1);
+      assert.equal(found[0]?.isWarning, undefined);
+      assert.match(found[0]?.message ?? '', /Cart\.price/);
+      assert.match(found[0]?.message ?? '', /an input would lose it: declare its type in this app/);
+    },
+  );
+
+  test(
     '[cli-t608] an application whose src/leyyo.models.gen.ts is out of date gets a warning; --fix writes it',
     { timeout: 30_000 },
     () => {

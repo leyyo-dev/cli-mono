@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.117 (2026-12-26)
+
+gen: a field typed by a package without records fails in an application, where an input would lose it (cli-t1049)
+
 ## 2.0.116 (2026-12-26)
 
 Manifest: what a history gets of an entity's fields, with the reason of a kept secret

@@ -496,6 +496,16 @@ warns (leyyo/common-mono common-1475).
   error: `dev`, `build` and `test` write it. One `leyyo gen` writes both files, so the second fix
   finds them written.
 
+## Types of packages without records, and stale lazy modules at the start (2026-12-26)
+
+- **An application fails on them, a library warns.** The field is left out of the record, so an
+  input loses it. An application keeps only what its handlers and `@Infer` classes reach, so each
+  one is a real loss (cli-t1049); a library records every exported interface, also those no input
+  reaches, so an error would stop libraries nothing is wrong with (cli-t454).
+- **A stale lazy module at the start stays a warning** of the core once the class loads: the start
+  does not load a lazy class to compare it. `leyyo gen --check` in `npm run check` and the commit
+  hook, and `leyyo gen` in `npm run build`, catch it before.
+
 ## Lazy hosts read their inherited handlers (2026-11-28)
 
 The record of a `@Lazy()` listener, worker, subscriber or MQTT subscriber holds the methods of the

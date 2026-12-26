@@ -811,7 +811,8 @@ const ONE: Readonly<Record<string, Command>> = {
             member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
           });
         }
-        // Types of other packages: left out until those packages record them; never a failure.
+        // Types of other packages in a library: left out until those packages record them; never a
+        // failure (in an application they are problems).
         for (const p of result.foreign) {
           log.warn(`${p.message} (another package's type; left out)`, {
             workspace,

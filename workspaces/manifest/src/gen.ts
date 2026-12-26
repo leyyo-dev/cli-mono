@@ -169,9 +169,11 @@ export interface GenResult {
   readonly problems: readonly FillProblem[];
   readonly warnings: readonly FillProblem[];
   /**
-   * What is open only because of types of other packages (no FQN or no record there): the
-   * package cannot fix it itself, so it never fails `leyyo gen`; those fields and signatures are
-   * left out until the other package records them.
+   * What is open only because of types of other packages (no FQN or no record there); those
+   * fields and signatures are left out until the other package records them. In a library it
+   * never fails `leyyo gen`: every exported interface gets a record there, also those no input
+   * reaches. In an application, which keeps only what its handlers and `@Infer` classes reach, an
+   * input would lose the field, so there they are `problems` and this is empty.
    */
   readonly foreign: readonly FillProblem[];
   /**
@@ -331,6 +333,9 @@ export function generateTypes(
   problems.push(...aliasParentProblems(dir, shapes, types, available.records));
   const isApp = isApplication(dir);
   if (isApp) {
+    // Only what an input or an answer reaches is left here: a field left out would be lost.
+    problems.push(...foreign.map((p) => ({ ...p, message: `${p.message}; ${FOREIGN_FIX}` })));
+    foreign.length = 0;
     // The runtime reads only the merged file, so the handlers of the packages (a controller of a
     // dependency that the application mounts) are kept with the records they reach (cli-500).
     for (const [key, handler] of available.handlers) {
@@ -1783,6 +1788,10 @@ function directionWarnings(dir: string, project: Project): FillProblem[] {
     })),
   );
 }
+
+/** What an application does about a type another package keeps without a record. */
+const FOREIGN_FIX =
+  'the field would be missing in the record and an input would lose it: declare its type in this application (an exported interface), or build the package when it is one of yours';
 
 /** Whether the package is an application (`x-bare-app`, `x-nest-app`): its file is merged. */
 function isApplication(dir: string): boolean {

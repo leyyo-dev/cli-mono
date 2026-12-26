@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.112 (2026-12-26)
+
+gen: a field typed by a package without records fails in an application, where an input would lose it (cli-t1049)
+
 ## 2.0.111 (2026-12-26)
 
 npm start builds a checkout that has no dist/main.js (cli-1046)
