@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.122 (2026-12-27)
+
+leyyo gen: classes with @Field fields, one name and no FQN are a warning that names the other files (nvl-1025, cli-t1076)
+
 ## 2.0.121 (2026-12-27)
 
 gen: an application keeps the ref interfaces of other services' entities, which relations name only as a text (cli-t1062, cli-t1063)

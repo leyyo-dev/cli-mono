@@ -1200,6 +1200,43 @@ export class Plain {
     );
   });
 
+  test('[cli-t1076] two classes with @Field fields, one name and no FQN are a warning of leyyo gen that names the other file; with @Fqn they are not (nvl-1025)', () => {
+    const fields = `{
+  @Field('leyyo.core.PlainText')
+  street!: string;
+}
+`;
+    const dir = makePackage({
+      'billing/address.ts': `export class Address ${fields}`,
+      'shipping/address.ts': `export class Address ${fields}`,
+      'named/billing.ts': `@Fqn(FQN.of('billing.Contact'))\nexport class Contact ${fields}`,
+      'named/shipping.ts': `@Fqn(FQN.of('shipping.Contact'))\nexport class Contact ${fields}`,
+    });
+    const message = (other: string): string =>
+      `Address has no FQN, and neither has the Address of ${other}: a document that reaches both is refused (leyyo.core.contract.name-clash); give each @Fqn(FQN), or rename one`;
+    testMatch.same(
+      generateTypes(dir, [])
+        .warnings.filter((w) => w.message.includes('has no FQN, and neither'))
+        .sort((a, b) => a.file.localeCompare(b.file)),
+      [
+        {
+          file: 'src/billing/address.ts',
+          line: 1,
+          class: 'Address',
+          member: undefined,
+          message: message('src/shipping/address.ts'),
+        },
+        {
+          file: 'src/shipping/address.ts',
+          line: 1,
+          class: 'Address',
+          member: undefined,
+          message: message('src/billing/address.ts'),
+        },
+      ],
+    );
+  });
+
   test('[cli-t1056] a decorator of a package put on a target it does not take is a problem of leyyo gen; a name two packages define with other targets is not read (nvl-1062)', () => {
     const decorator = (name: string, targets: string[]): ManifestEntry => ({
       kind: 'decorator',

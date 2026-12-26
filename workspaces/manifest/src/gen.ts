@@ -18,6 +18,7 @@ import {
 } from 'ts-morph';
 import { HANDLER_KINDS, readManifest, VERBS } from './extract.ts';
 import { packageNamespace } from './package-namespace.ts';
+import { projectLayout } from './project-layout.ts';
 import {
   decoratorOf,
   relativeOf,
@@ -177,12 +178,12 @@ export interface GenResult {
    */
   readonly foreign: readonly FillProblem[];
   /**
-   * The records of the `@Lazy()` classes (`src/leyyo.lazy.gen.ts`), written with `types.json`;
+   * The records of the `@Lazy()` classes (`src/leyyo/gen/lazy.ts`), written with `types.json`;
    * their problems are in `problems` too.
    */
   readonly lazy: LazyGenResult;
   /**
-   * The lookup and ref types of the entities, literals and enums (`src/leyyo.models.gen.ts`,
+   * The lookup and ref types of the entities, literals and enums (`src/leyyo/gen/models.ts`,
    * leyyo `nam.6.3`), written with `types.json`; their warnings are in `warnings` too.
    */
   readonly models: ModelsGenResult;
@@ -205,8 +206,9 @@ export function typesText(file: TypesFile): string {
  * and of its dependencies (`deps`) as their FQNs, a format type as its validator's FQN; an explicit
  * `@Field(...)` wins over the TypeScript type. A class without an FQN, or a field whose type has no
  * type expression, is a problem and is left out; so is a second type under an FQN taken already.
- * With them it writes `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes (`lazy`), and
- * `src/leyyo.models.gen.ts`, the lookup and ref types of the models (`models`).
+ * With them it writes `src/leyyo/gen/lazy.ts`, the records of the `@Lazy()` classes (`lazy`), and
+ * `src/leyyo/gen/models.ts`, the lookup and ref types of the models (`models`); a package without
+ * `src/leyyo/` keeps the paths of the old layout (`projectLayout`).
  */
 export function generateTypes(
   dir: string,
@@ -234,6 +236,7 @@ export function generateTypes(
   warnings.push(...formatNameWarnings(dir, project));
   warnings.push(...directionWarnings(dir, project));
   warnings.push(...undecoratedFieldWarnings(dir, project));
+  warnings.push(...sameNameWarnings(dir, project));
   problems.push(...decoratorTargetProblems(dir, project, deps));
   const listed = listedShapesOf(dir);
   /** What each shape wrote: its records (inline ones too) and its findings, to drop them. */
@@ -652,7 +655,7 @@ function shapesOf(
         class: '(shapes)',
         member: undefined,
         message:
-          'the package has no FQN prefix for its interfaces; write src/namespace.ts, or "leyyo": { "fqn": "..." } in a types-only package.json',
+          'the package has no FQN prefix for its interfaces; write src/leyyo/namespace.ts, or "leyyo": { "fqn": "..." } in a types-only package.json',
       });
       return shapes;
     }
@@ -1674,8 +1677,9 @@ function classNameOf(identifier: Node): string | undefined {
 }
 
 /**
- * Several `namespace.ts` files below `src` and none at its root: the package has one namespace,
- * so none of them is taken and no `@Fqn(FQN)` gets an FQN (common-1778).
+ * Several `namespace.ts` files below `src` and none at the place of the layout (`projectLayout`):
+ * the package has one namespace, so none of them is taken and no `@Fqn(FQN)` gets an FQN
+ * (common-1778).
  */
 function namespaceFileProblems(dir: string): FillProblem[] {
   const files = packageNamespace.filesOf(dir);
@@ -1688,18 +1692,19 @@ function namespaceFileProblems(dir: string): FillProblem[] {
       line: 1,
       class: '(namespace)',
       member: undefined,
-      message: `the package defines its namespace in several files (${files.join(', ')}), so none is taken; keep one, in src/namespace.ts`,
+      message: `the package defines its namespace in several files (${files.join(', ')}), so none is taken; keep one, in ${projectLayout.namespaceIn(dir)}`,
     },
   ];
 }
 
 /**
  * The namespace read from a `namespace.ts` below `src` (`src/shop/namespace.ts`): taken, with a
- * warning, as `leyyo generate` imports `FQN` from `src/namespace.ts` (common-1778).
+ * warning, as `leyyo generate` imports `FQN` from the place of the layout (common-1778).
  */
 function namespaceFileWarnings(dir: string): FillProblem[] {
   const file = packageNamespace.fileOf(dir);
-  if (file === undefined || file === 'src/namespace.ts') {
+  const own = projectLayout.namespaceIn(dir);
+  if (file === undefined || file === own) {
     return [];
   }
   return [
@@ -1708,7 +1713,7 @@ function namespaceFileWarnings(dir: string): FillProblem[] {
       line: 1,
       class: '(namespace)',
       member: undefined,
-      message: `the namespace is read from ${file}; move it to src/namespace.ts, where leyyo generate imports FQN from`,
+      message: `the namespace is read from ${file}; move it to ${own}, where leyyo generate imports FQN from`,
     },
   ];
 }
@@ -1796,6 +1801,46 @@ function directionWarnings(dir: string, project: Project): FillProblem[] {
       member: 'direction',
       message: `static direction of ${n.class} is not written as 'inbound', 'outbound' or 'mixed' (${n.text}); the manifest leaves its direction out`,
     })),
+  );
+}
+
+/**
+ * A note for each class with `@Field` fields and no class decorator (so no FQN) whose name another
+ * such class of the package has: a contract names a class without an FQN by its class name, so a
+ * document that reaches both is refused at run time (`leyyo.core.contract.name-clash`), and that
+ * error names the routes but no file (nvl-1025). Each note names the other files.
+ */
+function sameNameWarnings(dir: string, project: Project): FillProblem[] {
+  const byName = new Map<string, { file: string; line: number }[]>();
+  for (const file of project.getSourceFiles()) {
+    for (const cls of file.getDescendantsOfKind(SyntaxKind.ClassDeclaration)) {
+      const name = cls.getName();
+      const hasField = cls
+        .getProperties()
+        .some((p) => p.getDecorators().some((d) => d.getName() === 'Field'));
+      if (name === undefined || !hasField || cls.getDecorators().length > 0) {
+        continue;
+      }
+      const list = byName.get(name) ?? [];
+      list.push({ file: relativeOf(dir, file), line: cls.getStartLineNumber() });
+      byName.set(name, list);
+    }
+  }
+  return [...byName].flatMap(([name, places]) =>
+    places.length < 2
+      ? []
+      : places.map((place) => ({
+          file: place.file,
+          line: place.line,
+          class: name,
+          member: undefined,
+          message: `${name} has no FQN, and neither has the ${name} of ${places
+            .filter((o) => o !== place)
+            .map((o) => o.file)
+            .join(
+              ', ',
+            )}: a document that reaches both is refused (leyyo.core.contract.name-clash); give each @Fqn(FQN), or rename one`,
+        })),
   );
 }
 
