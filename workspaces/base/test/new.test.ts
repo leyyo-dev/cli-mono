@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -510,7 +511,7 @@ describe('new', () => {
     testMatch.same(shell.runs, ['npm run dev', 'npm run build', 'npm run start']);
   });
 
-  test('[cli-t506] the start script of an application runs the build output and never builds again', () => {
+  test('[cli-t506] npm start of an application runs the build output and builds only when there is none', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'my-api', { shell: new RecordingShell(), isGitInit: false });
     const scripts = (
@@ -518,10 +519,26 @@ describe('new', () => {
         scripts: Record<string, string>;
       }
     ).scripts;
-    // npm runs a prestart before start: leyyo run --build and leyyo start --prod would build twice.
-    assert.equal(scripts['prestart'], undefined);
     assert.equal(scripts['start'], 'node --env-file-if-exists=.env dist/main.js');
     assert.doesNotMatch(scripts['start'] ?? '', /build/);
+  });
+
+  test('[cli-t1047] the prestart builds a fresh checkout, and nothing when dist/main.js is there', () => {
+    const parent = testKit.tempFolder({}).path;
+    const result = newProject(parent, 'my-api', { shell: new RecordingShell(), isGitInit: false });
+    const file = path.join(result.dir, 'package.json');
+    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as { scripts: Record<string, string> };
+    // A build that only leaves a trace: the real one needs the packages installed.
+    json.scripts['build'] =
+      `node -e "const f=require('node:fs');f.mkdirSync('dist',{recursive:true});f.writeFileSync('dist/main.js','');f.appendFileSync('built','x')"`;
+    fs.writeFileSync(file, JSON.stringify(json));
+    const run = (): string => {
+      execFileSync('npm', ['run', 'prestart'], { cwd: result.dir, stdio: 'pipe' });
+      return fs.readFileSync(path.join(result.dir, 'built'), 'utf8');
+    };
+    assert.equal(run(), 'x');
+    // leyyo run --build and leyyo start --prod built it already: never twice.
+    assert.equal(run(), 'x');
   });
 
   test('[cli-t747] an application leaves its port to the server: no config class, nothing read by hand', () => {

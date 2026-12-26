@@ -93,7 +93,8 @@ registry:
   `PORT`, 1 to 65535, 8040 by default; a bad value fails the start with `ConfigLoadError` naming
   `SERVER_PORT`), a test on the test kit, `npm run dev`
   (`leyyo gen --watch --run`; the server ends with npm however npm is stopped, also by `SIGKILL`),
-  `npm start`, `npm test` (its `vitest.config.ts` sets
+  `npm start` (`prestart` builds a checkout without `dist/main.js`, cli-1046), `npm test` (its
+  `vitest.config.ts` sets
   `LEYYO_LAZY=off`, so the `@Lazy()` classes load before the start in tests),
   `src/leyyo.lazy.gen.ts`, the records of the `@Lazy()` classes that `leyyo gen` writes (empty at
   first, imported first by `src/main.ts`, left out of Prettier), `npm run check` starting with

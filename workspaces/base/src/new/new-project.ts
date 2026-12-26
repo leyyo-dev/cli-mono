@@ -154,7 +154,7 @@ const TEMPLATE_SPECS: Readonly<Record<NewTemplate, TemplateSpec>> = {
     packages: { '@leyyo/server-aws': '^2.0.33' },
     droppedPackages: ['@leyyo/app-web', '@leyyo/server-node'],
     droppedFiles: ['src/main.ts', 'src/app-setup.service.ts'],
-    droppedScripts: ['dev', 'start'],
+    droppedScripts: ['dev', 'prestart', 'start'],
     values: {
       __ENTRY__: 'src/handler.ts',
       __RUN_DEV__:
@@ -174,7 +174,9 @@ const APP_VALUES: Readonly<Record<string, string>> = {
     '- `npm run dev`: starts `src/main.ts` on port 8040 (`SERVER_PORT` or `PORT`, read by the server),\n' +
     '  restarts on every change, and keeps `src/assets/leyyo/types.json` up\n' +
     '  to date (`leyyo gen`).',
-  __RUN_BUILT__: '`npm run build`, then `npm start`: the built application from `dist/`.',
+  __RUN_BUILT__:
+    '`npm run build`, then `npm start`: the built application from `dist/`; `npm start` builds only\n' +
+    '  when there is no `dist/main.js`, so build again after a change.',
 };
 
 /** The path a template is written to: `dot-gitignore.tpl` → `.gitignore`. */

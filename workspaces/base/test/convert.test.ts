@@ -2585,6 +2585,7 @@ describe('convert nest: what the tutorial of leyyo-site found', () => {
       'format:fix',
       'lint',
       'lint:fix',
+      'prestart',
       'seed',
       'start',
       'test',

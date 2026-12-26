@@ -25,6 +25,7 @@
   "scripts": {
     "dev": "leyyo gen --watch --run \"node --env-file-if-exists=.env --import tsx src/main.ts\"",
     "build": "leyyo gen && rimraf dist && tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "prestart": "node -e \"require('node:fs').existsSync('dist/main.js')||require('node:child_process').execSync('npm run build',{stdio:'inherit'})\"",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "test": "leyyo gen && vitest run",
     "test:watch": "leyyo gen && vitest",
