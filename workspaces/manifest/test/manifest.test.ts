@@ -1161,4 +1161,40 @@ export class BuiltRemote extends OrderApi {}
       'ORDER_REMOTE_BASE_URL',
     );
   });
+
+  test('[cli-t1051] a public property without a decorator beside @Field fields is a warning of leyyo gen; private, static and declared ones are not (nvl-1029)', () => {
+    const dir = makePackage({
+      'bike.dto.ts': `
+export class NewBikeDto {
+  @Field('leyyo.core.PlainText')
+  name!: string;
+  /** The color. */
+  color!: string;
+  private _seen = 0;
+  #mark = 1;
+  protected kept = 2;
+  static count = 0;
+  declare extra: string;
+  @Exclude()
+  note?: string;
+}
+export class Plain {
+  color!: string;
+}
+`,
+    });
+    testMatch.same(
+      generateTypes(dir, []).warnings.filter((w) => w.message.includes('has no field decorator')),
+      [
+        {
+          file: 'src/bike.dto.ts',
+          line: 6,
+          class: 'NewBikeDto',
+          member: 'color',
+          message:
+            'NewBikeDto.color has no field decorator, where the other fields of NewBikeDto have @Field: an input drops it and an answer that needs it fails; add @Field(...), or make it private',
+        },
+      ],
+    );
+  });
 });

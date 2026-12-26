@@ -233,6 +233,7 @@ export function generateTypes(
   writer.useSettings(fillSettingsOf(dir));
   warnings.push(...formatNameWarnings(dir, project));
   warnings.push(...directionWarnings(dir, project));
+  warnings.push(...undecoratedFieldWarnings(dir, project));
   const listed = listedShapesOf(dir);
   /** What each shape wrote: its records (inline ones too) and its findings, to drop them. */
   const byShape = new Map<string, ShapeOutput>();
@@ -1786,6 +1787,41 @@ function directionWarnings(dir: string, project: Project): FillProblem[] {
       member: 'direction',
       message: `static direction of ${n.class} is not written as 'inbound', 'outbound' or 'mixed' (${n.text}); the manifest leaves its direction out`,
     })),
+  );
+}
+
+/**
+ * A note for each public property without a decorator in a class whose other fields carry
+ * `@Field`: the core sees only decorated fields, so an input drops it and an answer that requires
+ * it fails, after a write may have stored the rest (nvl-1029). A private one (`private`,
+ * `protected`, `#x`, `_x`), a static one and a `declare` are left alone.
+ */
+function undecoratedFieldWarnings(dir: string, project: Project): FillProblem[] {
+  return project.getSourceFiles().flatMap((file) =>
+    file.getDescendantsOfKind(SyntaxKind.ClassDeclaration).flatMap((cls) => {
+      const properties = cls.getProperties();
+      if (!properties.some((p) => p.getDecorators().some((d) => d.getName() === 'Field'))) {
+        return [];
+      }
+      const name = cls.getName() ?? 'the class';
+      return properties
+        .filter(
+          (p) =>
+            p.getDecorators().length === 0 &&
+            !p.isStatic() &&
+            !p.hasDeclareKeyword() &&
+            p.getScope() === TsScope.Public &&
+            !Node.isPrivateIdentifier(p.getNameNode()) &&
+            !p.getName().startsWith('_'),
+        )
+        .map((p) => ({
+          file: relativeOf(dir, file),
+          line: p.getNameNode().getStartLineNumber(),
+          class: name,
+          member: p.getName(),
+          message: `${name}.${p.getName()} has no field decorator, where the other fields of ${name} have @Field: an input drops it and an answer that needs it fails; add @Field(...), or make it private`,
+        }));
+    }),
   );
 }
 
