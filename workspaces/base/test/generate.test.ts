@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
@@ -833,6 +834,47 @@ describe('generate', () => {
     );
   });
 
+  test('[cli-t1064] a generated decorator with an option is typed by its targets: on a class it does not compile, on a method it does', async () => {
+    const { default: ts } = await import('typescript');
+    const dir = makePackage();
+    generate(dir, 'decorator', 'Tag', {
+      flags: { targets: 'method', option: 'leyyo.core.PlainText' },
+    });
+    fs.writeFileSync(
+      path.join(dir, 'src/use.ts'),
+      [
+        "import { Tag } from './decorators/tag.ts';",
+        "@Tag('x')",
+        'export class OnClass {}',
+        'export class OnMethod {',
+        "  @Tag('y')",
+        '  run(): void {}',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const core = path.dirname(fileURLToPath(import.meta.resolve('@leyyo/core')));
+    const program = ts.createProgram([path.join(dir, 'src/use.ts')], {
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      target: ts.ScriptTarget.ES2022,
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      allowImportingTsExtensions: true,
+      types: [],
+      paths: { '@leyyo/core': [path.join(core, 'index.d.ts')] },
+    });
+    const errors = ts
+      .getPreEmitDiagnostics(program)
+      .filter((d) => d.file?.fileName.startsWith(dir) === true)
+      .map((d) => {
+        const at = d.file?.getLineAndCharacterOfPosition(d.start ?? 0);
+        return `${path.basename(d.file?.fileName ?? '')}:${String((at?.line ?? 0) + 1)} TS${String(d.code)}`;
+      });
+    assert.deepEqual(errors, ['use.ts:2 TS1238']);
+  });
+
   test('[cli-t176] decorator, pipe, rule and preset', () => {
     const dir = makePackage();
     generate(dir, 'decorator', 'Tag', {
@@ -841,7 +883,7 @@ describe('generate', () => {
     const tag = read(dir, 'src/decorators/tag.ts');
     assert.ok(
       tag.includes(
-        "const tagDef = registry.define<string>({ fqn: FQN.of('Tag'), targets: ['method', 'field'], repeat: 'multiple' });",
+        "const tagDef = registry.define<string, 'method' | 'field'>({ fqn: FQN.of('Tag'), targets: ['method', 'field'], repeat: 'multiple' });",
       ),
     );
     assert.ok(

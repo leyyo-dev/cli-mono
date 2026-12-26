@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.125 (2026-12-27)
+
+generate decorator: an option type goes with the targets as the second type argument, so the decorator is typed by its targets (nvl-1021, cli-t1064)
+
 ## 2.0.124 (2026-12-26)
 
 banner: bundle the font module in the build script, no commands/ folder (cli.1.1, nvl-1063)

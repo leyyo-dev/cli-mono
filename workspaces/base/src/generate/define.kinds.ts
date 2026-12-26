@@ -225,9 +225,10 @@ const decorator: Kind = {
     const option = optionOf(input);
     const repeat = input.options['repeat'];
     const file = path.join(folderOf(input, 'decorators'), `${kebabOf(words)}.ts`);
+    const kinds = (targets.length === 0 ? ['class'] : targets).map((t) => `'${t}'`);
     const spec = [
       `fqn: FQN.of('${name}')`,
-      `targets: [${(targets.length === 0 ? ['class'] : targets).map((t) => `'${t}'`).join(', ')}]`,
+      `targets: [${kinds.join(', ')}]`,
       ...(repeat === undefined ? [] : [`repeat: '${repeat}'`]),
     ];
     emit(
@@ -237,7 +238,9 @@ const decorator: Kind = {
         `import { registry } from '@leyyo/core';`,
         fqnImport(input, file),
         '',
-        `const ${def} = registry.define${option === undefined ? '' : `<${option.tsType}>`}({ ${spec.join(', ')} });`,
+        // With the option type given, the targets go as the second type argument too: alone it
+        // makes the decorator compile on every target (nvl-1021).
+        `const ${def} = registry.define${option === undefined ? '' : `<${option.tsType}, ${kinds.join(' | ')}>`}({ ${spec.join(', ')} });`,
         '',
         `/** ${docOf(input, words)} */`,
         option === undefined
