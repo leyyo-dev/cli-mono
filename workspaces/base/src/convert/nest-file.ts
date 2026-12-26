@@ -28,6 +28,7 @@ import {
   PARAM_PIPES,
   PARAM_SOURCES,
   PIPELINE_DECORATORS,
+  APP_GUARD_OPEN,
   PIPELINE_FACES,
   RAW_PARAMS,
   ROUTE_METHODS,
@@ -1070,7 +1071,7 @@ export class NestFile {
         fix:
           spec.kind === undefined || spec.kind === 'pipe'
             ? (PIPELINE_FACES[spec.face]?.fix ?? '')
-            : `pipeline.use(registry.get(${name})) of @leyyo/core in the entry point, once ${name} is ${spec.kind === 'check' ? 'a check' : 'an interceptor'}: ${PIPELINE_FACES[spec.face]?.fix ?? ''}`,
+            : `pipeline.use(registry.get(${name})) of @leyyo/core in the entry point, once ${name} is ${spec.kind === 'check' ? 'a check' : 'an interceptor'}: ${PIPELINE_FACES[spec.face]?.fix ?? ''}${spec.kind === 'check' ? `. ${APP_GUARD_OPEN}` : ''}`,
       },
     };
   }
@@ -4172,7 +4173,7 @@ export class NestFile {
     }
     switch (method ?? '') {
       case 'useGlobalGuards':
-        return manual('guard', PIPELINE_FACES['CanActivate']?.fix ?? '');
+        return manual('guard', `${PIPELINE_FACES['CanActivate']?.fix ?? ''}. ${APP_GUARD_OPEN}`);
       case 'useGlobalFilters':
         return manual('exception-filter', PIPELINE_FACES['ExceptionFilter']?.fix ?? '');
       case 'useGlobalInterceptors':

@@ -302,6 +302,10 @@ export const PIPELINE_FACES: Readonly<Record<string, ManualFix>> = {
   },
 };
 
+/** What a guard for the whole application has to know: its open routes may not stay open. */
+export const APP_GUARD_OPEN =
+  'When it checks the caller by itself (an API key, a signature: the tag secures-itself), @Public() never drops it: put it on the routes that need it instead of the whole application';
+
 /** The decorators of NestJS on a class or a method that the converter leaves, and their fix. */
 export const PIPELINE_DECORATORS: Readonly<Record<string, ManualFix>> = {
   UseGuards: {

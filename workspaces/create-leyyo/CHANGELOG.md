@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.114 (2026-12-26)
+
+convert nest: a guard for the whole application left by hand says @Public() never drops one that secures its routes by itself (cli-t1052)
+
 ## 2.0.113 (2026-12-26)
 
 convert nest: the review of a guard says @Public() never drops one that secures its routes by itself (cli-t1050)

@@ -2819,6 +2819,30 @@ export class AllFilter implements ExceptionFilter {
     assert.match(String(why), /put @ApiKeyGuard\(\) on the routes that need it/);
   });
 
+  test('[cli-t1052] a guard for the whole application left by hand says that @Public() never drops one that secures its routes by itself', () => {
+    // An APP_GUARD whose class does not convert (it reads metadata).
+    const guard = `import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+
+@Injectable()
+export class ApiKeyGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+  canActivate(context: ExecutionContext): boolean {
+    return this.reflector.get<boolean>('isPublic', context.getHandler());
+  }
+}
+`;
+    const report = convertNest(makeApi({ 'src/api-key.guard.ts': guard }), {
+      isWrite: true,
+      shell: noGit,
+    });
+    const provider = report.items.find((i) => String(i.problem).includes('provide: APP_GUARD'));
+    assert.match(
+      String(provider?.fix),
+      /once ApiKeyGuard is a check: .*@Public\(\) never drops it: put it on the routes that need it/,
+    );
+  });
+
   test('[cli-t645] a guarded route stays secured; a controller with routes no guard ran before gets a review, never @Public', () => {
     const global = makeApi();
     const guarded = convertNest(global, { isWrite: true, shell: noGit });
