@@ -37,6 +37,7 @@
   },
   "scripts": {
     "build": "npm run build --workspaces",
+    "prebuild": "node -e \"process.exit(+!require('node:fs').existsSync('workspaces/build/dist/index.js'))\" || (tsc -p workspaces/manifest/tsconfig.build.json && tsc -p workspaces/build/tsconfig.build.json)",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
