@@ -710,7 +710,7 @@ export class NestFile {
           kind: 'review',
           reason: 'guard-security',
           fields: {
-            why: `${name} is tagged security, so Leyyo counts the routes it guards as secured (leyyo.server.route.unsecured); keep the tag when it decides who may call, remove it when it does not (opening hours, a feature switch) and give those routes a security decorator or @Public()`,
+            why: `${name} is tagged security, so Leyyo counts the routes it guards as secured (leyyo.server.route.unsecured); keep the tag when it decides who may call, remove it when it does not (opening hours, a feature switch) and give those routes a security decorator or @Public(). A guard that checks the caller by itself (an API key, a signature) takes the tag secures-itself too; @Public() never drops such a check, so with it put @${name}() on the routes that need it, not on the whole application (pipeline.use)`,
           },
         });
       }

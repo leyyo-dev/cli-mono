@@ -2812,6 +2812,13 @@ export class AllFilter implements ExceptionFilter {
     assert.equal(read(dir, '.env').match(/env-keys/g)?.length, 1);
   });
 
+  test('[cli-t1050] the review of a guard says that @Public() never drops one that secures its routes by itself', () => {
+    const report = convertNest(makeApi(), { isWrite: true, shell: noGit });
+    const { why } = itemOf(report.items, 'review', 'guard-security');
+    assert.match(String(why), /secures-itself too; @Public\(\) never drops such a check/);
+    assert.match(String(why), /put @ApiKeyGuard\(\) on the routes that need it/);
+  });
+
   test('[cli-t645] a guarded route stays secured; a controller with routes no guard ran before gets a review, never @Public', () => {
     const global = makeApi();
     const guarded = convertNest(global, { isWrite: true, shell: noGit });

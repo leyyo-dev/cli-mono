@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.113 (2026-12-26)
+
+convert nest: the review of a guard says @Public() never drops one that secures its routes by itself (cli-t1050)
+
 ## 2.0.112 (2026-12-26)
 
 gen: a field typed by a package without records fails in an application, where an input would lose it (cli-t1049)
