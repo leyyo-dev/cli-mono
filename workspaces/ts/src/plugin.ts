@@ -4,6 +4,7 @@ import type * as Cli from '@leyyo/cli';
 import { LEYYO_DIAGNOSTIC_CODE, LEYYO_SOURCE } from './constants.ts';
 import { editorEntries } from './editor-entries.ts';
 import { fqnEditorOf, type FqnEngine } from './fqn-editor.ts';
+import { fqnReferences, type FqnUse } from './fqn-references.ts';
 import { sourcePackages } from './source-packages.ts';
 import type { EditorContext, EditorEntry, EditorFix, EditorSeverity, TypeScript } from './types.ts';
 
@@ -171,6 +172,88 @@ export function pluginOf(
     const span = { start, length: end - start };
     const own = ask(fileName, (e, c) => e.fixes?.(c, span, errorCodes)).map(toAction);
     return own.length === 0 ? prior : [...prior, ...own];
+  };
+  // A class named by its FQN in strings (nvl-1039): the strings are references of the class, and
+  // "go to definition" from one goes to the class.
+  const classAt = (fileName: string, position: number) => {
+    const program = ls.getProgram();
+    if (program === undefined) {
+      return undefined;
+    }
+    try {
+      const found = fqnReferences.classAt(typescript, program, fileName, position);
+      if (found === undefined) {
+        return undefined;
+      }
+      return {
+        found,
+        isInString: fqnReferences.isInString(typescript, program, fileName, position),
+        uses: fqnReferences.usesOf(typescript, program, found.fqn),
+      };
+    } catch (e) {
+      log(`the FQN references failed on ${fileName}: ${String(e)}`);
+      return undefined;
+    }
+  };
+  const isKnown = (
+    known: readonly { fileName: string; textSpan: ts.TextSpan }[],
+    use: FqnUse,
+  ): boolean =>
+    known.some((k) => k.fileName === use.fileName && k.textSpan.start === use.textSpan.start);
+  proxy.findReferences = (fileName, position) => {
+    const target = classAt(fileName, position);
+    if (target === undefined) {
+      return ls.findReferences(fileName, position);
+    }
+    // From a string the language service knows nothing of the class: ask it at the class name.
+    const groups = target.isInString
+      ? ls.findReferences(target.found.fileName, target.found.position)
+      : ls.findReferences(fileName, position);
+    const [first, ...rest] = groups ?? [];
+    if (first === undefined) {
+      return groups;
+    }
+    const known = [...first.references, ...rest.flatMap((g) => g.references)];
+    const added = target.uses
+      .filter((u) => !isKnown(known, u))
+      .map((u): ts.ReferencedSymbolEntry => ({ ...u, isWriteAccess: false, isInString: true }));
+    return [{ ...first, references: [...first.references, ...added] }, ...rest];
+  };
+  proxy.getReferencesAtPosition = (fileName, position) => {
+    const target = classAt(fileName, position);
+    const prior =
+      target?.isInString === true
+        ? ls.getReferencesAtPosition(target.found.fileName, target.found.position)
+        : ls.getReferencesAtPosition(fileName, position);
+    if (target === undefined || prior === undefined) {
+      return prior;
+    }
+    const added = target.uses
+      .filter((u) => !isKnown(prior, u))
+      .map((u): ts.ReferenceEntry => ({ ...u, isWriteAccess: false, isInString: true }));
+    return [...prior, ...added];
+  };
+  proxy.getDefinitionAtPosition = (fileName, position) => {
+    const target = classAt(fileName, position);
+    return target?.isInString === true
+      ? ls.getDefinitionAtPosition(target.found.fileName, target.found.position)
+      : ls.getDefinitionAtPosition(fileName, position);
+  };
+  proxy.getDefinitionAndBoundSpan = (fileName, position) => {
+    const target = classAt(fileName, position);
+    if (target?.isInString !== true) {
+      return ls.getDefinitionAndBoundSpan(fileName, position);
+    }
+    const definitions = ls.getDefinitionAtPosition(target.found.fileName, target.found.position);
+    const use = target.uses.find(
+      (u) =>
+        u.fileName === fileName &&
+        u.textSpan.start <= position &&
+        position <= u.textSpan.start + u.textSpan.length,
+    );
+    return definitions === undefined || use === undefined
+      ? ls.getDefinitionAndBoundSpan(fileName, position)
+      : { definitions, textSpan: use.textSpan };
   };
   proxy.getSupportedCodeFixes = (fileName) => [
     ...ls.getSupportedCodeFixes(fileName),

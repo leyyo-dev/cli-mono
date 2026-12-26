@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.48 (2026-12-27)
+
+cli-ts: references and go to definition of a class named by its FQN in strings (nvl-1039, cli-t1059, t1060)
+
 ## 2.0.47 (2026-12-18)
 
 cli: leyyo search (cli-439), leyyo mcp (cli-438), update holds back misfit peers (cli-419), token type completion (cli-710)

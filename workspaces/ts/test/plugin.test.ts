@@ -571,3 +571,99 @@ describe('tsserver', () => {
     }
   }, 60_000);
 });
+
+describe('a class named by its FQN in strings', () => {
+  const extra = [
+    "import { Field, Fqn } from '@leyyo/core';",
+    "import { FQN } from './namespace.ts';",
+    '@Fqn(FQN)',
+    'export class Extra {',
+    "  @Field('leyyo.core.PlainText') name!: string;",
+    '}',
+    '',
+  ].join('\n');
+  const reserve = [
+    "import { Field, Fqn } from '@leyyo/core';",
+    "import type { Extra } from './extra.ts';",
+    "import { FQN } from './namespace.ts';",
+    '@Fqn(FQN)',
+    'export class Reserve {',
+    "  @Field('velo.orders.Extra[]') extras!: Extra[];",
+    "  @Field('List<velo.orders.Extra> | null') more!: Extra[] | null;",
+    "  @Field('velo.orders.Extras') other!: unknown;",
+    '}',
+    "export const EXTRA = FQN.of('Extra');",
+    "export const LABEL = 'velo.orders.ExtraDto';",
+    '',
+  ].join('\n');
+  const files = {
+    'src/namespace.ts': FQN_FILE,
+    'src/extra.ts': extra,
+    'src/reserve.ts': reserve,
+  };
+  /** `file: the text of each place`, sorted. */
+  const placesOf = (
+    service: Service,
+    entries: readonly { fileName: string; textSpan: ts.TextSpan }[],
+  ): string[] =>
+    entries
+      .map((e) => {
+        const text = fs.readFileSync(e.fileName, 'utf8');
+        const shown = text.slice(e.textSpan.start, e.textSpan.start + e.textSpan.length);
+        return `${path.relative(service.root, e.fileName)}: ${shown}@${String(e.textSpan.start)}`;
+      })
+      .sort();
+
+  test('[cli-t1059] the references of the class add the strings that name its FQN, as a whole name, and FQN.of of its name', () => {
+    const service = serviceOf(files);
+    const at = service.at('src/extra.ts', 'class Extra') + 'class '.length;
+    // TypeScript answers the class and the alias of its import as two groups; the strings go to
+    // the first, the class.
+    const groups = service.ls.findReferences(service.file('src/extra.ts'), at) ?? [];
+    const [group] = groups;
+    assert.ok(group !== undefined);
+    const strings = group.references.filter((r) => r.isInString === true);
+    const first = service.at('src/reserve.ts', "'velo.orders.Extra[]'") + 1;
+    const second = service.at('src/reserve.ts', 'velo.orders.Extra>');
+    const of = service.at('src/reserve.ts', "FQN.of('Extra')") + "FQN.of('".length;
+    assert.deepEqual(placesOf(service, strings), [
+      `src/reserve.ts: Extra@${String(of)}`,
+      `src/reserve.ts: velo.orders.Extra@${String(first)}`,
+      `src/reserve.ts: velo.orders.Extra@${String(second)}`,
+    ]);
+    // The ones of TypeScript stay: the class, the import and the two field types.
+    const all = groups.flatMap((g) => g.references);
+    assert.equal(all.length - strings.length, 4);
+    // The flat list of the same.
+    const flat = service.ls.getReferencesAtPosition(service.file('src/extra.ts'), at) ?? [];
+    assert.equal(flat.filter((r) => r.isInString === true).length, 3);
+  });
+
+  test('[cli-t1060] from the string: go to definition finds the class and its references are those of the class; another name is left to TypeScript', () => {
+    const service = serviceOf(files);
+    const inString =
+      service.at('src/reserve.ts', "'velo.orders.Extra[]'") + 'velo.orders.'.length + 2;
+    const target = service.at('src/extra.ts', 'class Extra') + 'class '.length;
+    const found = service.ls.getDefinitionAndBoundSpan(service.file('src/reserve.ts'), inString);
+    assert.ok(found !== undefined);
+    assert.deepEqual(
+      found.definitions?.map((d) => [path.relative(service.root, d.fileName), d.textSpan.start]),
+      [['src/extra.ts', target]],
+    );
+    assert.equal(found.textSpan.start, service.at('src/reserve.ts', "'velo.orders.Extra[]'") + 1);
+    assert.equal(found.textSpan.length, 'velo.orders.Extra'.length);
+    const definitions = service.ls.getDefinitionAtPosition(
+      service.file('src/reserve.ts'),
+      inString,
+    );
+    assert.equal(definitions?.[0]?.textSpan.start, target);
+    const [group] = service.ls.findReferences(service.file('src/reserve.ts'), inString) ?? [];
+    assert.equal(group?.references.filter((r) => r.isInString === true).length, 3);
+    // A name no class has, and a string of another name, are not the class.
+    const other = service.at('src/reserve.ts', "'velo.orders.Extras'") + 3;
+    assert.deepEqual(
+      service.ls.getDefinitionAtPosition(service.file('src/reserve.ts'), other) ?? [],
+      [],
+    );
+  });
+});
