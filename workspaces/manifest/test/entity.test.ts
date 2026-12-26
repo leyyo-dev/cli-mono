@@ -156,6 +156,31 @@ export class Note {
     assert.equal('inEvent' in (model('Note') ?? { inEvent: [] }), false);
   });
 
+  test('[cli-t1048] says what a history gets of a field, with the reason of a kept secret', () => {
+    const manifest = readManifest(
+      makePackage({
+        'entities.ts': `
+import { Field, Secret } from '@leyyo/core';
+import { Entity, IgnoreHistory, KeepHistory, MaskHistory } from '@leyyo/entity';
+@Entity('velo.shop.Locker', { mode: 'current' })
+export class Locker {
+  @Field('text') status!: string;
+  @Field('text') @Secret() doorCode!: string;
+  @Field('text') @IgnoreHistory() note!: string;
+  @Field('text') @Secret() @MaskHistory() pin!: string;
+  @Field('text') @Secret() @KeepHistory({ reason: 'proves the code of a day' }) spareCode!: string;
+}
+`,
+      }),
+    );
+    testMatch.same(manifest.entries.find((e) => e.name === 'Locker')?.model?.history, {
+      doorCode: { mode: 'never' },
+      note: { mode: 'never' },
+      pin: { mode: 'masked' },
+      spareCode: { mode: 'kept', reason: 'proves the code of a day' },
+    });
+  });
+
   test('[cli-t624] derives the kind and the role of a relation and mirrors them on its inverse', () => {
     // The rules of EntityMeta in @leyyo/entity, mirrored: cli-mono cannot load entity-mono.
     const manifest = readManifest(

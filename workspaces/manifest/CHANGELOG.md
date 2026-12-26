@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.116 (2026-12-26)
+
+Manifest: what a history gets of an entity's fields, with the reason of a kept secret
+
 ## 2.0.115 (2026-12-25)
 
 manifest: a type of an installed package with leyyo records that is not a dependency is a problem with the fix 'add it to the dependencies' (nvl-1081)

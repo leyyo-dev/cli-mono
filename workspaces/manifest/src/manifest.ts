@@ -280,6 +280,15 @@ export interface ManifestModel {
    * subscribers, so removing one is breaking. Missing without one and in older manifests.
    */
   readonly inEvent?: readonly string[];
+  /**
+   * What a history gets of the fields that say so, as `EntityModelInfo.history` of
+   * `@leyyo/entity`: `never` (`@IgnoreHistory()`, a `@Secret()` without a mark), `masked`
+   * (`@MaskHistory()`) or `kept` with the developer's reason (`@KeepHistory({ reason })`). Missing
+   * without one and in older manifests.
+   */
+  readonly history?: Readonly<
+    Record<string, { readonly mode: 'never' | 'masked' | 'kept'; readonly reason?: string }>
+  >;
   /** The standard routes, when the package defines its contract. */
   readonly crud?: ManifestCrud;
 }

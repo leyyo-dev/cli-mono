@@ -1660,7 +1660,7 @@ class Extractor {
 
   /**
    * The model of an entity from the decorators of its fields, also those of the classes it
-   * extends in the package (`@Search`, `@Filterable`, `@Sortable`, `@InEvent`, `@InLookup`, `@Relation` with
+   * extends in the package (`@Search`, `@Filterable`, `@Sortable`, `@InEvent`, the history marks, `@InLookup`, `@Relation` with
    * `@Unique`, `@Inverse`, `@Enum`) and the options of `@Entity` (`isolation`, `lookup`). The routes and the FQNs of the
    * targets are added once every class is read (`_linkModels`).
    */
@@ -1670,6 +1670,7 @@ class Extractor {
     const filterable: string[] = [];
     const sortable: string[] = [];
     const inEvent: string[] = [];
+    const history: Record<string, NonNullable<ManifestModel['history']>[string]> = {};
     const ref: string[] = [];
     const relations: ManifestRelation[] = [];
     const enums: ManifestEnumField[] = [];
@@ -1711,6 +1712,18 @@ class Extractor {
       if (p.getDecorator('InEvent') !== undefined) {
         inEvent.push(name);
       }
+      const kept = p.getDecorator('KeepHistory');
+      if (p.getDecorator('MaskHistory') !== undefined) {
+        history[name] = { mode: 'masked' };
+      } else if (kept !== undefined) {
+        const reason = stringOf(propOf(kept.getArguments()[0], 'reason'));
+        history[name] = { mode: 'kept', ...(reason === undefined ? {} : { reason }) };
+      } else if (
+        p.getDecorator('IgnoreHistory') !== undefined ||
+        p.getDecorator('Secret') !== undefined
+      ) {
+        history[name] = { mode: 'never' };
+      }
       const lookupKey = stringOf(p.getDecorator('InLookup')?.getArguments()[0]);
       if (lookupKey !== undefined) {
         lookupFields[lookupKey] = name;
@@ -1751,6 +1764,7 @@ class Extractor {
       filterable,
       sortable,
       ...(inEvent.length === 0 ? {} : { inEvent }),
+      ...(Object.keys(history).length === 0 ? {} : { history }),
     };
   }
 
