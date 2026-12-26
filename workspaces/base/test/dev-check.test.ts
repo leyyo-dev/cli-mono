@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, onTestFinished, test } from 'vitest';
+import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { testMatch, testTool } from '@leyyo/core/testing';
+import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
 import { cli } from '@leyyo/cli';
-import { devCheck, type DevProblem } from '../src/local/dev-check.ts';
+import { devCheck } from '../src/local/dev-check.ts';
 
 const TSCONFIG = JSON.stringify({
   compilerOptions: { strict: true, noEmit: true, types: [], target: 'ES2022', module: 'ESNext' },
@@ -30,30 +30,34 @@ describe('the checks of the watch loop (nvl-1057)', () => {
     ]);
   });
 
-  test('[cli-t1054] the type watch reports a type error with its file, and an empty pass once it is fixed', async () => {
-    const dir = testKit.tempFolder({
-      'tsconfig.json': TSCONFIG,
-      'src/bike.ts': "export const gears: number = 'three';\n",
-    }).path;
-    const passes: DevProblem[][] = [];
-    const stop = devCheck.watchTypes(dir, (problems) => passes.push(problems));
-    assert.ok(stop);
-    onTestFinished(stop);
-    await testTool.until(() => passes.length >= 1, { timeoutMs: 20_000 });
-    testMatch.same(passes[0], [
-      {
-        file: 'src/bike.ts:1:14',
-        message: "Type 'string' is not assignable to type 'number'.",
-        ts: 'TS2322',
-      },
-    ]);
-    fs.writeFileSync(path.join(dir, 'src/bike.ts'), 'export const gears: number = 3;\n');
-    await testTool.until(() => passes.at(-1)?.length === 0, { timeoutMs: 20_000 });
-    assert.equal(
-      devCheck.watchTypes(testKit.tempFolder({}).path, () => undefined),
-      undefined,
-    );
-  });
+  test(
+    '[cli-t1054] the type check reports a type error with its file, an empty list once it is fixed, and a file added since',
+    { timeout: 120_000 },
+    () => {
+      const dir = testKit.tempFolder({
+        'tsconfig.json': TSCONFIG,
+        'src/bike.ts': "export const gears: number = 'three';\n",
+      }).path;
+      const checker = devCheck.typeChecker(dir);
+      assert.ok(checker);
+      testMatch.same(checker.check(), [
+        {
+          file: 'src/bike.ts:1:14',
+          message: "Type 'string' is not assignable to type 'number'.",
+          ts: 'TS2322',
+        },
+      ]);
+      fs.writeFileSync(path.join(dir, 'src/bike.ts'), 'export const gears: number = 3;\n');
+      testMatch.same(checker.check(), []);
+      // A file added since the last check is in the next.
+      fs.writeFileSync(path.join(dir, 'src/wheel.ts'), "export const size: number = '28';\n");
+      testMatch.same(
+        checker.check().map((p) => p.file),
+        ['src/wheel.ts:1:14'],
+      );
+      assert.equal(devCheck.typeChecker(testKit.tempFolder({}).path), undefined);
+    },
+  );
 
   test(
     '[cli-t1055] --watch --run keeps the running command when a change leaves a syntax error',

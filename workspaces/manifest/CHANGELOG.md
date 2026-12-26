@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.119 (2026-12-26)
+
+manifest: gen refuses a decorator on a wrong target and a misspelt @Field type (nvl-1062); cli: the dev type check runs after each restart (nvl-1057)
+
 ## 2.0.117 (2026-12-26)
 
 gen: a field typed by a package without records fails in an application, where an input would lose it (cli-t1049)

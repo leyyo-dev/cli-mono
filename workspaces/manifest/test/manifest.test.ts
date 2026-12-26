@@ -11,6 +11,8 @@ import {
   manifestProblems,
   readManifest,
   renderListing,
+  type Manifest,
+  type ManifestEntry,
 } from '@leyyo/cli-manifest';
 
 /** A package with the given files under `src`. */
@@ -1193,6 +1195,117 @@ export class Plain {
           member: 'color',
           message:
             'NewBikeDto.color has no field decorator, where the other fields of NewBikeDto have @Field: an input drops it and an answer that needs it fails; add @Field(...), or make it private',
+        },
+      ],
+    );
+  });
+
+  test('[cli-t1056] a decorator of a package put on a target it does not take is a problem of leyyo gen; a name two packages define with other targets is not read (nvl-1062)', () => {
+    const decorator = (name: string, targets: string[]): ManifestEntry => ({
+      kind: 'decorator',
+      name,
+      fqn: `acme.http.${name}`,
+      file: 'src/decorators.ts',
+      line: 1,
+      isExported: true,
+      targets,
+    });
+    const http: Manifest = {
+      version: 1,
+      package: { name: '@acme/http', version: '1.0.0' },
+      fqnPrefix: 'acme.http',
+      entries: [
+        decorator('Get', ['method']),
+        decorator('Controller', ['class']),
+        decorator('Duration', ['method']),
+      ],
+      classes: {},
+    };
+    const other: Manifest = {
+      ...http,
+      package: { name: '@acme/other', version: '1.0.0' },
+      entries: [decorator('Duration', ['class'])],
+    };
+    const dir = makePackage({
+      'bikes.controller.ts': `
+import { Controller, Duration, Get } from '@acme/http';
+@Get('/bikes')
+@Duration()
+export class BikesController {
+  @Get('/:id')
+  one(): string {
+    return 'x';
+  }
+  @Controller()
+  two(): string {
+    return 'y';
+  }
+}
+`,
+    });
+    testMatch.same(
+      generateTypes(dir, [http, other]).problems.filter((p) =>
+        p.message.includes('cannot be used'),
+      ),
+      [
+        {
+          file: 'src/bikes.controller.ts',
+          line: 3,
+          class: 'BikesController',
+          member: '@Get',
+          message: '@Get cannot be used on a class (BikesController); allowed: method',
+        },
+        {
+          file: 'src/bikes.controller.ts',
+          line: 10,
+          class: 'BikesController',
+          member: 'two',
+          message: '@Controller cannot be used on a method (BikesController); allowed: class',
+        },
+      ],
+    );
+  });
+
+  test('[cli-t1057] a type name in @Field within two edits of a name a package defines is a problem of leyyo gen; an unknown name with no near one is left to the start (nvl-1062)', () => {
+    const core: Manifest = {
+      version: 1,
+      package: { name: '@acme/core', version: '1.0.0' },
+      fqnPrefix: 'acme.core',
+      namespace: { prefix: 'acme.core' },
+      entries: [
+        {
+          kind: 'validator',
+          name: 'Integer',
+          fqn: 'acme.core.Integer',
+          file: 'src/validators.ts',
+          line: 1,
+          isExported: true,
+        },
+      ],
+      classes: {},
+    };
+    const dir = makePackage({
+      'bike.dto.ts': `
+export class NewBikeDto {
+  @Field('acme.core.Intger')
+  price!: number;
+  @Field('acme.core.Integer | undefined')
+  gears?: number;
+  @Field('acme.core.SomethingElse')
+  note!: string;
+}
+`,
+    });
+    testMatch.same(
+      generateTypes(dir, [core]).problems.filter((p) => p.message.includes('no package defines')),
+      [
+        {
+          file: 'src/bike.dto.ts',
+          line: 3,
+          class: 'NewBikeDto',
+          member: 'price',
+          message:
+            '@Field of NewBikeDto.price names a type no package defines: "acme.core.Intger"; did you mean acme.core.Integer?',
         },
       ],
     );

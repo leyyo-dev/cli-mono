@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.108 (2026-12-26)
+
+manifest: gen refuses a decorator on a wrong target and a misspelt @Field type (nvl-1062); cli: the dev type check runs after each restart (nvl-1057)
+
 ## 2.0.106 (2026-12-25)
 
 generate literal and enum: values of another form than kebab-case take a reason, kept as a comment (cli-t1043, cli-t1044)

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ts } from 'ts-morph';
 
 /** A problem TypeScript found in a file, as the watch loop reports it. */
-export interface DevProblem {
+interface DevProblem {
   /** `src/bike.controller.ts:15:72`, relative to the package. */
   readonly file: string;
   readonly message: string;
@@ -21,13 +21,19 @@ export interface DevCheck {
    */
   syntaxErrors(dir: string, files: Iterable<string>): DevProblem[];
   /**
-   * Type-checks the package of `dir` (its `tsconfig.json`) beside the running command, again after
-   * every change, incrementally, and calls `report` with the errors of each pass (an empty list
-   * when a pass has none). Nothing is emitted. Runs on the project's own `typescript` (the one its
-   * `tsc` uses, with its lib files), else on the CLI's. Returns the stop, or `undefined` without a
-   * `tsconfig.json` or a `typescript` to run on.
+   * A type check of the package of `dir` (its `tsconfig.json`, nothing emitted) that the caller
+   * runs again after every change: each check reads the files again and reuses what the one before
+   * it found for the files that did not change. Runs on the project's own `typescript` (the one
+   * its `tsc` uses, with its lib files), else on the CLI's. `undefined` without a `tsconfig.json`
+   * or a `typescript` to run on. Watches nothing itself: the watch loop says when to check.
    */
-  watchTypes(dir: string, report: (problems: DevProblem[]) => void): (() => void) | undefined;
+  typeChecker(dir: string): DevTypeChecker | undefined;
+}
+
+/** A type check that remembers its last program; see `DevCheck.typeChecker`. */
+interface DevTypeChecker {
+  /** The type errors of the package now; an empty list when it has none. */
+  check(): DevProblem[];
 }
 
 class DevCheckImpl implements DevCheck {
@@ -47,34 +53,39 @@ class DevCheckImpl implements DevCheck {
     return out;
   }
 
-  watchTypes(dir: string, report: (problems: DevProblem[]) => void): (() => void) | undefined {
+  typeChecker(dir: string): DevTypeChecker | undefined {
     const config = path.join(dir, 'tsconfig.json');
     const tsc = fs.existsSync(config) ? this._typescriptOf(dir) : undefined;
     if (tsc === undefined) {
       return undefined;
     }
-    let pass: DevProblem[] = [];
-    const host = tsc.createWatchCompilerHost(
-      config,
-      { noEmit: true },
-      tsc.sys,
-      tsc.createSemanticDiagnosticsBuilderProgram,
-      (d) => {
-        pass.push(this._problem(dir, d));
-      },
-      (_status, _newLine, _options, errorCount) => {
-        // Called at the start of a pass (no count) and at its end (the count of its errors).
-        if (errorCount === undefined) {
-          pass = [];
-          return;
+    let previous: ts.SemanticDiagnosticsBuilderProgram | undefined;
+    return {
+      check: (): DevProblem[] => {
+        // Read again on every check: a file added since the last one is in the next.
+        const parsed = tsc.getParsedCommandLineOfConfigFile(
+          config,
+          { noEmit: true },
+          { ...tsc.sys, onUnRecoverableConfigFileDiagnostic: () => undefined },
+        );
+        if (parsed === undefined) {
+          return [];
         }
-        report(pass);
-        pass = [];
+        const program = tsc.createSemanticDiagnosticsBuilderProgram(
+          parsed.fileNames,
+          parsed.options,
+          tsc.createIncrementalCompilerHost(parsed.options),
+          previous,
+        );
+        previous = program;
+        return [
+          ...parsed.errors,
+          ...program.getOptionsDiagnostics(),
+          ...program.getGlobalDiagnostics(),
+          ...program.getSyntacticDiagnostics(),
+          ...program.getSemanticDiagnostics(),
+        ].map((d) => this._problem(dir, d));
       },
-    );
-    const program = tsc.createWatchProgram(host);
-    return () => {
-      program.close();
     };
   }
 

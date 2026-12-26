@@ -234,6 +234,7 @@ export function generateTypes(
   warnings.push(...formatNameWarnings(dir, project));
   warnings.push(...directionWarnings(dir, project));
   warnings.push(...undecoratedFieldWarnings(dir, project));
+  problems.push(...decoratorTargetProblems(dir, project, deps));
   const listed = listedShapesOf(dir);
   /** What each shape wrote: its records (inline ones too) and its findings, to drop them. */
   const byShape = new Map<string, ShapeOutput>();
@@ -332,6 +333,14 @@ export function generateTypes(
     ...unionProblems(types, new Map([...available.records, ...Object.entries(types)]), rules),
   );
   problems.push(...aliasParentProblems(dir, shapes, types, available.records));
+  problems.push(
+    ...misspeltTypeProblems(
+      dir,
+      project,
+      [own, ...deps],
+      [...available.records.keys(), ...Object.keys(types)],
+    ),
+  );
   const isApp = isApplication(dir);
   if (isApp) {
     // Only what an input or an answer reaches is left here: a field left out would be lost.
@@ -1823,6 +1832,198 @@ function undecoratedFieldWarnings(dir: string, project: Project): FillProblem[] 
         }));
     }),
   );
+}
+
+/** The target group of each decorator target of a manifest: what TypeScript can tell apart. */
+const TARGET_GROUPS: Readonly<Record<string, string>> = {
+  class: 'class',
+  method: 'method',
+  field: 'field',
+  accessor: 'field',
+  getter: 'getter',
+  setter: 'getter',
+};
+
+/**
+ * A problem for each decorator of a package with a manifest put on a target it does not take
+ * (`@Get` above a class): a standard decorator has one signature for every target, so `tsc`
+ * passes it and only the import refused it (nvl-1062). Read by groups (class, method, field or
+ * accessor, getter or setter), only for a name imported from such a package, and skipped for a
+ * name two packages define with other targets.
+ */
+function decoratorTargetProblems(
+  dir: string,
+  project: Project,
+  deps: readonly Manifest[],
+): FillProblem[] {
+  const byPackage = new Map<string, Map<string, readonly string[]>>();
+  const byName = new Map<string, Set<string>>();
+  for (const manifest of deps) {
+    const decorators = new Map<string, readonly string[]>();
+    for (const e of manifest.entries) {
+      if (e.kind === 'decorator' && e.targets !== undefined && e.targets.length > 0) {
+        decorators.set(e.name, e.targets);
+        const groups = [...new Set(e.targets.map((t) => TARGET_GROUPS[t] ?? t))].sort().join(',');
+        byName.set(e.name, (byName.get(e.name) ?? new Set()).add(groups));
+      }
+    }
+    byPackage.set(manifest.package.name, decorators);
+  }
+  const out: FillProblem[] = [];
+  for (const file of project.getSourceFiles()) {
+    const imported = new Map<string, string>();
+    for (const declaration of file.getImportDeclarations()) {
+      const from = declaration.getModuleSpecifierValue();
+      if (!byPackage.has(from)) {
+        continue;
+      }
+      for (const named of declaration.getNamedImports()) {
+        imported.set(
+          named.getAliasNode()?.getText() ?? named.getName(),
+          `${from}#${named.getName()}`,
+        );
+      }
+    }
+    if (imported.size === 0) {
+      continue;
+    }
+    for (const decorator of file.getDescendantsOfKind(SyntaxKind.Decorator)) {
+      const ref = imported.get(decorator.getName());
+      if (ref === undefined) {
+        continue;
+      }
+      const [from = '', name = ''] = ref.split('#');
+      const targets = byPackage.get(from)?.get(name);
+      const target = targetOf(decorator.getParent());
+      if (targets === undefined || target === undefined || (byName.get(name)?.size ?? 0) > 1) {
+        continue;
+      }
+      if (targets.some((t) => (TARGET_GROUPS[t] ?? t) === TARGET_GROUPS[target])) {
+        continue;
+      }
+      const owner = decorator.getFirstAncestorByKind(SyntaxKind.ClassDeclaration);
+      const cls = owner?.getName() ?? 'the class';
+      out.push({
+        file: relativeOf(dir, file),
+        line: decorator.getStartLineNumber(),
+        class: cls,
+        member: target === 'class' ? `@${name}` : memberName(decorator.getParent()),
+        message: `@${name} cannot be used on a ${target} (${cls}); allowed: ${targets.join(', ')}`,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * A problem for each name in a `@Field('...')` that lies in the namespace of a package with a
+ * manifest, is defined by none (no entry, no record) and is within two edits of a name that is
+ * (`leyyo.core.Intger` → `leyyo.core.Integer`): nothing of the build read the string, so only the
+ * start refused it (nvl-1062). A name with no near one is left to the start, which knows the
+ * types registered in code too.
+ */
+function misspeltTypeProblems(
+  dir: string,
+  project: Project,
+  manifests: readonly Manifest[],
+  recordNames: readonly string[],
+): FillProblem[] {
+  const known = new Set<string>(recordNames);
+  const prefixes = new Set<string>();
+  for (const manifest of manifests) {
+    if (manifest.namespace !== undefined) {
+      prefixes.add(manifest.namespace.prefix);
+    }
+    for (const e of manifest.entries) {
+      if (e.fqn !== undefined) {
+        known.add(e.fqn);
+      }
+    }
+  }
+  const near = (name: string): string | undefined => {
+    const prefix = name.slice(0, name.lastIndexOf('.'));
+    let best: { name: string; distance: number } | undefined;
+    for (const k of known) {
+      if (k.slice(0, k.lastIndexOf('.')) !== prefix) {
+        continue;
+      }
+      const distance = editDistance(name, k);
+      if (distance <= 2 && (best === undefined || distance < best.distance)) {
+        best = { name: k, distance };
+      }
+    }
+    return best?.name;
+  };
+  const out: FillProblem[] = [];
+  for (const file of project.getSourceFiles()) {
+    for (const decorator of file.getDescendantsOfKind(SyntaxKind.Decorator)) {
+      const [first] = decorator.getArguments();
+      if (decorator.getName() !== 'Field' || first === undefined || !Node.isStringLiteral(first)) {
+        continue;
+      }
+      for (const name of namesOf(first.getLiteralValue())) {
+        const prefix = name.slice(0, name.lastIndexOf('.'));
+        const meant = known.has(name) || !prefixes.has(prefix) ? undefined : near(name);
+        if (meant === undefined) {
+          continue;
+        }
+        const member = decorator.getParent();
+        const cls =
+          decorator.getFirstAncestorByKind(SyntaxKind.ClassDeclaration)?.getName() ?? 'the class';
+        const field = Node.hasName(member) ? member.getName() : 'a field';
+        out.push({
+          file: relativeOf(dir, file),
+          line: first.getStartLineNumber(),
+          class: cls,
+          member: field,
+          message: `@Field of ${cls}.${field} names a type no package defines: "${name}"; did you mean ${meant}?`,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** The number of single-character edits between two names (Levenshtein). */
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(
+        (previous[j] ?? 0) + 1,
+        (current[j - 1] ?? 0) + 1,
+        (previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length] ?? 0;
+}
+
+/** The target a decorator stands on, in the words of the manifests; `undefined` for another. */
+function targetOf(node: Node): string | undefined {
+  if (Node.isClassDeclaration(node) || Node.isClassExpression(node)) {
+    return 'class';
+  }
+  if (Node.isMethodDeclaration(node)) {
+    return 'method';
+  }
+  if (Node.isPropertyDeclaration(node)) {
+    return node.hasAccessorKeyword() ? 'accessor' : 'field';
+  }
+  if (Node.isGetAccessorDeclaration(node)) {
+    return 'getter';
+  }
+  if (Node.isSetAccessorDeclaration(node)) {
+    return 'setter';
+  }
+  return undefined;
+}
+
+/** The name of a decorated member, for a problem. */
+function memberName(node: Node): string {
+  return Node.hasName(node) ? node.getName() : node.getText().slice(0, 20);
 }
 
 /** What an application does about a type another package keeps without a record. */

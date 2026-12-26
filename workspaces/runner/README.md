@@ -341,11 +341,13 @@ Two checks keep the loop from serving a mistake without a word (nvl-1057):
   with a syntax error is logged (`syntax error, the running command is kept`, with
   `file: "src/bike.controller.ts:15:72"`, `ts: "TS1005"` and the message), and the server of before
   keeps answering until a save that parses (cli-t1053, cli-t1055).
-- **Type errors are reported beside the server.** An incremental TypeScript watch of the package's
-  `tsconfig.json` (nothing emitted; the project's own `typescript`) logs every type error as a
+- **Type errors are reported beside the server.** After the command starts and after every
+  restart, an incremental type check of the package's `tsconfig.json` (nothing emitted; the
+  project's own `typescript`; files that did not change are not checked again) logs every type error as a
   warning, `type error, served as it is`, with its file and `ts` number, and `no type errors` once
   they are fixed (cli-t1054). The code is still served, as `tsx` runs it; the check costs a
-  TypeScript program in the watch's process. `--no-type-check` turns it off.
+  TypeScript program in the watch's process, and runs after the restart, so it never delays one.
+  `--no-type-check` turns it off.
 
 ## Lazy classes (`leyyo gen`)
 

@@ -2028,9 +2028,10 @@ export const cli: Cli = new CliImpl();
  *
  * With `run`, a change that leaves a syntax error in a saved file restarts nothing: the error is
  * logged and the command of before keeps answering, so the port is never left empty. And the
- * package is type-checked beside the command (an incremental TypeScript watch, nothing emitted):
- * its type errors are logged as warnings while the code is served; `--no-type-check` turns it
- * off (nvl-1057).
+ * package is type-checked after the command starts and after every restart (an incremental
+ * TypeScript program, nothing emitted; the loop says when, so no second watcher of its own lags
+ * behind on a busy machine): its type errors are logged as warnings while the code is served;
+ * `--no-type-check` turns it off (nvl-1057).
  */
 function watchTypes(
   dirs: readonly string[],
@@ -2040,31 +2041,42 @@ function watchTypes(
 ): Promise<void> {
   const command = run === undefined || run.trim() === '' ? undefined : new WatchedCommand(run, pwd);
   const watchers: fs.FSWatcher[] = [];
-  const stops: (() => void)[] = [];
+  const timers: ReturnType<typeof setTimeout>[] = [];
   for (const dir of dirs) {
     const workspace = path.relative(pwd, dir) || '.';
     let timer: ReturnType<typeof setTimeout> | undefined;
     const changed = new Set<string>();
-    if (command !== undefined && options.isTypeCheck !== false) {
-      let hadErrors = false;
-      const stop = devCheck.watchTypes(dir, (problems) => {
-        for (const p of problems) {
-          genLog.warn('type error, served as it is', {
-            workspace,
-            file: p.file,
-            ts: p.ts,
-            message: p.message,
-          });
-        }
-        if (problems.length === 0 && hadErrors) {
-          genLog.info('no type errors', { workspace });
-        }
-        hadErrors = problems.length > 0;
-      });
-      if (stop !== undefined) {
-        stops.push(stop);
+    const checker =
+      command !== undefined && options.isTypeCheck !== false
+        ? devCheck.typeChecker(dir)
+        : undefined;
+    let hadErrors = false;
+    // After the command started, so its start never waits for the check.
+    const typeCheck = (): void => {
+      if (checker === undefined) {
+        return;
       }
-    }
+      let problems;
+      try {
+        problems = checker.check();
+      } catch (e) {
+        genLog.error('the type check failed', e, { workspace });
+        return;
+      }
+      for (const p of problems) {
+        genLog.warn('type error, served as it is', {
+          workspace,
+          file: p.file,
+          ts: p.ts,
+          message: p.message,
+        });
+      }
+      if (problems.length === 0 && hadErrors) {
+        genLog.info('no type errors', { workspace });
+      }
+      hadErrors = problems.length > 0;
+    };
+    timers.push(setTimeout(typeCheck, 0));
     const write = (): void => {
       const result = generateTypes(dir, dependencyManifests(dir), { isWrite: true });
       for (const p of result.problems) {
@@ -2111,6 +2123,7 @@ function watchTypes(
         return;
       }
       command.restart();
+      setTimeout(typeCheck, 0);
     };
     const watcher = fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
       // The files it writes itself never start it again.
@@ -2139,8 +2152,8 @@ function watchTypes(
     for (const watcher of watchers) {
       watcher.close();
     }
-    for (const stop of stops) {
-      stop();
+    for (const t of timers) {
+      clearTimeout(t);
     }
   });
 }

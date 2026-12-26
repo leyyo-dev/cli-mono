@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.118 (2026-12-26)
+
+manifest: gen refuses a decorator on a wrong target and a misspelt @Field type (nvl-1062); cli: the dev type check runs after each restart (nvl-1057)
+
 ## 2.0.114 (2026-12-26)
 
 convert nest: a guard for the whole application left by hand says @Public() never drops one that secures its routes by itself (cli-t1052)
