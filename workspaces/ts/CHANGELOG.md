@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.49 (2026-12-27)
+
+cli-ts: a rename of a class renames its name in the strings of its FQN (nvl-1039, cli-t1061)
+
 ## 2.0.48 (2026-12-27)
 
 cli-ts: references and go to definition of a class named by its FQN in strings (nvl-1039, cli-t1059, t1060)

@@ -255,6 +255,63 @@ export function pluginOf(
       ? ls.getDefinitionAndBoundSpan(fileName, position)
       : { definitions, textSpan: use.textSpan };
   };
+  // A rename of the class renames the class name in those strings too, when its FQN ends with it
+  // (`@Fqn(FQN)` adds the class name): `'velo.orders.Extra[]'` becomes `'velo.orders.Addon[]'`.
+  // Assigned as one object: the methods have deprecated overloads the proxy does not take.
+  Object.assign(proxy, {
+    findRenameLocations: (
+      fileName: string,
+      position: number,
+      findInStrings: boolean,
+      findInComments: boolean,
+      preferences: ts.UserPreferences = {},
+    ): readonly ts.RenameLocation[] | undefined => {
+      const target = classAt(fileName, position);
+      const name = target?.found.declaration.name?.text;
+      const [file, at] =
+        target?.isInString === true
+          ? [target.found.fileName, target.found.position]
+          : [fileName, position];
+      const prior = ls.findRenameLocations(file, at, findInStrings, findInComments, preferences);
+      if (target === undefined || name === undefined || prior === undefined) {
+        return prior;
+      }
+      if (target.found.fqn !== name && !target.found.fqn.endsWith(`.${name}`)) {
+        return prior;
+      }
+      const added = target.uses.map((u): ts.RenameLocation => ({
+        fileName: u.fileName,
+        textSpan: {
+          start: u.textSpan.start + u.textSpan.length - name.length,
+          length: name.length,
+        },
+      }));
+      return [...prior, ...added.filter((u) => !isKnown(prior, u))];
+    },
+    getRenameInfo: (
+      fileName: string,
+      position: number,
+      preferences: ts.UserPreferences = {},
+    ): ts.RenameInfo => {
+      const target = classAt(fileName, position);
+      const name = target?.found.declaration.name?.text;
+      const use = target?.uses.find(
+        (u) =>
+          u.fileName === fileName &&
+          u.textSpan.start <= position &&
+          position <= u.textSpan.start + u.textSpan.length,
+      );
+      if (target?.isInString !== true || name === undefined || use === undefined) {
+        return ls.getRenameInfo(fileName, position, preferences);
+      }
+      // From the string the class is renamed; the editor marks the class name inside the string.
+      const info = ls.getRenameInfo(target.found.fileName, target.found.position, preferences);
+      const end = use.textSpan.start + use.textSpan.length;
+      return info.canRename
+        ? { ...info, triggerSpan: { start: end - name.length, length: name.length } }
+        : info;
+    },
+  });
   proxy.getSupportedCodeFixes = (fileName) => [
     ...ls.getSupportedCodeFixes(fileName),
     String(LEYYO_DIAGNOSTIC_CODE),

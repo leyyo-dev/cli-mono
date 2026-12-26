@@ -666,4 +666,43 @@ describe('a class named by its FQN in strings', () => {
       [],
     );
   });
+
+  test('[cli-t1061] a rename of the class renames the class name in the strings of its FQN, from the class and from a string', () => {
+    const service = serviceOf(files);
+    const extraFile = service.file('src/extra.ts');
+    const reserveFile = service.file('src/reserve.ts');
+    const renamed = (locations: readonly ts.RenameLocation[] | undefined): string => {
+      let text = reserve;
+      for (const l of [...(locations ?? [])]
+        .filter((i) => i.fileName === reserveFile)
+        .sort((a, b) => b.textSpan.start - a.textSpan.start)) {
+        text =
+          text.slice(0, l.textSpan.start) +
+          'Addon' +
+          text.slice(l.textSpan.start + l.textSpan.length);
+      }
+      return text;
+    };
+    const at = service.at('src/extra.ts', 'class Extra') + 'class '.length;
+    const fromClass = service.ls.findRenameLocations(extraFile, at, false, false, {});
+    const text = renamed(fromClass);
+    assert.match(text, /@Field\('velo\.orders\.Addon\[\]'\) extras!: Addon\[\];/);
+    assert.match(text, /@Field\('List<velo\.orders\.Addon> \| null'\) more!: Addon\[\] \| null;/);
+    assert.match(text, /FQN\.of\('Addon'\)/);
+    // A longer name and another FQN stay.
+    assert.match(text, /'velo\.orders\.Extras'/);
+    assert.match(text, /'velo\.orders\.ExtraDto'/);
+    assert.ok(fromClass?.some((l) => l.fileName === extraFile));
+
+    const inString =
+      service.at('src/reserve.ts', "'velo.orders.Extra[]'") + 'velo.orders.'.length + 2;
+    const info = service.ls.getRenameInfo(reserveFile, inString, {});
+    assert.ok(info.canRename);
+    assert.deepEqual(info.triggerSpan, {
+      start: service.at('src/reserve.ts', "'velo.orders.Extra[]'") + 1 + 'velo.orders.'.length,
+      length: 'Extra'.length,
+    });
+    const fromString = service.ls.findRenameLocations(reserveFile, inString, false, false, {});
+    assert.equal(renamed(fromString), text);
+  });
 });
