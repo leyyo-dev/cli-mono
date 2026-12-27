@@ -97,10 +97,13 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     );
   }
   if (has('update')) {
+    // A partial update, as NestJS's resource generator writes it (`PATCH`, `PartialType`): the
+    // fields left out stay as they are (nvl-1029).
+    core.add('PartialType');
     inputs.push(
-      `/** The changed fields of ${withArticle(words.join(' '))} and its id. */`,
+      `/** The fields of ${withArticle(words.join(' '))} to change, and its id. */`,
       '@Fqn(FQN)',
-      `export class ${pascal}ChangeDto extends New${pascal}Dto {`,
+      `export class ${pascal}PatchDto extends PartialType(New${pascal}Dto) {`,
       '  @Path()',
       `  @Field('leyyo.core.PlainText')`,
       `  ${id}!: string;`,
@@ -162,7 +165,15 @@ function draftContract(input: KindInput, words: readonly string[]): void {
     route(`Adds ${withArticle(noun)}.`, 'Post', '', `New${pascal}Dto`, dto, 'create', dto);
   }
   if (has('update')) {
-    route(`Changes ${withArticle(noun)}.`, 'Put', idPath, `${pascal}ChangeDto`, dto, 'update', dto);
+    route(
+      `Changes ${withArticle(noun)}.`,
+      'Patch',
+      idPath,
+      `${pascal}PatchDto`,
+      dto,
+      'update',
+      dto,
+    );
   }
   if (has('remove')) {
     route(
@@ -200,7 +211,7 @@ function draftContract(input: KindInput, words: readonly string[]): void {
   const exported = [
     ...(has('one', 'update', 'remove') ? [`${pascal}IdDto`] : []),
     ...(has('create', 'update') ? [`New${pascal}Dto`] : []),
-    ...(has('update') ? [`${pascal}ChangeDto`] : []),
+    ...(has('update') ? [`${pascal}PatchDto`] : []),
     ...(has('list') ? [`${pascal}Query`] : []),
     cls,
   ];

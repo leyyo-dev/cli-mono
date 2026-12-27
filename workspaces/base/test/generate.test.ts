@@ -331,6 +331,17 @@ describe('generate', () => {
     );
   });
 
+  test('[cli-t1077] the update of a contract is a PATCH of a partial DTO, as NestJS writes it (nvl-1029)', () => {
+    const dir = makePackage();
+    generate(dir, 'contract', 'Order', { flags: { routes: 'update' } });
+    const api = read(dir, 'src/order.api.ts');
+    assert.ok(api.includes("@Patch('/:orderId')\n  @Input(OrderPatchDto)"), api);
+    assert.ok(api.includes('export class OrderPatchDto extends PartialType(NewOrderDto) {'), api);
+    assert.ok(api.includes('PartialType'));
+    assert.ok(!api.includes('@Put('));
+    assert.ok(read(dir, 'src/index.ts').includes('OrderPatchDto'));
+  });
+
   test('[cli-t165] contract, controller and remote of one resource', () => {
     const dir = makePackage();
     const contract = generate(dir, 'contract', 'Order', { flags: { routes: 'list,one,remove' } });
