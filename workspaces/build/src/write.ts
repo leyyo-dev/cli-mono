@@ -219,9 +219,9 @@ export function runBuild(
       const shown = renamed.length > 5 ? [...renamed.slice(0, 5), '...'] : renamed;
       out.write(
         [
-          `assets not copied: the bundle in ${path.relative(cwd, outDir) || '.'} renamed ${String(renamed.length)} ${renamed.length === 1 ? 'class' : 'classes'} of the application (${shown.join(', ')}); Leyyo finds a class by its name, so their routes and injections fail when they run.`,
+          `assets not copied: the bundle in ${path.relative(cwd, outDir) || '.'} renamed ${String(renamed.length)} ${renamed.length === 1 ? 'class' : 'classes'} of the application (${shown.join(', ')}); Leyyo finds a class by its name, so a lazy area or a unit that holds one fails at its first request, and an eager one runs under the new name.`,
           '  fix: give esbuild keepNames: true (terser: keep_classnames) and bundle again,',
-          '  or, when no renamed class is looked up by its name, run again with --allow-renamed-classes "<the reason>".',
+          '  or, when the new names are meant (an eager bundle that logs and configures by them), run again with --allow-renamed-classes "<the reason>".',
           '',
         ].join('\n'),
       );

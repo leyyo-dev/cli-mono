@@ -71,9 +71,10 @@ export interface BundleAssets {
    * classes: the controllers of its handlers, the classes that inject) whose names the bundles in `outDir` (its
    * `.js` and `.mjs` files) no longer carry: no `class Name`, no `var Name = class` and no call
    * that names it (`__name(this, "Name")`, which esbuild writes with `keepNames`). Leyyo finds a
-   * class by its name, so in such a bundle the routes of a renamed class fail. A class of another
-   * module with the same name that kept it hides a rename: the check never fails a bundle that
-   * works, and may pass one that does not. Empty when the application has no `types.json` or
+   * class by its name, and a renamed class takes the new name as its FQN: a lazy controller or a
+   * unit then fails at its first request (`leyyo.core.unit.entry-missing`), and an eager one
+   * answers under an FQN its logs, config and errors do not expect. A class of another module with
+   * the same name that kept it hides a rename. Empty when the application has no `types.json` or
    * `outDir` no bundle. Sorted.
    */
   findRenamedClasses(appDir: string, outDir: string): string[];

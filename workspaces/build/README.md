@@ -339,9 +339,11 @@ It also fails when the bundle renamed a class of the application. Leyyo finds a 
 reads the classes `types.json` names as classes (the controllers of its handlers, the classes that
 inject) and looks for each in the bundle: `class Name`, `var Name = class`, or the call that names
 it (`__name(this, "Name")`). A class found in none fails the step, with the names and the fix,
-`keepNames: true` (terser: `keep_classnames`), or `--allow-renamed-classes "<the reason>"`. A class
-of another module with the same name that kept it hides a rename, so the step never fails a bundle
-that works and may pass one that does not. `bundleAssets.findRenamedClasses(appDir, outDir)` lists
+`keepNames: true` (terser: `keep_classnames`), or `--allow-renamed-classes "<the reason>"`. A
+renamed class takes the new name as its FQN: a lazy controller or a unit fails at its first request
+(`leyyo.core.unit.entry-missing`), and an eager one answers, under an FQN (`velo.shop.RentalsController2`) that its logs, config sections and errors carry from then on. The step refuses both;
+an eager bundle that means the new names passes with the flag and its reason. A class of another
+module with the same name that kept it hides a rename, so the step may pass a renamed bundle. `bundleAssets.findRenamedClasses(appDir, outDir)` lists
 them from code.
 
 ### Lazy controllers in a bundle

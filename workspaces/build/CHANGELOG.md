@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.77 (2026-12-27)
+
+build: the renamed-class refusal says what a renamed class does: a lazy area or a unit fails at its first request, an eager one runs under the new FQN; the flag is for an eager bundle that means the new names (nvl-1055)
+
 ## 2.0.76 (2026-12-27)
 
 build: leyyo-build assets fails on a bundle that renamed a class of the application (esbuild without keepNames, minified or not), naming the classes and keepNames; --allow-renamed-classes "<reason>" (nvl-1055, cli-t1082, cli-t1083)
