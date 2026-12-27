@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.186 (2026-12-27)
+
+leyyo gen --watch keeps its parsed files from one save to the next and parses again only what changed: 61 ms against 270 for a save on a project of interfaces (nvl-1057, cli-t1078)
+
 ## 2.0.185 (2026-12-27)
 
 generate contract: the update is a PATCH of PartialType(New<Name>Dto), as NestJS's resource generator writes it (nvl-1029, cli-t1077)

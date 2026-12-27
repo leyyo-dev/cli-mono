@@ -45,6 +45,20 @@ export interface PackageReading {
    * package when it holds the file, else parsed now.
    */
   tree(file: string): ts.SourceFile;
+  /**
+   * A reading of the package in `dir` that lasts across runs (`leyyo gen --watch`, nvl-1057): each
+   * `run` is a `keep` of its own, with nothing of `once` kept, but the parsed files stay; a file
+   * whose text changed on disk since is parsed again, a removed one is dropped and a new one of
+   * `src` is added. What a run writes (`types.json`, the generated files) is read again by the
+   * next run.
+   */
+  lasting(dir: string): LastingReading;
+}
+
+/** The parsed files of one package, kept from one run to the next. */
+export interface LastingReading {
+  /** Runs `work` as `keep` runs it, on the kept files brought up to date first. */
+  run<T>(work: () => T): T;
 }
 
 class PackageReadingImpl implements PackageReading {
@@ -98,12 +112,7 @@ class PackageReadingImpl implements PackageReading {
       });
       const src = path.join(dir, 'src');
       if (fs.existsSync(src)) {
-        project.addSourceFilesAtPaths([
-          `${src}/**/*.ts`,
-          `!${src}/**/*.test.ts`,
-          `!${src}/**/*.d.ts`,
-          `!${src}/assets/**`,
-        ]);
+        project.addSourceFilesAtPaths(SOURCE_GLOBS(src));
       }
       return project;
     });
@@ -129,7 +138,75 @@ class PackageReadingImpl implements PackageReading {
       ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
     );
   }
+
+  lasting(dir: string): LastingReading {
+    return new LastingReadingImpl(this, path.resolve(dir));
+  }
+
+  /** Runs `work` with `projects` as the kept files of `dir`; `keep` of a lasting reading. */
+  keepWith<T>(dir: string, projects: Map<string, Project>, work: () => T): T {
+    if (this._shared !== undefined) {
+      return work();
+    }
+    this._shared = { read: new Map(), dir, projects };
+    try {
+      return work();
+    } finally {
+      this._shared = undefined;
+    }
+  }
 }
+
+/** The kept projects of a package, brought up to date at the start of every run. */
+class LastingReadingImpl implements LastingReading {
+  private readonly _projects = new Map<string, Project>();
+
+  constructor(
+    private readonly _reading: PackageReadingImpl,
+    private readonly _dir: string,
+  ) {}
+
+  run<T>(work: () => T): T {
+    this._refresh();
+    return this._reading.keepWith(this._dir, this._projects, work);
+  }
+
+  /** Parses again what changed on disk, drops what is gone, adds the new files of `src`. */
+  private _refresh(): void {
+    for (const project of this._projects.values()) {
+      for (const file of project.getSourceFiles()) {
+        if (file.isInNodeModules() || file.isFromExternalLibrary()) {
+          continue;
+        }
+        const filePath = file.getFilePath();
+        let text: string | undefined;
+        try {
+          text = fs.readFileSync(filePath, 'utf8');
+        } catch {
+          text = undefined;
+        }
+        if (text === undefined) {
+          project.removeSourceFile(file);
+        } else if (text !== file.getFullText()) {
+          file.replaceWithText(text);
+        }
+      }
+    }
+    const sources = this._projects.get('sources');
+    const src = path.join(this._dir, 'src');
+    if (sources !== undefined && fs.existsSync(src)) {
+      sources.addSourceFilesAtPaths(SOURCE_GLOBS(src));
+    }
+  }
+}
+
+/** The files of `src` that `project` parses: no tests, declaration files or assets. */
+const SOURCE_GLOBS = (src: string): string[] => [
+  `${src}/**/*.ts`,
+  `!${src}/**/*.test.ts`,
+  `!${src}/**/*.d.ts`,
+  `!${src}/assets/**`,
+];
 
 /** One reading of packages for several questions. */
 export const packageReading: PackageReading = new PackageReadingImpl();

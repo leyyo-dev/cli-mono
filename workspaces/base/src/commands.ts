@@ -11,6 +11,7 @@ import {
   type ListingFormat,
   listOf,
   type Manifest,
+  packageReading,
   readManifest,
   renderListing,
   type UnreadableFile,
@@ -2081,8 +2082,12 @@ function watchTypes(
       hadErrors = problems.length > 0;
     };
     timers.push(setTimeout(typeCheck, 0));
+    // The parsed files stay from one save to the next; only what changed is parsed again.
+    const reading = packageReading.lasting(dir);
     const write = (): void => {
-      const result = generateTypes(dir, dependencyManifests(dir), { isWrite: true });
+      const result = reading.run(() =>
+        generateTypes(dir, dependencyManifests(dir), { isWrite: true }),
+      );
       for (const p of result.problems) {
         genLog.warn(p.message, {
           workspace,

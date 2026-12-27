@@ -99,4 +99,39 @@ describe('package reading', () => {
     fs.rmSync(path.join(dir, 'src/b.ts'));
     testMatch.same(names(), ['FirstError']);
   });
+
+  test('[cli-t1078] a lasting reading keeps the parsed files from one run to the next: an unchanged file is the same object, a changed one is read again, a new one is added and a removed one dropped; nothing of once is kept', () => {
+    const dir = makePackage({ 'a.ts': 'export const a = 1;\n', 'b.ts': 'export const b = 1;\n' });
+    const src = (file: string): string => path.join(dir, 'src', file);
+    const lasting = packageReading.lasting(dir);
+    const read = (): { project: ReturnType<typeof packageReading.project>; onceCount: number } => {
+      let onceCount = 0;
+      const project = lasting.run(() => {
+        packageReading.once('x', () => (onceCount += 1));
+        packageReading.once('x', () => (onceCount += 1));
+        return packageReading.project(dir);
+      });
+      return { project, onceCount };
+    };
+    const first = read();
+    assert.equal(first.onceCount, 1);
+    const a = first.project.getSourceFileOrThrow(src('a.ts'));
+    const b = first.project.getSourceFileOrThrow(src('b.ts'));
+
+    fs.writeFileSync(src('b.ts'), 'export const b = 2;\n');
+    fs.writeFileSync(src('c.ts'), 'export const c = 1;\n');
+    const second = read();
+    // The same project, one read of once per run.
+    assert.equal(second.project, first.project);
+    assert.equal(second.onceCount, 1);
+    assert.equal(second.project.getSourceFile(src('a.ts')), a);
+    assert.equal(b.getFullText(), 'export const b = 2;\n');
+    assert.equal(second.project.getSourceFile(src('c.ts'))?.getFullText(), 'export const c = 1;\n');
+
+    fs.rmSync(src('c.ts'));
+    const third = read();
+    assert.equal(third.project.getSourceFile(src('c.ts')), undefined);
+    // Outside a run nothing is kept.
+    assert.notEqual(packageReading.project(dir), third.project);
+  });
 });

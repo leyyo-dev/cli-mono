@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.125 (2026-12-27)
+
+leyyo gen --watch keeps its parsed files from one save to the next and parses again only what changed: 61 ms against 270 for a save on a project of interfaces (nvl-1057, cli-t1078)
+
 ## 2.0.124 (2026-12-27)
 
 src/leyyo/: gen, new, generate, doctor, the manifest, the lint rules and the editor know namespace.ts, guard.ts, attach.ts and gen/ there; the old places are still read (fil.2, cli-t1065 to cli-t1075)

@@ -55,7 +55,7 @@ export {
   type ProjectLayout,
 } from './project-layout.ts';
 export { packageNamespace, type PackageNamespace } from './package-namespace.ts';
-export { packageReading, type PackageReading } from './package-reading.ts';
+export { packageReading, type LastingReading, type PackageReading } from './package-reading.ts';
 export { rewriteFormats, type CodemodChange, type CodemodResult } from './codemod.ts';
 export {
   generateTypes,
