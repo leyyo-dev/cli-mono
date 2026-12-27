@@ -49,7 +49,7 @@ const sink = (): { out: Writable; text: () => string } => {
   return { out, text: () => text };
 };
 
-describe('a bundle without a require of its own (nvl-1054)', () => {
+describe('a bundle without a require of its own (nvl-1054) or with renamed classes (nvl-1055)', () => {
   test('[cli-t1079] an ES module bundle of a CommonJS package without the createRequire banner fails the assets step, naming the file, the banner and the opt-out; with the banner it passes', () => {
     const bare = makeBundle({ isBanner: false });
     assert.ok(
@@ -117,4 +117,92 @@ describe('a bundle without a require of its own (nvl-1054)', () => {
     ]);
     assert.deepEqual(bundleAssets.findDynamicRequires(path.join(app, 'missing')), []);
   });
+
+  /**
+   * An application whose class `BikeService` (named in its `types.json`) meets a function of the
+   * same name in another module, bundled by esbuild into `dist-bundle/main.js`: esbuild renames the
+   * class unless `keepNames` names it again.
+   */
+  function makeNamedBundle(options: { isKeepNames: boolean; isMinified?: boolean }): string {
+    const app = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/app', dependencies: {} }),
+      'dist/assets/leyyo/types.json': JSON.stringify({
+        handlers: { 'acme.shop.BikeController.list': { output: 'string' } },
+        injects: {
+          'acme.shop.BikeController': ['acme.shop.BikeService'],
+          'acme.shop.BikeService': ['acme.shop.Clock'],
+          '#Nightly': [],
+        },
+        // An interface: no name at runtime, never counted.
+        types: { 'acme.shop.BikeRecord': { fields: { id: { type: 'string' } } } },
+      }),
+      'src/legacy.js': 'export function BikeService() { return 1; }\n',
+      'src/main.js': [
+        "import { BikeService as Old } from './legacy.js';",
+        'var BikeService = class { list() { return [Old()]; } };',
+        'var BikeController = class { constructor() { this.bikes = new BikeService(); } };',
+        'console.log(new BikeController().bikes.list());',
+        '',
+      ].join('\n'),
+    }).path;
+    buildSync({
+      entryPoints: [path.join(app, 'src/main.js')],
+      outfile: path.join(app, 'dist-bundle/main.js'),
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      logLevel: 'silent',
+      keepNames: options.isKeepNames,
+      minify: options.isMinified === true,
+    });
+    return app;
+  }
+
+  test('[cli-t1082] a bundle that renamed a class of the application fails the assets step, naming the class and keepNames, minified or not; with keepNames, and as tsc wrote it, it passes', () => {
+    for (const isMinified of [false, true]) {
+      const renamed = makeNamedBundle({ isKeepNames: false, isMinified });
+      const out = path.join(renamed, 'dist-bundle');
+      assert.ok(
+        isMinified || fs.readFileSync(path.join(out, 'main.js'), 'utf8').includes('BikeService2'),
+      );
+      assert.deepEqual(
+        bundleAssets.findRenamedClasses(renamed, out),
+        isMinified ? ['BikeController', 'BikeService'] : ['BikeService'],
+      );
+      const failed = sink();
+      assert.equal(runBuild(['assets', 'dist-bundle'], renamed, failed.out), 1);
+      assert.match(
+        failed.text(),
+        /^assets not copied: the bundle in dist-bundle renamed \d classe?s? of the application \(.*BikeService\); Leyyo finds a class by its name/,
+      );
+      assert.match(failed.text(), /fix: give esbuild keepNames: true \(terser: keep_classnames\)/);
+      assert.match(failed.text(), /--allow-renamed-classes "<the reason>"/);
+
+      const kept = makeNamedBundle({ isKeepNames: true, isMinified });
+      assert.deepEqual(bundleAssets.findRenamedClasses(kept, path.join(kept, 'dist-bundle')), []);
+      assert.equal(runBuild(['assets', 'dist-bundle'], kept, sink().out), 0);
+    }
+    // The application's own src as tsc would write it: every name as declared.
+    const plain = makeNamedBundle({ isKeepNames: false });
+    assert.deepEqual(bundleAssets.findRenamedClasses(plain, path.join(plain, 'src')), []);
+  }, 60_000);
+
+  test('[cli-t1083] renamed classes pass with --allow-renamed-classes and its reason, which the step prints; without a reason the flag is refused; an application without types.json is not checked', () => {
+    const app = makeNamedBundle({ isKeepNames: false });
+    const reason = 'the renamed class is never looked up by its name';
+    const passed = sink();
+    assert.equal(
+      runBuild(['assets', 'dist-bundle', '--allow-renamed-classes', reason], app, passed.out),
+      0,
+    );
+    assert.match(passed.text(), new RegExp(`^assets: 1 renamed class kept: ${reason}\\n`));
+    const refused = sink();
+    assert.equal(
+      runBuild(['assets', 'dist-bundle', '--allow-renamed-classes', ' '], app, refused.out),
+      1,
+    );
+    assert.match(refused.text(), /^assets not copied: --allow-renamed-classes needs its reason/);
+    fs.rmSync(path.join(app, 'dist/assets/leyyo/types.json'));
+    assert.deepEqual(bundleAssets.findRenamedClasses(app, path.join(app, 'dist-bundle')), []);
+  }, 60_000);
 });

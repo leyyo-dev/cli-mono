@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.76 (2026-12-27)
+
+build: leyyo-build assets fails on a bundle that renamed a class of the application (esbuild without keepNames, minified or not), naming the classes and keepNames; --allow-renamed-classes "<reason>" (nvl-1055, cli-t1082, cli-t1083)
+
 ## 2.0.75 (2026-12-27)
 
 build: the dynamic require check reads only the text before esbuild's shim, where the banner stands; a package bundled below that uses createRequire for itself no longer hides a missing banner (nvl-1054, cli-t1081)

@@ -91,15 +91,15 @@ manifest written: dist/leyyo.manifest.json
 summary written: dist/leyyo.summary.json
 ```
 
-| Command                                           | What it writes                                                                                                                         |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `leyyo-build manifest [dir] [--rename-namespace]` | `dist/leyyo.manifest.json`, `dist/leyyo.summary.json` and `dist/llms.md` (below)                                                       |
-| `leyyo-build assets <out> [dir]`                  | the assets of the application and its packages next to a bundle; fails on a bundle without a `require` of its own ("Next to a bundle") |
-| `leyyo-build assets <file> [dir] --module`        | the same files as one module for a runtime without a file system ("An edge bundle")                                                    |
-| `leyyo-build schema [dir]`                        | `dist/schema.graphql` ("The GraphQL schema as a file")                                                                                 |
-| `leyyo-build coverage [dir] [--summary <file>]`   | `coverage/leyyo.coverage.json` ("The coverage of a package")                                                                           |
-| `leyyo-build sbom [dir]`                          | `dist/leyyo.sbom.json` ("The SBOM a package ships")                                                                                    |
-| `leyyo-build lists [dir...] [--check] [--init]`   | the lists in `README.md` ("The lists of a README")                                                                                     |
+| Command                                           | What it writes                                                                                                                                                 |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `leyyo-build manifest [dir] [--rename-namespace]` | `dist/leyyo.manifest.json`, `dist/leyyo.summary.json` and `dist/llms.md` (below)                                                                               |
+| `leyyo-build assets <out> [dir]`                  | the assets of the application and its packages next to a bundle; fails on a bundle without a `require` of its own or with renamed classes ("Next to a bundle") |
+| `leyyo-build assets <file> [dir] --module`        | the same files as one module for a runtime without a file system ("An edge bundle")                                                                            |
+| `leyyo-build schema [dir]`                        | `dist/schema.graphql` ("The GraphQL schema as a file")                                                                                                         |
+| `leyyo-build coverage [dir] [--summary <file>]`   | `coverage/leyyo.coverage.json` ("The coverage of a package")                                                                                                   |
+| `leyyo-build sbom [dir]`                          | `dist/leyyo.sbom.json` ("The SBOM a package ships")                                                                                                            |
+| `leyyo-build lists [dir...] [--check] [--init]`   | the lists in `README.md` ("The lists of a README")                                                                                                             |
 
 The static manifest itself (ts-morph: `readManifest`, `unfilledFields`, `MANIFEST_FILE`) is read
 by [`@leyyo/cli-manifest`](../manifest/README.md), a peer dependency of this package and its only
@@ -332,6 +332,17 @@ esbuild writes the shim for a `require` inside a `try` too (an optional package)
 without the banner. Such a bundle passes with `--allow-dynamic-require "<the reason>"`; the step
 prints the reason, and refuses the flag without one. `bundleAssets.findDynamicRequires(outDir)`
 lists the files from code.
+
+It also fails when the bundle renamed a class of the application. Leyyo finds a class by its name
+(the FQN of `leyyo gen`), and esbuild renames a class whose name another module uses too
+(`BikeService2`), or every class when it minifies, unless `keepNames` names them again. The step
+reads the classes `types.json` names as classes (the controllers of its handlers, the classes that
+inject) and looks for each in the bundle: `class Name`, `var Name = class`, or the call that names
+it (`__name(this, "Name")`). A class found in none fails the step, with the names and the fix,
+`keepNames: true` (terser: `keep_classnames`), or `--allow-renamed-classes "<the reason>"`. A class
+of another module with the same name that kept it hides a rename, so the step never fails a bundle
+that works and may pass one that does not. `bundleAssets.findRenamedClasses(appDir, outDir)` lists
+them from code.
 
 ### Lazy controllers in a bundle
 

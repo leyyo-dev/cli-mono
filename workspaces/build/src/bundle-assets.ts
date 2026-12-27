@@ -65,6 +65,18 @@ export interface BundleAssets {
    * Paths are relative to `outDir`, sorted.
    */
   findDynamicRequires(outDir: string): string[];
+
+  /**
+   * The classes of the application in `appDir` (the ones its `types.json` of `leyyo gen` names as
+   * classes: the controllers of its handlers, the classes that inject) whose names the bundles in `outDir` (its
+   * `.js` and `.mjs` files) no longer carry: no `class Name`, no `var Name = class` and no call
+   * that names it (`__name(this, "Name")`, which esbuild writes with `keepNames`). Leyyo finds a
+   * class by its name, so in such a bundle the routes of a renamed class fail. A class of another
+   * module with the same name that kept it hides a rename: the check never fails a bundle that
+   * works, and may pass one that does not. Empty when the application has no `types.json` or
+   * `outDir` no bundle. Sorted.
+   */
+  findRenamedClasses(appDir: string, outDir: string): string[];
 }
 
 /** esbuild's shim for a `require` of an ES module bundle, as it writes it. */
@@ -83,14 +95,59 @@ interface FoundPackage {
 }
 
 class BundleAssetsImpl implements BundleAssets {
+  findRenamedClasses(appDir: string, outDir: string): string[] {
+    const records = path.join(appDir, 'dist', 'assets', 'leyyo', 'types.json');
+    if (!fs.existsSync(records) || !fs.existsSync(outDir)) {
+      return [];
+    }
+    const text = this._bundlesOf(outDir)
+      .map((name) => fs.readFileSync(path.join(outDir, name), 'utf8'))
+      .join('\n');
+    if (text === '') {
+      return [];
+    }
+    return [...this._classNamesOf(records)]
+      .filter((name) => {
+        const quoted = name.replace(/[$]/g, '\\$');
+        return (
+          !new RegExp(
+            `class\\s+${quoted}\\b|\\b(?:var|let|const)\\s+${quoted}\\s*=\\s*class\\b`,
+          ).test(text) && !text.includes(`"${name}")`)
+        );
+      })
+      .sort();
+  }
+
+  /** The `.js` and `.mjs` files at the top of `outDir`: the entry and its chunks. */
+  private _bundlesOf(outDir: string): string[] {
+    return fs
+      .readdirSync(outDir, { withFileTypes: true })
+      .filter((i) => i.isFile() && /\.m?js$/.test(i.name))
+      .map((i) => i.name);
+  }
+
+  /** The class names a `types.json` holds: the classes of its handlers and of its injections. */
+  private _classNamesOf(file: string): Set<string> {
+    const records = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      handlers?: Record<string, unknown>;
+      injects?: Record<string, unknown>;
+    };
+    // Only the owners: a handler's class and a class that injects are classes; a type or what is
+    // injected may be an interface, which has no name at runtime.
+    const fqns = [
+      ...Object.keys(records.handlers ?? {}).map((i) => i.slice(0, i.lastIndexOf('.'))),
+      ...Object.keys(records.injects ?? {}).filter((i) => !i.startsWith('#')),
+    ];
+    return new Set(
+      fqns.map((i) => i.slice(i.lastIndexOf('.') + 1)).filter((i) => /^[A-Za-z_$][\w$]*$/.test(i)),
+    );
+  }
+
   findDynamicRequires(outDir: string): string[] {
     if (!fs.existsSync(outDir)) {
       return [];
     }
-    return fs
-      .readdirSync(outDir, { withFileTypes: true })
-      .filter((i) => i.isFile() && /\.m?js$/.test(i.name))
-      .map((i) => i.name)
+    return this._bundlesOf(outDir)
       .filter((name) => {
         const text = fs.readFileSync(path.join(outDir, name), 'utf8');
         const shim = text.indexOf(DYNAMIC_REQUIRE);

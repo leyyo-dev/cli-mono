@@ -123,6 +123,7 @@ const FLAGS: Readonly<Record<string, boolean>> = {
   '--check': false,
   '--init': false,
   '--allow-dynamic-require': true,
+  '--allow-renamed-classes': true,
 };
 
 /**
@@ -140,7 +141,9 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * next to a bundle in `<out>` (`bundleAssets.copy`); it fails, copying nothing, when a bundle in
  * `<out>` calls `require` through esbuild's shim without a `require` of its own
  * (`bundleAssets.findDynamicRequires`), unless `--allow-dynamic-require "<reason>"` gives the
- * reason (an optional `require` in a `try` works without one); with `--module`, `<out>` is the module (`.js`
+ * reason (an optional `require` in a `try` works without one), and when the bundle renamed a
+ * class of the application (`bundleAssets.findRenamedClasses`, esbuild without `keepNames`),
+ * unless `--allow-renamed-classes "<reason>"` gives the reason; with `--module`, `<out>` is the module (`.js`
  * or `.ts`) of `BundledAssetSource` for an edge bundle (`bundleAssets.generate`).
  * `leyyo-build schema [dir]` writes the GraphQL SDL of the package in `dir` to
  * `dist/schema.graphql` from its built entry (`graphqlSchema`); it fails when it cannot.
@@ -200,12 +203,41 @@ export function runBuild(
       );
       return 1;
     }
+    const appDir = path.resolve(cwd, second ?? '.');
+    const renamedAllowed = flags.get('--allow-renamed-classes');
+    if (
+      flags.has('--allow-renamed-classes') &&
+      (renamedAllowed === undefined || renamedAllowed.trim() === '')
+    ) {
+      out.write(
+        'assets not copied: --allow-renamed-classes needs its reason, e.g. --allow-renamed-classes "the renamed classes are never looked up by name"\n',
+      );
+      return 1;
+    }
+    const renamed = bundleAssets.findRenamedClasses(appDir, outDir);
+    if (renamed.length > 0 && renamedAllowed === undefined) {
+      const shown = renamed.length > 5 ? [...renamed.slice(0, 5), '...'] : renamed;
+      out.write(
+        [
+          `assets not copied: the bundle in ${path.relative(cwd, outDir) || '.'} renamed ${String(renamed.length)} ${renamed.length === 1 ? 'class' : 'classes'} of the application (${shown.join(', ')}); Leyyo finds a class by its name, so their routes and injections fail when they run.`,
+          '  fix: give esbuild keepNames: true (terser: keep_classnames) and bundle again,',
+          '  or, when no renamed class is looked up by its name, run again with --allow-renamed-classes "<the reason>".',
+          '',
+        ].join('\n'),
+      );
+      return 1;
+    }
+    if (renamed.length > 0) {
+      out.write(
+        `assets: ${String(renamed.length)} renamed ${renamed.length === 1 ? 'class' : 'classes'} kept: ${String(renamedAllowed)}\n`,
+      );
+    }
     if (shimmed.length > 0) {
       out.write(
         `assets: ${shimmed.join(', ')} kept without a require of ${shimmed.length === 1 ? 'its' : 'their'} own: ${String(allowed)}\n`,
       );
     }
-    const result = bundleAssets.copy(path.resolve(cwd, second ?? '.'), outDir);
+    const result = bundleAssets.copy(appDir, outDir);
     out.write(
       `assets copied: ${[...result.packages, ...(result.isAppCopied ? ['(application)'] : [])].join(', ') || 'none'}\n`,
     );
