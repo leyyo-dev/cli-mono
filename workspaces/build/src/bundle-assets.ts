@@ -70,9 +70,9 @@ export interface BundleAssets {
 /** esbuild's shim for a `require` of an ES module bundle, as it writes it. */
 const DYNAMIC_REQUIRE = 'Dynamic require of "';
 /**
- * A `require` the bundle defines itself: the banner of the README, `createRequire` under another
- * name (`import { createRequire as __cr } ...`), or a `require` declared at all. A bundle that
- * names `createRequire` for another reason passes too: the check never fails a bundle that works.
+ * A `require` the bundle defines itself before the shim: the banner of the README,
+ * `createRequire` under another name (`import { createRequire as __cr } ...`), or a `require`
+ * declared there.
  */
 const OWN_REQUIRE = /\bcreateRequire\b|\b(?:const|let|var)\s+require\s*=/;
 
@@ -93,7 +93,10 @@ class BundleAssetsImpl implements BundleAssets {
       .map((i) => i.name)
       .filter((name) => {
         const text = fs.readFileSync(path.join(outDir, name), 'utf8');
-        return text.includes(DYNAMIC_REQUIRE) && !OWN_REQUIRE.test(text);
+        const shim = text.indexOf(DYNAMIC_REQUIRE);
+        // The banner stands at the top, before esbuild's helpers; a package bundled below that
+        // uses `createRequire` for itself gives the shim no `require`.
+        return shim >= 0 && !OWN_REQUIRE.test(text.slice(0, shim));
       })
       .sort();
   }

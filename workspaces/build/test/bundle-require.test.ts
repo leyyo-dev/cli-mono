@@ -99,7 +99,7 @@ describe('a bundle without a require of its own (nvl-1054)', () => {
     assert.match(refused.text(), /^assets not copied: --allow-dynamic-require needs its reason/);
   }, 60_000);
 
-  test('[cli-t1081] only the .js and .mjs files at the top of the folder are read; createRequire under another name or a require declared counts as its own; a folder that does not exist has none', () => {
+  test('[cli-t1081] only the .js and .mjs files at the top of the folder are read; createRequire under another name or a require declared before the shim counts as its own, a createRequire of a package below it does not; a folder that does not exist has none', () => {
     const app = testKit.tempFolder({
       'out/main.mjs': "throw Error('Dynamic require of \"' + x + '\" is not supported');",
       'out/notes.txt': 'Dynamic require of "x"',
@@ -108,8 +108,13 @@ describe('a bundle without a require of its own (nvl-1054)', () => {
       'out/aliased.js':
         "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url); 'Dynamic require of \"';",
       'out/declared.js': "var require = globalThis.require; 'Dynamic require of \"';",
+      'out/late.js':
+        "'Dynamic require of \"'; import { createRequire } from 'node:module'; const own = createRequire(import.meta.url);",
     }).path;
-    assert.deepEqual(bundleAssets.findDynamicRequires(path.join(app, 'out')), ['main.mjs']);
+    assert.deepEqual(bundleAssets.findDynamicRequires(path.join(app, 'out')), [
+      'late.js',
+      'main.mjs',
+    ]);
     assert.deepEqual(bundleAssets.findDynamicRequires(path.join(app, 'missing')), []);
   });
 });

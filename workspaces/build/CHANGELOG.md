@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.75 (2026-12-27)
+
+build: the dynamic require check reads only the text before esbuild's shim, where the banner stands; a package bundled below that uses createRequire for itself no longer hides a missing banner (nvl-1054, cli-t1081)
+
 ## 2.0.74 (2026-12-27)
 
 build: leyyo-build assets fails on a bundle that calls require through esbuild's shim without a require of its own, naming the createRequire banner; --allow-dynamic-require "<reason>" for optional requires (nvl-1054, cli-t1079 to cli-t1081)
