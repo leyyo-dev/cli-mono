@@ -122,6 +122,7 @@ const FLAGS: Readonly<Record<string, boolean>> = {
   '--summary': true,
   '--check': false,
   '--init': false,
+  '--allow-dynamic-require': true,
 };
 
 /**
@@ -136,7 +137,10 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * names the shared to-do list, where an open `hot` item of it names the package and the package
  * has no `limits.md` (`limitWarnings`).
  * `leyyo-build assets <out> [dir]` puts the assets of the application in `dir` and of its packages
- * next to a bundle in `<out>` (`bundleAssets.copy`); with `--module`, `<out>` is the module (`.js`
+ * next to a bundle in `<out>` (`bundleAssets.copy`); it fails, copying nothing, when a bundle in
+ * `<out>` calls `require` through esbuild's shim without a `require` of its own
+ * (`bundleAssets.findDynamicRequires`), unless `--allow-dynamic-require "<reason>"` gives the
+ * reason (an optional `require` in a `try` works without one); with `--module`, `<out>` is the module (`.js`
  * or `.ts`) of `BundledAssetSource` for an edge bundle (`bundleAssets.generate`).
  * `leyyo-build schema [dir]` writes the GraphQL SDL of the package in `dir` to
  * `dist/schema.graphql` from its built entry (`graphqlSchema`); it fails when it cannot.
@@ -176,7 +180,32 @@ export function runBuild(
     return 0;
   }
   if (command === 'assets' && first !== undefined) {
-    const result = bundleAssets.copy(path.resolve(cwd, second ?? '.'), path.resolve(cwd, first));
+    const outDir = path.resolve(cwd, first);
+    const allowed = flags.get('--allow-dynamic-require');
+    if (flags.has('--allow-dynamic-require') && (allowed === undefined || allowed.trim() === '')) {
+      out.write(
+        'assets not copied: --allow-dynamic-require needs its reason, e.g. --allow-dynamic-require "the only require is the optional pino-pretty in a try"\n',
+      );
+      return 1;
+    }
+    const shimmed = bundleAssets.findDynamicRequires(outDir);
+    if (shimmed.length > 0 && allowed === undefined) {
+      out.write(
+        [
+          `assets not copied: ${shimmed.join(', ')} of ${path.relative(cwd, outDir) || '.'} ${shimmed.length === 1 ? 'calls' : 'call'} require of CommonJS packages with no require of ${shimmed.length === 1 ? 'its' : 'their'} own; in an ES module bundle such a call fails when it runs ("Dynamic require of ... is not supported"), for an area that loads on its first request at that request.`,
+          `  fix: give esbuild the banner { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } and bundle again,`,
+          '  or, when every such require is optional (inside a try), run again with --allow-dynamic-require "<the reason>".',
+          '',
+        ].join('\n'),
+      );
+      return 1;
+    }
+    if (shimmed.length > 0) {
+      out.write(
+        `assets: ${shimmed.join(', ')} kept without a require of ${shimmed.length === 1 ? 'its' : 'their'} own: ${String(allowed)}\n`,
+      );
+    }
+    const result = bundleAssets.copy(path.resolve(cwd, second ?? '.'), outDir);
     out.write(
       `assets copied: ${[...result.packages, ...(result.isAppCopied ? ['(application)'] : [])].join(', ') || 'none'}\n`,
     );

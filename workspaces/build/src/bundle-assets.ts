@@ -56,7 +56,25 @@ export interface BundleAssets {
    * module loads. The keys are sorted, so the same files give the same module.
    */
   generate(appDir: string, file: string): BundleModuleResult;
+
+  /**
+   * The bundles in `outDir` (its `.js` and `.mjs` files) that call `require` of a CommonJS package
+   * through esbuild's shim, which throws `Dynamic require of "..." is not supported`, and define no
+   * `require` of their own (the `createRequire` banner). In an ES module bundle such a call fails
+   * when it runs: for an area that loads on its first request, at that request, not at the start.
+   * Paths are relative to `outDir`, sorted.
+   */
+  findDynamicRequires(outDir: string): string[];
 }
+
+/** esbuild's shim for a `require` of an ES module bundle, as it writes it. */
+const DYNAMIC_REQUIRE = 'Dynamic require of "';
+/**
+ * A `require` the bundle defines itself: the banner of the README, `createRequire` under another
+ * name (`import { createRequire as __cr } ...`), or a `require` declared at all. A bundle that
+ * names `createRequire` for another reason passes too: the check never fails a bundle that works.
+ */
+const OWN_REQUIRE = /\bcreateRequire\b|\b(?:const|let|var)\s+require\s*=/;
 
 /** A package found from the application, and where it is installed. */
 interface FoundPackage {
@@ -65,6 +83,21 @@ interface FoundPackage {
 }
 
 class BundleAssetsImpl implements BundleAssets {
+  findDynamicRequires(outDir: string): string[] {
+    if (!fs.existsSync(outDir)) {
+      return [];
+    }
+    return fs
+      .readdirSync(outDir, { withFileTypes: true })
+      .filter((i) => i.isFile() && /\.m?js$/.test(i.name))
+      .map((i) => i.name)
+      .filter((name) => {
+        const text = fs.readFileSync(path.join(outDir, name), 'utf8');
+        return text.includes(DYNAMIC_REQUIRE) && !OWN_REQUIRE.test(text);
+      })
+      .sort();
+  }
+
   copy(appDir: string, outDir: string): BundleAssetsResult {
     const target = path.join(outDir, 'assets');
     const packages: string[] = [];
