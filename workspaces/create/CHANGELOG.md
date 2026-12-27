@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.129 (2026-12-27)
+
+banner: the font follows the npm scope: @leyyo and any other Colossal, @zebu-day ANSI Shadow, @kudu-fly Banner3; Terrace is no longer bundled (cli-t1084)
+
 ## 2.0.128 (2026-12-27)
 
 leyyo gen --watch keeps its parsed files from one save to the next and parses again only what changed: 61 ms against 270 for a save on a project of interfaces (nvl-1057, cli-t1078)

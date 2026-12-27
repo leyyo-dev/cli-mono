@@ -1438,6 +1438,14 @@ Decided by proposal, by the session that works the nvl items, not by the user ye
 - Not taken: figlet as an optional peer (the global `@leyyo/cli-runner` would have had no
   banner), and a renderer of its own (the smushing rules of FIGlet for one font).
 
+## The banner's font follows the npm scope (the user, 2026-12-27)
+
+- `@leyyo` packages have their banner in Colossal, `@zebu-day` packages in ANSI Shadow,
+  `@kudu-fly` packages in Banner3; any other package gets Colossal. The map is `BANNER_FONTS` in `src/local/files.ts`; there is no font option
+  in package.json. Terrace, the only font until then, is no longer bundled.
+- Everything else of the banner stays: 80 columns, the split at dashes, `readmeBanner.text`.
+- Test: cli-t1084.
+
 ## The files of leyyo stand in `src/leyyo/`, and both layouts are read (2026-12-27)
 
 Decided by the user: the namespace, the attach and the generated sources of a package stand in one

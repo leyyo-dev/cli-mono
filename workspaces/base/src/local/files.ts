@@ -49,11 +49,17 @@ export function copyAssets(root: string): string[] {
 const START = '<!-- banner:start -->';
 const END = '<!-- banner:end -->';
 const MAX_WIDTH = 80;
+/** The font of the banner by npm scope; every other package gets the default one. */
+const BANNER_FONTS: ReadonlyMap<string, string> = new Map([
+  ['@zebu-day', 'ANSI Shadow'],
+  ['@kudu-fly', 'Banner3'],
+]);
+const DEFAULT_BANNER_FONT = 'Colossal';
 
-function render(value: string): string {
+function render(value: string, font: string): string {
   return bannerFiglet
     .textSync(value, {
-      font: 'Terrace',
+      font,
       horizontalLayout: 'controlled smushing',
       verticalLayout: 'universal smushing',
       width: 10000,
@@ -65,28 +71,33 @@ function render(value: string): string {
     .replace(/^\n+|\n+$/g, '');
 }
 
-function measure(value: string): number {
+function measure(value: string, font: string): number {
   return Math.max(
-    ...render(value)
+    ...render(value, font)
       .split('\n')
       .map((line) => line.length),
   );
 }
 
-/** The banner block of a package name (leyyo rule `ban`): Terrace, split at dashes over 80 columns. */
+/**
+ * The banner block of a package name (rule `ban`): in the font of its npm scope, split at dashes
+ * over 80 columns.
+ */
 export function bannerOf(pkg: PackageFile): string {
   const text =
     pkg.readmeBanner?.text ?? (pkg.name ?? '').replace(/^@[^/]+\//, '').replace(/_+/g, ' ');
+  const scope = (pkg.name ?? '').split('/')[0] ?? '';
+  const font = BANNER_FONTS.get(scope) ?? DEFAULT_BANNER_FONT;
   const lines: string[] = [];
   for (const part of text.split('-')) {
     const last = lines.length - 1;
-    if (last >= 0 && measure(`${lines[last] ?? ''}-${part}`) <= MAX_WIDTH) {
+    if (last >= 0 && measure(`${lines[last] ?? ''}-${part}`, font) <= MAX_WIDTH) {
       lines[last] = `${lines[last] ?? ''}-${part}`;
     } else {
       lines.push(part);
     }
   }
-  const art = lines.map((line) => render(line)).join('\n\n');
+  const art = lines.map((line) => render(line, font)).join('\n\n');
   return `${START}\n\`\`\`text\n${art}\n\`\`\`\n${END}`;
 }
 

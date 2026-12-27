@@ -871,6 +871,18 @@ describe('files', () => {
     );
   });
 
+  test('[cli-t1084] the banner takes the font of the npm scope, Colossal by default', () => {
+    const colossal = bannerOf({ name: '@leyyo/demo' });
+    assert.ok(colossal.includes('888'));
+    assert.equal(bannerOf({ name: 'demo' }), colossal);
+    const ansiShadow = bannerOf({ name: '@zebu-day/demo' });
+    assert.ok(ansiShadow.includes('╚═'));
+    assert.equal(ansiShadow.includes('888'), false);
+    const banner3 = bannerOf({ name: '@kudu-fly/demo' });
+    assert.ok(banner3.includes('########'));
+    assert.equal(banner3.includes('888'), false);
+  });
+
   test('[cli-t225] minify keeps class and function names and writes a source map', async () => {
     const root = makeRepo();
     const file = path.join(root, 'workspaces/a/dist/index.js');
