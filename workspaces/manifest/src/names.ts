@@ -234,7 +234,14 @@ class SourceNamesImpl implements SourceNames {
       // Only a file whose one class is this one (or, for a definition, a file without classes)
       // is named by it.
       const isAlone = CLASS_STEREOTYPES.has(kind) ? content.classes === 1 : content.classes === 0;
-      if (isAlone && !file.endsWith(`.${suffix}.ts`) && !this._isRoleFile(kind, file, main.name)) {
+      // A DTO that is a part of a config section stands with it (`tls.config.ts`).
+      const isConfigPart = kind === 'dto' && file.endsWith('.config.ts');
+      if (
+        isAlone &&
+        !isConfigPart &&
+        !file.endsWith(`.${suffix}.ts`) &&
+        !this._isRoleFile(kind, file, main.name)
+      ) {
         problems.push({ rule: 'g:fil.1.1', kind, name: main.name, suffix });
       }
     }

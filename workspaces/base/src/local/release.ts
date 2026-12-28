@@ -35,8 +35,9 @@ import {
   type RaisedVersion,
 } from './version.ts';
 import { registryArgs } from './registry-args.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
-const log = logger.named('leyyo.cli.Release');
+const log = logger.named(FQN.of('Release'));
 
 /** Where packages are published by default, by registry key. */
 export const DEFAULT_REGISTRIES: Readonly<Record<string, string>> = {

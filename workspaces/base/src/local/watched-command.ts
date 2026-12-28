@@ -2,8 +2,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { logger } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
-const genLog = logger.named('leyyo.cli.Gen');
+const genLog = logger.named(FQN.of('Gen'));
 
 /** The signals that stop `leyyo gen --watch --run`: Ctrl-C, a stop, a closed terminal. */
 const STOP_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];

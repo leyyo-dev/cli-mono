@@ -1,5 +1,5 @@
 import { Config, Field } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The settings of `leyyo-build`, from the environment (`LEYYO_BUILD_*`). */
 @Config(FQN, { prefix: 'LEYYO_BUILD' })

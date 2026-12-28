@@ -218,6 +218,25 @@ describe('manifest', () => {
     );
   });
 
+  test('[cli-t1096] the relations of a rule are read when its FQN is FQN.of(...), as from a text', () => {
+    const relationsOf = (fqn: string): unknown =>
+      readManifest(
+        testKit.tempFolder({
+          'package.json': JSON.stringify({ name: '@velo/sales' }),
+          'src/leyyo/namespace.ts':
+            "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+          'src/plate.ts': `import { defineValidator, ruleRelations } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
+export const IsPlate = defineValidator({ fqn: ${fqn}, canonical: 'velo.sales.ToPlate', validate: () => true });
+ruleRelations.cover(${fqn}, { rules: ['velo.sales.Trim'] });
+`,
+        }).path,
+      ).ruleRelations;
+    const written = relationsOf("'velo.sales.IsPlate'") as unknown[];
+    assert.equal(written.length, 2);
+    testMatch.same(relationsOf("FQN.of('IsPlate')"), written);
+  });
+
   test('[cli-t339] a package without sources or an FQN scope has an empty manifest', () => {
     const dir = testKit.tempFolder({ 'package.json': '{}' }).path;
     testMatch.same(readManifest(dir), {

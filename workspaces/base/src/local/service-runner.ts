@@ -6,8 +6,9 @@ import { logger } from '@leyyo/core';
 import { cacheTool } from './cache.ts';
 import { type DevProbe, nodeProbe } from './dev.ts';
 import { serviceOrder } from './service-order.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
-const log = logger.named('leyyo.cli.Dev');
+const log = logger.named(FQN.of('Dev'));
 
 /** The signals that stop the services: Ctrl-C, a stop, a closed terminal (as `leyyo gen --watch --run`). */
 const STOP_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];

@@ -58,6 +58,8 @@ export interface ProjectLayout {
    * empty for a package in one layout.
    */
   leftovers(dir: string): readonly LayoutLeftover[];
+  /** The files of the old layout in `dir`, each with its place in `src/leyyo/`, with that folder or without. */
+  pending(dir: string): readonly LayoutLeftover[];
 }
 
 /** A file of the old layout beside `src/leyyo/`, relative to the package. */
@@ -129,9 +131,10 @@ class ProjectLayoutImpl implements ProjectLayout {
   }
 
   leftovers(dir: string): readonly LayoutLeftover[] {
-    if (!this._hasFolder(dir)) {
-      return [];
-    }
+    return this._hasFolder(dir) ? this.pending(dir) : [];
+  }
+
+  pending(dir: string): readonly LayoutLeftover[] {
     const namespace = fs.existsSync(path.join(dir, this.old.namespace))
       ? [{ file: this.old.namespace, target: this.current.namespace }]
       : [];

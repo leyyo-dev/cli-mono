@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DeveloperError, Namespace, namespaceTool } from '@leyyo/core';
-import { packageNamespace } from '@leyyo/cli-manifest';
+import { packageNamespace, projectFiles } from '@leyyo/cli-manifest';
 import { writeBanners } from '../local/files.ts';
 import { HEADER_READER, PLATFORM_PACKAGE, platformPresets } from '../local/platform-presets.ts';
 import { packageStability } from '../local/stability.ts';
@@ -88,6 +88,7 @@ const VERSIONED: Readonly<Record<string, readonly [string, string]>> = {
   __V_SERVER_NODE__: ['@leyyo/server-node', '^2.0.0'],
   __V_BUILD__: ['@leyyo/build', '^2.0.0'],
   __V_CLI_ESLINT__: ['@leyyo/cli-eslint', '^2.0.21'],
+  __V_CLI_TS__: ['@leyyo/cli-ts', '^2.0.47'],
   __V_CLI_RUNNER__: ['@leyyo/cli-runner', '^2.0.0'],
   __V_TEST__: ['@leyyo/test', '^2.0.46'],
 };
@@ -96,6 +97,7 @@ const MONO_ALIASES: Readonly<Record<string, string>> = {
   __CORE__: '__V_CORE__',
   __BUILD__: '__V_BUILD__',
   __ESLINT__: '__V_CLI_ESLINT__',
+  __TS__: '__V_CLI_TS__',
 };
 const TEMPLATES = fileURLToPath(new URL('../assets/templates', import.meta.url));
 
@@ -672,6 +674,11 @@ function sourcesOf(isMono: boolean, template: NewTemplate | undefined): Map<stri
     }
   };
   read(path.join(TEMPLATES, isMono ? 'mono' : 'app'));
+  if (isMono) {
+    for (const [file, source] of projectFiles.templates('workspaces/base')) {
+      sources.set(file.split('/').join(path.sep), source);
+    }
+  }
   if (template !== undefined) {
     for (const file of TEMPLATE_SPECS[template].droppedFiles ?? []) {
       sources.delete(file.split('/').join(path.sep));

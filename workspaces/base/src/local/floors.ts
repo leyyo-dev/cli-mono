@@ -7,8 +7,9 @@ import { CliCommandError } from '../cli-command.error.ts';
 import type { Shell } from '../shell.ts';
 import { compareSemver, readPackage, satisfies } from './version.ts';
 import { registryArgs } from './registry-args.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
-const log = logger.named('leyyo.cli.Floors');
+const log = logger.named(FQN.of('Floors'));
 
 /** How long a registry may take to answer one question about a dependency: 60 seconds. */
 const REGISTRY_TIMEOUT_MS = 60_000;

@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 import { logger } from '@leyyo/core';
 import { cli } from '@leyyo/cli';
 

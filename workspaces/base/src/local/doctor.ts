@@ -22,6 +22,7 @@ import {
   readManifest,
   TYPES_FILE,
   type UnreadableFile,
+  projectFiles,
   projectLayout,
 } from '@leyyo/cli-manifest';
 import { checkConvert } from '../convert/convert-check.ts';
@@ -1430,7 +1431,7 @@ function findingsOf(
   // An x-site builds with Astro, not with tsc and leyyo-build (key.1.1).
   const isSite = ((json?.['keywords'] ?? []) as string[]).includes(SITE);
   const rootScripts = isSite ? SITE_SCRIPTS : isMonorepo ? canonical.root : canonical.workspace;
-  const findings =
+  const own =
     json !== undefined && isApplication(json, isMonorepo)
       ? checkApplication(root, json, options.env ?? process.env)
       : [
@@ -1438,6 +1439,20 @@ function findingsOf(
           ...checkPackage(root, '', isMonorepo, github, rootScripts),
           ...workspaces.flatMap((w) => checkPackage(root, w, true, github, canonical.workspace)),
         ];
+  const shared = projectFiles.problems(root);
+  const findings = [
+    // A file every project shares is compared as a whole; the checks of its parts say nothing more.
+    ...own.filter((f) => !shared.some((p) => p.file === f.file)),
+    ...shared.map((p) => ({
+      rule: 'tol.3.1',
+      file: p.file,
+      message: p.message,
+      isFixable: true,
+      fix: () => {
+        projectFiles.write(root);
+      },
+    })),
+  ];
   if (json !== undefined && !isSite) {
     findings.push(...checkBuildTool(root, json, workspaces));
   }

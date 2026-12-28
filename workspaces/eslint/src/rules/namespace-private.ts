@@ -6,6 +6,10 @@ import { sourceFiles } from '../source-files.ts';
 /** Whether a module specifier names the package's `src/leyyo/namespace.ts`. */
 const isNamespace = (specifier: string): boolean => /(^|\/)namespace(\.ts|\.js)?$/.test(specifier);
 
+/** The name of a specifier written as an identifier. */
+const nameOf = (node: TSESTree.Identifier | TSESTree.StringLiteral): string =>
+  node.type === AST_NODE_TYPES.Identifier ? node.name : node.value;
+
 /**
  * `leyyo/namespace-private`: the namespace of a package (`FQN` of `src/leyyo/namespace.ts`) is used
  * inside it only and never leaves it: no module re-exports `FQN` or its file
@@ -41,7 +45,9 @@ export const namespacePrivate: Rule.RuleModule = {
         const decl = node as TSESTree.ImportDeclaration;
         if (isNamespace(decl.source.value)) {
           for (const s of decl.specifiers) {
-            imported.add(s.local.name);
+            if (s.type !== AST_NODE_TYPES.ImportSpecifier || nameOf(s.imported) === 'FQN') {
+              imported.add(s.local.name);
+            }
           }
         }
       },
@@ -58,8 +64,9 @@ export const namespacePrivate: Rule.RuleModule = {
         }
         const fromNamespace = decl.source !== null && isNamespace(decl.source.value);
         for (const s of decl.specifiers) {
-          const local = s.local.type === AST_NODE_TYPES.Identifier ? s.local.name : '';
-          if (fromNamespace || imported.has(local)) {
+          const local = nameOf(s.local);
+          // Another file may be named namespace.ts and hold no FQN (a type, a marker).
+          if (fromNamespace ? local === 'FQN' : imported.has(local)) {
             context.report({ loc: s.loc, messageId: 'exported' });
           }
         }

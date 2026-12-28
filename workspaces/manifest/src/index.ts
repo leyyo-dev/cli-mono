@@ -1,5 +1,5 @@
 // The guard comes first: a second copy of the package fails before any of its code runs.
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   baggageCount,
@@ -56,6 +56,8 @@ export {
 } from './project-layout.ts';
 export { packageNamespace, type PackageNamespace } from './package-namespace.ts';
 export { packageReading, type LastingReading, type PackageReading } from './package-reading.ts';
+export { moveLayout } from './layout-codemod.ts';
+export { projectFiles, type ProjectFileProblem, type ProjectFiles } from './project-files.ts';
 export { rewriteFormats, type CodemodChange, type CodemodResult } from './codemod.ts';
 export {
   generateTypes,

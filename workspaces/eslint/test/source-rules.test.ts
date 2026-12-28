@@ -395,10 +395,14 @@ describe('leyyo/prefer-fqn-of', () => {
         filename: file('src/namespace.ts'),
       },
       { code: `${config}@Config('velo.sales.A') class A {}`, filename: file('src/a.test.ts') },
-      // A package without src/namespace.ts.
-      { code: `${config}@Config('velo.sales.A') class A {}`, filename: 'other/src/a.ts' },
     ],
     invalid: [
+      // No namespace file: the codemod writes it.
+      {
+        code: `${config}@Config('velo.sales.A') class A {}`,
+        filename: 'other/src/a.ts',
+        errors: [{ messageId: 'missing' }],
+      },
       {
         code: `${config}@Config('velo.sales.OrdersConfig', { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
         filename: file('src/config/orders.config.ts'),
@@ -406,14 +410,9 @@ describe('leyyo/prefer-fqn-of', () => {
           {
             message:
               "the FQN 'velo.sales.OrdersConfig' is typed by hand; write FQN.of('OrdersConfig') of the namespace file of the package",
-            suggestions: [
-              {
-                messageId: 'useFqnOf',
-                output: `${config}import { FQN } from '../namespace.ts';\n@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
-              },
-            ],
           },
         ],
+        output: `${config}import { FQN } from '../namespace.ts';\n@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
       },
       {
         code: "import { FQN } from './namespace.ts';\n@ErrorDef({ fqn: 'velo.sales.OrderLockedError' })\nexport class OrderLockedError {}\n",
@@ -421,15 +420,10 @@ describe('leyyo/prefer-fqn-of', () => {
         errors: [
           {
             messageId: 'typed',
-            suggestions: [
-              {
-                messageId: 'useFqnOf',
-                output:
-                  "import { FQN } from './namespace.ts';\n@ErrorDef({ fqn: FQN.of('OrderLockedError') })\nexport class OrderLockedError {}\n",
-              },
-            ],
           },
         ],
+        output:
+          "import { FQN } from './namespace.ts';\n@ErrorDef({ fqn: FQN.of('OrderLockedError') })\nexport class OrderLockedError {}\n",
       },
     ],
   });
@@ -478,6 +472,11 @@ describe('leyyo/namespace-private', () => {
       {
         code: "import { FQN } from './namespace.ts';\nexport const NAME = FQN.of('Order');\nexport { Order } from './order.ts';",
         filename: file('src/index.ts'),
+      },
+      {
+        // A file of the same name with something else in it.
+        code: "export type { Namespace } from './namespace.ts';",
+        filename: file('src/tags.ts'),
       },
     ],
     invalid: [

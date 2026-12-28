@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.129 (2026-12-28)
+
+one source for the system files of every repository (leyyo-build files, projectConfig of cli-eslint/project, tol.3.1); leyyo codemod layout moves a package to src/leyyo/ and writes its names as FQN.of; the repository moved itself; gen reads types split by condition (cli-t1090 to cli-t1097)
+
 ## 2.0.128 (2026-12-27)
 
 leyyo gen --watch keeps its parsed files from one save to the next and parses again only what changed: 61 ms against 270 for a save on a project of interfaces (nvl-1057, cli-t1078)

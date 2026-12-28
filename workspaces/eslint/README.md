@@ -57,7 +57,22 @@ export default defineConfig(
 );
 ```
 
-`leyyo new` writes it into a new project. The plugin needs the parser of typescript-eslint (for
+### A leyyo repository
+
+Every repository of leyyo has the same `eslint.config.ts`; the whole config (typescript-eslint, the
+JSDoc and Vitest rules, Prettier, every leyyo rule, what tests may do) is `projectConfig`:
+
+```ts
+// eslint.config.ts
+import { projectConfig } from '@leyyo/cli-eslint/project';
+
+export default projectConfig(import.meta.dirname);
+```
+
+A rule changes here, for all repositories at once, never in one of them. The parser and the other
+plugins are dependencies of this package, so the repository installs only `eslint`.
+
+`leyyo new` writes the config into a new project. The plugin needs the parser of typescript-eslint (for
 the decorators); `@leyyo/cli-manifest` and `eslint` (9 or 10) are peers.
 
 ## Rules

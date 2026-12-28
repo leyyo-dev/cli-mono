@@ -116,31 +116,15 @@ describe('new', () => {
     });
     const read = (file: string): string => fs.readFileSync(path.join(result.dir, file), 'utf8');
     assert.equal(fs.existsSync(path.join(result.dir, 'docs')), false);
-    // Test titles carry `[<project>-tN]`, the project without dashes as `leyyo id` takes it.
-    const eslint = read('eslint.config.ts');
-    assert.ok(
-      eslint.includes(
-        "it: ['^\\\\[[a-z0-9]+-t\\\\d+\\\\] ', 'Start the title with its id, e.g. [bikerental-t12]']",
-      ),
-    );
-    assert.ok(eslint.includes("describe: ['^[^[]', 'A describe title carries no id']"));
-    assert.ok(
-      eslint.includes(
-        "'vitest/consistent-test-it': ['error', { fn: 'test', withinDescribe: 'test' }]",
-      ),
-    );
-    assert.ok(eslint.includes("'vitest/expect-expect'"));
-    assert.doesNotMatch(eslint, /\[1\.4\.2\]/);
-    const title = /it: \['(.+?)', /.exec(eslint)?.[1]?.replaceAll('\\\\', '\\') ?? '';
+    // The rules of the test titles are in @leyyo/cli-eslint; every project has the same config file.
+    assert.ok(read('eslint.config.ts').includes('projectConfig(import.meta.dirname)'));
     // The generated project's own id, built so the org's id check does not read it as a leyyo test.
     const firstTitle = `[bikerental-t1] loads`;
-    assert.match(firstTitle, new RegExp(title));
-    assert.doesNotMatch('[1.1.1] loads', new RegExp(title));
     assert.ok(read('workspaces/base/test/package.test.ts').includes(`test('${firstTitle}'`));
     // Vite's `module` condition points packages such as the AWS SDK at files Node cannot load.
     assert.ok(
       read('vitest.shared.ts').includes(
-        "const server = defaultServerConditions.filter((c) => c !== 'module');",
+        "[...defaultServerConditions.filter((c) => c !== 'module'), 'module-sync']",
       ),
     );
     assert.doesNotMatch(read('vitest.shared.ts'), /\[\.\.\.defaultServerConditions\]/);
@@ -159,13 +143,8 @@ describe('new', () => {
       isGitInit: false,
     });
     const base = path.join(result.dir, 'workspaces/base');
-    // The title rules of `vitest/valid-title`, read from the written config so they cannot drift.
-    const eslint = fs.readFileSync(path.join(result.dir, 'eslint.config.ts'), 'utf8');
-    const ruleOf = (fn: string): RegExp =>
-      new RegExp(
-        new RegExp(`${fn}: \\['(.+?)', `).exec(eslint)?.[1]?.replaceAll('\\\\', '\\') ?? '$^',
-      );
-    const [describeRule, testRule] = [ruleOf('describe'), ruleOf('test')];
+    // The title rules of `vitest/valid-title` in @leyyo/cli-eslint/project.
+    const [describeRule, testRule] = [/^[^[]/, /^\[[a-z0-9]+-t\d+\] /];
     const titles = (text: string, fn: string): string[] =>
       [...text.matchAll(new RegExp(`\\b${fn}(?:\\.todo)?\\('((?:[^'\\\\]|\\\\.)*)'`, 'g'))].map(
         (m) => m[1] ?? '',
@@ -188,7 +167,6 @@ describe('new', () => {
       }
     }
     assert.ok(ids.length >= 3);
-    assert.notEqual(String(describeRule), '/$^/');
     // `leyyo new` wrote [bikerental-t1]; the generated tests go on from there, one id each.
     testMatch.same(
       ids,
@@ -490,16 +468,11 @@ describe('new', () => {
     const shell = new RecordingShell();
     const app = newProject(parent, 'my-api', { shell });
     const mono = newProject(parent, 'sales-report', { shell, isMono: true, isBanner: false });
-    for (const [result, config] of [
-      [app, 'eslint.config.js'],
-      [mono, 'eslint.config.ts'],
+    for (const [result, config, line] of [
+      [app, 'eslint.config.js', "{ rules: { 'leyyo/decorator-own-line': 'error' } },"],
+      [mono, 'eslint.config.ts', 'projectConfig(import.meta.dirname)'],
     ] as const) {
-      assert.ok(
-        fs
-          .readFileSync(path.join(result.dir, config), 'utf8')
-          .includes("{ rules: { 'leyyo/decorator-own-line': 'error' } },"),
-        config,
-      );
+      assert.ok(fs.readFileSync(path.join(result.dir, config), 'utf8').includes(line), config);
       for (const file of result.files.filter((f) => f.endsWith('.ts'))) {
         testMatch.same(
           inlineDecorators(fs.readFileSync(path.join(result.dir, file), 'utf8')),

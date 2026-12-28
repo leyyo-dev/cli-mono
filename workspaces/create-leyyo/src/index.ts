@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 /**
  * Runs `npm create leyyo <name> [flags]`: `create` of `@leyyo/create`, so `npm create leyyo` and

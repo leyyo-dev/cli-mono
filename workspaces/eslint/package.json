@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-eslint",
-  "version": "2.0.62",
+  "version": "2.0.63",
   "description": "ESLint plugin of the Leyyo rules (size limits, file names, the config folder, hook imports, topic names, developer error and warning keys, FQNs by hand) and a recommended config, on the roles and names of @leyyo/cli-manifest; the same findings in the editor, in leyyo doctor and in CI",
   "keywords": [
     "leyyo",
@@ -32,6 +32,11 @@
       "@leyyo/cli-mono": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./project": {
+      "@leyyo/cli-mono": "./src/project.ts",
+      "types": "./dist/project.d.ts",
+      "default": "./dist/project.js"
     }
   },
   "files": [
@@ -58,18 +63,23 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/cli-manifest": "^2.0.124",
-    "@leyyo/core": "^2.0.144",
+    "@leyyo/cli-manifest": "^2.0.126",
+    "@leyyo/core": "^2.0.317",
     "eslint": "^9.0.0 || ^10.0.0"
   },
   "devDependencies": {
     "@leyyo/cli-manifest": "*",
-    "@leyyo/core": "^2.0.144",
+    "@leyyo/core": "^2.0.317",
     "@typescript-eslint/parser": "^8.72.0",
     "eslint": "^10.13.0",
     "vitest": "^5.0.5"
   },
   "dependencies": {
-    "@typescript-eslint/types": "^8.72.0"
+    "@eslint/js": "10.0.1",
+    "@typescript-eslint/types": "^8.72.0",
+    "@vitest/eslint-plugin": "1.6.28",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-jsdoc": "65.4.2",
+    "typescript-eslint": "8.72.1"
   }
 }

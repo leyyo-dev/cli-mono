@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 import './literals.ts';
 
 export { CLUSTER_FILE, Cluster, type PublishOptions, type PublishSummary } from './cluster.ts';

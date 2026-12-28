@@ -1,5 +1,5 @@
 // The guard comes first: a second copy of the package fails before any of its code runs.
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { checkNamespace, runBuild, writeManifest } from './write.ts';
 export { llmsDoc, LLMS_FILE, type LlmsDoc, type LlmsForm } from './llms.ts';

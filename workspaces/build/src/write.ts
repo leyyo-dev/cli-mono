@@ -5,6 +5,7 @@ import {
   MANIFEST_FILE,
   manifestSummaries,
   packageNamespace,
+  projectFiles,
   scanPackage,
   sinceLedger,
   SUMMARY_FILE,
@@ -155,6 +156,8 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * `leyyo-build lists [dir...] [--check] [--init]` writes the lists of the packages in the folders
  * into their READMEs (`readmeLists`); with `--check` it writes nothing and fails when one is
  * stale.
+ * `leyyo-build files [dir] [--check]` writes the system files every project shares (`projectFiles`);
+ * with `--check` it writes nothing and fails when one differs.
  * Answers the exit code.
  */
 export function runBuild(
@@ -285,9 +288,22 @@ export function runBuild(
       isInit: flags.has('--init'),
     });
   }
+  if (command === 'files') {
+    const root = path.resolve(cwd, first ?? '.');
+    const isCheck = flags.has('--check');
+    const problems = isCheck ? projectFiles.problems(root) : projectFiles.write(root);
+    for (const problem of problems) {
+      out.write(isCheck ? `${problem.file} ${problem.message}\n` : `written: ${problem.file}\n`);
+    }
+    if (isCheck && problems.length > 0) {
+      out.write('  fix: leyyo-build files\n');
+      return 1;
+    }
+    return 0;
+  }
   if (command !== 'manifest') {
     out.write(
-      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] [--module] | leyyo-build schema [dir] | leyyo-build coverage [dir] [--summary <file>] | leyyo-build sbom [dir] | leyyo-build lists [dir...] [--check] [--init]\n',
+      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] [--module] | leyyo-build schema [dir] | leyyo-build coverage [dir] [--summary <file>] | leyyo-build sbom [dir] | leyyo-build lists [dir...] [--check] [--init] | leyyo-build files [dir] [--check]\n',
     );
     return command === undefined || command === 'help' ? 0 : 1;
   }

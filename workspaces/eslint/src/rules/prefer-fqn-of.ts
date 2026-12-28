@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import type { Rule } from 'eslint';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/types';
@@ -11,14 +12,16 @@ import { stringNodes, type StringNode } from '../string-nodes.ts';
  * `src/leyyo/namespace.ts` (`export const FQN = defineNamespace('<prefix>')`), a string
  * `'<prefix>.Name'` where an FQN is given (the arguments of `@Fqn`, `@Config`, `@Settings`,
  * `@Entity`, `defineLiteral`, `defineEnum`, `defineRule`, `defineUnit`, `defineAslRules`,
- * `defineView`, `defineGroup`, `builtin`, `token`, and an `fqn:` property) gets a suggestion
- * `FQN.of('Name')`, which adds the import of `FQN` when the file has none. Only those places and
- * only the package's own prefix: FQNs of other packages, texts and keys stay as they are.
+ * `defineView`, `defineGroup`, `builtin`, `token`, and an `fqn:` property) becomes
+ * `FQN.of('Name')`, which adds the import of `FQN` when the file has none; `--fix` writes it. Only
+ * those places and only the package's own prefix: FQNs of other packages, texts and keys stay as
+ * they are. In a package with no namespace file a decorator or a `define...` call with a typed FQN
+ * is reported too: `leyyo codemod layout` writes the file.
  */
 export const preferFqnOf: Rule.RuleModule = {
   meta: {
     type: 'suggestion',
-    hasSuggestions: true,
+    fixable: 'code',
     docs: {
       description: "Write an FQN of the package's own scope as FQN.of('Name'), not by hand",
       url: RULES_URL,
@@ -27,7 +30,8 @@ export const preferFqnOf: Rule.RuleModule = {
     messages: {
       typed:
         "the FQN '{{fqn}}' is typed by hand; write FQN.of('{{rest}}') of the namespace file of the package",
-      useFqnOf: "Write FQN.of('{{rest}}')",
+      missing:
+        "the FQN '{{fqn}}' is typed by hand and the package has no src/leyyo/namespace.ts; run leyyo codemod layout",
     },
   },
   create(context) {
@@ -35,11 +39,13 @@ export const preferFqnOf: Rule.RuleModule = {
     const prefix = sourceFiles.fqnPrefixOf(context.filename);
     if (
       fqnFile === undefined ||
-      prefix === undefined ||
       sourceFiles.isTest(context.filename) ||
       path.resolve(context.filename) === path.resolve(fqnFile)
     ) {
       return {};
+    }
+    if (prefix === undefined) {
+      return fs.existsSync(fqnFile) ? {} : withoutNamespace(context);
     }
     const program = context.sourceCode.ast as unknown as TSESTree.Program;
     /** Whether the file has `FQN` already: imported or declared at the top. */
@@ -79,17 +85,11 @@ export const preferFqnOf: Rule.RuleModule = {
         loc: node.loc,
         messageId: 'typed',
         data: { fqn, rest },
-        suggest: [
-          {
-            messageId: 'useFqnOf',
-            data: { rest },
-            fix: (fixer) => {
-              const fixes = [fixer.replaceTextRange(node.range, `FQN.of('${rest}')`)];
-              const added = importFix(fixer);
-              return added === undefined ? fixes : [added, ...fixes];
-            },
-          },
-        ],
+        fix: (fixer) => {
+          const fixes = [fixer.replaceTextRange(node.range, `FQN.of('${rest}')`)];
+          const added = importFix(fixer);
+          return added === undefined ? fixes : [added, ...fixes];
+        },
       });
     };
     return {
@@ -117,3 +117,27 @@ export const preferFqnOf: Rule.RuleModule = {
     };
   },
 };
+
+/** A package without a namespace file: the FQNs its own decorators and definers are given. */
+function withoutNamespace(context: Rule.RuleContext): Rule.RuleListener {
+  return {
+    CallExpression(node) {
+      const call = node as unknown as TSESTree.CallExpression;
+      if (call.callee.type !== AST_NODE_TYPES.Identifier) {
+        return;
+      }
+      const { name } = call.callee;
+      const isDefinition =
+        call.parent.type === AST_NODE_TYPES.Decorator || name.startsWith('define');
+      if (!isDefinition || !FQN_CALLEES.has(name)) {
+        return;
+      }
+      for (const arg of call.arguments) {
+        const fqn = stringNodes.isString(arg) ? stringNodes.valueOf(arg) : '';
+        if (/^[a-z][\w-]*(?:\.[a-z][\w-]*)+\.[A-Z]/.test(fqn)) {
+          context.report({ loc: arg.loc, messageId: 'missing', data: { fqn } });
+        }
+      }
+    },
+  };
+}

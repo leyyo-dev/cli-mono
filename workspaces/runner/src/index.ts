@@ -1,9 +1,10 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 import { logger } from '@leyyo/core';
 import { cli } from '@leyyo/cli';
 import { FetchProvider } from '@leyyo/http-fetch';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.cli.Runner');
+const log = logger.named(FQN.of('Runner'));
 let isFormatSet = false;
 let isHttpAttached = false;
 

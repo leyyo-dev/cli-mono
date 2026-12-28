@@ -1,5 +1,5 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** A container of `leyyo dev` did not answer its readiness check in time. */
 @ErrorDef(FQN, {

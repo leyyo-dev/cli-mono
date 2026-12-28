@@ -74,9 +74,10 @@ import type { Project } from './project.ts';
 import { nodeShell, type Shell } from './shell.ts';
 import { checkPlatform } from './local/platform-check.ts';
 import { registryArgs } from './local/registry-args.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.cli.Cli');
-const genLog = logger.named('leyyo.cli.Gen');
+const log = logger.named(FQN.of('Cli'));
+const genLog = logger.named(FQN.of('Gen'));
 
 /** The parts of a command line: the command, its words and its flags. */
 interface Parsed {

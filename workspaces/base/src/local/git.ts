@@ -11,6 +11,7 @@ import {
   withoutVersions,
   type PackageFile,
 } from './version.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** Answers a git question, `undefined` when git fails (no HEAD, no upstream, ...). */
 export function tryGit(shell: Shell, root: string, ...args: string[]): string | undefined {
@@ -40,7 +41,7 @@ export const RESET_ENV = 'LEYYO_RESET';
  */
 export const RESET_FILE = 'leyyo-reset';
 
-const log = logger.named('leyyo.cli.Guard');
+const log = logger.named(FQN.of('Guard'));
 
 /** The file of the commit message `leyyo stage` keeps for the next commit, in the git folder. */
 export const STAGED_FILE = 'leyyo-staged';

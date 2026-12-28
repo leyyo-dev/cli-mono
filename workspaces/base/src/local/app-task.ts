@@ -70,6 +70,7 @@ class AppTaskImpl implements AppTask {
     const missing = scripts.filter((s) => app.json.scripts?.[s] === undefined);
     if (missing.length > 0) {
       throw new DeveloperError(
+        // eslint-disable-next-line leyyo/developer-error-key -- the key names the command that ran (start, run, explain, catalog)
         `leyyo.cli.${command}.no-script`,
         `${name} has no ${missing.join(', ')} script`,
         {
@@ -81,6 +82,7 @@ class AppTaskImpl implements AppTask {
       );
     }
     if (options.isBuild !== true && !fs.existsSync(path.join(app.dir, 'dist'))) {
+      // eslint-disable-next-line leyyo/developer-error-key -- the key names the command that ran (start, run, explain, catalog)
       throw new DeveloperError(`leyyo.cli.${command}.not-built`, `${name} is not built`, {
         app: app.json.name,
         hint: `leyyo ${command} ${spec.reads}, so its dist folder must exist.`,
@@ -116,6 +118,7 @@ class AppTaskImpl implements AppTask {
       }
       if (!fs.existsSync(out)) {
         throw new DeveloperError(
+          // eslint-disable-next-line leyyo/developer-error-key -- the key names the command that ran (start, run, explain, catalog)
           `leyyo.cli.${command}.no-answer`,
           `${name} ran but wrote no ${command === 'explain' ? 'explanation' : 'answer'}`,
           {

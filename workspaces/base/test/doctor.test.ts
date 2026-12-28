@@ -110,10 +110,9 @@ describe('doctor', { timeout: 30_000 }, () => {
     testMatch.same(
       problems.map((p) => `${p.rule} ${p.file}`).sort(),
       [
-        'g:git.3.1 .gitignore',
-        'g:git.3.4 .gitignore',
-        'cli.3.4 .githooks/pre-commit',
-        'g:tol.2.2 .nvmrc',
+        'tol.3.1 .gitignore',
+        'tol.3.1 .githooks/pre-commit',
+        'tol.3.1 .nvmrc',
         'cli.1.1 commands',
         'g:ban.1.1 README.md',
         'g:key.2.2.2 workspaces/base/package.json',
@@ -209,7 +208,7 @@ export class PlainTask {}
     fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
     fs.mkdirSync(path.join(root, 'commands'));
     const result = doctor(root, { isFix: true });
-    testMatch.same(result.fixed.map((p) => p.rule).sort(), ['cli.3.4', 'g:git.3.1', 'txt.1.7']);
+    testMatch.same(result.fixed.map((p) => p.rule).sort(), ['tol.3.1', 'tol.3.1', 'txt.1.7']);
     testMatch.same(
       result.problems.map((p) => p.rule),
       ['cli.1.1'],
@@ -219,10 +218,7 @@ export class PlainTask {}
         .readFileSync(path.join(base, 'src/leyyo/guard.ts'), 'utf8')
         .includes("packageGuard.register('@leyyo/sales', import.meta.url)"),
     );
-    assert.equal(
-      fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
-      'node_modules/\n.claude/\n.TODO.md\n/_backup/\ncoverage/\n',
-    );
+    assert.ok(fs.readFileSync(path.join(root, '.gitignore'), 'utf8').includes('/_backup/\n'));
     fs.rmdirSync(path.join(root, 'commands'));
     testMatch.same(doctor(root).problems, []);
   });
@@ -246,7 +242,8 @@ export class PlainTask {}
         doctor(root)
           .problems.map((p) => p.rule)
           .sort(),
-        ['g:key.2.5.1', 'one.1.2.1'].sort(),
+        // A front-end package has a tsconfig.json of its own kind.
+        ['g:key.2.5.1', 'one.1.2.1', 'tol.3.1'].sort(),
       );
       // Only a CommonJS x-js-component needs the extra ESM build.
       write(path.join(base, 'package.json'), {
@@ -258,7 +255,7 @@ export class PlainTask {}
         doctor(root)
           .problems.map((p) => p.rule)
           .sort(),
-        ['cli.3.1', 'one.1.2.1'],
+        ['cli.3.1', 'one.1.2.1', 'tol.3.1'],
       );
       write(path.join(base, 'package.json'), {
         ...json,

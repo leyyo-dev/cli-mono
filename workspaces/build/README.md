@@ -99,6 +99,7 @@ summary written: dist/leyyo.summary.json
 | `leyyo-build schema [dir]`                        | `dist/schema.graphql` ("The GraphQL schema as a file")                                                                                                         |
 | `leyyo-build coverage [dir] [--summary <file>]`   | `coverage/leyyo.coverage.json` ("The coverage of a package")                                                                                                   |
 | `leyyo-build sbom [dir]`                          | `dist/leyyo.sbom.json` ("The SBOM a package ships")                                                                                                            |
+| `leyyo-build files [dir] [--check]`               | the system files every project shares ("The shared files of a repository")                                                                                     |
 | `leyyo-build lists [dir...] [--check] [--init]`   | the lists in `README.md` ("The lists of a README")                                                                                                             |
 
 The static manifest itself (ts-morph: `readManifest`, `unfilledFields`, `MANIFEST_FILE`) is read
@@ -543,6 +544,21 @@ npm publish               # a publish that does not build again
 
 No publish tool runs it yet: `x:prepublish`, `commands/mono-publish.cjs` and `leyyo publish` build
 again and empty `dist`, so the file reaches only a package published as above.
+
+## The shared files of a repository
+
+`.gitignore`, `.editorconfig`, `.nvmrc`, the Prettier, ESLint, TypeScript, Vitest and knip configs and
+the git hook are the same in every leyyo repository, byte for byte; only its name differs. Their one
+source is `projectFiles` of `@leyyo/cli-manifest`, which `leyyo new` and `leyyo doctor` read too
+(`tol.3.1`).
+
+```bash
+npx leyyo-build files           # writes the ones that differ or are missing
+npx leyyo-build files --check   # writes nothing, fails and names them (`npm run check`)
+```
+
+A package for the front end (`x-js-component`) has its own `tsconfig.json`, without the types of
+Node.js. Every other project outside leyyo may change its files: there the command does nothing.
 
 ## The lists of a README
 

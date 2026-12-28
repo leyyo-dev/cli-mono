@@ -6,8 +6,9 @@ import { logger } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 import { isNotFound } from './floors.ts';
 import { registryArgs } from './registry-args.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
-const log = logger.named('leyyo.cli.PackageSearch');
+const log = logger.named(FQN.of('PackageSearch'));
 
 /** How long the registry may take to answer one question: 60 seconds. */
 const REGISTRY_TIMEOUT_MS = 60_000;

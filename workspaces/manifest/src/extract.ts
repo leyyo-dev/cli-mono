@@ -2343,13 +2343,15 @@ class Extractor {
     };
     const specKind = SPEC_DEFINERS[callee];
     if (specKind !== undefined && (callee === 'defineValidator' || callee === 'definePipe')) {
-      const fqn = stringOf(propOf(first, 'fqn'));
+      const written = propOf(first, 'fqn');
+      // Written as a text or as `FQN.of('ToEmail')`.
+      const fqn = written === undefined ? undefined : this._fqn(written, name ?? '');
       if (fqn !== undefined) {
         this._addRelations(fqn, first);
       }
     }
     if (callee === 'ruleRelations.cover' || callee === 'ruleRelations.equate') {
-      const rule = stringOf(first);
+      const rule = first === undefined ? undefined : this._fqn(first, '');
       if (rule !== undefined && callee === 'ruleRelations.cover') {
         this._ruleRelations.push({ kind: 'cover', rule, ...coverOf(second) });
       } else if (rule !== undefined && stringOf(second) !== undefined) {

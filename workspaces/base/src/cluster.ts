@@ -15,8 +15,9 @@ import {
   restoreFiles,
 } from './local/release.ts';
 import { nodeShell, type Shell } from './shell.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.cli.Cluster');
+const log = logger.named(FQN.of('Cluster'));
 
 /** How long one question to the registry may take while finding the pending projects. */
 const REGISTRY_TIMEOUT_MS = 30_000;

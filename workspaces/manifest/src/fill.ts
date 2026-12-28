@@ -2430,6 +2430,35 @@ export function packageFolderOf(dir: string, name: string): string | undefined {
 }
 
 /**
+ * The `types` of an entry of `exports`. It may be split again by condition (axios:
+ * `types: { require: './index.d.cts', default: './index.d.ts' }`), or stand below one
+ * (`import: { types: ... }`).
+ */
+function exportedTypes(entry: unknown, isTypes = false): string | undefined {
+  if (typeof entry === 'string') {
+    return isTypes ? entry : undefined;
+  }
+  if (typeof entry !== 'object' || entry === null) {
+    return undefined;
+  }
+  const conditions = entry as Readonly<Record<string, unknown>>;
+  return (
+    exportedTypes(conditions['types'], true) ??
+    exportedTypes(conditions['import'], isTypes) ??
+    exportedTypes(conditions['default'], isTypes)
+  );
+}
+
+/** The declaration file `types` names, which may leave out `.d.ts` (`dist/index`). */
+function existingTypes(folder: string, types: string | undefined): string | undefined {
+  return types === undefined
+    ? undefined
+    : ['', '.d.ts', '/index.d.ts']
+        .map((end) => path.join(folder, `${types}${end}`))
+        .find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
+}
+
+/**
  * The declaration file of a package's entry (`exports['.'].types`, else `types`) or of one of its
  * subpaths (`@leyyo/rule-tr/types`: `exports['./types'].types`; without `exports`, the `.d.ts`
  * beside the path), found in the `node_modules` of the folder or of one above it. A country
@@ -2449,18 +2478,14 @@ function declarationFileOf(dir: string, specifier: string): string | undefined {
     if (fs.existsSync(manifest)) {
       const json = (dependencyFile.read(folder, 'package.json') ?? {}) as {
         types?: string;
-        exports?: Record<string, { types?: string } | string>;
+        exports?: Record<string, unknown>;
       };
       if (subpath === '.') {
-        const entry = json.exports?.['.'];
-        const types = (typeof entry === 'object' ? entry.types : undefined) ?? json.types;
-        return types === undefined ? undefined : path.join(folder, types);
+        return existingTypes(folder, exportedTypes(json.exports?.['.']) ?? json.types);
       }
       if (json.exports !== undefined) {
         // Only what the package exports is read, as Node.js and TypeScript resolve it.
-        const entry = json.exports[subpath];
-        const types = typeof entry === 'object' ? entry.types : undefined;
-        return types === undefined ? undefined : path.join(folder, types);
+        return existingTypes(folder, exportedTypes(json.exports[subpath]));
       }
       return [`${subpath}.d.ts`, `${subpath}/index.d.ts`]
         .map((f) => path.join(folder, f))

@@ -21,8 +21,9 @@ import {
 } from './dev-compose.ts';
 import { type EnvBlock, mergeEnv } from './dev-env.ts';
 import { type App, pickApp, requireScripts, start } from './start.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
-const log = logger.named('leyyo.cli.Dev');
+const log = logger.named(FQN.of('Dev'));
 
 /** The port `@leyyo/server` listens on when the application names none. */
 const DEFAULT_APP_PORT = 8040;

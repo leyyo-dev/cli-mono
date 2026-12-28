@@ -20,8 +20,9 @@ import {
 } from './service-runner.ts';
 import { serviceOrder } from './service-order.ts';
 import { type App, appsOf, pickApp, requireScripts, startEnvOf } from './start.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
-const log = logger.named('leyyo.cli.Dev');
+const log = logger.named(FQN.of('Dev'));
 
 /** The host of a service on the developer machine, as `{{host}}` of the catalog. */
 const LOCAL_HOST = '127.0.0.1';

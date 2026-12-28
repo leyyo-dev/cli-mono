@@ -1,4 +1,4 @@
-import { rewriteFormats, type CodemodResult } from '@leyyo/cli-manifest';
+import { moveLayout, rewriteFormats, type CodemodResult } from '@leyyo/cli-manifest';
 import type { DependencyChange } from './deps.ts';
 import { compareSemver, isAbove } from './version.ts';
 
@@ -49,6 +49,12 @@ const CODEMODS: readonly Codemod[] = [
     description:
       'Writes the built-ins text and integer of @Field / @Input / @Output as the formats leyyo.core.PlainText and leyyo.core.Integer',
     run: (dir, options) => rewriteFormats(dir, options),
+  },
+  {
+    name: 'layout',
+    description:
+      'Moves the namespace, the guard and the generated modules of a package to src/leyyo/, writes a missing namespace file and the FQNs typed by hand as FQN.of(...)',
+    run: (dir, options) => moveLayout(dir, options),
   },
 ];
 

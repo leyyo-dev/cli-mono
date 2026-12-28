@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.78 (2026-12-28)
+
+one source for the system files of every repository (leyyo-build files, projectConfig of cli-eslint/project, tol.3.1); leyyo codemod layout moves a package to src/leyyo/ and writes its names as FQN.of; the repository moved itself; gen reads types split by condition (cli-t1090 to cli-t1097)
+
 ## 2.0.77 (2026-12-27)
 
 build: the renamed-class refusal says what a renamed class does: a lazy area or a unit fails at its first request, an eager one runs under the new FQN; the flag is for an eager bundle that means the new names (nvl-1055)

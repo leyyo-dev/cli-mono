@@ -156,6 +156,8 @@ registry:
   a version) the raises of `updateDependencies` cross, oldest first; `isAbove(version, range)`
   tells a release past a range from one below it. A breaking release adds its `Codemod` (`name`,
   `description`, `release`, `run(dir, { isWrite })`) to the list in `src/local/codemods.ts`.
+  `layout` moves a package to `src/leyyo/` (`namespace.ts`, `guard.ts`, `attach.ts`, `gen/`), points
+  the imports there and writes its own FQNs as `FQN.of('Name')`.
 - `packageSearch.find(shell, cwd, words, { kind, scope, registry, cacheDir })` finds the exported
   objects of the published packages of a scope in their manifests on the registry (fetched with
   `npm pack` once per version, cached in `~/.cache/leyyo/manifests`), with their FQN, package,

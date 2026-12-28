@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 import { init } from './plugin.ts';
 
 export { LEYYO_DIAGNOSTIC_CODE, LEYYO_SOURCE } from './constants.ts';
