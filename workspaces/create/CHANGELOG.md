@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.137 (2026-12-28)
+
+raise the floors of the leyyo ranges to the versions the code needs
+
 ## 2.0.136 (2026-12-28)
 
 packages bring parts to the commands of the CLI, first leyyo sync schema (cli-1143); no word of a command is plural (list error, sync enum, cache); leyyo add reads no peers of a package npm did not install

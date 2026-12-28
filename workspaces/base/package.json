@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli",
-  "version": "2.0.194",
+  "version": "2.0.195",
   "description": "The engine of the leyyo command line: the cluster of monorepos, their graph, status and cascade publish",
   "keywords": [
     "leyyo",
@@ -59,7 +59,7 @@
   },
   "peerDependencies": {
     "@leyyo/build": "^2.0.79",
-    "@leyyo/cli-manifest": "^2.0.129",
+    "@leyyo/cli-manifest": "^2.0.130",
     "@leyyo/common-http": "^2.0.103",
     "@leyyo/core": "^2.0.322",
     "@leyyo/http": "^2.0.76",
