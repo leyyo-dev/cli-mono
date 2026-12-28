@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.57 (2026-12-28)
+
+npm run fix runs ESLint before Prettier, in the monorepo templates and here
+
 ## 2.0.56 (2026-12-28)
 
 leyyo doctor reports enums, value imports of types and classes imported where an interface exists; the manifest tells the exported types from the code; leyyo generate writes no enum

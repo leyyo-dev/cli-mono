@@ -46,7 +46,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "check": "npm run x:type && npm run lint && npm run format && npm run test",
-    "fix": "npm run format:fix && npm run lint:fix",
+    "fix": "npm run lint:fix && npm run format:fix",
     "clean": "rimraf dist",
     "clean:all": "rimraf dist",
     "x:type": "tsc --noEmit"

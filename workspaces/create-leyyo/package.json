@@ -1,6 +1,6 @@
 {
   "name": "create-leyyo",
-  "version": "2.0.139",
+  "version": "2.0.140",
   "description": "npm create leyyo <name>: the same as npm create @leyyo <name>, a new Leyyo application (or monorepo)",
   "keywords": [
     "leyyo",
@@ -53,7 +53,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "check": "npm run x:type && npm run lint && npm run format && npm run test",
-    "fix": "npm run format:fix && npm run lint:fix",
+    "fix": "npm run lint:fix && npm run format:fix",
     "clean": "rimraf dist",
     "clean:all": "rimraf dist",
     "x:type": "tsc --noEmit"
@@ -65,7 +65,7 @@
     "@leyyo/core": "^2.0.323"
   },
   "dependencies": {
-    "@leyyo/create": "2.0.141"
+    "@leyyo/create": "2.0.142"
   },
   "bin": {
     "create-leyyo": "bin/create.js"

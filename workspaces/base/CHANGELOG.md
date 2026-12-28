@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.200 (2026-12-28)
+
+npm run fix runs ESLint before Prettier, in the monorepo templates and here
+
 ## 2.0.199 (2026-12-28)
 
 leyyo convert nest fills every placeholder of package.json; npm run fix of a new application runs ESLint before Prettier

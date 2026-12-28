@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-schemas",
-  "version": "2.0.47",
+  "version": "2.0.48",
   "description": "JSON schemas (draft 2020-12) of the Leyyo files (texts, settings, cluster.yaml) for completion in VS Code and IntelliJ; leyyo editor maps them",
   "keywords": [
     "leyyo",
@@ -49,7 +49,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "check": "npm run x:type && npm run lint && npm run format && npm run test",
-    "fix": "npm run format:fix && npm run lint:fix",
+    "fix": "npm run lint:fix && npm run format:fix",
     "clean": "rimraf dist",
     "clean:all": "rimraf dist",
     "x:type": "tsc --noEmit"
