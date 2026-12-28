@@ -1,0 +1,609 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { type DeveloperError, logger } from '@leyyo/core';
+import { testKit } from '@leyyo/test';
+import { LIST_WORDS, readManifest } from '@leyyo/cli-manifest';
+import { i18nCatalogFiles } from '@leyyo/i18n';
+// Everything from the sources: the sync classes are not exported, and a second copy of the package
+// (its build, under `--mode dist`) would define the FQNs of its errors twice.
+import { cli, CliCommandError, nodeShell } from '../src/index.ts';
+import { FetchProvider } from '@leyyo/http-fetch';
+import { syncKinds } from '../src/local/sync-kinds.ts';
+import { syncDefaults } from '../src/local/sync-default.ts';
+import { syncTask } from '../src/local/sync.ts';
+
+const TOKEN = 'tok-of-the-pipeline';
+/** Values that are never to leave the machine, nor to be printed. */
+const HIDDEN = ['pw-in-the-code', 'pw-of-the-url', 'pw-forgotten'];
+
+const write = (file: string, data: unknown): void => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data, null, 2));
+};
+const read = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+/** Writes the build of a package as `leyyo build` does: the manifest and the texts. */
+function build(dir: string): void {
+  write(path.join(dir, 'dist/leyyo.manifest.json'), readManifest(dir));
+  fs.rmSync(path.join(dir, 'dist/assets'), { recursive: true, force: true });
+  if (fs.existsSync(path.join(dir, 'src/assets'))) {
+    fs.cpSync(path.join(dir, 'src/assets'), path.join(dir, 'dist/assets'), { recursive: true });
+  }
+}
+
+const CONFIG = [
+  "@Config('velo.orders.OrderConfig', { prefix: 'ORDERS' })",
+  'export class OrderConfig {',
+  "  @Field('leyyo.core.Integer')",
+  '  timeoutMs = 30 * 1000;',
+  "  @Field('leyyo.core.PlainText')",
+  '  region!: string;',
+  "  @Field('leyyo.core.PlainText')",
+  "  brokerUrl = 'amqp://app:pw-of-the-url@mq';",
+  "  @Field('leyyo.core.PlainText')",
+  "  adminPassword = 'pw-forgotten';",
+  "  @Field('leyyo.core.PlainText')",
+  '  @Secret()',
+  "  signingKey = 'pw-in-the-code';",
+  '}',
+  '',
+].join('\n');
+
+/** A monorepo with a built `orders` workspace: errors, a config section, texts in en and tr. */
+function makeRepo(): { root: string; orders: string } {
+  const root = testKit.tempFolder({}).path;
+  write(path.join(root, 'package.json'), {
+    name: 'acme-mono',
+    private: true,
+    workspaces: ['workspaces/orders'],
+  });
+  const orders = path.join(root, 'workspaces/orders');
+  write(path.join(orders, 'package.json'), { name: '@acme/orders', version: '1.2.0' });
+  write(
+    path.join(orders, 'src/errors.ts'),
+    [
+      "@ErrorDef({ message: 'Order {{orderId}} is locked', fqn: 'velo.orders.OrderLockedError' })",
+      'export class OrderLockedError extends ConflictError {}',
+      "@ErrorDef({ message: 'Order {{orderId}} is gone', fqn: 'velo.orders.OrderGoneError' })",
+      'export class OrderGoneError extends NotFoundError {}',
+      '',
+    ].join('\n'),
+  );
+  write(path.join(orders, 'src/order.config.ts'), CONFIG);
+  write(path.join(orders, 'src/assets/i18n/en.json'), {
+    'velo.orders.error': { OrderLockedError: 'Order {{orderId}} is locked' },
+    'velo.orders.OrderStatus': { open: 'Open', closed: 'Closed' },
+    'velo.orders.Order': { meta: { name: 'Order' }, property: { total: 'Total' } },
+  });
+  write(path.join(orders, 'src/assets/i18n/tr.json'), {
+    'velo.orders.error': { OrderLockedError: 'Sipariş {{orderId}} kilitli' },
+    'velo.orders.OrderStatus': { open: 'Açık' },
+  });
+  build(orders);
+  return { root, orders };
+}
+
+interface Held {
+  definition: Record<string, unknown>;
+  isUnused: boolean;
+  /** What a person entered on the server. */
+  value?: unknown;
+}
+
+/** A server of the contract (docs/design.md): the smallest one that keeps its rules. */
+class FakeServer {
+  readonly calls: { method: string; path: string; auth: string | undefined; body: string }[] = [];
+  readonly catalogs = new Map<string, { name: string; type: string; values: unknown }>();
+  readonly states = new Map<string, { version: string; held: Map<string, Held> }>();
+  /** The kinds it knows. */
+  kinds: string[] = ['i18n', 'config', 'secret'];
+  /** Answers every call with this status. */
+  status: number | undefined;
+  isSilent = false;
+  url = '';
+  private readonly _http = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c: Buffer) => (body += c.toString()));
+    req.on('end', () => {
+      const at = decodeURIComponent(req.url ?? '');
+      const method = req.method ?? '';
+      this.calls.push({ method, path: at, auth: req.headers.authorization, body });
+      if (this.isSilent) {
+        return;
+      }
+      const [status, answer] =
+        this.status === undefined ? this._answer(method, at, body) : [this.status, {}];
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(answer));
+    });
+  });
+
+  async start(): Promise<void> {
+    await new Promise<void>((resolve) => this._http.listen(0, '127.0.0.1', resolve));
+    this.url = `http://127.0.0.1:${String((this._http.address() as AddressInfo).port)}`;
+  }
+
+  async stop(): Promise<void> {
+    this._http.closeAllConnections();
+    await new Promise<void>((resolve) =>
+      this._http.close(() => {
+        resolve();
+      }),
+    );
+  }
+
+  reset(): void {
+    this.calls.length = 0;
+    this.catalogs.clear();
+    this.states.clear();
+    this.kinds = ['i18n', 'config', 'secret'];
+    this.status = undefined;
+    this.isSilent = false;
+  }
+
+  writes(): string[] {
+    return this.calls.filter((c) => c.method !== 'GET').map((c) => c.path);
+  }
+
+  held(kind: string, name: string): Held | undefined {
+    return this.states.get(`${kind}/@acme/orders`)?.held.get(name);
+  }
+
+  private _answer(method: string, at: string, body: string): [number, unknown] {
+    const catalog = /^\/leyyo\/i18n\/catalogs\/(.+)$/.exec(at)?.[1];
+    if (catalog !== undefined) {
+      if (method === 'PUT') {
+        const put = JSON.parse(body) as { type: string; values: unknown };
+        this.catalogs.set(catalog, { name: catalog, type: put.type, values: put.values });
+      }
+      const found = this.catalogs.get(catalog);
+      return found === undefined ? [404, {}] : [200, found];
+    }
+    const [, kind = '', name = ''] = /^\/leyyo\/sync\/([^/]+)\/(.+)$/.exec(at) ?? [];
+    if (!this.kinds.includes(kind)) {
+      return [404, {}];
+    }
+    const key = `${kind}/${name}`;
+    if (method === 'PUT') {
+      this._register(key, JSON.parse(body) as Parameters<FakeServer['_register']>[1]);
+    }
+    const state = this.states.get(key);
+    return [
+      200,
+      {
+        version: state?.version ?? null,
+        definitions: [...(state?.held ?? [])].map(([n, h]) => ({ name: n, ...h })),
+      },
+    ];
+  }
+
+  private _register(
+    key: string,
+    body: { version: string; definitions: { name: string; definition: Record<string, unknown> }[] },
+  ): void {
+    const state = this.states.get(key) ?? { version: body.version, held: new Map<string, Held>() };
+    this.states.set(key, state);
+    const isOlder = body.version < state.version;
+    for (const { name, definition } of body.definitions) {
+      const known = state.held.get(name);
+      if (known === undefined || !isOlder) {
+        state.held.set(name, { ...known, definition, isUnused: false });
+      }
+    }
+    if (!isOlder) {
+      state.version = body.version;
+      const names = new Set(body.definitions.map((d) => d.name));
+      for (const [name, held] of state.held) {
+        held.isUnused = !names.has(name);
+      }
+    }
+  }
+}
+
+const server = new FakeServer();
+let stdout = '';
+let logged: ReturnType<typeof logger.$testCapture>;
+/** What was printed and logged while a test ran. */
+const output = (): string => stdout + JSON.stringify(logged);
+/** Forgets it. */
+const clearOutput = (): void => {
+  stdout = '';
+  logged.length = 0;
+};
+
+beforeAll(async () => {
+  // As the leyyo bin does: the engine calls the server through HttpClient of @leyyo/http.
+  FetchProvider.create().attach();
+  await server.start();
+});
+afterAll(() => server.stop());
+beforeEach(() => {
+  server.reset();
+  stdout = '';
+  logged = logger.$testCapture();
+  const keep = (chunk: string | Uint8Array): boolean => {
+    stdout += String(chunk);
+    return true;
+  };
+  vi.spyOn(process.stdout, 'write').mockImplementation(keep);
+  vi.spyOn(process.stderr, 'write').mockImplementation(keep);
+  vi.stubEnv('LEYYO_SYNC_TOKEN', TOKEN);
+  vi.stubEnv('LEYYO_SYNC_URL', server.url);
+  vi.stubEnv('LEYYO_I18N_SERVER_TOKEN', '');
+  vi.stubEnv('LEYYO_TEXT_SERVER_TOKEN', '');
+});
+afterEach(() => {
+  logger.$testReset();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+const code = (expected: string): ReturnType<typeof testMatch.error> =>
+  testMatch.error({ params: { $code: expected } });
+
+describe('leyyo sync i18n --out', () => {
+  test('[cli-t250] writes one file { version, name, type, data } per catalog, empty where no text is known, and calls no server', async () => {
+    const { root } = makeRepo();
+    await cli.one(['sync', 'i18n', '--languages', 'en,tr', '--out', 'out'], root);
+    const out = path.join(root, 'out');
+    testMatch.same(fs.readdirSync(out).sort(), [
+      'velo.orders#errors.json',
+      'velo.orders.Order#meta.json',
+      'velo.orders.Order#properties.json',
+      'velo.orders.OrderStatus.json',
+    ]);
+    testMatch.same(read(path.join(out, 'velo.orders#errors.json')), {
+      version: i18nCatalogFiles.version,
+      name: 'velo.orders#errors',
+      type: 'errors',
+      data: {
+        OrderLockedError: { en: 'Order {{orderId}} is locked', tr: 'Sipariş {{orderId}} kilitli' },
+        // No text in the assets: the default message of the class, the rest empty.
+        OrderGoneError: { en: 'Order {{orderId}} is gone', tr: '' },
+      },
+    });
+    testMatch.like(read(path.join(out, 'velo.orders.OrderStatus.json')), {
+      type: 'enum',
+      data: { open: { en: 'Open', tr: 'Açık' }, closed: { en: 'Closed', tr: '' } },
+    });
+    testMatch.like(read(path.join(out, 'velo.orders.Order#properties.json')), {
+      type: 'properties',
+      data: { total: { en: 'Total', tr: '' } },
+    });
+    testMatch.like(read(path.join(out, 'velo.orders.Order#meta.json')), { type: 'entity' });
+    // Without --languages: those of the texts.
+    await cli.one(['sync', 'i18n', '--out', 'all'], root);
+    testMatch.like(read(path.join(root, 'all/velo.orders.OrderStatus.json')), {
+      data: { open: { en: 'Open', tr: 'Açık' } },
+    });
+    assert.equal(server.calls.length, 0);
+  });
+
+  test('[cli-t251] files are of i18n only, in languages that are codes; texts is gone', async () => {
+    const { root } = makeRepo();
+    for (const args of [
+      ['config', '--out', 'out'],
+      ['--all', '--out', 'out'],
+      ['i18n', '--languages', 'en'],
+    ]) {
+      await assert.rejects(cli.one(['sync', ...args], root), code('leyyo.cli.sync.files-usage'));
+    }
+    await assert.rejects(
+      cli.one(['sync', 'i18n', '--out', 'out', '--languages', 'EN!'], root),
+      code('leyyo.cli.sync.invalid-languages'),
+    );
+    await assert.rejects(cli.one(['texts', 'export'], root), code('leyyo.cli.unknown-command'));
+  });
+});
+
+describe('leyyo sync', () => {
+  test('[cli-t252] adds only the texts the server lacks, never overwriting one, with the token on every call', async () => {
+    const { root } = makeRepo();
+    server.catalogs.set('velo.orders#errors', {
+      name: 'velo.orders#errors',
+      type: 'errors',
+      values: { OrderLockedError: { en: 'Edited on the server' } },
+    });
+    await cli.one(['sync', 'i18n', '--url', `${server.url}/`], root);
+    testMatch.same(server.catalogs.get('velo.orders#errors'), {
+      name: 'velo.orders#errors',
+      type: 'errors',
+      values: {
+        OrderLockedError: { en: 'Edited on the server', tr: 'Sipariş {{orderId}} kilitli' },
+        OrderGoneError: { en: 'Order {{orderId}} is gone' },
+      },
+    });
+    testMatch.same(server.held('i18n', 'velo.orders#errors/OrderGoneError'), {
+      definition: { catalog: 'velo.orders#errors', type: 'errors', key: 'OrderGoneError' },
+      isUnused: false,
+    });
+    assert.ok(server.calls.every((c) => c.auth === `Bearer ${TOKEN}`));
+  });
+
+  test('[cli-t1123] without a kind it lists the kinds, each a word of leyyo list; an unknown one is refused', async () => {
+    const { root } = makeRepo();
+    await cli.one(['sync'], root);
+    testMatch.same(
+      logged.map((e) => e.fields?.['name']),
+      ['i18n', 'config', 'secret'],
+    );
+    testMatch.same(
+      syncKinds.words.filter((w) => !LIST_WORDS.includes(w)),
+      [],
+    );
+    await assert.rejects(cli.one(['sync', 'routes'], root), code('leyyo.cli.sync.unknown-kind'));
+    await assert.rejects(cli.one(['sync', 'toString'], root), code('leyyo.cli.sync.unknown-kind'));
+    assert.equal(server.calls.length, 0);
+  });
+
+  test('[cli-t1124] config sends definitions with plain defaults, secret the definition alone; no secret in a request or in the output', async () => {
+    const { root } = makeRepo();
+    await cli.one(['sync', '--all'], root);
+    const section = {
+      section: 'velo.orders.OrderConfig',
+      aliases: [],
+    };
+    testMatch.same(server.held('config', 'velo.orders.OrderConfig#timeoutMs')?.definition, {
+      ...section,
+      field: 'timeoutMs',
+      env: 'ORDERS_TIMEOUT_MS',
+      type: 'leyyo.core.Integer',
+      isRequired: false,
+      hasDefault: true,
+      default: 30_000,
+    });
+    testMatch.like(server.held('config', 'velo.orders.OrderConfig#region')?.definition, {
+      isRequired: true,
+      hasDefault: false,
+    });
+    for (const field of ['brokerUrl', 'adminPassword']) {
+      const sent = server.held('config', `velo.orders.OrderConfig#${field}`)?.definition ?? {};
+      testMatch.like(sent, { hasDefault: true, isDefaultHidden: true });
+      assert.ok(!('default' in sent), field);
+    }
+    assert.equal(server.held('config', 'velo.orders.OrderConfig#signingKey'), undefined);
+    testMatch.same(
+      [...(server.states.get('secret/@acme/orders')?.held ?? [])],
+      [
+        [
+          'velo.orders.OrderConfig#signingKey',
+          {
+            definition: {
+              ...section,
+              field: 'signingKey',
+              env: 'ORDERS_SIGNING_KEY',
+              type: 'leyyo.core.PlainText',
+              isRequired: false,
+            },
+            isUnused: false,
+          },
+        ],
+      ],
+    );
+    const sent = JSON.stringify(server.calls.map((c) => [c.path, c.body]));
+    for (const value of [...HIDDEN, TOKEN]) {
+      assert.ok(!sent.includes(value), `sent ${value}`);
+      assert.ok(!output().includes(value), `printed ${value}`);
+    }
+    assert.ok(output().includes('ORDERS_ADMIN_PASSWORD looks like a credential'));
+  });
+
+  test('[cli-t1125] --dry-run and --check write nothing; the check fails on a difference and passes after the sync', async () => {
+    const { root } = makeRepo();
+    await cli.one(['sync', '--all', '--dry-run'], root);
+    assert.ok(output().includes('config @acme/orders: + velo.orders.OrderConfig#region'), output());
+    await assert.rejects(cli.one(['sync', '--all', '--check'], root), code('leyyo.cli.sync.open'));
+    testMatch.same(server.writes(), []);
+    await cli.one(['sync', '--all'], root);
+    await cli.one(['sync', '--all', '--check'], root);
+  });
+
+  test('[cli-t1126] a second sync writes nothing; the same definitions under a new version are registered', async () => {
+    const { root, orders } = makeRepo();
+    await cli.one(['sync', '--all'], root);
+    server.calls.length = 0;
+    await cli.one(['sync', '--all'], root);
+    testMatch.same(server.writes(), []);
+    write(path.join(orders, 'package.json'), { name: '@acme/orders', version: '1.3.0' });
+    build(orders);
+    await cli.one(['sync', 'config', '--check'], root);
+    await cli.one(['sync', 'config'], root);
+    testMatch.same(server.writes(), ['/leyyo/sync/config/@acme/orders']);
+    assert.equal(server.states.get('config/@acme/orders')?.version, '1.3.0');
+  });
+
+  test('[cli-t1127] a value of the server stays and is not printed; a removed definition is marked unused and comes back', async () => {
+    const { root, orders } = makeRepo();
+    await cli.one(['sync', 'config', 'secret', 'i18n'], root);
+    const name = 'velo.orders.OrderConfig#timeoutMs';
+    const held = server.held('config', name);
+    assert.ok(held !== undefined);
+    held.value = 'typed-on-the-server';
+    write(
+      path.join(orders, 'src/order.config.ts'),
+      CONFIG.replace('30 * 1000', '5000').replace(/ {2}@Field\('[^']+'\)\n {2}region.*\n/, ''),
+    );
+    build(orders);
+    clearOutput();
+    await cli.one(['sync', 'config'], root);
+    testMatch.like(server.held('config', name), {
+      definition: { default: 5000 },
+      value: 'typed-on-the-server',
+      isUnused: false,
+    });
+    assert.ok(output().includes(`~ ${name} (default)`), output());
+    assert.ok(output().includes('- velo.orders.OrderConfig#region (unused)'), output());
+    assert.ok(!output().includes('typed-on-the-server'));
+    testMatch.like(server.held('config', 'velo.orders.OrderConfig#region'), { isUnused: true });
+    // Marked once: it is no difference any more.
+    await cli.one(['sync', 'config', '--check'], root);
+    write(path.join(orders, 'src/order.config.ts'), CONFIG);
+    build(orders);
+    await cli.one(['sync', 'config'], root);
+    testMatch.like(server.held('config', 'velo.orders.OrderConfig#region'), { isUnused: false });
+  });
+
+  test('[cli-t1128] an older version only adds what the server lacks', async () => {
+    const { root, orders } = makeRepo();
+    await cli.one(['sync', 'config'], root);
+    write(path.join(orders, 'package.json'), { name: '@acme/orders', version: '1.1.9' });
+    write(
+      path.join(orders, 'src/order.config.ts'),
+      CONFIG.replace('30 * 1000', '1').replace('region!', 'zone!'),
+    );
+    build(orders);
+    clearOutput();
+    await cli.one(['sync', 'config'], root);
+    assert.ok(output().includes('+ velo.orders.OrderConfig#zone'), output());
+    assert.ok(!output().includes('(unused)') && !output().includes('~ '), output());
+    assert.equal(server.states.get('config/@acme/orders')?.version, '1.2.0');
+    testMatch.like(server.held('config', 'velo.orders.OrderConfig#timeoutMs'), {
+      definition: { default: 30_000 },
+    });
+  });
+
+  test('[cli-t1129] it reads the build: without one, or with one that differs from the sources, no call is made', async () => {
+    const { root, orders } = makeRepo();
+    write(path.join(orders, 'src/assets/i18n/tr.json'), { 'velo.orders.error': {} });
+    await assert.rejects(cli.one(['sync', 'i18n'], root), code('leyyo.cli.sync.stale'));
+    build(orders);
+    write(path.join(orders, 'src/order.config.ts'), CONFIG.replace('region!', 'zone!'));
+    await assert.rejects(cli.one(['sync', 'config'], root), code('leyyo.cli.sync.stale'));
+    fs.rmSync(path.join(orders, 'dist'), { recursive: true });
+    await assert.rejects(cli.one(['sync', 'config'], root), code('leyyo.cli.sync.not-built'));
+    assert.equal(server.calls.length, 0);
+  });
+
+  test('[cli-t1130] a kind the server does not know is an error by name and left out of --all; a text server still gets the texts', async () => {
+    const { root } = makeRepo();
+    server.kinds = ['config'];
+    await assert.rejects(cli.one(['sync', 'secret'], root), code('leyyo.cli.sync.not-taken'));
+    await cli.one(['sync', '--all'], root);
+    assert.ok(output().includes('the server does not know secret'), output());
+    assert.ok(server.catalogs.has('velo.orders.OrderStatus'));
+    assert.ok(server.states.has('config/@acme/orders'));
+    // No server of the contract at all: the texts cannot be written either.
+    server.status = 404;
+    await assert.rejects(cli.one(['sync', '--all'], root), CliCommandError);
+  });
+
+  test('[cli-t257] 401 and 403 name the key of the token, 500 its status; the token is in neither', async () => {
+    const { root } = makeRepo();
+    for (const status of [401, 403]) {
+      server.status = status;
+      const error = await testTool.rejectionOf(cli.one(['sync', 'config'], root));
+      assert.equal((error as DeveloperError).code, 'leyyo.cli.sync.refused');
+      assert.ok(JSON.stringify((error as DeveloperError).params).includes('LEYYO_SYNC_TOKEN'));
+      assert.ok(!JSON.stringify((error as DeveloperError).params).includes(TOKEN));
+    }
+    server.status = 500;
+    const failure = await testTool.rejectionOf(cli.one(['sync', 'config'], root));
+    assert.ok(failure instanceof CliCommandError);
+    assert.ok(String(failure.params['command']).endsWith('(500)'));
+    // As the bin logs it, with its causes.
+    logger.named('velo.Test').error('command failed', failure);
+    assert.ok(output().includes('(500)'));
+    assert.ok(!output().includes(TOKEN));
+  });
+
+  test('[cli-t255] a server that does not answer ends the call after the timeout', async () => {
+    const { root, orders } = makeRepo();
+    server.isSilent = true;
+    const started = Date.now();
+    await assert.rejects(
+      syncTask.run(['config'], syncTask.packages([orders]), {
+        url: server.url,
+        root,
+        env: {},
+        isWrite: true,
+        timeoutMs: 100,
+      }),
+      CliCommandError,
+    );
+    assert.ok(Date.now() - started < 2_000);
+  });
+
+  test('[cli-t1131] an answer of another service is refused', async () => {
+    const { root } = makeRepo();
+    server.status = 200;
+    await assert.rejects(cli.one(['sync', 'config'], root), code('leyyo.cli.sync.wrong-answer'));
+    testMatch.same(server.writes(), []);
+  });
+
+  test('[cli-t254] the token goes only over https or to this machine, and an address with a password is not told', async () => {
+    const { root } = makeRepo();
+    for (const target of [
+      'http://sync.example.com',
+      'ftp://127.0.0.1',
+      'not a url',
+      'https://app:pw-of-the-url@sync.example.com',
+    ]) {
+      const error = await testTool.rejectionOf(cli.one(['sync', 'config', '--url', target], root));
+      assert.equal((error as DeveloperError).code, 'leyyo.cli.sync.invalid-url', target);
+      assert.ok(!(error as DeveloperError).message.includes('pw-of-the-url'));
+    }
+    assert.equal(server.calls.length, 0);
+  });
+
+  test('[cli-t1132] the address: --url, then LEYYO_SYNC_URL, then leyyo.sync of the root package.json', async () => {
+    const { root } = makeRepo();
+    vi.stubEnv('LEYYO_SYNC_URL', '');
+    await assert.rejects(cli.one(['sync', 'config'], root), code('leyyo.cli.sync.no-url'));
+    const json = read(path.join(root, 'package.json')) as Record<string, unknown>;
+    write(path.join(root, 'package.json'), { ...json, leyyo: { sync: server.url } });
+    await cli.one(['sync', 'config'], root);
+    assert.ok(server.calls.length > 0);
+    vi.stubEnv('LEYYO_SYNC_URL', 'http://127.0.0.1:1');
+    await assert.rejects(cli.one(['sync', 'config'], root), CliCommandError);
+    await cli.one(['sync', 'config', '--url', server.url], root);
+  });
+
+  test('[cli-t1133] a default is a plain value, code, or hidden when it looks like a credential', () => {
+    const of = (initial: string, field = 'mode'): unknown =>
+      syncDefaults.of(field, 'APP_MODE', initial);
+    testMatch.same(of("'fast'"), { kind: 'value', value: 'fast' });
+    testMatch.same(of('10_000'), { kind: 'value', value: 10_000 });
+    testMatch.same(of('-1'), { kind: 'value', value: -1 });
+    testMatch.same(of("{ a: ['b', true, null] }"), {
+      kind: 'value',
+      value: { a: ['b', true, null] },
+    });
+    for (const text of ['os.tmpdir()', 'new Retry()', '`${HOST}:1`', '[...KEYS]']) {
+      testMatch.same(of(text), { kind: 'code' }, text);
+    }
+    for (const text of [
+      "'postgres://app:x@db/main'",
+      "'Bearer abc'",
+      "'Server=db;Password=x'",
+      "{ apiKey: 'x' }",
+      "['k3yk3yk3yk3yk3yk3yk3yk3y']",
+    ]) {
+      testMatch.same(of(text), { kind: 'hidden' }, text);
+    }
+    for (const field of ['dbPassword', 'authToken', 's3AccessKeyId', 'clientSecret']) {
+      testMatch.same(of("'x'", field), { kind: 'hidden' }, field);
+    }
+    testMatch.same(of('8', 'passwordMinLength'), { kind: 'value', value: 8 });
+  });
+
+  test('[cli-t256] a command of the shell that hangs is ended after its timeout', () => {
+    const started = Date.now();
+    assert.throws(
+      () =>
+        nodeShell.capture(
+          process.execPath,
+          ['-e', 'setTimeout(() => {}, 10000)'],
+          os.tmpdir(),
+          200,
+        ),
+      CliCommandError,
+    );
+    assert.ok(Date.now() - started < 5_000);
+  });
+});

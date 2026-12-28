@@ -877,7 +877,7 @@ export class NestFile {
                 reason: 'dynamic-module',
                 fields: {
                   problem: `${shortText(text)} configures @nestjs/config`,
-                  fix: 'its options become @Config sections in src/config/ (leyyo g config <Name>), read with config.get(<Name>)',
+                  fix: 'its options become @Config sections in src/config/ (leyyo generate config <Name>), read with config.get(<Name>)',
                 },
               });
               continue;
@@ -1958,7 +1958,7 @@ export class NestFile {
         reason: 'config-service',
         fields: {
           problem: `${name}: ${type} of @nestjs/config`,
-          fix: 'a @Config DTO in src/config/ (leyyo g config <Name>), read with config.get(<Name>)',
+          fix: 'a @Config DTO in src/config/ (leyyo generate config <Name>), read with config.get(<Name>)',
         },
       };
     }
@@ -2088,7 +2088,7 @@ export class NestFile {
     if (isMessage && returns !== 'void' && returns !== 'Promise<void>') {
       keep(
         `${shortText(pattern.getText())} answers its caller (request-reply), which a broker listener does not`,
-        'an HTTP route, or a gRPC method (leyyo g grpc-api <Name>); a listener for the events that need no answer',
+        'an HTTP route, or a gRPC method (leyyo generate grpc-api <Name>); a listener for the events that need no answer',
       );
       return;
     }
@@ -2602,7 +2602,7 @@ export class NestFile {
             reason: 'custom-pipe',
             fields: {
               problem: `parameter ${text}: the pipe ${shortText(pipe.getText())}`,
-              fix: 'a field pipe (definePipe, leyyo g pipe <Name>) on the field of the input DTO',
+              fix: 'a field pipe (definePipe, leyyo generate pipe <Name>) on the field of the input DTO',
             },
           },
         };
@@ -2796,7 +2796,7 @@ export class NestFile {
           kind: 'review',
           reason: 'validation-message',
           fields: {
-            why: 'Leyyo has no message per field: the text of a rule is one per rule (and its variants) in the language files (src/assets/i18n); keep the text of the rule, or make an own rule for this case (leyyo g validator <Name> -m "<message>")',
+            why: 'Leyyo has no message per field: the text of a rule is one per rule (and its variants) in the language files (src/assets/i18n); keep the text of the rule, or make an own rule for this case (leyyo generate validator <Name> -m "<message>")',
             was: d.getText(),
           },
         });
@@ -2806,7 +2806,9 @@ export class NestFile {
         // A rule of each item: the `.items` form of the same rule.
         const args2 = args.filter((a) => a !== optionsObject).map((a) => a.getText());
         if (eachRule !== undefined) {
-          rules.push(`@${eachRule.name}.items(${eachRule.keepsArgs ? args2.join(', ') : ''})`);
+          rules.push(
+            `@${eachRule.name}.items(${eachRule.keepsArgs ? args2.join(', ') : (eachRule.args ?? '')})`,
+          );
           this._need(eachRule.module, eachRule.name);
         } else {
           rules.push(`@MinLength.items(${args2[0] ?? '0'})`);
@@ -2842,9 +2844,12 @@ export class NestFile {
       const rule = VALIDATORS[nest.name];
       if (rule !== undefined) {
         const kept2 = rule.keepsArgs
-          ? args.filter((a) => a !== optionsObject).map((a) => a.getText())
-          : [];
-        rules.push(`@${rule.name}(${kept2.join(', ')})`);
+          ? args
+              .filter((a) => a !== optionsObject)
+              .map((a) => a.getText())
+              .join(', ')
+          : (rule.args ?? '');
+        rules.push(`@${rule.name}(${kept2})`);
         this._need(rule.module, rule.name);
         if (rule.name === nest.name) {
           this._rebound.add(d.getName());
@@ -3065,7 +3070,7 @@ export class NestFile {
               reason: 'param-decorator',
               fields: {
                 problem: `${shortText(s.getText())}: a custom parameter decorator; TC39 decorators have none`,
-                fix: 'an enricher (defineEnricher, leyyo g middleware <Name> --kind enricher) that sets a field of the input DTO',
+                fix: 'an enricher (defineEnricher, leyyo generate middleware <Name> --kind enricher) that sets a field of the input DTO',
               },
             }
           : fix !== undefined
@@ -4141,7 +4146,7 @@ export class NestFile {
         reason: 'http-exception',
         fields: {
           problem: `${shortText(node.getText())}: a status the converter cannot read`,
-          fix: 'the error class of its status (NotFoundError, ...) of @leyyo/core, or an own one (leyyo g error <Name>)',
+          fix: 'the error class of its status (NotFoundError, ...) of @leyyo/core, or an own one (leyyo generate error <Name>)',
         },
       });
       this._kept.add('HttpException');

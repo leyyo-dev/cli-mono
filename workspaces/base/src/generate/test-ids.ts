@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
+import { packageJson } from '@leyyo/cli-manifest';
 import { idCounter } from '../local/ids.ts';
 
 /** A test file a run drafts but has not written yet. */
@@ -25,7 +26,8 @@ const SKIPPED = new Set(['node_modules', 'dist', 'coverage', '_backup']);
 
 /**
  * The ids of the tests `leyyo generate` and `leyyo convert` write: `[<project>-t<n>] <name>`, the
- * form the ESLint config of `leyyo new` asks for (`vitest/valid-title`); a describe carries none.
+ * form the ESLint config of a leyyo project asks for (`vitest/valid-title`); a describe carries
+ * none, and so does a test of a project outside leyyo (cli-1087).
  */
 export interface TestIds {
   /**
@@ -41,9 +43,27 @@ export interface TestIds {
    * (all workspaces) and of the drafted files, so an id never repeats.
    */
   take(dir: string, count: number, options?: TestIdOptions): string[];
+  /**
+   * The titles of new tests: with the next ids in front (`[velo-t2] adds one`) in a repository that
+   * numbers its tests (a `@leyyo` package, or a test title that has a number already), else the
+   * names as they are.
+   */
+  titles(dir: string, names: readonly string[], options?: TestIdOptions): string[];
 }
 
 class TestIdsImpl implements TestIds {
+  titles(dir: string, names: readonly string[], options: TestIdOptions = {}): string[] {
+    const root = this._rootOf(dir);
+    const isNumbered =
+      this._readName(root)?.startsWith('@leyyo/') === true ||
+      this._titles(root, options.drafted ?? []).length > 0;
+    if (!isNumbered) {
+      return [...names];
+    }
+    const ids = this.take(dir, names.length, options);
+    return names.map((name, i) => `[${ids[i] ?? ''}] ${name}`);
+  }
+
   projectOf(dir: string, drafted: readonly DraftedTest[] = []): string {
     const root = this._rootOf(dir);
     const counts = new Map<string, number>();
@@ -101,8 +121,8 @@ class TestIdsImpl implements TestIds {
   /** The root of the repository: the nearest folder above with workspaces, else the package. */
   private _rootOf(dir: string): string {
     for (let at = path.resolve(dir); ; at = path.dirname(at)) {
-      const json = this._readJson(path.join(at, 'package.json'));
-      if (json?.['workspaces'] !== undefined) {
+      const json = packageJson.read(at);
+      if (json?.workspaces !== undefined) {
         return at;
       }
       // A git repository ends the search: a folder above it is another project.
@@ -148,14 +168,8 @@ class TestIdsImpl implements TestIds {
   }
 
   private _readName(root: string): string | undefined {
-    const name = this._readJson(path.join(root, 'package.json'))?.['name'];
+    const name = packageJson.read(root)?.name;
     return typeof name === 'string' ? name : undefined;
-  }
-
-  private _readJson(file: string): Record<string, unknown> | undefined {
-    return fs.existsSync(file)
-      ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>)
-      : undefined;
   }
 }
 

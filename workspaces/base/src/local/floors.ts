@@ -5,8 +5,10 @@ import { ts } from 'ts-morph';
 import { logger } from '@leyyo/core';
 import { CliCommandError } from '../cli-command.error.ts';
 import type { Shell } from '../shell.ts';
-import { compareSemver, readPackage, satisfies } from './version.ts';
+import { dependencyFile, installedDir, packageJson } from '@leyyo/cli-manifest';
+import { satisfies } from './version.ts';
 import { registryArgs } from './registry-args.ts';
+import { registryView } from './registry-view.ts';
 import { FQN } from '../leyyo/namespace.ts';
 
 const log = logger.named(FQN.of('Floors'));
@@ -179,7 +181,7 @@ class FloorCheckImpl implements FloorCheck {
   }
 
   exportsOfDir(dir: string): PackageExports {
-    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+    const pkg = packageJson.need(dir) as {
       readonly exports?: unknown;
       readonly types?: string;
       readonly typings?: string;
@@ -204,7 +206,7 @@ class FloorCheckImpl implements FloorCheck {
     const problems: FloorProblem[] = [];
     const versionsByName = new Map<string, readonly string[]>();
     for (const target of targets) {
-      const pkg = readPackage(path.join(target.dir, 'package.json'));
+      const pkg = packageJson.read(target.dir);
       const name = pkg?.name;
       if (pkg === undefined || name === undefined) {
         continue;
@@ -231,11 +233,11 @@ class FloorCheckImpl implements FloorCheck {
         }
         let versions = versionsByName.get(dep);
         if (versions === undefined) {
-          versions = this._versionsOf(shell, root, dep, options.url);
+          versions = registryView.versions({ shell, root, url: options.url }, dep);
           versionsByName.set(dep, versions);
         }
         const floor = versions.find((v) => satisfies(v, use.range));
-        const installed = this._installedVersion(root, target.dir, dep);
+        const installed = this._installedVersion(target.dir, dep);
         const entry = specifier === dep ? '.' : `.${specifier.slice(dep.length)}`;
         const base = {
           package: name,
@@ -426,40 +428,14 @@ class FloorCheckImpl implements FloorCheck {
     return { names: [...new Set(names)].sort(), open: [...open].sort() };
   }
 
-  /** The versions of a package on the registry, lowest first; none when it does not know it. */
-  private _versionsOf(shell: Shell, cwd: string, name: string, url: string): string[] {
-    let output: string;
-    try {
-      output = shell.capture(
-        'npm',
-        ['view', name, 'versions', '--json', ...registryArgs(name, url), '--loglevel', 'error'],
-        cwd,
-        REGISTRY_TIMEOUT_MS,
-      );
-    } catch (e) {
-      if (isNotFound(e)) {
-        return [];
-      }
-      throw e;
-    }
-    const parsed: unknown = JSON.parse(output === '' ? '[]' : output);
-    const list: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
-    return list
-      .filter((v): v is string => typeof v === 'string')
-      .sort((a, b) => compareSemver(a, b));
-  }
-
-  /** The version of `name` the package resolves from its folder up to the root; else `undefined`. */
-  private _installedVersion(root: string, dir: string, name: string): string | undefined {
-    for (let at = path.resolve(dir); ; at = path.dirname(at)) {
-      const version = readPackage(path.join(at, 'node_modules', name, 'package.json'))?.version;
-      if (version !== undefined) {
-        return version;
-      }
-      if (at === path.resolve(root) || path.dirname(at) === at) {
-        return undefined;
-      }
-    }
+  /** The version of `name` installed for the package in `dir`; else `undefined`. */
+  private _installedVersion(dir: string, name: string): string | undefined {
+    const installed = installedDir(dir, name);
+    const version =
+      installed === undefined
+        ? undefined
+        : dependencyFile.read(installed, 'package.json')?.['version'];
+    return typeof version === 'string' ? version : undefined;
   }
 
   private _defaultCacheDir(): string {
@@ -470,17 +446,3 @@ class FloorCheckImpl implements FloorCheck {
 
 /** The release check of the floors of ranges. */
 export const floorCheck: FloorCheck = new FloorCheckImpl();
-
-/** Whether a failed `npm view` says the registry has no such package or version (`E404`). */
-export function isNotFound(e: unknown): boolean {
-  const all = [e, ...((e as { $causes?: readonly unknown[] }).$causes ?? [])];
-  // The error of the child process carries npm's stderr as a Buffer; ours carry a message.
-  const textOf = (v: unknown): string =>
-    typeof v === 'string' ? v : Buffer.isBuffer(v) ? v.toString('utf8') : '';
-  return all.some((c) => {
-    const { stderr, message } = c as { stderr?: unknown; message?: unknown };
-    return /\bE404\b|404 Not Found|is not in this registry/i.test(
-      `${textOf(stderr)} ${textOf(message)}`,
-    );
-  });
-}

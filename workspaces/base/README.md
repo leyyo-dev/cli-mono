@@ -92,28 +92,29 @@ registry:
   (`BaseAttach` of `@leyyo/core`, applied by `src/main.ts` before the start) adding the HTTP server on the port the server reads itself (`SERVER_PORT`, else
   `PORT`, 1 to 65535, 8040 by default; a bad value fails the start with `ConfigLoadError` naming
   `SERVER_PORT`), a test on the test kit, `npm run dev`
-  (`leyyo gen --watch --run`; the server ends with npm however npm is stopped, also by `SIGKILL`),
+  (`leyyo extract --watch --run`; the server ends with npm however npm is stopped, also by `SIGKILL`),
   `npm start` (`prestart` builds a checkout without `dist/main.js`, cli-1046), `npm test` (its
   `vitest.config.ts` sets
   `LEYYO_LAZY=off`, so the `@Lazy()` classes load before the start in tests),
-  `src/leyyo/gen/lazy.ts`, the records of the `@Lazy()` classes that `leyyo gen` writes (empty at
+  `src/leyyo/gen/lazy.ts`, the records of the `@Lazy()` classes that `leyyo extract` writes (empty at
   first, imported first by `src/main.ts`, left out of Prettier), `npm run check` starting with
-  `leyyo gen --check` (the step a CI runs: a stale `types.json` or lazy module fails it instead of
-  being written by `npm test`), `npm run fix` starting with `leyyo gen`, a commit hook
-  `.githooks/pre-commit` running `npx --no leyyo gen --check` and a `prepare` script that runs
-  `leyyo gen` on `npm install`, so the first `npm run check` finds the generated files up to date,
+  `leyyo extract --check` (the step a CI runs: a stale `types.json` or lazy module fails it instead of
+  being written by `npm test`), `npm run fix` starting with `leyyo extract`, a commit hook
+  `.githooks/pre-commit` running `npx --no leyyo extract --check` and a `prepare` script that runs
+  `leyyo extract` on `npm install`, so the first `npm run check` finds the generated files up to date,
   and sets `core.hooksPath` to `.githooks` (`git init` sets it too), `AGENTS.md` with
   `CLAUDE.md` and `.cursor/rules` pointing to it, and the namespace derived from the package name
   (`namespaceTool.derive` of `@leyyo/core`) locked in package.json. With `isMono` (`--mono`) it
   creates the monorepo `<name>-mono` from `src/assets/templates/mono`, whose hook guards the
-  versions (it has no check of `leyyo gen` yet), whose base package has its guard and its namespace in
+  versions, whose base package has its guard and its namespace in
   `src/leyyo/`, whose packages version on their own, whose test
-  titles carry `[<project>-tN]` (the name without dashes, as `leyyo id` takes it; a `describe`
-  carries none), whose Vitest leaves out Vite's `module` condition, and which has no `docs/` (leyyo
+  names are plain (`[<project>-tN]` numbers are written only in a `@leyyo/*` project and in a
+  repository that numbers its tests already), whose `npm run check` starts with
+  `leyyo extract --check`, whose Vitest leaves out Vite's `module` condition, and which has no `docs/` (leyyo
   keeps one to-do list for every project). Templates are `*.tpl`,
-  `dot-x` for `.x`, with the placeholders `__PACKAGE__`, `__SCOPE__/`, `__NAME__`, `__ID__`, `__GITHUB__`,
+  `dot-x` for `.x`, with the placeholders `__PACKAGE__`, `__SCOPE__/`, `__NAME__`, `__TEST_ID__`, `__BUILD_FLAGS__`, `__GITHUB__`,
   `__DESCRIPTION__`, `__AUTHOR__`, `__FQN__`, `__NAMESPACE_ARG__` and the versions `__V_*__`
-  (the monorepo's `__CORE__`, `__BUILD__`, `__ESLINT__`); without `--github` the repository
+  (the monorepo's `__CORE__`, `__BUILD__`, `__RUNNER__`, `__ESLINT__`); without `--github` the repository
   fields are left out, without `--scope` the package has none. `leyyo new` and `@leyyo/create`
   run it. The monorepo templates follow the roots of leyyo/lock-mono and leyyo/delayed-mono;
   change them when the root files of the leyyo monorepos change.
@@ -185,9 +186,9 @@ registry:
   `src/assets/leyyo/types.json`, a `src/leyyo/gen/lazy.ts` or a `src/leyyo/gen/models.ts` that is
   missing or out of date (also a module edited by hand) is a warning under `leyyo.cli.gen`; a stale
   lazy module would start the `@Lazy()` classes by their old declaration, a stale models module
-  types the lookups and refs wrong. `isFix` writes them with one run of `leyyo gen`. A field that
+  types the lookups and refs wrong. `isFix` writes them with one run of `leyyo extract`. A field that
   a handler or an `@Infer` class reaches and whose type comes from a package without Leyyo records
-  fails here and in `leyyo gen`: an input would lose it, so declare its type in the application
+  fails here and in `leyyo extract`: an input would lose it, so declare its type in the application
   (cli-t1049). **Behaviour change (2026-12-26):** it was a warning before; in a library it still is.
   An application that deploys to a platform with a preset in `platformCatalog` of
   `@leyyo/platform` gets the warnings of `leyyo.cli.platform` (server-34, cli-925): the platform
@@ -365,7 +366,7 @@ production code`). A known defect that breaks a promise goes to the package's `l
   the decorators of `@leyyo/common-http` and one input DTO each (`@Param` → `@Path`, `@Query`,
   `@Headers('x')` → `@Header('x')`, a whole `@Body()` DTO extended; `ParseIntPipe` →
   `leyyo.core.Integer`), class-validator DTOs `@Field` with the rules of `@leyyo/rule-validator`
-  and `@leyyo/rule-format`, the enums of `@IsEnum` a `defineEnum`, the exceptions the errors of
+  and `@leyyo/rule-format`, and `@IsCountry` and `@IsCurrency` of `@leyyo/caller-geo`, the enums of `@IsEnum` a `defineEnum`, the exceptions the errors of
   `@leyyo/core` (an own `XException` renamed `XError` and its `x.exception.ts` moved to
   `x.error.ts` with ts-morph `move()`, written as `git mv` in a git repository), the entry point
   `lifecycle.start()` with the `NodeHttpProvider` (`enableCors()` → `cors`), relative imports the
@@ -446,7 +447,7 @@ isColor, stopWaitMs, probe, readyTimeoutMs, readyStepMs, isRestart, restartBaseM
 restartResetMs })` the runner of their processes, whose lines it merges (a spec may name `after`
   and its `port`); `serviceOrder.of(calls)` is the start order of services that call each other,
   with the cycles it found.
-- `leyyo hub sign <channel> '<json>' [--key-file <file>]` signs a downstream message of the hub by
+- `hubSigner.sign(...)` signs a downstream message of the hub by
   hand, for an operator who sends it without the central application (a level change through the
   Kafka console producer): `hubSigning.sign` of `@leyyo/core` with the key of the file (an Ed25519
   private key as PEM, or the shared HMAC key), else of `HUB_SIGNING_KEY`, printed as one line of
@@ -529,7 +530,7 @@ of this case only; one service alone runs in the terminal as before.
   beside a `.env.example` that names a port), the `fix` of the error names the example to copy
   and its port, and `examples` of its params the files; nothing is copied for the developer.
 - **The addresses.** A service whose remote reads its address from a config section
-  (`@Remote({ baseUrl: () => config.get(OrderRemoteConfig).baseUrl })`, what `leyyo g remote`
+  (`@Remote({ baseUrl: () => config.get(OrderRemoteConfig).baseUrl })`, what `leyyo generate remote`
   writes) gets the local URL of the service of the run whose controller serves the remote's
   contract, `http://127.0.0.1:<port>`, in the variable of that field (`ORDER_REMOTE_BASE_URL`).
   The sources are read statically (`baseUrlConfig` of a remote in the manifest); the contract is
@@ -597,7 +598,7 @@ service=orders port=8041`), the service is started all the same (its own error s
     not started again. The exit that counts is the last one (`restarts` of it says how often);
     a stop ends a wait, and the service then counts as failed.
   - **It does not compete with the watch.** The `dev` script of `leyyo new`
-    (`leyyo gen --watch --run`, as `tsx watch`) stays alive when its server crashes and starts
+    (`leyyo extract --watch --run`, as `tsx watch`) stays alive when its server crashes and starts
     the server again on the next change of a file; the runner never sees that crash and never
     restarts on a file change. `--restart` only acts when the watch process itself ended.
   - No key restarts one service by name: the runner does not read the keyboard (the services

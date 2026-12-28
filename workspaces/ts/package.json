@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-ts",
-  "version": "2.0.51",
+  "version": "2.0.52",
   "description": "TypeScript language service plugin: Leyyo completions, diagnostics and quick fixes in VS Code and IntelliJ (FQNs of defineNamespace, the editor features the area packages bring through \"leyyo\": { \"editor\" }), on the engine of @leyyo/cli",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -60,13 +60,13 @@
   "peerDependencies": {
     "@leyyo/cli": "^2.0.0",
     "@leyyo/cli-manifest": "^2.0.126",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "typescript": ">=5.6.0"
   },
   "devDependencies": {
     "@leyyo/cli": "*",
     "@leyyo/cli-manifest": "*",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/test": "^2.0.0",
     "typescript": "~6.0.3",
     "vitest": "^5.0.5"

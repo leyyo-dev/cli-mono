@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError, namespaceTool } from '@leyyo/core';
-import { packageNamespace, projectLayout } from '@leyyo/cli-manifest';
+import {
+  packageJson,
+  packageNamespace,
+  projectLayout,
+  projectWorkspaces,
+} from '@leyyo/cli-manifest';
 import { namespaceText, type Kind, type KindInput } from './kind.ts';
 import { kebabOf, sentenceOf, wordsOf } from './names.ts';
 
@@ -13,10 +18,6 @@ const COPIED = ['tsconfig.json', 'tsconfig.build.json', 'vitest.config.ts'];
 
 type Json = Record<string, unknown>;
 
-function readJson(file: string): Json {
-  return JSON.parse(fs.readFileSync(file, 'utf8')) as Json;
-}
-
 /** The workspace a new one copies its setup from: `--like`, one of the same type, or the first. */
 function siblingOf(input: KindInput, type: string): string {
   const { workspace } = input;
@@ -26,11 +27,11 @@ function siblingOf(input: KindInput, type: string): string {
   );
   const found =
     like !== undefined
-      ? folders.find((w) => w === like || path.basename(w) === like)
+      ? projectWorkspaces.named(workspace.dir, like)[0]
       : (folders.find((w) =>
-          (
-            (readJson(path.join(workspace.dir, w, 'package.json'))['keywords'] ?? []) as string[]
-          ).includes(type),
+          ((packageJson.need(path.join(workspace.dir, w)).keywords ?? []) as string[]).includes(
+            type,
+          ),
         ) ?? folders[0]);
   if (found === undefined) {
     throw new DeveloperError(
@@ -145,7 +146,9 @@ function packageOfRest(
  */
 function monoNameOf(rootDir: string): string | undefined {
   const file = path.join(rootDir, 'package.json');
-  const value = fs.existsSync(file) ? readJson(file)['name'] : undefined;
+  const value = fs.existsSync(file)
+    ? ({ ...packageJson.need(path.dirname(file)) } as Json)['name']
+    : undefined;
   const named = typeof value === 'string' ? value : '';
   for (const candidate of [named.replace(/^@[^/]+\//, ''), path.basename(rootDir)]) {
     if (candidate.endsWith('-mono') && candidate.length > '-mono'.length) {
@@ -177,7 +180,7 @@ function coreRangeOf(rootDir: string, folders: readonly string[]): string | unde
     if (!fs.existsSync(file)) {
       continue;
     }
-    const json = readJson(file);
+    const json = { ...packageJson.need(path.dirname(file)) } as Json;
     for (const key of ['peerDependencies', 'dependencies', 'devDependencies']) {
       const range = (json[key] as Json | undefined)?.['@leyyo/core'];
       if (typeof range === 'string') {
@@ -225,7 +228,9 @@ function prefixOf(
 function packagesOf(rootDir: string, folders: readonly string[]): string[] {
   return folders.flatMap((w) => {
     const file = path.join(rootDir, w, 'package.json');
-    return fs.existsSync(file) ? [String(readJson(file)['name'])] : [];
+    return fs.existsSync(file)
+      ? [String(({ ...packageJson.need(path.dirname(file)) } as Json)['name'])]
+      : [];
   });
 }
 
@@ -261,7 +266,7 @@ const workspaceKind: Kind = {
     }
     const siblingFolder = siblingOf(input, type);
     const siblingDir = path.join(root.dir, siblingFolder);
-    const sibling = readJson(path.join(siblingDir, 'package.json'));
+    const sibling = { ...packageJson.need(siblingDir) } as Json;
     const folder = path.posix.join(path.posix.dirname(siblingFolder), folderName);
     const dir = path.join(root.dir, folder);
     const scope = /^(@[^/]+)\//.exec(String(sibling['name']))?.[1];
@@ -299,7 +304,7 @@ const workspaceKind: Kind = {
       const prefix = prefixOf(root.dir, root.workspaces, name, mono);
       if (prefix === undefined) {
         input.notes.push(
-          `no namespace: ${name} gives no valid FQN prefix; write one with leyyo g fqn <prefix> -w ${folderName}`,
+          `no namespace: ${name} gives no valid FQN prefix; write one with leyyo generate fqn <prefix> -w ${folderName}`,
         );
       } else {
         draft.create(path.join(dir, projectLayout.current.namespace), namespaceText(prefix));
@@ -309,27 +314,29 @@ const workspaceKind: Kind = {
     draft.create(path.join(dir, 'README.md'), `# ${name}\n\n${doc}\n`);
     draft.edit(path.join(root.dir, 'package.json'), (current) => {
       const json = JSON.parse(current ?? '{}') as Json;
-      const list = (json['workspaces'] ?? []) as string[];
-      if (list.includes(folder)) {
+      if (projectWorkspaces.foldersOf(root.dir).includes(folder)) {
         throw new DeveloperError('leyyo.cli.generate.exists', `${folder} is a workspace already`, {
           file: folder,
           hint: 'The root package.json lists this folder in workspaces already; a workspace is created once.',
           fix: 'Pick another name, or remove the old folder and its entry in workspaces first.',
         });
       }
-      json['workspaces'] = [...list, folder];
+      // A glob (`packages/*`) takes the new folder in already.
+      const list = Array.isArray(json['workspaces']) ? (json['workspaces'] as string[]) : [];
+      if (!list.some((w) => path.posix.matchesGlob(folder, w))) {
+        json['workspaces'] = [...list, folder];
+      }
       return `${JSON.stringify(json, null, 2)}\n`;
     });
     input.notes.push(
-      `set up like ${siblingFolder}; then: npm install, leyyo banner${type === 'x-js-component' ? ', and check the ESM build of an x-js-component' : ''}`,
+      `set up like ${siblingFolder}; then: npm install${type === 'x-js-component' ? ', and check the ESM build of an x-js-component' : ''}`,
     );
   },
 };
 
 /** A test file of its own: `leyyo generate test order-flow --cases "lists the orders,adds one"`. */
 const test: Kind = {
-  description:
-    'A test file test/<name>.test.ts with its cases as todos, each with the next free test id: [--cases "a,b"]',
+  description: 'A test file test/<name>.test.ts with its cases as todos: [--cases "a,b"]',
   /**
    *
    */
@@ -340,14 +347,14 @@ const test: Kind = {
       .split(',')
       .map((c) => c.trim().replaceAll("'", "\\'"))
       .filter((c) => c !== '');
-    const ids = workspace.nextTestIds(draft, cases.length, input.isDryRun === true);
+    const titles = workspace.testTitles(draft, cases, input.isDryRun === true);
     draft.create(
       path.join(workspace.dir, 'test', `${kebabOf(words)}.test.ts`),
       [
         `import { describe, test } from 'vitest';`,
         '',
         `describe('${words.join(' ')}', () => {`,
-        ...cases.map((c, index) => `  test.todo('[${ids[index] ?? ''}] ${c}');`),
+        ...titles.map((title) => `  test.todo('${title}');`),
         '});',
         '',
       ].join('\n'),

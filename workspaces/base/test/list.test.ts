@@ -70,7 +70,7 @@ describe('listings', () => {
     ]);
   });
 
-  test('[cli-t196] list, routes and config over the workspaces of a monorepo or one of them', async () => {
+  test('[cli-t196] list over the workspaces of a monorepo or one of them', async () => {
     const root = makeRepo();
     assert.ok(
       (await printed(['list', 'errors'], root)).includes(
@@ -90,11 +90,11 @@ describe('listings', () => {
       },
     ]);
     assert.ok(
-      (await printed(['routes', '--md'], path.join(root, 'workspaces/orders'))).includes(
+      (await printed(['list', 'routes', '--md'], path.join(root, 'workspaces/orders'))).includes(
         '| @acme/orders | GET | /orders/:id | OrderApi.one |',
       ),
     );
-    assert.ok((await printed(['config'], root)).includes('ORDERS_SIZE'));
+    assert.ok((await printed(['list', 'config'], root)).includes('ORDERS_SIZE'));
     assert.ok((await printed(['list', 'errors', '--deps'], root)).includes('OrderLockedError'));
   });
 
@@ -109,15 +109,14 @@ describe('listings', () => {
 
   test('[cli-t198] an unknown word or workspace fails', async () => {
     const root = makeRepo();
-    await assert.rejects(cli.one(['list', 'nothing'], root), { message: /List one of/ });
-    await assert.rejects(cli.one(['list'], root), { message: /List one of/ });
+    await assert.rejects(cli.one(['list', 'nothing'], root), { message: /list one of/ });
     await assert.rejects(cli.one(['list', 'errors', '-w', 'nope'], root), { message: /nope/ });
   });
 
-  test('[cli-t199] --help and -h print the description and never run the command', async () => {
+  test('[cli-t199] --help and -h print the help and never run the command', async () => {
     const root = makeRepo();
-    assert.ok((await printed(['publish', '--help'], root)).includes('publish  '));
-    assert.ok((await printed(['-h'], root)).includes('generate  '));
+    assert.ok((await printed(['publish', '--help'], root)).includes('leyyo publish  '));
+    assert.ok((await printed(['-h'], root)).includes('generate (g)  '));
     assert.equal(fs.existsSync(path.join(root, '.git')), false);
   });
 
@@ -150,6 +149,47 @@ describe('listings', () => {
     }
   });
 
+  test('[cli-t1115] list alone counts the kinds; secret, tables, collections and topics read config, migrations, repositories and handlers', async () => {
+    const root = makeRepo();
+    const orders = path.join(root, 'workspaces/orders');
+    write(
+      path.join(orders, 'src/config/mail.config.ts'),
+      "@Config('velo.orders.MailConfig', { prefix: 'MAIL' })\nexport class MailConfig {\n  @Field('integer') port = 25;\n  @Secret() @Field('string') password!: string;\n}\n",
+    );
+    write(
+      path.join(orders, 'src/order.events.ts'),
+      "@Listener()\nexport class OrderListener {\n  @OnEvent('orders.order-created') created(): void {}\n}\n@Producer()\nexport class OrderProducer {\n  @Emit('orders.order-created') created(): Promise<void> { return contract(); }\n  @Emit('orders.order-paid') paid(): Promise<void> { return contract(); }\n}\n",
+    );
+    write(
+      path.join(orders, 'src/order.repository.ts'),
+      "@Injectable()\nexport class OrderRepository extends CrudRepository<Order> {\n  constructor() { super(Order, { collection: 'orders', store: 'sales' }); }\n}\n",
+    );
+    const sql = 'src/assets/migrations/postgres/main';
+    write(
+      path.join(orders, sql, 'V001__orders.sql'),
+      '-- CREATE TABLE never (id int);\nCREATE TABLE IF NOT EXISTS sales."orders" (id int);\nCREATE TABLE old_orders (id int);\n',
+    );
+    write(path.join(orders, sql, 'V002__drop.sql'), 'DROP TABLE old_orders;\n');
+    const rows = async (...args: string[]): Promise<Record<string, string>[]> =>
+      JSON.parse(await printed(['list', ...args, '--json'], root)) as Record<string, string>[];
+    testMatch.like(await rows('tables'), [
+      { table: 'sales.orders', tech: 'postgres', connection: 'main' },
+    ]);
+    testMatch.like(await rows('secret'), [{ package: '@acme/orders', section: 'MailConfig' }]);
+    testMatch.like(await rows('collections'), [
+      { collection: 'orders', store: 'sales', repository: 'OrderRepository' },
+    ]);
+    const topics = async (...flags: string[]): Promise<(string | undefined)[]> =>
+      (await rows('topics', ...flags)).map((r) => r['topic']);
+    testMatch.same(await topics(), ['orders.order-created', 'orders.order-paid']);
+    testMatch.same(await topics('--consumed'), ['orders.order-created']);
+    testMatch.same(await topics('--produced'), ['orders.order-created', 'orders.order-paid']);
+    const counts = Object.fromEntries<number>(
+      (await rows()).map((r) => [r['kind'] ?? '', Number(r['count'])]),
+    );
+    testMatch.like(counts, { tables: 1, secret: 1, collections: 1, topics: 2, errors: 1 });
+  });
+
   test('[cli-t201] a command a package declares runs its entry in the project, with the request', async () => {
     const root = makeRepo();
     const pkg = path.join(root, 'node_modules', '@acme', 'doc-tool');
@@ -173,7 +213,7 @@ describe('listings', () => {
       devDependencies: { '@acme/doc-tool': '*' },
     });
     const help = await printed(['doc-tool', '--help', '-w', 'orders'], root);
-    assert.equal(help, 'doc-tool  Writes the request (@acme/doc-tool)\n');
+    assert.equal(help, 'leyyo doc-tool  Writes the request\n\nBrought by @acme/doc-tool.\n');
     await cli.one(['doc-tool', '--out', 'x.json', '-w', 'orders'], root);
     const request = JSON.parse(fs.readFileSync(path.join(root, 'request.json'), 'utf8')) as {
       command: string;

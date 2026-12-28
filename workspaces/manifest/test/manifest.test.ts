@@ -974,7 +974,7 @@ export class BrokerNats extends NatsBase { static create() { return 1; } }
     );
   });
 
-  test('[cli-t665] a static direction not written as one of the literals gives no direction, stops the search and is a warning of leyyo gen', () => {
+  test('[cli-t665] a static direction not written as one of the literals gives no direction, stops the search and is a warning of leyyo extract', () => {
     const dir = makePackage({
       'base.ts': `
 const OUT = 'outbound';
@@ -1183,7 +1183,7 @@ export class BuiltRemote extends OrderApi {}
     );
   });
 
-  test('[cli-t1051] a public property without a decorator beside @Field fields is a warning of leyyo gen; private, static and declared ones are not (nvl-1029)', () => {
+  test('[cli-t1051] a public property without a decorator beside @Field fields is a warning of leyyo extract; private, static and declared ones are not (nvl-1029)', () => {
     const dir = makePackage({
       'bike.dto.ts': `
 export class NewBikeDto {
@@ -1219,7 +1219,7 @@ export class Plain {
     );
   });
 
-  test('[cli-t1076] two classes with @Field fields, one name and no FQN are a warning of leyyo gen that names the other file; with @Fqn they are not (nvl-1025)', () => {
+  test('[cli-t1076] two classes with @Field fields, one name and no FQN are a warning of leyyo extract that names the other file; with @Fqn they are not (nvl-1025)', () => {
     const fields = `{
   @Field('leyyo.core.PlainText')
   street!: string;
@@ -1256,7 +1256,7 @@ export class Plain {
     );
   });
 
-  test('[cli-t1056] a decorator of a package put on a target it does not take is a problem of leyyo gen; a name two packages define with other targets is not read (nvl-1062)', () => {
+  test('[cli-t1056] a decorator of a package put on a target it does not take is a problem of leyyo extract; a name two packages define with other targets is not read (nvl-1062)', () => {
     const decorator = (name: string, targets: string[]): ManifestEntry => ({
       kind: 'decorator',
       name,
@@ -1322,7 +1322,7 @@ export class BikesController {
     );
   });
 
-  test('[cli-t1057] a type name in @Field within two edits of a name a package defines is a problem of leyyo gen; an unknown name with no near one is left to the start (nvl-1062)', () => {
+  test('[cli-t1057] a type name in @Field within two edits of a name a package defines is a problem of leyyo extract; an unknown name with no near one is left to the start (nvl-1062)', () => {
     const core: Manifest = {
       version: 1,
       package: { name: '@acme/core', version: '1.0.0' },

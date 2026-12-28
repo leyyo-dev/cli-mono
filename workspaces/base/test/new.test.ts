@@ -106,7 +106,7 @@ describe('new', () => {
     assert.equal(result.next[0], 'cd sales-report-mono');
   });
 
-  test("[cli-t631] a monorepo is set up as today's: test ids, the module condition, own versions, no to-do list", () => {
+  test("[cli-t631] a monorepo is set up as today's: plain test names, the module condition, own versions, no to-do list", () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'bike-rental', {
       shell: new RecordingShell(),
@@ -118,9 +118,8 @@ describe('new', () => {
     assert.equal(fs.existsSync(path.join(result.dir, 'docs')), false);
     // The rules of the test titles are in @leyyo/cli-eslint; every project has the same config file.
     assert.ok(read('eslint.config.ts').includes('projectConfig(import.meta.dirname)'));
-    // The generated project's own id, built so the org's id check does not read it as a leyyo test.
-    const firstTitle = `[bikerental-t1] loads`;
-    assert.ok(read('workspaces/base/test/package.test.ts').includes(`test('${firstTitle}'`));
+    // Numbers in test names are leyyo's own; a project of a user has plain ones.
+    assert.ok(read('workspaces/base/test/package.test.ts').includes("test('loads'"));
     // Vite's `module` condition points packages such as the AWS SDK at files Node cannot load.
     assert.ok(
       read('vitest.shared.ts').includes(
@@ -131,10 +130,10 @@ describe('new', () => {
     const contributing = read('CONTRIBUTING.md');
     assert.ok(contributing.includes('`workspaces/<folder>` and each has its\nown version'));
     assert.doesNotMatch(contributing, /share one\s+version/);
-    assert.ok(contributing.includes('`leyyo id bikerental N --kind t`'));
+    assert.doesNotMatch(contributing, /leyyo (?:id|guard|banner)/);
   });
 
-  test("[cli-t673] leyyo generate writes test titles the monorepo's ESLint config accepts, with ids that never repeat", () => {
+  test('[cli-t673] leyyo generate writes plain test titles, and in a repository that numbers its tests ids that never repeat', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'bike-rental', {
       shell: new RecordingShell(),
@@ -149,6 +148,14 @@ describe('new', () => {
       [...text.matchAll(new RegExp(`\\b${fn}(?:\\.todo)?\\('((?:[^'\\\\]|\\\\.)*)'`, 'g'))].map(
         (m) => m[1] ?? '',
       );
+    // Plain titles, until the repository numbers its tests itself.
+    const plain = generate(base, 'test', 'plain', { flags: { cases: 'lists' }, isDryRun: true });
+    testMatch.same(titles(plain.files[0]?.content ?? '', 'test'), ['lists']);
+    const packageTest = path.join(base, 'test/package.test.ts');
+    const numbered = fs
+      .readFileSync(packageTest, 'utf8')
+      .replace("test('loads'", "test('[bikerental-t1] loads'");
+    fs.writeFileSync(packageTest, numbered);
     const first = generate(base, 'error', 'OrderLocked', { flags: { params: 'orderId' } });
     const flow = generate(base, 'test', 'order-flow', { flags: { cases: 'lists,adds' } });
     const written = [...first.files, ...flow.files]
@@ -167,7 +174,7 @@ describe('new', () => {
       }
     }
     assert.ok(ids.length >= 3);
-    // `leyyo new` wrote [bikerental-t1]; the generated tests go on from there, one id each.
+    // The repository holds [bikerental-t1]; the generated tests go on from there, one id each.
     testMatch.same(
       ids,
       ids.map((_, i) => `bikerental-t${String(i + 2)}`),
@@ -434,12 +441,12 @@ describe('new', () => {
     assert.equal(json['repository'], undefined);
     testMatch.same(json['leyyo'], { namespace: { prefix: 'myapi', derivedFrom: 'my-api' } });
     testMatch.like(json['scripts'], {
-      dev: 'leyyo gen --watch --run "node --env-file-if-exists=.env --import tsx src/main.ts"',
+      dev: 'leyyo extract --watch --run "node --env-file-if-exists=.env --import tsx src/main.ts"',
+      build: 'leyyo build',
       start: 'node --env-file-if-exists=.env dist/main.js',
-      test: 'leyyo gen && vitest run',
-      'test:watch': 'leyyo gen && vitest',
+      test: 'leyyo extract && vitest run',
+      'test:watch': 'leyyo extract && vitest',
     });
-    assert.ok((json['scripts'] as Record<string, string>)['build']?.startsWith('leyyo gen && '));
     testMatch.like(json['dependencies'], {
       '@leyyo/core': '^4.1.50',
       '@leyyo/server-node': '^4.1.50',
@@ -483,7 +490,7 @@ describe('new', () => {
     }
   });
 
-  test('[cli-t560] an application checks the files of leyyo gen in its commit hook and in npm run check; npm run fix writes them', () => {
+  test('[cli-t560] an application checks the files of leyyo extract in its commit hook and in npm run check; npm run fix writes them', () => {
     const parent = testKit.tempFolder({}).path;
     const result = newProject(parent, 'my-api', { shell: new RecordingShell(), isGitInit: false });
     const hook = path.join(result.dir, '.githooks/pre-commit');
@@ -491,7 +498,7 @@ describe('new', () => {
     assert.notEqual(fs.statSync(hook).mode & 0o111, 0);
     const text = fs.readFileSync(hook, 'utf8');
     assert.ok(text.startsWith('#!/bin/sh\n'));
-    assert.ok(text.includes('exec npx --no leyyo gen --check\n'));
+    assert.ok(text.includes('exec npx --no leyyo extract --check\n'));
     // Not the version guard of leyyo's own repositories.
     assert.doesNotMatch(text, /guard/);
     const scripts = (
@@ -500,9 +507,12 @@ describe('new', () => {
       }
     ).scripts;
     // The CI runs npm run check: a stale lazy module fails it instead of being written by npm test.
-    assert.ok(scripts['check']?.startsWith('leyyo gen --check && '));
-    assert.ok(scripts['fix']?.startsWith('leyyo gen && '));
-    assert.equal(scripts['prepare'], 'leyyo gen && git config core.hooksPath .githooks || exit 0');
+    assert.ok(scripts['check']?.startsWith('leyyo extract --check && '));
+    assert.ok(scripts['fix']?.startsWith('leyyo extract && '));
+    assert.equal(
+      scripts['prepare'],
+      'leyyo extract && git config core.hooksPath .githooks || exit 0',
+    );
   });
 
   test('[cli-t505] an application is typed by its keywords, so leyyo start and leyyo run take it', () => {

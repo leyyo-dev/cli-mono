@@ -38,7 +38,7 @@ export const DECORATOR_PACKAGES: Readonly<Record<string, string>> = {
   GrpcMethod: '@leyyo/grpc',
   GraphqlResolver: '@leyyo/graphql',
   Entity: '@leyyo/entity',
-  // `@Command` of `@leyyo/cqrs` marks a message, not a command of the command line.
+  // A `@Command` of another package marks something else than a command of the command line.
   Command: '@leyyo/core',
 };
 
@@ -66,7 +66,7 @@ export const CLASS_KINDS: Readonly<Record<string, string>> = {
   Overrider: 'overrider',
   Command: 'command',
   Dto: 'dto',
-  // `@Infer` implies the `dto` stereotype; its fields come from `types.json` (`leyyo gen`).
+  // `@Infer` implies the `dto` stereotype; its fields come from `types.json` (`leyyo extract`).
   Infer: 'dto',
   Entity: 'entity',
 };

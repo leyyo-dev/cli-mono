@@ -852,8 +852,9 @@ class GitShell implements Shell {
     return 'true';
   }
 
-  run(): void {
+  run(command: string, args: readonly string[]): void {
     // Nothing runs.
+    this.calls.push([command, ...args].join(' '));
   }
 }
 
@@ -991,6 +992,19 @@ describe('convert nest', () => {
         '  @Inject(TIME_ZONE)\n  private accessor zone!: string;\n  @InjectConfig(BranchConfig)\n  private accessor branchConfig!: BranchConfig;',
       ),
     );
+  });
+
+  test('[cli-t1114] the ISO 3166-1 rules become IsCountry of @leyyo/caller-geo, with the code NestJS checked', () => {
+    const dir = makeNest();
+    fs.writeFileSync(
+      path.join(dir, 'src/rentals/branch.dto.ts'),
+      "import { IsISO31661Alpha2, IsISO31661Alpha3 } from 'class-validator';\n\nexport class BranchDto {\n  @IsISO31661Alpha2()\n  country!: string;\n  @IsISO31661Alpha3()\n  origin!: string;\n}\n",
+    );
+    convertNest(dir, { isWrite: true, shell: noGit });
+    const out = read(dir, 'src/rentals/branch.dto.ts');
+    assert.ok(out.includes("import { IsCountry } from '@leyyo/caller-geo';"), out);
+    assert.match(out, /@IsCountry\(\)\n {2}country!/);
+    assert.match(out, /@IsCountry\(\{ code: 'alpha-3' \}\)\n {2}origin!/);
   });
 
   test('[cli-t90] DTOs: @Field from the type, the rules, a registered enum, a review of a message', () => {
@@ -1754,10 +1768,10 @@ describe('convert nest: the pipeline, loggers, tokens, config, listeners, packag
         'removed from package.json: @nestjs/common, @nestjs/config, @nestjs/core, @nestjs/microservices, rxjs; "type": "module" set',
       fix: 'leyyo add @leyyo/broker @leyyo/common-http @leyyo/core @leyyo/rule-validator @leyyo/server @leyyo/server-node; npm install',
     });
-    const prettier = shell.calls.find((c) => c.includes('.bin/prettier --write'));
+    const prettier = shell.calls.find((c) => c.startsWith('npx prettier --write'));
     assert.ok(prettier !== undefined);
     assert.ok(prettier.includes(path.join(dir, 'src/open.guard.ts')));
-    assert.ok(!prettier.includes('package.json'));
+    assert.ok(!prettier.includes(' package.json'));
   });
 
   test('[cli-t112] a later run that changes a file merges its replaced note', () => {
@@ -2136,7 +2150,7 @@ describe('convert nest: @nestjs/graphql', () => {
       test.includes("const sdl = readFileSync(new URL('../schema.gql', import.meta.url), 'utf8');"),
     );
     assert.ok(test.includes("describe('the GraphQL schema', () => {"));
-    assert.match(test, /\n {2}test\('\[[a-z0-9]+-t1\] keeps the schema NestJS wrote/);
+    assert.match(test, /\n {2}test\('keeps the schema NestJS wrote/);
     assert.ok(test.includes('graphqlSdl.breakingChanges(sdl, schema)'));
     assert.ok(test.includes('.breakingChanges(printSchema(schema), graphqlSdl.schemaOf(sdl))'));
     assert.match(
@@ -2593,9 +2607,9 @@ describe('convert nest: what the tutorial of leyyo-site found', () => {
     ]);
     assert.equal(
       pkg.scripts['dev'],
-      'leyyo gen --watch --run "node --env-file-if-exists=.env --import tsx src/main.ts"',
+      'leyyo extract --watch --run "node --env-file-if-exists=.env --import tsx src/main.ts"',
     );
-    assert.equal(pkg.scripts['test'], 'leyyo gen && vitest run --passWithNoTests');
+    assert.equal(pkg.scripts['test'], 'leyyo extract && vitest run --passWithNoTests');
     assert.equal(pkg.jest, undefined);
     assert.equal(pkg.devDependencies['jest'], undefined);
     assert.equal(pkg.devDependencies['supertest'], '^7.1.0');
@@ -2687,7 +2701,7 @@ export class RegionGuard implements CanActivate {
       file: 'src/region.guard.ts',
       problem:
         'RegionGuard: this.config.get(key) reads the ConfigService of @nestjs/config in a way the converter does not know',
-      fix: 'a @Config DTO in src/config/ (leyyo g config <Name>), read in the callback with config.get(<Name>) of @leyyo/core',
+      fix: 'a @Config DTO in src/config/ (leyyo generate config <Name>), read in the callback with config.get(<Name>) of @leyyo/core',
     });
   });
 

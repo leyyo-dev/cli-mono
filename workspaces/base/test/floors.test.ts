@@ -10,7 +10,8 @@ import { testKit } from '@leyyo/test';
 // the package (its build, under `--mode dist`) would define the FQNs of its errors twice.
 import { cli } from '../src/index.ts';
 import { CliCommandError } from '../src/cli-command.error.ts';
-import { floorCheck, isNotFound } from '../src/local/floors.ts';
+import { floorCheck } from '../src/local/floors.ts';
+import { registryView } from '../src/local/registry-view.ts';
 import { dryShellOf, publish } from '../src/local/release.ts';
 import { FakeShell, makeCluster } from './fixture.ts';
 
@@ -118,7 +119,7 @@ const REGISTRY = {
 };
 
 describe('floors of the ranges (common-1595)', () => {
-  test('[cli-t618] a name the lowest version of a range lacks stops the publish before anything is committed', async () => {
+  test('[cli-t618] a name the lowest version of a range lacks stops the publish before anything is committed', () => {
     const root = makeCache('^2.0.0');
     const shell = new RegistryTarShell(REGISTRY);
     shell.dirty['cache-mono'] = 1;
@@ -129,8 +130,8 @@ describe('floors of the ranges (common-1595)', () => {
         () => publish(shell, root, { message: 'release' }),
         () => publish(shell, root, { isDryRun: true }),
       ]) {
-        await assert.rejects(
-          run(),
+        assert.throws(
+          run,
           testMatch.error({
             code: 'leyyo.cli.publish.floor',
             params: {
@@ -201,9 +202,9 @@ describe('floors of the ranges (common-1595)', () => {
       stderr: Buffer.from('npm error code E404\nnpm error 404 Not Found - GET /@leyyo%2frecord'),
     });
     const wrapped = CliCommandError.from(npm, { command: 'npm view @leyyo/record', project: '.' });
-    assert.equal(isNotFound(wrapped), true);
+    assert.equal(registryView.isNotFound(wrapped), true);
     assert.equal(
-      isNotFound(
+      registryView.isNotFound(
         CliCommandError.from(new RangeError('ETIMEDOUT'), { command: 'npm view x', project: '.' }),
       ),
       false,

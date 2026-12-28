@@ -1,4 +1,5 @@
 import { baggageCount } from './baggage.ts';
+import { i18nDefinitions } from './i18n-definitions.ts';
 import type {
   Manifest,
   ManifestEntry,
@@ -29,7 +30,13 @@ export interface Listing {
 /** How a listing is written: an aligned text table, JSON or a Markdown table. */
 export type ListingFormat = 'table' | 'json' | 'md';
 
-/** The kinds `listOf` knows, by the word of `leyyo list <word>`. */
+/** Whether a handler sends or takes its topic, by the word of `DIRECTIONS`. */
+const PRODUCES: ReadonlySet<string> = new Set(['publish', 'emit']);
+
+/**
+ * The kinds `listOf` knows, by the word of `leyyo list <word>`: the one list of kind names of the
+ * CLI, `leyyo sync` too. `tables` and `i18n` read more than one kind of entry, in `listOf`.
+ */
 const WORDS: Readonly<Record<string, readonly string[]>> = {
   errors: ['error'],
   literals: ['literal'],
@@ -39,11 +46,16 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   entities: ['entity'],
   models: ['entity', 'literal', 'enum'],
   config: ['config'],
+  secret: ['config'],
+  i18n: [],
   settings: ['settings'],
   contracts: ['contract'],
   routes: ['contract', 'controller'],
   controllers: ['controller'],
   resolvers: ['resolver'],
+  tables: [],
+  collections: ['service'],
+  topics: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
   events: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
   jobs: ['worker', 'dispatcher'],
   schedulers: ['scheduler'],
@@ -73,6 +85,9 @@ export const LIST_WORDS: readonly string[] = Object.keys(WORDS);
  */
 export const LIST_COVERS: Readonly<Record<string, readonly string[]>> = {
   events: ['@leyyo/broker', '@leyyo/pubsub', '@leyyo/mqtt'],
+  topics: ['@leyyo/broker', '@leyyo/pubsub', '@leyyo/mqtt'],
+  tables: ['@leyyo/migrate'],
+  collections: ['@leyyo/entity'],
   jobs: ['@leyyo/queue'],
   schedulers: ['@leyyo/scheduler'],
   sockets: ['@leyyo/websocket'],
@@ -163,6 +178,8 @@ export interface ListOptions {
    * without `--deps`).
    */
   readonly lookup?: readonly Manifest[];
+  /** Lists only the topics the packages send to, or only those they take from. */
+  readonly direction?: 'produced' | 'consumed';
 }
 
 /** The bounds of a field as `maxLength=64, items.maxItems=5`. */
@@ -361,6 +378,34 @@ function shown(value: string | undefined): string {
     : manifestRef.nameOf(value);
 }
 
+/**
+ * The rows of `leyyo list topics`: one per topic, with the handlers that send to it and the ones
+ * that take from it (`leyyo list events` has a row per handler).
+ */
+function topicRows(manifests: readonly Manifest[], options: ListOptions): string[][] {
+  const topics = new Map<string, { producers: string[]; consumers: string[] }>();
+  for (const m of manifests) {
+    for (const e of m.entries.filter((one) => WORDS['topics']?.includes(one.kind) === true)) {
+      for (const h of e.handlers ?? []) {
+        const topic = topics.get(nameOf(h)) ?? { producers: [], consumers: [] };
+        topics.set(nameOf(h), topic);
+        const isProduced = PRODUCES.has(DIRECTIONS[h.kind] ?? h.kind);
+        (isProduced ? topic.producers : topic.consumers).push(
+          `${m.package.name} ${label(m, e)}.${h.member}`,
+        );
+      }
+    }
+  }
+  return [...topics]
+    .filter(
+      ([, t]) =>
+        options.direction === undefined ||
+        (options.direction === 'produced' ? t.producers : t.consumers).length > 0,
+    )
+    .sort(([a], [b]) => a.localeCompare(b, 'en'))
+    .map(([topic, t]) => [topic, t.producers.join(', '), t.consumers.join(', ')]);
+}
+
 /** The rows of one entry in the listing of `word`. */
 function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
   const pkg = m.package.name;
@@ -381,6 +426,20 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
         f.isSecret ? 'secret' : '',
         name,
       ]);
+    case 'secret':
+      return (e.fields ?? [])
+        .filter((f) => f.isSecret)
+        .map((f) => [
+          pkg,
+          f.env ?? f.name,
+          f.type ?? '',
+          f.isOptional || f.initial !== undefined ? 'optional' : 'required',
+          name,
+        ]);
+    case 'collections':
+      return e.collection === undefined
+        ? []
+        : [[pkg, e.collection.name, e.collection.store ?? 'main', name, where(e)]];
     case 'settings':
       return (e.fields ?? []).map((f) => [pkg, name, f.name, f.type ?? '', f.initial ?? '']);
     case 'routes':
@@ -478,6 +537,11 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   enums: ['package', 'enum', 'values', 'fqn'],
   views: ['package', 'set', 'keys', 'fqn'],
   config: ['package', 'key', 'type', 'default', 'secret', 'section'],
+  secret: ['package', 'key', 'type', 'needed', 'section'],
+  tables: ['package', 'table', 'tech', 'connection', 'file'],
+  collections: ['package', 'collection', 'store', 'repository', 'file'],
+  topics: ['topic', 'produced by', 'consumed by'],
+  i18n: ['package', 'catalog', 'type', 'keys'],
   settings: ['package', 'settings', 'field', 'type', 'default'],
   routes: ['package', 'method', 'path', 'handler', 'input', 'output'],
   controllers: ['package', 'controller', 'contract / path', 'file'],
@@ -514,6 +578,33 @@ export function listOf(
   if (kinds === undefined) {
     return undefined;
   }
+  if (word === 'topics') {
+    return { columns: COLUMNS['topics'] ?? [], rows: topicRows(manifests, options) };
+  }
+  if (word === 'tables') {
+    return {
+      columns: COLUMNS['tables'] ?? [],
+      rows: manifests.flatMap((m) =>
+        (m.tables ?? []).map((t) => [
+          m.package.name,
+          t.name,
+          t.tech,
+          t.connection,
+          `${t.file}:${String(t.line)}`,
+        ]),
+      ),
+    };
+  }
+  if (word === 'i18n') {
+    return {
+      columns: COLUMNS['i18n'] ?? [],
+      rows: manifests.flatMap((m) =>
+        i18nDefinitions
+          .of(m)
+          .map((d) => [m.package.name, d.catalog, d.type, Object.keys(d.texts).join(', ')]),
+      ),
+    };
+  }
   const lookup = [...manifests, ...(options.lookup ?? [])];
   const rows = manifests.flatMap((m) =>
     m.entries
@@ -532,6 +623,14 @@ export function listOf(
       ? PROPAGATED_COLUMNS
       : (COLUMNS[word] ?? ['package', 'kind', 'name', 'fqn', 'file']);
   return { columns, rows };
+}
+
+/** The kinds with how many of each the manifests define (`leyyo list`); one without any is named too. */
+export function kindCounts(manifests: readonly Manifest[]): Listing {
+  return {
+    columns: ['kind', 'count'],
+    rows: LIST_WORDS.map((word) => [word, String(listOf(word, manifests)?.rows.length ?? 0)]),
+  };
 }
 
 /** Writes a listing as text. */

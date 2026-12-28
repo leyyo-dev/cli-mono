@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { packageTypes } from '@leyyo/cli-manifest';
 
 /** The stability of a published leyyo package (leyyo rule `key.1.7`). */
 export type Stability = 'stable' | 'experimental';
@@ -19,9 +20,6 @@ const STABLE_DRIVERS: readonly string[] = [
   '@leyyo/broker-kafka',
   '@leyyo/cache-redis',
 ];
-
-/** The keyword types of a published package (leyyo rule `key`). */
-const COMPONENTS = ['x-be-component', 'x-nj-component', 'x-ng-component', 'x-js-component'];
 
 /**
  * The README line of each stability: one line under the keyword lines. The experimental line
@@ -89,7 +87,9 @@ class PackageStabilityImpl implements PackageStability {
     const name = typeof json.name === 'string' ? json.name : '';
     const isLeyyo = name.startsWith('@leyyo/') || name === 'create-leyyo';
     return (
-      isLeyyo && json.private !== true && this._keywords(json).some((k) => COMPONENTS.includes(k))
+      isLeyyo &&
+      json.private !== true &&
+      this._keywords(json).some((k) => packageTypes.components.includes(k))
     );
   }
 

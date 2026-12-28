@@ -27,16 +27,23 @@ Runtime: Node.js only (a command-line tool).
 
 # @leyyo/build
 
-The `leyyo-build` bin of a Leyyo package: `leyyo-build manifest [dir]` writes
-`dist/leyyo.manifest.json` at the end of every package's `build` (`cli.3.5`), so the manifest
-ships with the package. It fails, writing nothing, while a `@Field()` of the package is still
+The build of a Leyyo package. `packageBuild.run(dir, { isCheck, out })` is the chain behind
+`leyyo build`: it extracts (applications, and a library that keeps generated files), says what
+refuses the build before it touches `dist`, clears `dist`, compiles `tsconfig.build.json` (and
+`tsconfig.esm.json`) with the TypeScript of the project, copies `src/assets` and writes the
+manifest. With `isCheck`, which `leyyo build` sets in CI, no committed file is written and an old
+one fails the build (`leyyo.build.stale`).
+
+The `leyyo-build` bin has the single steps. `leyyo-build manifest [dir]` writes
+`dist/leyyo.manifest.json` for a package whose script does not use `leyyo build` yet, so the
+manifest ships with the package. It fails, writing nothing, while a `@Field()` of the package is still
 empty (`leyyo fill`). Two classes of the package may have one name (`src/billing/address.ts` and
 `src/shipping/address.ts`, each with an `Address`): the manifest refers to each with its file
 (`billing/address#Address`), and `llms.md` says how each is imported (cli-t944).
 
 ## The build writes two files
 
-In the same run `leyyo-build manifest` writes `dist/leyyo.summary.json` beside the manifest, from
+In the same run the build writes `dist/leyyo.summary.json` beside the manifest, from
 the manifest it has just built, never the other way (cli-t950, cli-t951):
 
 ```json
@@ -72,12 +79,12 @@ when the source has them; `version` of the manifest stays `1`. A manifest built 
 none: a reader takes its sections as having no known path, never as an error.
 
 The rule: a running service reads only the summary at its start; the details of the manifest are
-read only when a developer asks for them (`leyyo doctor`, `leyyo gen`, `leyyo search`, a site, an
+read only when a developer asks for them (`leyyo doctor`, `leyyo extract`, `leyyo search`, a site, an
 agent). The manifest keeps everything it had, these keys too, and the tools keep reading the
 manifest only.
 
 - Both files are in `dist`, so they ship with the package (`"files": ["dist"]`, cli-t955) and
-  `rimraf dist` removes both.
+  clearing `dist` removes both.
 - `leyyo doctor` names a package whose built manifest has no summary beside it, or one that
   differs from it; the fix is the build (cli-t954). `leyyo publish` stops on the same after its
   build, before anything goes out (`leyyo.cli.publish.summary-stale`, cli-t953).
@@ -167,7 +174,7 @@ promises, one sentence each with the test or the to-do item that tracks it
   `src/index.ts`; a subpath under a `// @acme/x/sub` line) as TypeScript signatures without bodies
   and comments: functions with their overloads, classes with their public members (no `private`,
   `protected` or `_` members), interfaces, types, enums and constants. They come from the `.d.ts`
-  of the build when it exists (`leyyo-build manifest` runs after `tsc`), else from `src`, where a
+  of the build when it exists (`leyyo build` runs after `tsc`), else from `src`, where a
   type that is not written is the one the checker infers. Capped so the file stays readable: a line
   at 160 characters (ends with `…`), 30 members a declaration (`// … N more members`), 16000
   characters in all; the exports past the cap are only named (`// … N more exports, see the .d.ts
@@ -175,7 +182,7 @@ files of the package: …`).
 
 ## Deprecations
 
-`leyyo-build manifest` writes the `deprecations` list of the manifest (`@leyyo/cli-manifest`,
+`leyyo build` writes the `deprecations` list of the manifest (`@leyyo/cli-manifest`,
 "Deprecations") and reads it back for three things:
 
 - **A warning where the two marks disagree.** A class or a public member needs both
@@ -262,7 +269,7 @@ files of the package: …`).
 
 A defect that is known and not fixed yet belongs in the package's `limits.md` (or
 `docs/limits.md`), so its users read what it breaks; `llms.md` carries it under `### Limits`.
-`leyyo-build manifest` warns when the shared to-do list has an open `hot` item that names the
+`leyyo build` warns when the shared to-do list has an open `hot` item that names the
 package and the package has no such file. The list lives in another repository, so the build reads
 it only from the path it is given:
 
@@ -292,7 +299,7 @@ todoFile)` gives the lines, `limitWarnings.itemsOf(text, name)` the ids.
 A package whose `src/leyyo/namespace.ts` derives its prefix (`defineNamespace()`, from the package name,
 `@acme/sales-api` → `acme.salesapi`) keeps it in package.json, which is committed:
 `"leyyo": { "namespace": { "prefix": "acme.salesapi", "derivedFrom": "@acme/sales-api" } }`.
-`leyyo-build manifest` writes the lock when it is missing and copies the namespace into the
+`leyyo build` writes the lock when it is missing and copies the namespace into the
 manifest (`namespace: { prefix, derivedFrom }`), where `@leyyo/core` reads it at the start. When the
 package was renamed and the derived prefix left the lock, it fails with
 `leyyo.core.namespace.changed`, since every FQN of the package (errors revived by other services,
@@ -335,7 +342,7 @@ prints the reason, and refuses the flag without one. `bundleAssets.findDynamicRe
 lists the files from code.
 
 It also fails when the bundle renamed a class of the application. Leyyo finds a class by its name
-(the FQN of `leyyo gen`), and esbuild renames a class whose name another module uses too
+(the FQN of `leyyo extract`), and esbuild renames a class whose name another module uses too
 (`BikeService2`), or every class when it minifies, unless `keepNames` names them again. The step
 reads the classes `types.json` names as classes (the controllers of its handlers, the classes that
 inject) and looks for each in the bundle: `class Name`, `var Name = class`, or the call that names
@@ -439,10 +446,10 @@ packageAssets.useSource(new BundledAssetSource(files));
 A service with GraphQL resolvers (`@leyyo/graphql`) that is a subgraph of a federated graph is
 published to a schema registry from CI (`rover subgraph publish --schema`, Cosmo's `wgc`), which
 needs the SDL as a file without running the service. Such a package adds the step after
-`leyyo-build manifest` in its `build`:
+`leyyo build` in its `build`:
 
 ```bash
-... && leyyo-build manifest && leyyo-build schema
+leyyo build && leyyo-build schema
 ```
 
 `leyyo-build schema [dir]` writes `dist/schema.graphql`: the output of `schemaBuilder` of
@@ -537,7 +544,7 @@ It goes where `leyyo-build coverage` goes: after the last build, before a publis
 build again, in each package that is published:
 
 ```bash
-npm run build             # rimraf dist, tsc, leyyo-build manifest, ...
+npm run build             # leyyo build in each package
 npx leyyo-build sbom      # in each package (or workspace) that is published
 npm publish               # a publish that does not build again
 ```

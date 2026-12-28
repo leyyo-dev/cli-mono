@@ -27,7 +27,7 @@ const waitFor = async (check: () => boolean, timeoutMs = 10_000): Promise<boolea
   return check();
 };
 
-describe('the guard of leyyo gen --watch --run (cli-460)', () => {
+describe('the guard of leyyo extract --watch --run (cli-460)', () => {
   test(
     '[cli-t533] a watch gone without a stop takes its server with it; a command that ends ends the guard with its code',
     { timeout: 30_000 },

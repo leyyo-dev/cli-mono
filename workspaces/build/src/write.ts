@@ -37,10 +37,12 @@ export function writeManifest(dir: string): string {
 }
 
 /** `writeManifest`, answering the result of the ledger too. */
-function writeAll(
-  dir: string,
-  scanned: ReturnType<typeof scanPackage> = scanPackage(dir),
-): { file: string; manifest: Manifest; ledger: RemovedLedgerResult } {
+function writeAll(dir: string): {
+  file: string;
+  manifest: Manifest;
+  ledger: RemovedLedgerResult;
+} {
+  const scanned = scanPackage(dir);
   const file = path.join(dir, MANIFEST_FILE);
   const { objects } = scanned;
   // The versions that first defined its objects (common-1296), from the committed ledger.
@@ -114,6 +116,40 @@ export function checkNamespace(dir: string, isRename: boolean): readonly string[
     packageNamespace.writeLock(dir, current);
   }
   return [];
+}
+
+/**
+ * Why the manifest of the package in `dir` is not written, one line each: an empty `@Field()`, a
+ * derived namespace that left its lock (`checkNamespace`); none when it can be.
+ */
+export function manifestRefusals(dir: string, isRename: boolean): readonly string[] {
+  const unfilled = unfilledFields(dir);
+  return unfilled.length > 0
+    ? unfilled.map((p) => `${p.file}:${String(p.line)} ${p.message}`)
+    : checkNamespace(dir, isRename);
+}
+
+/**
+ * Writes the manifest and what goes with it (`writeManifest`) and says each file and warning to
+ * `print`, the files relative to `cwd`; answers the manifest file.
+ */
+export function writeManifestOf(dir: string, cwd: string, print: (line: string) => void): string {
+  const { file, manifest, ledger } = writeAll(dir);
+  print(`manifest written: ${path.relative(cwd, file)}`);
+  print(`summary written: ${path.relative(cwd, path.join(dir, SUMMARY_FILE))}`);
+  if (ledger.file !== undefined) {
+    const moved = ledger.removed.map((r) => r.fqn);
+    print(
+      `removed ledger written: ${path.relative(cwd, ledger.file)}${moved.length === 0 ? '' : ` (removed now: ${moved.join(', ')})`}`,
+    );
+  }
+  [
+    ...llmsDoc.warningsOf(dir),
+    ...deprecationWarnings.of(manifest),
+    ...ledger.warnings,
+    ...limitWarnings.of(dir, todoFileOf(cwd)),
+  ].forEach(print);
+  return file;
 }
 
 /** The flags `runBuild` knows, with whether each takes a value. */
@@ -307,40 +343,16 @@ export function runBuild(
     );
     return command === undefined || command === 'help' ? 0 : 1;
   }
-  const dir = first;
-  const root = path.resolve(cwd, dir ?? '.');
-  const unfilled = unfilledFields(root);
-  if (unfilled.length > 0) {
-    for (const problem of unfilled) {
-      out.write(`${problem.file}:${String(problem.line)} ${problem.message}\n`);
-    }
-    return 1;
-  }
-  const changed = checkNamespace(root, isRename);
-  if (changed.length > 0) {
-    for (const line of changed) {
-      out.write(`${line}\n`);
-    }
-    return 1;
-  }
-  const scanned = scanPackage(root);
-  const { file, manifest, ledger } = writeAll(root, scanned);
-  out.write(`manifest written: ${path.relative(cwd, file)}\n`);
-  out.write(`summary written: ${path.relative(cwd, path.join(root, SUMMARY_FILE))}\n`);
-  if (ledger.file !== undefined) {
-    const moved = ledger.removed.map((r) => r.fqn);
-    out.write(
-      `removed ledger written: ${path.relative(cwd, ledger.file)}${moved.length === 0 ? '' : ` (removed now: ${moved.join(', ')})`}\n`,
-    );
-  }
-  for (const line of [
-    ...llmsDoc.warningsOf(root),
-    ...deprecationWarnings.of(manifest),
-    ...ledger.warnings,
-    ...limitWarnings.of(root, todoFileOf(cwd)),
-  ]) {
+  const root = path.resolve(cwd, first ?? '.');
+  const print = (line: string): void => {
     out.write(`${line}\n`);
+  };
+  const refusals = manifestRefusals(root, isRename);
+  if (refusals.length > 0) {
+    refusals.forEach(print);
+    return 1;
   }
+  writeManifestOf(root, cwd, print);
   return 0;
 }
 

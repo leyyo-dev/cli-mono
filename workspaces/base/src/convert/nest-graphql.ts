@@ -185,11 +185,11 @@ export function graphqlEnumName(value: string): string | undefined {
 }
 
 /**
- * The test a converted project gets: the schema of its resolvers against the one NestJS wrote; `id`
- * is the id of its one test (`catalog-t1`).
+ * The test a converted project gets: the schema of its resolvers against the one NestJS wrote;
+ * `title` is the title of its one test (`testIds.titles`).
  */
 export function schemaTestText(
-  id: string,
+  title: string,
   sdl: string,
   resolvers: readonly string[],
   note: string,
@@ -204,7 +204,7 @@ export function schemaTestText(
     ...resolvers.map((r) => `import '${r}';`),
     '',
     `describe('the GraphQL schema', () => {`,
-    `  test('[${id}] keeps the schema NestJS wrote: no field added, removed or retyped', () => {`,
+    `  test('${title}', () => {`,
     `    const sdl = readFileSync(new URL('${sdl}', import.meta.url), 'utf8');`,
     '    const schema = schemaBuilder.build(resolverClasses());',
     '    testMatch.same(',

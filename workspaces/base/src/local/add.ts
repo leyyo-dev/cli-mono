@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
+import { installedDir, jsonFile, projectWorkspaces } from '@leyyo/cli-manifest';
 import { Workspace } from '../generate/workspace.ts';
 import type { Shell } from '../shell.ts';
+import { registryView } from './registry-view.ts';
 import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
-import { jsonFile } from './json-file.ts';
 import {
   HEADER_READER,
   PLATFORM_PACKAGE,
@@ -42,6 +43,8 @@ export interface AddOptions {
   readonly isInstall?: boolean;
   /** A dev dependency only: a tool, a package for the tests (`--dev`). */
   readonly isDev?: boolean;
+  /** Writes and installs nothing; answers what the given names would add. */
+  readonly isDryRun?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -52,24 +55,7 @@ const MAX_ROUNDS = 3;
 
 /** The root of the monorepo of a package, or the package itself. */
 function rootOf(dir: string): string {
-  try {
-    return Workspace.root(dir).dir;
-  } catch {
-    return dir;
-  }
-}
-
-/** The folder of an installed package, looked up from `dir` up to the root. */
-function installedDir(dir: string, root: string, name: string): string | undefined {
-  for (let at = dir; ; at = path.dirname(at)) {
-    const candidate = path.join(at, 'node_modules', name);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      return candidate;
-    }
-    if (at === root || path.dirname(at) === at) {
-      return undefined;
-    }
-  }
+  return projectWorkspaces.rootOf(dir) ?? dir;
 }
 
 /** The provider classes an installed package exports: `export declare class XProvider extends`. */
@@ -165,13 +151,8 @@ export function addPackage(
     if (given !== undefined) {
       return given;
     }
-    let version: string;
-    try {
-      version = shell.capture('npm', ['view', name, 'version', '--loglevel', 'error'], root);
-    } catch {
-      version = '';
-    }
-    if (!/^\d+\.\d+\.\d+/.test(version)) {
+    const version = registryView.latest({ shell, root }, name);
+    if (version === undefined) {
       throw new DeveloperError('leyyo.cli.add.not-found', `${name} is not in the registry`, {
         name,
         hint: 'Without a range, leyyo add takes the latest version from the registry npm is configured with (npm view <name> version).',
@@ -202,14 +183,17 @@ export function addPackage(
     if (fresh.length === 0) {
       break;
     }
-    fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+    if (options.isDryRun === true) {
+      break;
+    }
+    jsonFile.write(file, json);
     if (options.isInstall === false) {
       break;
     }
     shell.run('npm', ['install'], root);
     wanted = fresh.flatMap(([name]) =>
       Object.keys(
-        (jsonFile.read(path.join(installedDir(workspace.dir, root, name) ?? '', 'package.json'))?.[
+        (jsonFile.read(path.join(installedDir(workspace.dir, name) ?? '', 'package.json'))?.[
           'peerDependencies'
         ] ?? {}) as Json,
       )
@@ -218,7 +202,7 @@ export function addPackage(
     );
   }
   const notes = added.flatMap((a) =>
-    providersOf(installedDir(workspace.dir, root, a.name)).map(
+    providersOf(installedDir(workspace.dir, a.name)).map(
       (p) =>
         `set up the provider at start: import { ${p} } from '${a.name}'; ${p}.create(); (attached when the application starts)`,
     ),
@@ -226,7 +210,8 @@ export function addPackage(
   const hosts = workspace.isPublished
     ? []
     : parsed.map(([name]) => name).filter((name) => HOST_PACKAGES.includes(name));
-  const imported = hosts.filter((name) => entryImports.add(workspace.dir, name));
+  const isDryRun = options.isDryRun === true;
+  const imported = hosts.filter((name) => entryImports.add(workspace.dir, name, { isDryRun }));
   if (!fs.existsSync(path.join(workspace.dir, ENTRY_FILE))) {
     notes.push(
       ...hosts.map(

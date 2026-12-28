@@ -7,31 +7,37 @@ import {
   decoratorProblems,
   dependencyFile,
   dependencyManifests,
+  type ExtractedFile,
   fieldReview,
   fillTypes,
-  generateTypes,
+  installedDir,
   isolatedProblems,
+  jsonFile,
   type Manifest,
+  MANIFEST_FILE,
   manifestProblems,
   manifestRef,
   manifestSummaries,
+  packageExtract,
+  packageJson,
   packageReading,
-  MANIFEST_FILE,
-  SUMMARY_FILE,
-  PROPAGATION_DEFAULT_MAX_BYTES,
-  readManifest,
-  TYPES_FILE,
-  type UnreadableFile,
+  packageTypes,
   projectFiles,
   projectLayout,
+  projectWorkspaces,
+  PROPAGATION_DEFAULT_MAX_BYTES,
+  readManifest,
+  SUMMARY_FILE,
+  type UnreadableFile,
 } from '@leyyo/cli-manifest';
 import { checkConvert } from '../convert/convert-check.ts';
+import { buildScript } from './build-script.ts';
 import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
 import { writeBanner } from './files.ts';
+import { HOOK_FILE, isHookCurrent, writeHook } from './hook.ts';
 import { injectCycles } from './inject-cycles.ts';
 import { unservedControllers } from './unserved-controllers.ts';
 import { memberOnlyClasses } from './member-only-classes.ts';
-import { jsonFile } from './json-file.ts';
 import { readmeGuarantees } from './readme-guarantees.ts';
 import {
   HEADER_READER,
@@ -39,7 +45,6 @@ import {
   platformPresets,
   TRUSTED_PROXIES,
 } from './platform-presets.ts';
-import { ownPackage } from './own-package.ts';
 import { packageRuntime } from './runtime.ts';
 import { packageStability } from './stability.ts';
 import { staticProject } from './static-project.ts';
@@ -97,19 +102,7 @@ function textOf(value: unknown): string | undefined {
 }
 
 const TEMPLATES = fileURLToPath(new URL('../assets/templates/mono', import.meta.url));
-const TYPES = [
-  'x-be-component',
-  'x-nj-component',
-  'x-ng-component',
-  'x-js-component',
-  'x-bare-app',
-  'x-nest-app',
-  'x-ng-app',
-  'x-monorepo',
-  'x-site',
-];
 const LANGUAGES = ['typescript', 'javascript', 'angular', '.net', 'devops', 'other'];
-const COMPONENTS = ['x-be-component', 'x-nj-component', 'x-js-component'];
 /** Scripts the CLI replaced (`cli.3.2`). */
 const FORBIDDEN = [
   'x:build',
@@ -136,7 +129,6 @@ const SITE_SCRIPTS: Record<string, string> = {
   'x:type': 'astro check',
   prepare: 'git config core.hooksPath .githooks || exit 0',
 };
-const PRE_COMMIT = '#!/bin/sh\nexec leyyo guard\n';
 
 /** The scripts of the templates of `leyyo new`: the root's and a workspace's. */
 function canonicalScripts(): { root: Record<string, string>; workspace: Record<string, string> } {
@@ -153,6 +145,11 @@ function githubOf(json: Json | undefined): string | undefined {
     : undefined;
 }
 
+/** Whether a build script is `leyyo build`, with steps of the package after it or `--minify`. */
+function isOwnBuild(script: string | undefined): boolean {
+  return buildScript.isLeyyo(script) && script?.startsWith(buildScript.canonical) === true;
+}
+
 /** The checks of one package.json: the root (`folder` empty) or a workspace. */
 function checkPackage(
   root: string,
@@ -166,7 +163,7 @@ function checkPackage(
   const full = path.join(root, file);
   const json = jsonFile.read(full);
   if (json === undefined) {
-    const broken = ownPackage.problemOf(root, file);
+    const broken = packageJson.problemOf(root, file);
     return [
       {
         rule: 'mon',
@@ -195,7 +192,7 @@ function checkPackage(
   };
   const isRoot = folder === '';
   const keywords = (json['keywords'] ?? []) as string[];
-  const types = keywords.filter((k) => TYPES.includes(k));
+  const types = keywords.filter((k) => packageTypes.all.includes(k));
   const type = types[0];
   const isChild = isMonorepo && !isRoot;
   if (types.length !== 1) {
@@ -207,7 +204,7 @@ function checkPackage(
     });
   }
   const unknown = keywords.filter(
-    (k) => k.startsWith('x-') && k !== 'x-mr-child' && !TYPES.includes(k),
+    (k) => k.startsWith('x-') && k !== 'x-mr-child' && !packageTypes.all.includes(k),
   );
   if (unknown.length > 0) {
     found.push({
@@ -298,8 +295,25 @@ function checkPackage(
   const isNodeType = type !== undefined && !type.startsWith('x-ng-');
   if (isNodeType || isRoot) {
     for (const [key, value] of Object.entries(scripts)) {
-      const isEsmBuild = key === 'build' && type === 'x-js-component';
-      if (own[key] !== value && !(isEsmBuild && own[key]?.startsWith(value) === true)) {
+      const build = value === buildScript.canonical ? own[key] : undefined;
+      if (build !== undefined) {
+        if (!isOwnBuild(build)) {
+          const converted = buildScript.convert(build);
+          if (converted === build) {
+            // A bundler or a flag of tsc: --fix would drop it, and only its author can place it.
+            found.push({
+              rule: 'cli.3',
+              file,
+              message: `script build is "${build}": let it start with leyyo build and put its own steps after it`,
+              isFixable: false,
+            });
+          } else {
+            change('cli.3', `script build is "${build}"`, (j) => {
+              j['scripts'] = { ...(j['scripts'] as Json | undefined), build: converted };
+            });
+          }
+        }
+      } else if (own[key] !== value) {
         change(
           'cli.3',
           `script ${key} is ${own[key] === undefined ? 'missing' : `"${own[key]}"`}`,
@@ -319,13 +333,13 @@ function checkPackage(
   if (
     type === 'x-js-component' &&
     isCommonJs &&
-    !(own['build'] ?? '').includes('tsconfig.esm.json')
+    !fs.existsSync(path.join(dir, 'tsconfig.esm.json'))
   ) {
     found.push({
       rule: 'cli.3.1',
       file,
       message:
-        'a CommonJS x-js-component adds its ESM build (tsc -p tsconfig.esm.json, g:npm.5.6.2.20)',
+        'a CommonJS x-js-component has a tsconfig.esm.json, which leyyo build compiles too (g:npm.5.6.2.20)',
       isFixable: false,
     });
   }
@@ -333,14 +347,16 @@ function checkPackage(
   if ((!isRoot || !isMonorepo) && type !== SITE) {
     found.push(...packageReading.keep(dir, () => checkSources(root, folder, json, type)));
   }
+  // The banner is a habit of leyyo's own repositories; nobody else is asked for one (cli-1087).
   if (
-    !fs.existsSync(path.join(dir, 'README.md')) ||
-    !fs.readFileSync(path.join(dir, 'README.md'), 'utf8').includes('<!-- banner:start -->')
+    isOwn(json) &&
+    (!fs.existsSync(path.join(dir, 'README.md')) ||
+      !fs.readFileSync(path.join(dir, 'README.md'), 'utf8').includes('<!-- banner:start -->'))
   ) {
     found.push({
       rule: 'g:ban.1.1',
       file: path.join(folder, 'README.md'),
-      message: 'no banner (leyyo banner)',
+      message: 'no banner; leyyo doctor --fix writes it',
       isFixable: true,
       fix: () => {
         writeBanner(dir);
@@ -468,8 +484,10 @@ function runtimeFindings(
   const dir = path.join(root, folder);
   // A leyyo package it builds on, as installed: its keyword says whether it runs on Node.js only.
   const reason = packageRuntime.reasonOf(json, (name) => {
-    const installed = jsonFile.read(path.join(root, 'node_modules', name, 'package.json'));
-    return installed !== undefined && packageRuntime.isMarked(installed);
+    const installed = installedDir(dir, name);
+    const json =
+      installed === undefined ? undefined : jsonFile.read(path.join(installed, 'package.json'));
+    return json !== undefined && packageRuntime.isMarked(json);
   });
   const isMarked = packageRuntime.isMarked(json);
   if (reason !== undefined && !isMarked) {
@@ -508,11 +526,11 @@ function runtimeFindings(
   ];
 }
 
-/** The line `leyyo g controller` writes above a controller without `--public` (nvl-t513). */
+/** The line `leyyo generate controller` writes above a controller without `--public` (nvl-t513). */
 const ACCESS_TODO = '// TODO(leyyo): say who may call these routes: @Public() or a security rule';
 
 /**
- * The line of `leyyo g controller` that asks who may call its routes, left in a file that says it
+ * The line of `leyyo generate controller` that asks who may call its routes, left in a file that says it
  * already: it imports from `@leyyo/security` (`@Public()`, `@Authorize`, `@RequireScope`, ...)
  * (cli-720). A warning; `--fix` removes the line.
  */
@@ -527,7 +545,7 @@ function accessTodoFindings(src: string, folder: string): Finding[] {
       {
         rule: 'leyyo.cli.access-todo',
         file: path.join(folder, relative),
-        message: `${relative} says who may call its routes (it imports @leyyo/security), but keeps the line of leyyo g controller that asks for it`,
+        message: `${relative} says who may call its routes (it imports @leyyo/security), but keeps the line of leyyo generate controller that asks for it`,
         isFixable: true,
         isWarning: true as const,
         fix: () => {
@@ -668,16 +686,16 @@ function summaryFindings(dir: string, folder: string): Finding[] {
 }
 
 /**
- * The `@Isolated()` check of `leyyo gen` repeated for a package (common-1683): a class of an
+ * The `@Isolated()` check of `leyyo extract` repeated for a package (common-1683): a class of an
  * area that does not run isolated classes, one of an area that does without `@Lazy()`, one
- * without an FQN; `leyyo gen` refuses them in the application, the doctor names them in the
+ * without an FQN; `leyyo extract` refuses them in the application, the doctor names them in the
  * package that defines them.
  */
 function isolatedFindings(dir: string, folder: string): Finding[] {
   const where = (p: { readonly class: string; readonly member: string | undefined }): string =>
     p.member === undefined ? p.class : `${p.class}.${p.member}`;
   return isolatedProblems(dir).map((p) => ({
-    rule: 'leyyo.cli.gen',
+    rule: 'leyyo.cli.extract',
     file: path.join(folder, `${p.file}:${String(p.line)}`),
     message: `${where(p)}: ${p.message}`,
     isFixable: false,
@@ -815,7 +833,7 @@ function callRuleFindings(
 /**
  * The context fields the text variations of a package name (i18n-141): the values of the
  * `variations: { tenant: 'tenant', device: 'client.device' }` object given to
- * `textClient.configure`, each with the file it is written in. A dotted path counts by its first
+ * `i18nClient.configure`, each with the file it is written in. A dotted path counts by its first
  * part, the field (`client.device` -> `client`); a function given instead is not read.
  */
 function variationFields(dir: string, folder: string): { name: string; file: string }[] {
@@ -886,7 +904,7 @@ function layoutFindings(dir: string, folder: string): Finding[] {
     message: fs.existsSync(path.join(dir, target))
       ? `${file} is left beside ${target}: the tools read ${target} only; point the imports of ${file} to ${target}, then delete ${file}`
       : projectLayout.isGenerated(file)
-        ? `${file} is left beside src/leyyo/: leyyo gen writes ${target} now; run it, point the imports of ${file} to ${target}, then delete ${file}`
+        ? `${file} is left beside src/leyyo/: leyyo extract writes ${target} now; run it, point the imports of ${file} to ${target}, then delete ${file}`
         : `${file} is left beside src/leyyo/: move it to ${target} and point its imports there`,
     isFixable: false,
   }));
@@ -926,10 +944,12 @@ function checkSources(
   found.push(...variationFindings(manifest, deps, dir, folder));
   if (isApp) {
     found.push(...graphqlHostFindings(dir, folder, json, manifest));
-  } else {
-    // An application has them from leyyo gen (`typesFindings`); a package is checked here.
-    found.push(...isolatedFindings(dir, folder));
   }
+  // What keeps generated files hears of them as `leyyo extract --check` and the build do; of a
+  // library without one only its isolated classes are checked.
+  found.push(
+    ...(packageExtract.isKept(dir) ? extractFindings(dir, folder) : isolatedFindings(dir, folder)),
+  );
   found.push(...accessTodoFindings(src, folder));
   found.push(...summaryFindings(dir, folder));
   // An eager @Inject inside an import cycle (common-1715): Node stops the import before the core.
@@ -978,7 +998,11 @@ function checkSources(
     });
   }
   const name = textOf(json['name']) ?? '';
-  const isGuarded = type !== undefined && COMPONENTS.includes(type) && !name.endsWith('-types');
+  const isGuarded =
+    type !== undefined &&
+    packageTypes.components.includes(type) &&
+    type !== 'x-ng-component' &&
+    !name.endsWith('-types');
   if (!isGuarded) {
     return found;
   }
@@ -1057,21 +1081,14 @@ function checkRoot(root: string, json: Json | undefined, isSite: boolean): Findi
       },
     });
   }
-  const hook = path.join(root, '.githooks', 'pre-commit');
-  if (
-    !fs.existsSync(hook) ||
-    fs.readFileSync(hook, 'utf8') !== PRE_COMMIT ||
-    (fs.statSync(hook).mode & 0o111) === 0
-  ) {
+  if (!isHookCurrent(root)) {
     found.push({
       rule: 'cli.3.4',
-      file: '.githooks/pre-commit',
-      message: 'the commit hook is missing, different or not executable (leyyo guard install)',
+      file: HOOK_FILE,
+      message: 'the commit hook is missing, different or not executable',
       isFixable: true,
       fix: () => {
-        fs.mkdirSync(path.dirname(hook), { recursive: true });
-        fs.writeFileSync(hook, PRE_COMMIT);
-        fs.chmodSync(hook, 0o755);
+        writeHook(root);
       },
     });
   }
@@ -1114,16 +1131,20 @@ function buildRange(): string {
   return `^${major}.0.0`;
 }
 
+/** What `leyyo build` and the scripts of the root run on. */
+const BUILD_TOOLS = ['@leyyo/build', '@leyyo/cli-runner'];
+
 /**
- * `@leyyo/build` is a dev dependency at the root, so the build writes the manifest without the
- * global CLI (`cli.3.5`); not in the monorepo that holds it.
+ * The build tools are dev dependencies at the root, so a build runs without the global CLI
+ * (`cli.3.5`); not in the monorepo that holds them.
  */
 function checkBuildTool(root: string, json: Json, workspaces: readonly string[]): Finding[] {
   const own = workspaces.some(
     (w) => jsonFile.read(path.join(root, w, 'package.json'))?.['name'] === '@leyyo/build',
   );
   const dev = (json['devDependencies'] ?? {}) as Record<string, string>;
-  if (own || dev['@leyyo/build'] !== undefined) {
+  const missing = BUILD_TOOLS.filter((name) => dev[name] === undefined);
+  if (own || missing.length === 0) {
     return [];
   }
   const file = path.join(root, 'package.json');
@@ -1131,13 +1152,13 @@ function checkBuildTool(root: string, json: Json, workspaces: readonly string[])
     {
       rule: 'cli.3.5',
       file: 'package.json',
-      message: '@leyyo/build is a dev dependency at the root (leyyo-build manifest in the build)',
+      message: `${missing.join(' and ')} ${missing.length === 1 ? 'is a dev dependency' : 'are dev dependencies'} at the root, so npm run build finds leyyo build without a global CLI`,
       isFixable: true,
       fix: () => {
         const current = jsonFile.read(file) ?? {};
         const devDependencies = {
           ...(current['devDependencies'] as Json | undefined),
-          '@leyyo/build': buildRange(),
+          ...Object.fromEntries(missing.map((name) => [name, buildRange()])),
         };
         current['devDependencies'] = Object.fromEntries(
           Object.entries(devDependencies).sort(([a], [b]) => a.localeCompare(b, 'en')),
@@ -1157,22 +1178,24 @@ const APP_GITIGNORE = ['node_modules/', 'dist/', '.env'];
  * leyyo's own repositories (keywords, package.json fields, the scripts of the monorepo template,
  * banners, the commit guard, `commands/`) do not apply to it; its own scripts are its own.
  */
-function isApplication(json: Json | undefined, isMonorepo: boolean): boolean {
-  if (json === undefined || isMonorepo) {
-    return false;
-  }
-  const name = textOf(json['name']) ?? '';
+function isUserApplication(json: Json): boolean {
   const keywords = (json['keywords'] ?? []) as string[];
-  const isLibraryType = keywords.some(
-    (k) => TYPES.includes(k) && k !== 'x-bare-app' && k !== 'x-nest-app',
+  const isTyped = keywords.some(
+    (k) => packageTypes.all.includes(k) && !packageTypes.services.includes(k),
   );
-  return !name.startsWith('@leyyo/') && name !== 'create-leyyo' && !isLibraryType;
+  return !isTyped && !isOwn(json);
+}
+
+/** Whether the package is one of leyyo itself. */
+function isOwn(json: Json): boolean {
+  const name = textOf(json['name']) ?? '';
+  return name.startsWith('@leyyo/') || name === 'create-leyyo';
 }
 
 /**
  * The checks of a user's application: `.gitignore` (dependencies, the build and `.env` stay out,
  * the lock is committed), `.nvmrc`, its sources as any package's (the manifest, the decorators,
- * `leyyo fill`, `src/assets`), its `types.json`, and the modules `leyyo gen`
+ * `leyyo fill`, `src/assets`), its `types.json`, and the modules `leyyo extract`
  * writes.
  */
 function checkApplication(root: string, json: Json, env: DoctorEnv): Finding[] {
@@ -1199,13 +1222,38 @@ function checkApplication(root: string, json: Json, env: DoctorEnv): Finding[] {
   );
   // One parsing of the sources for all their checks.
   found.push(
-    ...packageReading.keep(root, () => [
-      ...checkSources(root, '', json, undefined, true),
-      ...typesFindings(root),
-    ]),
+    ...packageReading.keep(root, () => [...checkSources(root, '', json, undefined, true)]),
   );
+  found.push(...buildScriptFindings(root, json));
   found.push(...platformFindings(root, json, env));
   return found;
+}
+
+/**
+ * An application whose `build` still spells out the steps of `leyyo build` (cli-1087): `--fix`
+ * replaces them, the steps it added stay. Any other build of an application is its own.
+ */
+function buildScriptFindings(root: string, json: Json): Finding[] {
+  const script = textOf((json['scripts'] as Json | undefined)?.['build']);
+  const converted = script === undefined ? undefined : buildScript.convert(script);
+  if (converted === undefined || converted === script) {
+    return [];
+  }
+  const file = path.join(root, 'package.json');
+  return [
+    {
+      rule: 'leyyo.cli.build',
+      file: 'package.json',
+      message: `the build script spells out the steps leyyo build does: "${converted}"`,
+      isFixable: true,
+      isWarning: true,
+      fix: () => {
+        const current = jsonFile.read(file) ?? {};
+        current['scripts'] = { ...(current['scripts'] as Json | undefined), build: converted };
+        jsonFile.write(file, current);
+      },
+    },
+  ];
 }
 
 /**
@@ -1284,66 +1332,53 @@ function platformFindings(dir: string, json: Json, env: DoctorEnv): Finding[] {
   return found;
 }
 
+/** Why a stale file matters, by what it holds. */
+const STALE: Readonly<Record<ExtractedFile['holds'], string>> = {
+  types: 'the runtime would check the input against the old types',
+  lazy: 'the start would run the @Lazy() classes by their old declaration',
+  isolated: 'the handles of the @Isolated() classes do not fit their sources',
+  models: 'the lookup and ref types of the entities, literals and enums do not fit their sources',
+};
+
 /**
- * What `leyyo gen` says of an application: a `types.json` or a module of `src/leyyo/gen/` that is
- * missing or out of date is a warning (`npm run dev`, `build` and `test` write them; `--fix` writes
- * them now, with one run of `leyyo gen`), a type it cannot record a problem (the core refuses such
- * a handler at the start), a type of another package it waits for a warning.
+ * What the extraction says of a package that keeps generated files (`packageExtract`, the answer
+ * of `leyyo extract --check` and of the build): a `types.json` or a module of `src/leyyo/gen/` that
+ * is missing or out of date is a warning (`npm run dev`, `build` and `test` write them; `--fix`
+ * writes them now, in one run), a type it cannot record a problem (the core refuses such a handler
+ * at the start), a type of another package it waits for a warning.
  */
-function typesFindings(dir: string): Finding[] {
-  const deps = dependencyManifests(dir);
-  const result = generateTypes(dir, deps);
+function extractFindings(dir: string, folder: string): Finding[] {
+  const result = packageExtract.run(dir);
   const where = (p: { readonly class: string; readonly member: string | undefined }): string =>
     p.member === undefined ? p.class : `${p.class}.${p.member}`;
-  // One run writes both files: the second fix finds them written.
+  // One run writes every file: the second fix finds them written.
   const state = { isWritten: false };
   const fix = (): void => {
     if (!state.isWritten) {
-      generateTypes(dir, deps, { isWrite: true });
+      packageExtract.run(dir, { isWrite: true });
       state.isWritten = true;
     }
   };
-  const stale = [
-    ...(result.isStale
-      ? [{ file: TYPES_FILE, message: 'types.json is missing or out of date; leyyo gen writes it' }]
-      : []),
-    // One finding per stale module: a package with several entries has one module per entry.
-    ...result.lazy.modules
-      .filter((m) => m.isStale)
-      .map((m) => ({
-        file: m.file,
-        message:
-          m.file === projectLayout.of(dir).isolated
-            ? `${m.file} is missing or out of date: the handles of the @Isolated() classes do not fit their sources; leyyo gen writes it`
-            : `${m.file} is missing or out of date: the start would run the @Lazy() classes by their old declaration; leyyo gen writes it`,
-      })),
-    ...(result.models.isStale
-      ? [
-          {
-            file: result.models.file,
-            message: `${result.models.file} is missing or out of date: the lookup and ref types of the entities, literals and enums do not fit their sources; leyyo gen writes it`,
-          },
-        ]
-      : []),
-  ];
   return [
-    ...stale.map((s) => ({
-      rule: 'leyyo.cli.gen',
-      file: s.file,
-      message: s.message,
-      isFixable: true,
-      isWarning: true as const,
-      fix,
-    })),
+    ...result.files
+      .filter((f) => f.state === 'stale')
+      .map((f) => ({
+        rule: 'leyyo.cli.extract',
+        file: path.join(folder, f.file),
+        message: `${f.file} is missing or out of date: ${STALE[f.holds]}; leyyo extract writes it`,
+        isFixable: true,
+        isWarning: true as const,
+        fix,
+      })),
     ...result.problems.map((p) => ({
-      rule: 'leyyo.cli.gen',
-      file: `${p.file}:${String(p.line)}`,
+      rule: 'leyyo.cli.extract',
+      file: path.join(folder, `${p.file}:${String(p.line)}`),
       message: `${where(p)}: ${p.message}`,
       isFixable: false,
     })),
     ...result.foreign.map((p) => ({
-      rule: 'leyyo.cli.gen',
-      file: `${p.file}:${String(p.line)}`,
+      rule: 'leyyo.cli.extract',
+      file: path.join(folder, `${p.file}:${String(p.line)}`),
       message: `${where(p)}: ${p.message} (another package's type; left out)`,
       isFixable: false,
       isWarning: true as const,
@@ -1424,15 +1459,16 @@ function findingsOf(
   options: DoctorOptions,
 ): { findings: Finding[]; exceptions: TransportExceptionEntry[] } {
   const json = jsonFile.read(path.join(root, 'package.json'));
-  const workspaces = (json?.['workspaces'] ?? []) as string[];
-  const isMonorepo = workspaces.length > 0;
+  const workspaces =
+    json === undefined ? [] : projectWorkspaces.foldersOf(root, json['workspaces'] ?? []);
+  const isMonorepo = json?.['workspaces'] !== undefined;
   const github = githubOf(json);
   const canonical = canonicalScripts();
   // An x-site builds with Astro, not with tsc and leyyo-build (key.1.1).
   const isSite = ((json?.['keywords'] ?? []) as string[]).includes(SITE);
   const rootScripts = isSite ? SITE_SCRIPTS : isMonorepo ? canonical.root : canonical.workspace;
   const own =
-    json !== undefined && isApplication(json, isMonorepo)
+    json !== undefined && !isMonorepo && isUserApplication(json)
       ? checkApplication(root, json, options.env ?? process.env)
       : [
           ...checkRoot(root, json, isSite),
@@ -1457,9 +1493,9 @@ function findingsOf(
     findings.push(...checkBuildTool(root, json, workspaces));
   }
   findings.push(...['', ...workspaces].flatMap((w) => convertFindings(root, w)));
-  const transport = ['', ...workspaces]
-    .filter((w) => !w.includes('*'))
-    .map((w) => transportExceptions.find(root, w, sourceFiles(path.join(root, w, 'src'))));
+  const transport = ['', ...workspaces].map((w) =>
+    transportExceptions.find(root, w, sourceFiles(path.join(root, w, 'src'))),
+  );
   findings.push(
     ...transport.flatMap((t) =>
       t.warnings.map((w) => ({

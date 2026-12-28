@@ -10,12 +10,12 @@ import { FQN } from '../leyyo/namespace.ts';
 
 const log = logger.named(FQN.of('Dev'));
 
-/** The signals that stop the services: Ctrl-C, a stop, a closed terminal (as `leyyo gen --watch --run`). */
+/** The signals that stop the services: Ctrl-C, a stop, a closed terminal (as `leyyo extract --watch --run`). */
 const STOP_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 /**
  * How long a stop waits for the services before it kills them: longer than the 5 s their own dev
- * script (`leyyo gen --watch --run`) gives its server to drain.
+ * script (`leyyo extract --watch --run`) gives its server to drain.
  */
 const STOP_WAIT_MS = 8000;
 

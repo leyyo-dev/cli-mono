@@ -509,7 +509,7 @@ class DevServicesImpl implements DevServices {
    * (`manifestRef`): the remote names a contract of another package by its FQN or as
    * `@package/Name`, the service that defines it by its name alone. Two services that each keep
    * a copy of the contract file name it by the same local name: they are the same contract,
-   * whatever FQN each copy has (`leyyo g resource` writes one per service, below its namespace).
+   * whatever FQN each copy has (`leyyo generate resource` writes one per service, below its namespace).
    */
   private _isSameContract(
     called: string | undefined,

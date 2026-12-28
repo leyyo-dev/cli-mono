@@ -39,9 +39,10 @@ import {
   ts,
   type TypeReferenceNode,
 } from 'ts-morph';
+import { installedDir, linkedDir } from './installed.ts';
+import { packageJson } from './package-json.ts';
 import { builtManifest } from './built-manifest.ts';
 import { dependencyFile } from './dependency-file.ts';
-import { installedDir } from './installed.ts';
 import { readManifest } from './extract.ts';
 import { exportedNode } from './exported-node.ts';
 import type { Manifest, ManifestRuleRelation } from './manifest.ts';
@@ -157,17 +158,18 @@ export interface Scope {
   isIgnored?: boolean;
   /**
    * Records an inline object type (`{ limit: number }`) under the FQN of its path
-   * (`velo.scheduler.RunList.pagination`, cli-421). `leyyo gen` sets it; without it an inline
+   * (`velo.scheduler.RunList.pagination`, cli-421). `leyyo extract` sets it; without it an inline
    * object type has no type expression (`leyyo fill`: a `@Field` names a type of its own).
+   * `false` when it is not recorded (the hook reported why): the field has no type then.
    */
   readonly inline?: (
     node: TypeLiteralNode | InterfaceDeclaration,
     fqn: string,
     params: ReadonlySet<string>,
-  ) => void;
+  ) => boolean;
   /**
    * Where the problems with types of other packages go (a type that has no FQN or no record
-   * there), when the caller keeps them apart: the package cannot fix them itself (`leyyo gen`
+   * there), when the caller keeps them apart: the package cannot fix them itself (`leyyo extract`
    * notes them and still passes). Without it they are problems like any other.
    */
   foreign?: string[];
@@ -220,7 +222,7 @@ export interface FillSettings {
 
 /** The `leyyo.fill` settings of the package in `dir`; none when it has none. */
 export function fillSettingsOf(dir: string): FillSettings {
-  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+  const json = packageJson.need(dir) as {
     leyyo?: { fill?: FillSettings };
   };
   return json.leyyo?.fill ?? {};
@@ -388,8 +390,7 @@ export class TypeWriter {
       return items === undefined ? undefined : intersectionType(...items);
     }
     if (Node.isTypeLiteral(node) && at !== undefined && scope.inline !== undefined) {
-      scope.inline(node, at, scope.params);
-      return refType(at);
+      return scope.inline(node, at, scope.params) ? refType(at) : undefined;
     }
     if (Node.isTupleTypeNode(node)) {
       return this._tuple(node, scope);
@@ -1284,8 +1285,7 @@ export class TypeWriter {
       scope.warnings?.push(
         `${name} of ${flat.from} has no leyyo records; its fields are written into ${at}`,
       );
-      scope.inline?.(flat.node, at, new Set());
-      return refType(at);
+      return scope.inline?.(flat.node, at, new Set()) === true ? refType(at) : undefined;
     }
     const fqn = this._fqnOf(name, scope);
     return fqn === undefined ? undefined : refType(fqn, ...args);
@@ -1556,7 +1556,7 @@ export class TypeWriter {
     let fqns = this._foreign.get(pkg);
     if (fqns === undefined) {
       fqns = [];
-      const folder = packageFolderOf(this._dir, pkg);
+      const folder = linkedDir(this._dir, pkg);
       for (const sub of ['dist', 'src']) {
         const file = path.join(sub, 'assets', 'leyyo', 'types.json');
         if (folder !== undefined && fs.existsSync(path.join(folder, file))) {
@@ -1726,7 +1726,7 @@ export class TypeWriter {
         // Its records exist but are read only for a dependency: the type would lose its fields
         // without a word (nvl-1081).
         scope.problems.push(
-          `${name} comes from ${undeclared}, which is not a dependency of ${this._own.package.name}; add ${undeclared} to its dependencies, so leyyo gen reads its records`,
+          `${name} comes from ${undeclared}, which is not a dependency of ${this._own.package.name}; add ${undeclared} to its dependencies, so leyyo extract reads its records`,
         );
         return undefined;
       }
@@ -2416,19 +2416,6 @@ function formatFqnOf(alias: TypeAliasDeclaration, depth = 0): string | undefined
   return next === undefined ? undefined : formatFqnOf(next, depth + 1);
 }
 
-/** The folder of an installed package, in the `node_modules` of the folder or one above it. */
-export function packageFolderOf(dir: string, name: string): string | undefined {
-  for (let at = path.resolve(dir); ; at = path.dirname(at)) {
-    const folder = path.join(at, 'node_modules', name);
-    if (fs.existsSync(path.join(folder, 'package.json'))) {
-      return fs.realpathSync(folder);
-    }
-    if (path.dirname(at) === at) {
-      return undefined;
-    }
-  }
-}
-
 /**
  * The `types` of an entry of `exports`. It may be split again by condition (axios:
  * `types: { require: './index.d.cts', default: './index.d.ts' }`), or stand below one
@@ -2472,29 +2459,24 @@ function declarationFileOf(dir: string, specifier: string): string | undefined {
     return undefined;
   }
   const subpath = `.${specifier.slice(name.length)}`;
-  for (let at = path.resolve(dir); ; at = path.dirname(at)) {
-    const folder = path.join(at, 'node_modules', name);
-    const manifest = path.join(folder, 'package.json');
-    if (fs.existsSync(manifest)) {
-      const json = (dependencyFile.read(folder, 'package.json') ?? {}) as {
-        types?: string;
-        exports?: Record<string, unknown>;
-      };
-      if (subpath === '.') {
-        return existingTypes(folder, exportedTypes(json.exports?.['.']) ?? json.types);
-      }
-      if (json.exports !== undefined) {
-        // Only what the package exports is read, as Node.js and TypeScript resolve it.
-        return existingTypes(folder, exportedTypes(json.exports[subpath]));
-      }
-      return [`${subpath}.d.ts`, `${subpath}/index.d.ts`]
-        .map((f) => path.join(folder, f))
-        .find((f) => fs.existsSync(f));
-    }
-    if (path.dirname(at) === at) {
-      return undefined;
-    }
+  const folder = installedDir(dir, name);
+  if (folder === undefined) {
+    return undefined;
   }
+  const json = (dependencyFile.read(folder, 'package.json') ?? {}) as {
+    types?: string;
+    exports?: Record<string, unknown>;
+  };
+  if (subpath === '.') {
+    return existingTypes(folder, exportedTypes(json.exports?.['.']) ?? json.types);
+  }
+  if (json.exports !== undefined) {
+    // Only what the package exports is read, as Node.js and TypeScript resolve it.
+    return existingTypes(folder, exportedTypes(json.exports[subpath]));
+  }
+  return [`${subpath}.d.ts`, `${subpath}/index.d.ts`]
+    .map((f) => path.join(folder, f))
+    .find((f) => fs.existsSync(f));
 }
 
 /**
@@ -2819,7 +2801,7 @@ export function relativeOf(dir: string, file: SourceFile): string {
 
 /**
  * The fields of the package in `dir` whose `@Field()` is still empty, read without its
- * dependencies; `leyyo-build manifest` fails on them, as the classes would when loaded.
+ * dependencies; `leyyo build` fails on them, as the classes would when loaded.
  */
 export function unfilledFields(dir: string): FillProblem[] {
   const problems: FillProblem[] = [];

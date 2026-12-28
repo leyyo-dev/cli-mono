@@ -1,0 +1,180 @@
+import { BaseError, DeveloperError, NotFoundError } from '@leyyo/core';
+import { HttpClient } from '@leyyo/http';
+import { CliCommandError } from '../cli-command.error.ts';
+
+/** The environment key of the token of the server (`Authorization: Bearer`). */
+export const SYNC_TOKEN = 'LEYYO_SYNC_TOKEN';
+/** The environment key of the address of the server. */
+export const SYNC_URL = 'LEYYO_SYNC_URL';
+/** How long a call may take: 30 seconds. */
+const TIMEOUT_MS = 30_000;
+/** The hosts plain `http` may go to: this machine only. */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** One definition of a package, as the server keeps it (`docs/design.md`, "The contract"). */
+export interface SyncDefinition {
+  /** Unique in the kind and the package. */
+  readonly name: string;
+  readonly definition: Readonly<Record<string, unknown>>;
+}
+
+/** What the server holds of a package. */
+export interface SyncState {
+  /** The highest version registered; `null` for a package never registered. */
+  readonly version: string | null;
+  readonly definitions: readonly (SyncDefinition & { readonly isUnused: boolean })[];
+}
+
+/** Where and how the server is called. */
+export interface SyncServerOptions {
+  readonly url: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** 30 seconds by default. */
+  readonly timeoutMs?: number;
+}
+
+/**
+ * The server `leyyo sync` registers with, through `HttpClient` of `@leyyo/http` (the provider is the
+ * application's: the `leyyo` bin attaches `@leyyo/http-fetch`). The token goes with every call and
+ * is never printed.
+ */
+export class SyncServer {
+  private readonly _client: HttpClient;
+
+  /**
+   * @throws {DeveloperError} `leyyo.cli.sync.invalid-url` for an address that is not `https` or this
+   * machine, or that holds a user.
+   */
+  constructor(options: SyncServerOptions) {
+    this._checkUrl(options.url);
+    const token = options.env[SYNC_TOKEN];
+    this._client = new HttpClient({
+      baseUrl: options.url.replace(/\/+$/, ''),
+      timeoutMs: options.timeoutMs ?? TIMEOUT_MS,
+      tokenProvider: () => (token === undefined || token === '' ? undefined : token),
+    });
+  }
+
+  /** What the server holds of a package; `undefined` when it does not know the kind (404). */
+  async read(kind: string, name: string): Promise<SyncState | undefined> {
+    const at = this._pathOf(kind, name);
+    const body = await this.get(at);
+    return body === undefined ? undefined : this._stateOf(body, at);
+  }
+
+  /** Registers every definition of a version. */
+  async register(
+    kind: string,
+    name: string,
+    version: string,
+    definitions: readonly SyncDefinition[],
+  ): Promise<void> {
+    await this.put(this._pathOf(kind, name), { format: 1, version, definitions });
+  }
+
+  /** The body a path answers; `undefined` for a 404. */
+  async get(at: string): Promise<unknown> {
+    try {
+      return (await this._client.get(at)).body;
+    } catch (e) {
+      if (this._statusOf(e) === 404) {
+        return undefined;
+      }
+      throw this._failure('GET', at, e);
+    }
+  }
+
+  /** Writes a body to a path. */
+  async put(at: string, body: unknown): Promise<void> {
+    try {
+      await this._client.put(at, body);
+    } catch (e) {
+      throw this._failure('PUT', at, e);
+    }
+  }
+
+  private _pathOf(kind: string, name: string): string {
+    return `/leyyo/sync/${kind}/${encodeURIComponent(name)}`;
+  }
+
+  private _statusOf(e: unknown): number | undefined {
+    if (e instanceof NotFoundError) {
+      return 404;
+    }
+    const status = e instanceof BaseError ? (e.params['status'] ?? e.params['$status']) : undefined;
+    return typeof status === 'number' ? status : undefined;
+  }
+
+  private _failure(method: string, at: string, e: unknown): unknown {
+    if (e instanceof DeveloperError) {
+      return e;
+    }
+    const status = this._statusOf(e);
+    const call = `${method} ${this._client.baseUrl}${at}`;
+    if (status === 401 || status === 403) {
+      return new DeveloperError(
+        'leyyo.cli.sync.refused',
+        `The server refused the token (${String(status)}): ${call}`,
+        {
+          status,
+          hint: `The token comes from ${SYNC_TOKEN} only; 401 is a missing or an unknown one, 403 one without the right to register definitions.`,
+          fix: `Set ${SYNC_TOKEN} to a token of this server, in the secrets of the pipeline.`,
+        },
+      );
+    }
+    return CliCommandError.from(e, {
+      command: `${call}${status === undefined ? '' : ` (${String(status)})`}`,
+      project: 'the server',
+    });
+  }
+
+  private _stateOf(body: unknown, at: string): SyncState {
+    const { version, definitions } = (body ?? {}) as { version?: unknown; definitions?: unknown };
+    const isState =
+      (version === null || typeof version === 'string') &&
+      Array.isArray(definitions) &&
+      definitions.every(
+        (d: unknown) =>
+          this._isObject(d) &&
+          this._isObject(d['definition']) &&
+          typeof d['name'] === 'string' &&
+          typeof d['isUnused'] === 'boolean',
+      );
+    if (!isState) {
+      throw new DeveloperError(
+        'leyyo.cli.sync.wrong-answer',
+        `The answer of ${this._client.baseUrl}${at} is not that of a sync server`,
+        {
+          hint: 'It answers { version, definitions: [{ name, definition, isUnused }] }; a page of a proxy or another service answers something else.',
+          fix: `Check the address (--url, ${SYNC_URL} or leyyo.sync of package.json).`,
+        },
+      );
+    }
+    return body as SyncState;
+  }
+
+  private _isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+  }
+
+  private _checkUrl(url: string): void {
+    const parsed = URL.canParse(url) ? new URL(url) : undefined;
+    const isSafe =
+      parsed?.username === '' &&
+      parsed.password === '' &&
+      (parsed.protocol === 'https:' ||
+        (parsed.protocol === 'http:' &&
+          (LOCAL_HOSTS.has(parsed.hostname) || parsed.hostname.endsWith('.localhost'))));
+    if (!isSafe) {
+      throw new DeveloperError(
+        'leyyo.cli.sync.invalid-url',
+        // The address itself may hold a password, so only its host is told.
+        `The address of the server must be https, or http to this machine, without a user: ${parsed?.host ?? 'no URL'}`,
+        {
+          hint: `The token of ${SYNC_TOKEN} goes with every call; over plain http to another host anyone on the way could read it.`,
+          fix: 'Give an https address (--url https://registry.example.com), or http://localhost:<port> for a local server.',
+        },
+      );
+    }
+  }
+}

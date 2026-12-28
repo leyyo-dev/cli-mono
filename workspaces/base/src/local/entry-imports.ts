@@ -18,10 +18,11 @@ export interface EntryImports {
    */
   loads(text: string, name: string): boolean;
   /**
-   * Writes `import '<name>';` into the entry of the application in `dir`, after its last import.
-   * @returns Whether it wrote it: `false` when the entry is missing or loads `name` already.
+   * Writes `import '<name>';` into the entry of the application in `dir`, after its last import;
+   * only answers with `isDryRun`.
+   * @returns Whether it wrote it, or would: `false` when the entry is missing or loads `name` already.
    */
-  add(dir: string, name: string): boolean;
+  add(dir: string, name: string, options?: { readonly isDryRun?: boolean }): boolean;
   /**
    * `text` with `import '<name>';` after its last import; `undefined` when it loads `name` already.
    */
@@ -37,7 +38,7 @@ class EntryImportsImpl implements EntryImports {
     );
   }
 
-  add(dir: string, name: string): boolean {
+  add(dir: string, name: string, options: { readonly isDryRun?: boolean } = {}): boolean {
     const file = path.join(dir, ENTRY_FILE);
     if (!fs.existsSync(file)) {
       return false;
@@ -46,7 +47,9 @@ class EntryImportsImpl implements EntryImports {
     if (changed === undefined) {
       return false;
     }
-    fs.writeFileSync(file, changed);
+    if (options.isDryRun !== true) {
+      fs.writeFileSync(file, changed);
+    }
     return true;
   }
 

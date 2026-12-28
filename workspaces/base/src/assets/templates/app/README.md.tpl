@@ -18,6 +18,6 @@ curl http://localhost:8040/hello
 | `npm run build` | builds into `dist/`                                                                  |
 | `npm start`     | runs the built `dist/main.js`; builds it first only when it is missing               |
 | `npm run check` | checks the generated files, type checks, lints, checks the format and runs the tests |
-| `npm run fix`   | writes the generated files (`leyyo gen`), formats and fixes the lint                 |
+| `npm run fix`   | writes the generated files (`leyyo extract`), formats and fixes the lint             |
 
 Coding agents: see `AGENTS.md`.

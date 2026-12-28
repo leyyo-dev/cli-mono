@@ -74,7 +74,7 @@ fs.writeFileSync('src/broken.ts', 'export const gears = [1, 2;\\n');
 setTimeout(() => { fs.appendFileSync('runs.txt', 'kept\\n'); process.exit(0); }, 2000);
 `,
       }).path;
-      await cli.one(['gen', '--watch', '--run', 'node run.cjs', '--no-type-check'], dir);
+      await cli.one(['extract', '--watch', '--run', 'node run.cjs', '--no-type-check'], dir);
       assert.equal(fs.readFileSync(path.join(dir, 'runs.txt'), 'utf8'), 'run\nkept\n');
     },
   );

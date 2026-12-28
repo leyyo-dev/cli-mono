@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   dependencyManifests,
@@ -6,6 +5,7 @@ import {
   type FillResult,
   fillTypes,
 } from '@leyyo/cli-manifest';
+import { projectPrettier } from './prettier.ts';
 import type { Shell } from '../shell.ts';
 
 /** What `leyyo fill` did, or would do, in one package. */
@@ -31,16 +31,8 @@ export function fillPackages(
   }));
   const files = reports.flatMap((r) => r.result.files);
   const [first] = dirs;
-  if (shell !== undefined && files.length > 0 && first !== undefined) {
-    for (let at = first; ; at = path.dirname(at)) {
-      if (fs.existsSync(path.join(at, 'node_modules', '.bin', 'prettier'))) {
-        shell.run('npx', ['prettier', '--write', '--log-level=warn', ...files], at);
-        break;
-      }
-      if (path.dirname(at) === at) {
-        break;
-      }
-    }
+  if (first !== undefined) {
+    projectPrettier.format(first, files, shell);
   }
   return reports;
 }

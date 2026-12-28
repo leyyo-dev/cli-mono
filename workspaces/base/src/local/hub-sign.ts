@@ -35,9 +35,9 @@ export interface HubSigner {
 class HubSignerImpl implements HubSigner {
   async sign(input: HubSignInput): Promise<string> {
     if (input.channel.trim() === '') {
-      throw new DeveloperError('leyyo.cli.hub.no-channel', 'leyyo hub sign needs a channel', {
+      throw new DeveloperError('leyyo.cli.hub.no-channel', 'A hub message needs a channel', {
         hint: 'The signature covers the channel, so a message signed for one channel is refused on another.',
-        fix: 'Give the channel and the message: leyyo hub sign <channel> \'{"level":"debug"}\'.',
+        fix: 'Give the channel first, then the message: <channel> \'{"level":"debug"}\'.',
       });
     }
     const data = this._data(input.json);
@@ -57,7 +57,7 @@ class HubSignerImpl implements HubSigner {
       throw new DeveloperError('leyyo.cli.hub.bad-json', 'The hub message is not a JSON object', {
         json,
         hint: 'A hub message is an object; its signature is added to it as $signature.',
-        fix: 'Quote the JSON for the shell: leyyo hub sign <channel> \'{"level":"debug"}\'.',
+        fix: 'Quote the JSON for the shell: \'{"level":"debug"}\'.',
       });
     }
     return data;
@@ -81,7 +81,7 @@ class HubSignerImpl implements HubSigner {
     if (key === undefined || key.trim() === '') {
       throw new DeveloperError('leyyo.cli.hub.no-key', 'No key to sign the hub message with', {
         hint: 'Services refuse an unsigned command in production; the message is signed with the key of the central application.',
-        fix: 'Set HUB_SIGNING_KEY, or give the key in a file: leyyo hub sign <channel> <json> --key-file ./hub-signing.pem.',
+        fix: 'Set HUB_SIGNING_KEY, or give the key in a file: --key-file ./hub-signing.pem.',
       });
     }
     return key.trim();

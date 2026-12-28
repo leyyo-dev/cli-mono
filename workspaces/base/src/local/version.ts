@@ -1,73 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  compareSemver,
+  jsonFile,
+  packageJson,
+  parseSemver,
+  projectWorkspaces,
+  type PackageJsonFile,
+} from '@leyyo/cli-manifest';
 import { DeveloperError } from '@leyyo/core';
-
-/** A semver version split into its parts. */
-interface Parsed {
-  readonly numbers: readonly [number, number, number];
-  readonly pre: readonly string[];
-}
-
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/;
 
 /**
  * How `bump` raises a version: `build` (the default), `patch`, `minor`, `major`, `beta`, `rc`,
  * or a version such as `4.2.0`.
  */
 export type BumpStep = string;
-
-/**
- * The parts of a semver version; `undefined` when it is not one.
- * @see Semantic Versioning 2.0 2
- */
-export function parseSemver(version: string): Parsed | undefined {
-  const match = SEMVER.exec(version);
-  if (match === null) {
-    return undefined;
-  }
-  return {
-    numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
-    pre: match[4] === undefined ? [] : match[4].split('.'),
-  };
-}
-
-/**
- * Semver precedence: above 0 when `a` is greater, the same as the commit guard.
- * @see Semantic Versioning 2.0 11
- */
-export function compareSemver(a: string, b: string): number {
-  const [x, y] = [parseSemver(a), parseSemver(b)];
-  if (x === undefined || y === undefined) {
-    return a.localeCompare(b, 'en');
-  }
-  for (let index = 0; index < 3; index++) {
-    const d = (x.numbers[index] ?? 0) - (y.numbers[index] ?? 0);
-    if (d !== 0) {
-      return d;
-    }
-  }
-  if (x.pre.length === 0 || y.pre.length === 0) {
-    return y.pre.length - x.pre.length;
-  }
-  for (let index = 0; index < Math.max(x.pre.length, y.pre.length); index++) {
-    const [left, right] = [x.pre[index], y.pre[index]];
-    if (left === undefined || right === undefined) {
-      return left === undefined ? -1 : 1;
-    }
-    if (left === right) {
-      continue;
-    }
-    const [isLeftNumber, isRightNumber] = [/^\d+$/.test(left), /^\d+$/.test(right)];
-    if (isLeftNumber && isRightNumber) {
-      return Number(left) - Number(right);
-    }
-    if (isLeftNumber !== isRightNumber) {
-      return isLeftNumber ? -1 : 1;
-    }
-    return left < right ? -1 : 1;
-  }
-  return 0;
-}
 
 /**
  * The next version, as `npm version` / semver `inc` raise it: `build` raises the last number
@@ -138,37 +85,7 @@ function invalid(value: string): DeveloperError {
   );
 }
 
-/** A package.json as the version tools read it. */
-export interface PackageFile {
-  readonly name?: string;
-  readonly version?: string;
-  readonly private?: boolean;
-  readonly keywords?: readonly string[];
-  readonly workspaces?: readonly string[];
-  readonly readmeBanner?: { readonly text?: string };
-  readonly main?: string;
-  readonly exports?: unknown;
-  readonly dependencies?: Readonly<Record<string, string>>;
-  readonly peerDependencies?: Readonly<Record<string, string>>;
-  readonly scripts?: Readonly<Record<string, unknown>>;
-}
-
-/** A package.json, `undefined` when it is missing or broken. */
-export function readPackage(file: string): PackageFile | undefined {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as PackageFile;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Writes JSON keeping the indentation of the file. */
-function writeJson(file: string, data: unknown): void {
-  const indent = /^[ \t]+/m.exec(fs.readFileSync(file, 'utf8'))?.[0] ?? '  ';
-  fs.writeFileSync(file, `${JSON.stringify(data, null, indent)}\n`);
-}
-
-const has = (pkg: PackageFile | undefined, keyword: string): boolean =>
+const has = (pkg: PackageJsonFile | undefined, keyword: string): boolean =>
   pkg?.keywords?.includes(keyword) === true;
 
 /** `projects/<name>/package.json` of the Angular workspace in `dir` (relative to `root`). */
@@ -183,55 +100,21 @@ function ngProjectFiles(root: string, dir: string): string[] {
     .filter((file) => fs.existsSync(path.join(root, file)));
 }
 
-/** The characters that make a workspace entry a glob (`packages/*`). */
-const GLOB = /[*?[\]{}]/;
-
-/**
- * The folders of the workspaces of a root package.json, relative to the root: an entry as it is,
- * or a glob (`packages/*`, as npm allows) expanded to the folders under it with a package.json,
- * in name order.
- * @throws {DeveloperError} `leyyo.cli.version.workspace-negation` for an entry that starts with
- * `!`, which npm does not take either.
- */
-function workspaceDirs(root: string, workspaces: readonly string[]): string[] {
-  return workspaces.flatMap((workspace) => {
-    if (workspace.startsWith('!')) {
-      throw new DeveloperError(
-        'leyyo.cli.version.workspace-negation',
-        `The workspace entry ${workspace} of ${root} excludes; the CLI reads only folders and globs`,
-        {
-          root,
-          workspace,
-          hint: 'npm takes folders and globs in "workspaces"; an entry that excludes others has no meaning there, so the versions of the project could not be told.',
-          fix: 'List the workspaces by their folders or by a glob that matches only them ("packages/*").',
-        },
-      );
-    }
-    const dir = workspace.replace(/\/+$/, '');
-    if (!GLOB.test(dir)) {
-      return [dir];
-    }
-    return fs
-      .globSync(path.posix.join(dir, 'package.json'), { cwd: root })
-      .map((file) => path.posix.dirname(file.split(path.sep).join('/')))
-      .sort();
-  });
-}
-
 /**
  * The files that hold the version of a project (leyyo rule `ver.2.3`), relative to its root:
  * every workspace of a monorepo (the projects of an Angular workspace in it), the projects of an
  * Angular library, or the root package.json. A workspace given as a glob (`packages/*`) counts
  * with every folder under it that has a package.json.
- * @throws {DeveloperError} `leyyo.cli.version.workspace-negation`, see `workspaceDirs`.
+ * @throws {DeveloperError} `leyyo.cli.version.workspace-negation`, see `projectWorkspaces`.
  */
 export function versionFiles(
   root: string,
-  read: (file: string) => PackageFile | undefined = (f) => readPackage(path.join(root, f)),
+  read: (file: string) => PackageJsonFile | undefined = (f) =>
+    packageJson.read(path.dirname(path.join(root, f))),
 ): string[] {
   const rootPackage = read('package.json');
   if (has(rootPackage, 'x-monorepo') || rootPackage?.workspaces !== undefined) {
-    return workspaceDirs(root, rootPackage?.workspaces ?? []).flatMap((workspace) => {
+    return projectWorkspaces.foldersOf(root, rootPackage?.workspaces ?? []).flatMap((workspace) => {
       const file = path.posix.join(workspace, 'package.json');
       return has(read(file), 'x-ng-component') ? ngProjectFiles(root, workspace) : [file];
     });
@@ -240,6 +123,15 @@ export function versionFiles(
     return ngProjectFiles(root, '');
   }
   return ['package.json'];
+}
+
+/**
+ * The range on `version` that replaces `range`: `^<version>`, or the exact version where the range is
+ * an exact pin (cli-700). The one rule of every command that raises a range (`bump`, `reset`,
+ * `update`, the cascade of `leyyo-all publish`), so none loosens a pin (cli-1087).
+ */
+export function rangeOn(version: string, range: string): string {
+  return parseSemver(range) === undefined ? `^${version}` : version;
 }
 
 /** One version raised by `bump`. */
@@ -275,7 +167,8 @@ const RANGE_KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as c
  * second run for the same change raises nothing: a version already at or above the one the step
  * gives is kept (`kept`), never lowered. A package of the project whose range a raised version
  * leaves gets the range `^<new>` (an exact version the new one) and is raised too (the build number; a major of a peer gives a
- * major), and so on. package-lock.json follows.
+ * major), and so on. package-lock.json follows. With `isDryRun` nothing is written; the answer says
+ * what would be.
  * @throws {DeveloperError} `leyyo.cli.version.none` without a version,
  * `leyyo.cli.version.invalid` for one that is no semver, `leyyo.cli.version.lower` for a version
  * given as the step that is below the one in a file, `leyyo.cli.version.broken-lock` for a
@@ -286,11 +179,13 @@ export function bump(
   step: BumpStep = 'build',
   only?: readonly string[],
   baseOf?: (file: string) => string | undefined,
+  options: { readonly isDryRun?: boolean } = {},
 ): BumpResult {
   const all = versionFiles(root);
   const jsons = new Map<string, Record<string, unknown>>();
   for (const file of all) {
-    const json = readPackage(path.join(root, file)) as Record<string, unknown> | undefined;
+    const json = packageJson.read(path.dirname(path.join(root, file))) as
+      Record<string, unknown> | undefined;
     if (json !== undefined && typeof json['version'] === 'string') {
       jsons.set(file, json);
     }
@@ -359,7 +254,7 @@ export function bump(
         }
         // An exact pin stays exact (cli-700): `@leyyo/create` pins its `@leyyo/cli`, so every
         // release of the CLI raises create and `npm create` never reuses a CLI npx cached.
-        ranges[source.name] = parseSemver(range) === undefined ? `^${source.to}` : source.to;
+        ranges[source.name] = rangeOn(source.to, range);
         written.add(file);
         raise(file, kind === 'peerDependencies' && isMajor ? 'major' : 'build');
       }
@@ -367,8 +262,15 @@ export function bump(
   }
   // The lock is read before any file is written, so a broken lock leaves nothing half written.
   const lock = written.size === 0 ? undefined : readLock(root);
+  if (options.isDryRun === true) {
+    return {
+      raised,
+      kept,
+      files: [...written, ...(lock === undefined ? [] : ['package-lock.json'])],
+    };
+  }
   for (const file of written) {
-    writeJson(path.join(root, file), jsons.get(file));
+    jsonFile.write(path.join(root, file), jsons.get(file));
   }
   return { raised, kept, files: syncLock(root, lock, [...written], jsons) };
 }
@@ -436,7 +338,7 @@ function syncLock(
       }
     }
   }
-  writeJson(lockFile, lock);
+  jsonFile.write(lockFile, lock);
   return [...files, 'package-lock.json'];
 }
 
@@ -456,34 +358,24 @@ export interface ResetResult {
  * versioning on its own (leyyo rule `mon.8.1`): a fresh start of every package at one version,
  * which the pre-commit hook takes only from `leyyo reset`.
  * @throws {DeveloperError} `leyyo.cli.version.invalid` for a version that is no semver,
- * `leyyo.cli.version.none` without a version file, `leyyo.cli.version.unreadable` for a version
- * file that is missing or no JSON, `leyyo.cli.version.broken-lock` for a package-lock.json that is
+ * `leyyo.cli.version.none` without a version file, `leyyo.cli.project.broken-json` for a version
+ * file that is no JSON, `leyyo.cli.version.broken-lock` for a package-lock.json that is
  * no JSON.
  */
 export function reset(root: string, version: string): ResetResult {
   if (parseSemver(version) === undefined) {
     throw invalid(version);
   }
-  const rootJson = readPackage(path.join(root, 'package.json')) as
-    Record<string, unknown> | undefined;
+  const rootJson = packageJson.read(root) as Record<string, unknown> | undefined;
   const rootName = typeof rootJson?.['name'] === 'string' ? rootJson['name'] : '';
   const scope = rootName.startsWith('@') ? `${rootName.split('/')[0] ?? ''}/` : undefined;
   const jsons = new Map<string, Record<string, unknown>>();
   for (const file of versionFiles(root)) {
-    const json = readPackage(path.join(root, file)) as Record<string, unknown> | undefined;
-    if (json === undefined) {
-      // Skipped, its package would stay at its old version without a word.
-      throw new DeveloperError(
-        'leyyo.cli.version.unreadable',
-        `The version file ${file} of ${root} is missing or no JSON`,
-        {
-          root,
-          file,
-          hint: 'A reset moves every package of the project to one version; a version file it cannot read would keep its old version unseen.',
-          fix: `Fix ${file} (a merge conflict, a stray character), or take its workspace out of "workspaces" of the root package.json, then run the reset again.`,
-        },
-      );
-    }
+    // Needed: skipped, its package would stay at its old version without a word.
+    const json = { ...packageJson.need(path.dirname(path.join(root, file))) } as Record<
+      string,
+      unknown
+    >;
     if (typeof json['version'] === 'string') {
       jsons.set(file, json);
     }
@@ -532,7 +424,7 @@ export function reset(root: string, version: string): ResetResult {
   }
   const lock = written.size === 0 ? undefined : readLock(root);
   for (const file of written) {
-    writeJson(path.join(root, file), jsons.get(file));
+    jsonFile.write(path.join(root, file), jsons.get(file));
   }
   return { moved, files: syncLock(root, lock, [...written], jsons) };
 }

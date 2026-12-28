@@ -1,12 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { dependencyFile } from '@leyyo/cli-manifest';
+import { dependencyFile, jsonFile, packageJson, projectWorkspaces } from '@leyyo/cli-manifest';
 import type { Shell } from '../shell.ts';
-import { packageDirs } from './files.ts';
-import { leaves, satisfies } from './version.ts';
-import { jsonFile } from './json-file.ts';
-import { ownPackage } from './own-package.ts';
-import { registryArgs } from './registry-args.ts';
+import { leaves, rangeOn, satisfies } from './version.ts';
+import { registryView } from './registry-view.ts';
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
 type DependencyKind = (typeof KINDS)[number];
@@ -71,7 +68,7 @@ export interface UpdateOptions extends DependencyOptions {
 
 /** The package.json files of the project: the root and every workspace. */
 export function packageFiles(root: string): string[] {
-  const dirs = new Set([root, ...packageDirs(root)]);
+  const dirs = new Set([root, ...projectWorkspaces.dirsOf(root)]);
   return [...dirs].map((d) => path.join(d, 'package.json')).filter((f) => fs.existsSync(f));
 }
 
@@ -109,29 +106,10 @@ export function installedCopies(root: string, scope: string): Map<string, Depend
       }
     }
   };
-  for (const dir of new Set([root, ...packageDirs(root)])) {
+  for (const dir of new Set([root, ...projectWorkspaces.dirsOf(root)])) {
     walk(path.join(dir, 'node_modules'));
   }
   return found;
-}
-
-function latestOf(
-  shell: Shell,
-  name: string,
-  root: string,
-  registry: string | undefined,
-): string | undefined {
-  try {
-    const args = ['view', name, 'version', '--loglevel', 'error'];
-    const version = shell.capture(
-      'npm',
-      registry === undefined ? args : [...args, ...registryArgs(name, registry)],
-      root,
-    );
-    return /^\d+\.\d+\.\d+/.test(version) ? version : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -144,17 +122,16 @@ export function dependencyInfo(
   root: string,
   options: DependencyOptions = {},
 ): DependencyInfo[] {
-  ownPackage.check(root);
   const scope = options.scope ?? '@leyyo';
   const files = packageFiles(root);
   const own = new Set(
-    files.map((f) => jsonFile.read(f)?.['name']).filter((n) => typeof n === 'string'),
+    files.map((f) => packageJson.read(path.dirname(f))?.name).filter((n) => typeof n === 'string'),
   );
   const uses = new Map<string, DependencyUse[]>();
   for (const file of files) {
-    const json = jsonFile.read(file) ?? {};
+    const json = packageJson.need(path.dirname(file));
     for (const kind of KINDS) {
-      for (const [name, range] of Object.entries((json[kind] ?? {}) as Record<string, string>)) {
+      for (const [name, range] of Object.entries(json[kind] ?? {})) {
         if (name.startsWith(`${scope}/`)) {
           const use = { file: path.relative(root, file), kind, range };
           uses.set(name, [...(uses.get(name) ?? []), use]);
@@ -166,7 +143,9 @@ export function dependencyInfo(
   const names = [...new Set([...uses.keys(), ...copies.keys()])].sort();
   return names.map((name) => {
     const isOwn = own.has(name);
-    const latest = isOwn ? undefined : latestOf(shell, name, root, options.registry);
+    const latest = isOwn
+      ? undefined
+      : registryView.latest({ shell, root, url: options.registry }, name);
     const named = uses.get(name) ?? [];
     const isOutdated =
       latest !== undefined &&
@@ -208,7 +187,7 @@ export function updateDependencies(
     }
     for (const use of info.uses) {
       if (leaves(info.latest, use.range)) {
-        raised.push({ ...use, name: info.name, next: `^${info.latest}` });
+        raised.push({ ...use, name: info.name, next: rangeOn(info.latest, use.range) });
       }
     }
   }
@@ -227,7 +206,7 @@ export function updateDependencies(
     const version = targets.get(name) ?? '';
     const found: string[] = [];
     for (const [peer, range] of Object.entries(
-      peersOf(shell, `${name}@${version}`, root, options.registry),
+      registryView.peers({ shell, root, url: options.registry }, `${name}@${version}`),
     )) {
       const target = targets.get(peer);
       if (peer.startsWith(`${scope}/`) && target !== undefined && !satisfies(target, range)) {
@@ -250,35 +229,10 @@ export function updateDependencies(
     for (const change of changes.filter((c) => c.file === file)) {
       (json[change.kind] as Record<string, string>)[change.name] = change.next;
     }
-    fs.writeFileSync(full, `${JSON.stringify(json, null, 2)}\n`);
+    jsonFile.write(full, json);
   }
   if (options.isInstall !== false) {
     shell.run('npm', ['install'], root);
   }
   return all;
-}
-
-/** The peer dependencies of a package version on the registry; none when it cannot be asked. */
-function peersOf(
-  shell: Shell,
-  spec: string,
-  root: string,
-  registry: string | undefined,
-): Readonly<Record<string, string>> {
-  try {
-    const args = ['view', spec, 'peerDependencies', '--json', '--loglevel', 'error'];
-    const output = shell.capture(
-      'npm',
-      registry === undefined ? args : [...args, ...registryArgs(spec, registry)],
-      root,
-    );
-    const parsed: unknown = JSON.parse(output === '' ? '{}' : output);
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? Object.fromEntries(
-          Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'),
-        )
-      : {};
-  } catch {
-    return {};
-  }
 }

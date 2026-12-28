@@ -5,13 +5,13 @@ import {
   builtManifest,
   dependencyFile,
   installedDir,
-  readManifest,
+  jsonFile,
   type Manifest,
+  readManifest,
 } from '@leyyo/cli-manifest';
 import { ts } from 'ts-morph';
 import { readEnv } from './dev-env.ts';
 import { entryImports } from './entry-imports.ts';
-import { jsonFile } from './json-file.ts';
 
 /** The variables a question reads, by name. */
 type StaticEnv = Readonly<Record<string, string | undefined>>;

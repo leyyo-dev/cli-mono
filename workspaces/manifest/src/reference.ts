@@ -14,6 +14,7 @@ import {
   type ParameterDeclaration,
   type SourceFile,
 } from 'ts-morph';
+import { packageJson } from './package-json.ts';
 import { packageReading } from './package-reading.ts';
 
 /** A `new DeveloperError(...)` of a package, with the texts it gives its reader. */
@@ -424,7 +425,7 @@ class PackageReferenceImpl implements PackageReference {
    * the source with `isSource`.
    */
   private _entries(dir: string, isSource = false): readonly EntryPoint[] {
-    const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+    const json = packageJson.need(dir) as {
       name?: string;
       exports?: unknown;
       types?: unknown;

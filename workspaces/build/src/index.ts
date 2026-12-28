@@ -2,6 +2,13 @@
 import './leyyo/guard.ts';
 
 export { checkNamespace, runBuild, writeManifest } from './write.ts';
+export {
+  packageBuild,
+  type PackageBuild,
+  type PackageBuildOptions,
+  type PackageBuildResult,
+} from './package-build.ts';
+export { packageAssets, type PackageAssets } from './package-assets.ts';
 export { llmsDoc, LLMS_FILE, type LlmsDoc, type LlmsForm } from './llms.ts';
 export { deprecationWarnings, type DeprecationWarnings } from './deprecation-warnings.ts';
 export { limitWarnings, type LimitWarnings } from './limit-warnings.ts';

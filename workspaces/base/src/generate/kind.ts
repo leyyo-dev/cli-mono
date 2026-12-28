@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
-import { compareSemver, isVersionRange, satisfies } from '../local/version.ts';
+import { compareSemver } from '@leyyo/cli-manifest';
+import { isVersionRange, satisfies } from '../local/version.ts';
 import type { Shell } from '../shell.ts';
 import type { Draft } from './draft.ts';
 import { sentenceOf } from './names.ts';
@@ -126,7 +127,7 @@ function acceptsBelow(range: string, version: string): boolean {
 
 /**
  * Drafts the test of a generated file, `test/<file>.test.ts`, as one suite titled without an id,
- * each case with the next free test id (`[velo-t2] ...`, `testIds`): `cases` are
+ * each case with the next free test id where the repository numbers its tests (`testIds.titles`): `cases` are
  * `[title, body lines]`. In `imports`, `<self>` is where the test imports
  * the file from (the package name or its path) and `<rel:/abs/path>` the path of another file.
  */
@@ -140,12 +141,16 @@ export function addTest(
   testName = path.basename(file, '.ts'),
 ): void {
   const { workspace, draft } = input;
-  const ids = workspace.nextTestIds(draft, cases.length, input.isDryRun === true);
+  const titles = workspace.testTitles(
+    draft,
+    cases.map(([name]) => name),
+    input.isDryRun === true,
+  );
   const test = path.join(workspace.dir, 'test', `${testName}.test.ts`);
   const allLines = cases.flatMap(([, lines]) => lines);
-  const body = cases.map(([name, lines], index) =>
+  const body = cases.map(([, lines], index) =>
     [
-      `  test('[${ids[index] ?? ''}] ${name}', ${lines.some((l) => l.includes('await ')) ? 'async ' : ''}() => {`,
+      `  test('${titles[index] ?? ''}', ${lines.some((l) => l.includes('await ')) ? 'async ' : ''}() => {`,
       ...lines.map((l) => `    ${l}`),
       '  });',
     ].join('\n'),

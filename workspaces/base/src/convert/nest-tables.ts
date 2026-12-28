@@ -17,6 +17,7 @@ export const LEYYO = {
   graphql: '@leyyo/graphql',
   federation: '@leyyo/graphql-federation',
   pubsub: '@leyyo/pubsub',
+  geo: '@leyyo/caller-geo',
 } as const;
 
 /** A topic of a broker (`nam.9.1`): `<domain>.<event-name>`, kebab-case segments. */
@@ -191,12 +192,15 @@ export interface LeyyoRule {
   readonly module: string;
   /** Whether the class-validator arguments are kept (the options object always goes). */
   readonly keepsArgs: boolean;
+  /** What the rule is given instead, as source: `{ code: 'alpha-3' }`. */
+  readonly args?: string;
 }
 
-const rule = (name: string, module: string, keepsArgs = true): LeyyoRule => ({
+const rule = (name: string, module: string, keepsArgs = true, args?: string): LeyyoRule => ({
   name,
   module,
   keepsArgs,
+  ...(args === undefined ? {} : { args }),
 });
 
 /** The validators of class-validator and the field rule of Leyyo for each. */
@@ -229,8 +233,9 @@ export const VALIDATORS: Readonly<Record<string, LeyyoRule>> = {
   IsIP: rule('IsIp', LEYYO.validator, false),
   IsISO8601: rule('IsIsoDateTime', LEYYO.validator, false),
   IsDateString: rule('IsIsoDateTime', LEYYO.validator, false),
-  IsISO31661Alpha2: rule('IsCountry', LEYYO.format, false),
-  IsCurrency: rule('IsCurrency', LEYYO.format, false),
+  IsISO31661Alpha2: rule('IsCountry', LEYYO.geo, false),
+  IsISO31661Alpha3: rule('IsCountry', LEYYO.geo, false, "{ code: 'alpha-3' }"),
+  IsCurrency: rule('IsCurrency', LEYYO.geo, false),
   IsLocale: rule('IsLocale', LEYYO.format, false),
   IsHexColor: rule('IsHexColor', LEYYO.format, false),
   IsLatitude: rule('IsLatitude', LEYYO.format, false),
@@ -282,23 +287,23 @@ export interface ManualFix {
 export const PIPELINE_FACES: Readonly<Record<string, ManualFix>> = {
   CanActivate: {
     reason: 'guard',
-    fix: 'a check: defineCheck (leyyo g middleware <Name> --kind check), put on the class or method that used @UseGuards',
+    fix: 'a check: defineCheck (leyyo generate middleware <Name> --kind check), put on the class or method that used @UseGuards',
   },
   NestInterceptor: {
     reason: 'interceptor',
-    fix: 'defineInterceptor (leyyo g middleware <Name> --kind interceptor), or defineMethodInterceptor for a service method',
+    fix: 'defineInterceptor (leyyo generate middleware <Name> --kind interceptor), or defineMethodInterceptor for a service method',
   },
   PipeTransform: {
     reason: 'pipe',
-    fix: 'a field pipe (definePipe, leyyo g pipe <Name>) on the fields of the input DTO',
+    fix: 'a field pipe (definePipe, leyyo generate pipe <Name>) on the fields of the input DTO',
   },
   NestMiddleware: {
     reason: 'middleware',
-    fix: 'an enricher or a check (leyyo g middleware <Name> --kind enricher|check), added with pipeline.use',
+    fix: 'an enricher or a check (leyyo generate middleware <Name> --kind enricher|check), added with pipeline.use',
   },
   ExceptionFilter: {
     reason: 'exception-filter',
-    fix: 'an error class per case (leyyo g error <Name>), or @ErrorFilter of @leyyo/server to change an answer',
+    fix: 'an error class per case (leyyo generate error <Name>), or @ErrorFilter of @leyyo/server to change an answer',
   },
 };
 
@@ -310,11 +315,11 @@ export const APP_GUARD_OPEN =
 export const PIPELINE_DECORATORS: Readonly<Record<string, ManualFix>> = {
   UseGuards: {
     reason: 'guard',
-    fix: 'a check (defineCheck, leyyo g middleware <Name> --kind check) on the class or the method',
+    fix: 'a check (defineCheck, leyyo generate middleware <Name> --kind check) on the class or the method',
   },
   UseInterceptors: {
     reason: 'interceptor',
-    fix: 'an interceptor (defineInterceptor, leyyo g middleware <Name> --kind interceptor)',
+    fix: 'an interceptor (defineInterceptor, leyyo generate middleware <Name> --kind interceptor)',
   },
   UsePipes: {
     reason: 'pipe',
@@ -326,15 +331,15 @@ export const PIPELINE_DECORATORS: Readonly<Record<string, ManualFix>> = {
   },
   SetMetadata: {
     reason: 'reflect-metadata',
-    fix: 'an own decorator (leyyo g decorator <Name>) read by the check',
+    fix: 'an own decorator (leyyo generate decorator <Name>) read by the check',
   },
   MessagePattern: {
     reason: 'microservice',
-    fix: 'a listener of a broker host (leyyo g listener <Name>, leyyo/broker-mono)',
+    fix: 'a listener of a broker host (leyyo generate listener <Name>, leyyo/broker-mono)',
   },
   EventPattern: {
     reason: 'microservice',
-    fix: 'a listener of a broker host (leyyo g listener <Name>, leyyo/broker-mono)',
+    fix: 'a listener of a broker host (leyyo generate listener <Name>, leyyo/broker-mono)',
   },
   Header: {
     reason: 'response-decorator',

@@ -1,7 +1,7 @@
 import type { Manifest, ManifestDeprecation } from '@leyyo/cli-manifest';
 
 /**
- * The warnings of `leyyo-build manifest` on deprecations (common-230): a class or a public member
+ * The warnings of `leyyo build` on deprecations (common-230): a class or a public member
  * whose `@Deprecated` of `@leyyo/core` and JSDoc `@deprecated` tag disagree. Both are needed: the
  * decorator warns at run time, sends the route headers and gives the manifest its versions; only
  * the tag makes the editor strike a use through. A warning never fails the build.

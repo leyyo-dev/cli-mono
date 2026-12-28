@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
-import { dependencyFile, readManifest } from '@leyyo/cli-manifest';
+import { dependencyFile, installedDir, packageJson, readManifest } from '@leyyo/cli-manifest';
 import { NO_TIMEOUT, type Shell } from '../shell.ts';
 
 /**
@@ -33,50 +33,31 @@ const KNOWN_CONTRIBUTIONS: Readonly<Record<string, string>> = {
   template: '@leyyo/template',
 };
 
-/** The package.json of a folder, or `undefined`. */
-function jsonOf(dir: string): Record<string, unknown> | undefined {
-  const file = path.join(dir, 'package.json');
-  return fs.existsSync(file)
-    ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>)
-    : undefined;
-}
-
-/** The folder of a package as Node finds it from `from`: `node_modules` here or above. */
-function packageDir(name: string, from: string): string | undefined {
-  for (let dir = from; ; dir = path.dirname(dir)) {
-    const candidate = path.join(dir, 'node_modules', name);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      return candidate;
-    }
-    if (path.dirname(dir) === dir) {
-      return undefined;
-    }
-  }
-}
-
 /**
  * The commands the packages of the project bring: every dependency of `dirs` (and of the root
  * above them) whose package.json declares `leyyo.cli`, read without loading any code.
  */
 export function contributionsOf(dirs: readonly string[], root: string): Contribution[] {
-  const names = new Set<string>();
-  for (const dir of new Set([...dirs, root])) {
-    const json = jsonOf(dir);
-    for (const key of ['dependencies', 'devDependencies', 'peerDependencies']) {
-      const deps = json?.[key];
-      if (typeof deps === 'object' && deps !== null) {
-        Object.keys(deps).forEach((n) => names.add(n));
+  // Each from the first package that declares it: npm may nest a copy in one workspace only.
+  const names = new Map<string, string>();
+  for (const from of new Set([...dirs, root])) {
+    const json = packageJson.read(from);
+    for (const deps of [json?.dependencies, json?.devDependencies, json?.peerDependencies]) {
+      for (const name of Object.keys(deps ?? {})) {
+        const dir = names.has(name) ? undefined : installedDir(from, name);
+        if (dir !== undefined) {
+          names.set(name, dir);
+        }
       }
     }
   }
   const out: Contribution[] = [];
-  for (const pkg of [...names].sort()) {
-    const dir = packageDir(pkg, dirs[0] ?? root);
-    const json = dir === undefined ? undefined : dependencyFile.read(dir, 'package.json');
+  for (const [pkg, dir] of [...names].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const json = dependencyFile.read(dir, 'package.json');
     const cli = (json?.['leyyo'] as { cli?: unknown } | undefined)?.cli as
       | { entry?: unknown; commands?: Record<string, { description?: unknown; covers?: unknown }> }
       | undefined;
-    if (dir === undefined || cli === undefined || typeof cli.entry !== 'string') {
+    if (cli === undefined || typeof cli.entry !== 'string') {
       continue;
     }
     for (const [command, spec] of Object.entries(cli.commands ?? {})) {
@@ -142,7 +123,8 @@ export function runContribution(
   const definitions = run.dirs.flatMap((dir) =>
     readManifest(dir).entries.map((e) => ({ kind: e.kind, name: e.name, dir, file: e.file })),
   );
-  const own = jsonOf(run.dirs.length === 1 ? (run.dirs[0] ?? run.root) : run.root) ?? {};
+  const own = (packageJson.read(run.dirs.length === 1 ? (run.dirs[0] ?? run.root) : run.root) ??
+    {}) as Readonly<Record<string, unknown>>;
   const project = Object.fromEntries(
     ['name', 'version', 'description']
       .filter((k) => typeof own[k] === 'string')
@@ -173,7 +155,7 @@ const REQUEST_STALE_MS = 24 * 60 * 60 * 1000;
 /**
  * A new request file in the project's `node_modules/.cache/leyyo/`, not in the temp folder of the
  * machine: when Ctrl-C kills the CLI while the entry runs, its `finally` never runs, and the file
- * it leaves stays in the project (`leyyo clear-nm` takes it). The files of runs a day ago or
+ * it leaves stays in the project (`leyyo clean --modules` takes it). The files of runs a day ago or
  * earlier are removed first, so they never pile up.
  */
 function requestFile(root: string): string {

@@ -1,6 +1,6 @@
-import { moveLayout, rewriteFormats, type CodemodResult } from '@leyyo/cli-manifest';
+import { type CodemodResult, compareSemver, moveLayout, rewriteFormats } from '@leyyo/cli-manifest';
 import type { DependencyChange } from './deps.ts';
-import { compareSemver, isAbove } from './version.ts';
+import { isAbove } from './version.ts';
 
 /** A rewrite of the code of a package, named after what it rewrites (`leyyo codemod <name>`). */
 export interface Codemod {

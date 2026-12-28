@@ -477,7 +477,7 @@ function configEdit(
     return {
       reason: 'config-service',
       problem: `${configs.owner}: ${shortOf((call ?? access).getText())} reads the ConfigService of @nestjs/config in a way the converter does not know`,
-      fix: 'a @Config DTO in src/config/ (leyyo g config <Name>), read in the callback with config.get(<Name>) of @leyyo/core',
+      fix: 'a @Config DTO in src/config/ (leyyo generate config <Name>), read in the callback with config.get(<Name>) of @leyyo/core',
     };
   }
   configs.classes.add(at.cls);

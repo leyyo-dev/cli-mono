@@ -70,7 +70,10 @@ export default projectConfig(import.meta.dirname);
 ```
 
 A rule changes here, for all repositories at once, never in one of them. The parser and the other
-plugins are dependencies of this package, so the repository installs only `eslint`.
+plugins are dependencies of this package, so the repository installs only `eslint` (10.13 or later:
+`includeIgnoreFile` of `eslint/config`). What the project's `.gitignore` ignores is never linted:
+ESLint does not read that file itself, so a git-ignored `_backup/` would be. The test titles need a
+number (`[server-t12]`) only in a project named `@leyyo/...`.
 
 `leyyo new` writes the config into a new project. The plugin needs the parser of typescript-eslint (for
 the decorators); `@leyyo/cli-manifest` and `eslint` (9 or 10) are peers.

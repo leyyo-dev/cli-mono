@@ -15,7 +15,11 @@ function makePackage(files: Readonly<Record<string, string>>): string {
     ...files,
   };
   return testKit.tempFolder({
-    'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3' }),
+    'package.json': JSON.stringify({
+      name: '@acme/sales',
+      version: '1.2.3',
+      keywords: ['x-be-component'],
+    }),
     ...Object.fromEntries(Object.entries(all).map(([f, c]) => [`src/${f}`, c])),
   }).path;
 }
@@ -45,7 +49,7 @@ export class Order<T> {
 }
 `;
 
-describe('leyyo gen', () => {
+describe('leyyo extract', () => {
   test('[cli-t309] writes a record per @Infer class, under its FQN, with the type of each field', () => {
     const dir = makePackage({ 'order.ts': ORDER });
     const result = generateTypes(dir, [], { isWrite: true });
@@ -695,6 +699,7 @@ export type Loose = Card | Other;
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({
         name: '@acme/sales-types',
+        types: './dist/index.d.ts',
         leyyo: { fqn: 'velo.sales' },
       }),
       'src/index.ts': 'export interface Order {\n  id: string;\n}\n',
@@ -704,7 +709,11 @@ export type Loose = Card | Other;
 
   test('[cli-t465] a literal of a types-only package is written out; a template literal is a text', () => {
     const dir = testKit.tempFolder({
-      'package.json': JSON.stringify({ name: '@acme/sales-types', leyyo: { fqn: 'velo.sales' } }),
+      'package.json': JSON.stringify({
+        name: '@acme/sales-types',
+        types: './dist/index.d.ts',
+        leyyo: { fqn: 'velo.sales' },
+      }),
       'src/status.ts': [
         '// leyyo-define:literal',
         "const ITEMS = ['open', 'closed'] as const;",
@@ -1416,7 +1425,7 @@ export class Customer {
     generateTypes(dir, [], { isWrite: true });
     fs.writeFileSync(
       path.join(dir, 'package.json'),
-      JSON.stringify({ name: '@acme/sales', version: '1.2.4' }),
+      JSON.stringify({ name: '@acme/sales', version: '1.2.4', keywords: ['x-be-component'] }),
     );
     assert.equal(generateTypes(dir, []).isStale, false);
     // A file written before kept the version of the package: it is not stale for it.
@@ -2068,10 +2077,61 @@ export class Customer {
       ['CustomerQuery', 'Customer'].map((cls, index) => [
         cls,
         index === 0 ? undefined : 'page',
-        'PageQuery comes from @acme/paging, which is not a dependency of @acme/sales; add @acme/paging to its dependencies, so leyyo gen reads its records',
+        'PageQuery comes from @acme/paging, which is not a dependency of @acme/sales; add @acme/paging to its dependencies, so leyyo extract reads its records',
       ]),
     );
     testMatch.same(result.foreign, []);
+  });
+
+  test('[cli-t1107] an inline object type under a key that is no name is a problem of the field, never a crash', () => {
+    const dir = makePackage({
+      'widgets.ts': `export interface Widgets {
+  'multi-file': { max: number };
+  'date-time': string;
+  plain: { max: number };
+  either: { 'multi-file': { max: number } } | undefined;
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    assert.equal(result.problems.length, 2);
+    assert.ok(result.problems.every((p) => p.message.includes('multi-file')));
+    assert.ok(result.problems.every((p) => !p.message.includes("'multi-file'")));
+    testMatch.same(Object.keys(result.file.types['velo.sales.Widgets']?.fields ?? {}).sort(), [
+      'date-time',
+      'either',
+      'plain',
+    ]);
+  });
+
+  test('[cli-t1108] a handler whose interceptor answers the result itself needs no type of its output', () => {
+    const dir = makePackage({
+      'download.ts': `import { defineInterceptor } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+const downloadDef = defineInterceptor<{ name: string }>({
+  fqn: FQN.of('Download'),
+  tags: ['answers-result', 'route-only'],
+});
+/** Sends a file. */
+export const Download = downloadDef.factory((o: { name: string }) => downloadDef.decorate(o));
+`,
+      'files.controller.ts': `import { Controller, Get, NoInput } from '@leyyo/common-http';
+import { Fqn } from '@leyyo/core';
+import { FQN } from './namespace.ts';
+import { Download } from './download.ts';
+@Controller('/files')
+@Fqn(FQN)
+export class FilesController {
+  @Get('/big')
+  @NoInput()
+  @Download({ name: 'big.bin' })
+  big(): AsyncIterable<Uint8Array> { return read(); }
+}
+`,
+    });
+    const result = generateTypes(dir, []);
+    testMatch.same([...result.problems, ...result.warnings, ...result.foreign], []);
+    assert.equal(readManifest(dir).entries.find((e) => e.name === 'Download')?.answersResult, true);
   });
 
   test('[cli-t543] an inline object type is a record under the FQN of its path', () => {
@@ -2565,6 +2625,7 @@ describe('defaults and composite decorators (tutorial findings, 2026-12-02)', ()
       'package.json': JSON.stringify({
         name: '@acme/sales',
         version: '1.2.3',
+        keywords: ['x-be-component'],
         dependencies: { '@acme/lookup-types': '^1.0.0' },
       }),
       'src/namespace.ts':

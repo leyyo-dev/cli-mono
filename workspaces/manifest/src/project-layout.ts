@@ -8,7 +8,7 @@ export interface LayoutPaths {
   /** The one `packageGuard.register(...)` of a published library, imported first by its index. */
   readonly guard: string;
   /**
-   * The records of the lazy classes, written by `leyyo gen`; a package with several entries has
+   * The records of the lazy classes, written by `leyyo extract`; a package with several entries has
    * one module per entry instead (`lazyOf`).
    */
   readonly lazy: string;
@@ -35,7 +35,7 @@ export interface ProjectLayout {
   readonly current: LayoutPaths;
   /** The files of a package that has not moved: `src/namespace.ts`, `src/leyyo.lazy.gen.ts`, ... */
   readonly old: LayoutPaths;
-  /** The paths `leyyo gen` writes in `dir`: `current` when it has `src/leyyo/`, else `old`. */
+  /** The paths `leyyo extract` writes in `dir`: `current` when it has `src/leyyo/`, else `old`. */
   of(dir: string): LayoutPaths;
   /**
    * The namespace file of the package in `dir`: `src/leyyo/namespace.ts`, else `src/namespace.ts`,
@@ -49,7 +49,7 @@ export interface ProjectLayout {
   /** Whether a path below `src`, with any extension or none, is the models module of either layout. */
   isModelsModule(file: string): boolean;
   /**
-   * Whether a path below `src` is generated: a module `leyyo gen` writes in either layout, or
+   * Whether a path below `src` is generated: a module `leyyo extract` writes in either layout, or
    * anything in `src/leyyo/gen/`, the folder itself too.
    */
   isGenerated(file: string): boolean;

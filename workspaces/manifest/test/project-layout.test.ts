@@ -93,7 +93,7 @@ describe('projectLayout', () => {
     );
   });
 
-  test('[cli-t1067] knows the modules of leyyo gen in both layouts and names the place of what is left of the old one', () => {
+  test('[cli-t1067] knows the modules of leyyo extract in both layouts and names the place of what is left of the old one', () => {
     for (const file of [
       'src/leyyo.lazy.gen.ts',
       'src/leyyo.lazy.main.gen.js',
@@ -127,7 +127,7 @@ describe('projectLayout', () => {
   });
 });
 
-describe('leyyo gen in both layouts', { timeout: 30_000 }, () => {
+describe('leyyo extract in both layouts', { timeout: 30_000 }, () => {
   test('[cli-t1068] writes into src/leyyo/gen/ when src/leyyo/ exists, its imports from there, else beside src; the records are the same', () => {
     const moved = makePackage(
       { 'src/leyyo/namespace.ts': NAMESPACE, ...sourcesOf('../leyyo/namespace.ts') },

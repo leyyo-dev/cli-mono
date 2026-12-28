@@ -351,7 +351,7 @@ export function findClass(input: KindInput, name: string): string {
   throw new DeveloperError('leyyo.cli.generate.not-found', `No class ${name} in src`, {
     name,
     hint: `The generator imports ${name} from the file of this package's src that has export class ${name}; none has it.`,
-    fix: `Check the spelling and the workspace (-w), or create the class first; leyyo generate help lists the kinds that write one.`,
+    fix: `Check the spelling and the workspace (-w), or create the class first; leyyo generate lists the kinds that write one.`,
   });
 }
 

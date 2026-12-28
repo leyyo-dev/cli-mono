@@ -16,9 +16,9 @@ npm run build
 | Script          | What it does                                                                         |
 | --------------- | ------------------------------------------------------------------------------------ |
 | `npm test`      | runs the tests in `test/`: the routes, and the function with an event of API Gateway |
-| `npm run build` | builds into `dist/`; the handler is `dist/handler.handler`                           |
+| `npm run build` | builds into `dist/`, minified; the handler is `dist/handler.handler`                 |
 | `npm run check` | checks the generated files, type checks, lints, checks the format and runs the tests |
-| `npm run fix`   | writes the generated files (`leyyo gen`), formats and fixes the lint                 |
+| `npm run fix`   | writes the generated files (`leyyo extract`), formats and fixes the lint             |
 
 ## Production
 

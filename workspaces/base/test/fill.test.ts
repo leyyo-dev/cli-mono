@@ -82,17 +82,17 @@ export class OrderDto {
 `,
     }).path;
     await assert.rejects(
-      cli.one(['gen', '--check'], dir),
-      testMatch.error({ code: 'leyyo.cli.gen.open' }),
+      cli.one(['extract', '--check'], dir),
+      testMatch.error({ code: 'leyyo.cli.extract.open' }),
     );
-    await cli.one(['gen', '--dry-run'], dir);
+    await cli.one(['extract', '--dry-run'], dir);
     assert.equal(fs.existsSync(path.join(dir, 'src/assets/leyyo/types.json')), false);
-    await cli.one(['gen'], dir);
+    await cli.one(['extract'], dir);
     const written = JSON.parse(
       fs.readFileSync(path.join(dir, 'src/assets/leyyo/types.json'), 'utf8'),
     ) as { types: Record<string, unknown> };
     testMatch.same(Object.keys(written.types), ['velo.orders.OrderDto']);
-    await cli.one(['gen', '--check'], dir);
+    await cli.one(['extract', '--check'], dir);
   });
 
   test('[cli-t426] --watch --run writes the types and the lock, runs the command, starts it again after a change and ends when it ends with 0', async () => {
@@ -122,7 +122,7 @@ if (!fs.existsSync('src/later.ts')) {
 }
 `,
     }).path;
-    await cli.one(['gen', '--watch', '--run', 'node run.cjs'], dir);
+    await cli.one(['extract', '--watch', '--run', 'node run.cjs'], dir);
     assert.equal(fs.readFileSync(path.join(dir, 'runs.txt'), 'utf8'), 'run\nrun\n');
     const written = JSON.parse(
       fs.readFileSync(path.join(dir, 'src/assets/leyyo/types.json'), 'utf8'),
@@ -163,7 +163,7 @@ if (fs.readFileSync('src/report.scheduler.ts', 'utf8').includes('0 3 * * *')) {
 setTimeout(() => process.exit(0), 1500);
 `,
       }).path;
-      await cli.one(['gen', '--watch', '--run', 'node run.cjs'], dir);
+      await cli.one(['extract', '--watch', '--run', 'node run.cjs'], dir);
       assert.equal(fs.readFileSync(path.join(dir, 'runs.txt'), 'utf8'), 'run\nrun\n');
       assert.ok(
         fs.readFileSync(path.join(dir, 'src/leyyo/gen/lazy.ts'), 'utf8').includes('0 4 * * *'),
@@ -191,10 +191,10 @@ setTimeout(() => process.exit(0), 1500);
       'run.cjs': "require('node:fs').writeFileSync('env.txt', String(process.env.DEPLOY_ENV));\n",
     };
     const bare = testKit.tempFolder(files).path;
-    await cli.one(['gen', '--watch', '--run', 'node run.cjs'], bare);
+    await cli.one(['extract', '--watch', '--run', 'node run.cjs'], bare);
     assert.equal(fs.readFileSync(path.join(bare, 'env.txt'), 'utf8'), 'development');
     const stated = testKit.tempFolder({ ...files, '.env': 'DEPLOY_ENV=staging\n' }).path;
-    await cli.one(['gen', '--watch', '--run', 'node run.cjs'], stated);
+    await cli.one(['extract', '--watch', '--run', 'node run.cjs'], stated);
     // The .env of the project is the developer's; the dev server reads it (--env-file).
     assert.equal(fs.readFileSync(path.join(stated, 'env.txt'), 'utf8'), 'undefined');
   });

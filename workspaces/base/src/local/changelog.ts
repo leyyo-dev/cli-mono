@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { packageJson, jsonFile } from '@leyyo/cli-manifest';
 
 /** The changelog of a package, next to its package.json. */
 export const CHANGELOG_FILE = 'CHANGELOG.md';
@@ -55,18 +56,13 @@ class ChangelogImpl implements Changelog {
 
   addToFiles(dir: string): boolean {
     const file = path.join(dir, 'package.json');
-    let json: Record<string, unknown>;
-    try {
-      json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-    } catch {
-      return false;
-    }
+    const json = { ...packageJson.read(dir) } as Record<string, unknown>;
     const files = json['files'];
     if (!Array.isArray(files) || files.includes(CHANGELOG_FILE)) {
       return false;
     }
     json['files'] = [...(files as unknown[]), CHANGELOG_FILE];
-    fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+    jsonFile.write(file, json);
     return true;
   }
 

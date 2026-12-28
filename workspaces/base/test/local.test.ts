@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { BaseError, DeveloperError } from '@leyyo/core';
@@ -35,7 +36,6 @@ import {
   minify,
   nextVersion,
   nodeShell,
-  PRE_COMMIT,
   Project,
   publish,
   reset,
@@ -50,7 +50,7 @@ import {
   type Shell,
 } from '@leyyo/cli';
 import { FakeShell, makeCluster } from './fixture.ts';
-import { jsonFile } from '../src/local/json-file.ts';
+import { jsonFile, projectFiles } from '@leyyo/cli-manifest';
 
 afterEach(() => {
   logger.$testReset();
@@ -489,7 +489,10 @@ describe('commit and guard', () => {
   test('[cli-t213] the hook is installed; a tree that is not pushed is not clean', () => {
     const root = makeRepo();
     assert.equal(installGuard(nodeShell, root), true);
-    assert.equal(fs.readFileSync(path.join(root, '.githooks/pre-commit'), 'utf8'), PRE_COMMIT);
+    assert.equal(
+      fs.readFileSync(path.join(root, '.githooks/pre-commit'), 'utf8'),
+      projectFiles.hook,
+    );
     assert.equal(git(root, 'config', 'core.hooksPath'), '.githooks');
     assert.equal(installGuard(nodeShell, root), false);
     assert.equal(installGuard(nodeShell, os.tmpdir()), false);
@@ -835,7 +838,7 @@ describe('commit and guard', () => {
     write(path.join(root, 'workspaces/b/package.json'), '{ "name": "@leyyo/demo-b", <<<<<<< HEAD');
     assert.equal(
       testTool.codeOf(() => reset(root, '2.0.0')),
-      'leyyo.cli.version.unreadable',
+      'leyyo.cli.project.broken-json',
     );
     // Nothing was written.
     assert.equal(read(path.join(root, 'workspaces/a/package.json')).version, '4.1.7');
@@ -891,6 +894,37 @@ describe('files', () => {
     );
   });
 
+  test('[cli-t1122] minify keeps the name of a decorated class, which TypeScript compiles to a class without one', async () => {
+    const root = makeRepo();
+    const file = path.join(root, 'workspaces/a/dist/index.js');
+    write(
+      file,
+      [
+        'const names = [];',
+        'let OrderController = (() => {',
+        '  let _classThis;',
+        '  var OrderController = class {',
+        '    static { _classThis = this; }',
+        '    static { names.push(_classThis.name); OrderController = _classThis; }',
+        '  };',
+        '  return OrderController = _classThis;',
+        '})();',
+        'const Named = class { static name() { return "own"; } };',
+        'export { names, OrderController, Named };',
+        '',
+      ].join('\n'),
+    );
+    await minify(root);
+    const built = (await import(pathToFileURL(file).href)) as {
+      names: string[];
+      OrderController: { name: string };
+      Named: { name(): string };
+    };
+    testMatch.same(built.names, ['OrderController']);
+    assert.equal(built.OrderController.name, 'OrderController');
+    assert.equal(built.Named.name(), 'own');
+  });
+
   test('[cli-t226] jsonFile reads a missing or broken file as undefined and writes like npm', () => {
     const dir = testKit.tempFolder({}).path;
     const file = path.join(dir, 'package.json');
@@ -907,7 +941,7 @@ describe('files', () => {
 });
 
 describe('publish', () => {
-  test('[cli-t227] commits with a message, pushes, tests, builds and publishes what is missing', async () => {
+  test('[cli-t227] commits with a message, pushes, tests, builds and publishes what is missing', () => {
     const { pwd } = makeCluster({
       'demo-mono': [
         { name: 'demo', version: '2.0.0' },
@@ -918,14 +952,14 @@ describe('publish', () => {
     const shell = new FakeShell();
     shell.published['@leyyo/demo-old@1.0.0'] = '1.0.0';
     shell.dirty['demo-mono'] = 1;
-    await assert.rejects(
-      publish(shell, root),
+    assert.throws(
+      () => publish(shell, root),
       testMatch.error({ code: 'leyyo.cli.publish.changes' }),
     );
-    testMatch.same(await publish(shell, root, { isDryRun: true }), [
+    testMatch.same(publish(shell, root, { isDryRun: true }), [
       { label: '@leyyo/demo@2.0.0', dir: path.join(root, 'workspaces/demo') },
     ]);
-    const done = await publish(shell, root, { message: 'release', registry: 'npm' });
+    const done = publish(shell, root, { message: 'release', registry: 'npm' });
     // Packages version on their own: only demo changed, so only demo is raised and published.
     testMatch.same(
       done.map((p) => p.label),
@@ -938,16 +972,16 @@ describe('publish', () => {
       'demo-mono: npm publish ./workspaces/demo --registry https://registry.npmjs.org --@leyyo:registry=https://registry.npmjs.org',
     ]);
     shell.published['@leyyo/demo@2.0.1'] = '2.0.1';
-    testMatch.same(await publish(shell, root), []);
-    await assert.rejects(
-      publish(shell, root, { registry: 'nowhere' }),
+    testMatch.same(publish(shell, root), []);
+    assert.throws(
+      () => publish(shell, root, { registry: 'nowhere' }),
       testMatch.error({
         code: 'leyyo.cli.publish.unknown-registry',
       }),
     );
   });
 
-  test('[cli-t725] tests with coverage and writes the coverage of each package', async () => {
+  test('[cli-t725] tests with coverage and writes the coverage of each package', () => {
     const setup = (isBuildInstalled: boolean): { root: string; bin: string } => {
       const { pwd } = makeCluster({ 'demo-mono': [{ name: 'demo', version: '2.0.0' }] });
       const root = pwd('demo-mono');
@@ -965,7 +999,7 @@ describe('publish', () => {
     };
     const first = setup(true);
     const shell = new FakeShell();
-    await publish(shell, first.root, { message: 'release' });
+    publish(shell, first.root, { message: 'release' });
     testMatch.same(shell.runs.slice(-4), [
       'demo-mono: npm test -- --coverage --coverage.reporter=json-summary --coverage.reporter=text-summary --coverage.thresholds.lines=0 --coverage.thresholds.functions=0 --coverage.thresholds.branches=0 --coverage.thresholds.statements=0',
       'demo-mono: npm run build',
@@ -982,7 +1016,7 @@ describe('publish', () => {
         }
       }
     }
-    const done = await publish(new NoSummary(), second.root, { message: 'release' });
+    const done = publish(new NoSummary(), second.root, { message: 'release' });
     testMatch.same(
       done.map((p) => p.label),
       ['@leyyo/demo@2.0.0'],
@@ -990,12 +1024,12 @@ describe('publish', () => {
     // Without @leyyo/build nothing is written; the test still runs with coverage.
     const third = setup(false);
     const plain = new FakeShell();
-    await publish(plain, third.root, { message: 'release' });
+    publish(plain, third.root, { message: 'release' });
     assert.equal(plain.runs.filter((r) => r.endsWith(' coverage')).length, 0);
     assert.ok(plain.runs.some((r) => r.includes('npm test -- --coverage')));
   });
 
-  test('[cli-t774] writes the coverage of every package, also of one published earlier', async () => {
+  test('[cli-t774] writes the coverage of every package, also of one published earlier', () => {
     const { pwd } = makeCluster({
       'demo-mono': [
         { name: 'demo', version: '2.0.0' },
@@ -1013,7 +1047,7 @@ describe('publish', () => {
     fs.writeFileSync(path.join(root, 'coverage', 'coverage-summary.json'), '{}');
     const shell = new FakeShell();
     shell.published['@leyyo/demo-two@1.0.0'] = '1.0.0';
-    const done = await publish(shell, root, { message: 'release' });
+    const done = publish(shell, root, { message: 'release' });
     testMatch.same(
       done.map((p) => p.label),
       ['@leyyo/demo@2.0.0'],
@@ -1024,7 +1058,7 @@ describe('publish', () => {
     );
   });
 
-  test('[cli-t473] a registry that gives no clear answer stops the publish; a refused version the registry has is skipped', async () => {
+  test('[cli-t473] a registry that gives no clear answer stops the publish; a refused version the registry has is skipped', () => {
     const { pwd } = makeCluster({
       'demo-mono': [
         { name: 'demo', version: '2.0.0' },
@@ -1042,7 +1076,7 @@ describe('publish', () => {
       }
     }
     const slow = new Slow();
-    await assert.rejects(publish(slow, root), RangeError);
+    assert.throws(() => publish(slow, root), RangeError);
     assert.equal(slow.runs.filter((r) => r.includes('npm publish')).length, 0);
     // npm refuses demo, which another run published meanwhile: skipped, demo-two still goes out.
     class Racing extends FakeShell {
@@ -1055,7 +1089,7 @@ describe('publish', () => {
       }
     }
     const racing = new Racing();
-    await publish(racing, root);
+    publish(racing, root);
     assert.ok(
       racing.runs.includes(
         'demo-mono: npm publish ./workspaces/demo-two --registry http://localhost:4873 --@leyyo:registry=http://localhost:4873',
@@ -1129,12 +1163,20 @@ describe('publish', () => {
         },
       }),
     );
-    await cli.one(['publish', '--dry-run'], root);
+    // The registry has nothing; the test needs none.
+    const noRegistry: Shell = {
+      run: (...args) => {
+        nodeShell.run(...args);
+      },
+      capture: (command, args, ...rest) =>
+        args[0] === 'view' ? '' : nodeShell.capture(command, args, ...rest),
+    };
+    await cli.one(['publish', '--dry-run'], root, noRegistry);
     testMatch.like(lines.at(-1), { message: 'would publish' });
     assert.equal(lines.filter((l) => l.message === 'loads').length, 2);
   });
 
-  test('[cli-t953] a package whose built manifest has no summary beside it, or a stale one, stops the publish; one that is not built is not judged', async () => {
+  test('[cli-t953] a package whose built manifest has no summary beside it, or a stale one, stops the publish; one that is not built is not judged', () => {
     const { pwd } = makeCluster({
       'store-mono': [
         { name: 'plain', version: '1.0.0' },
@@ -1160,9 +1202,9 @@ describe('publish', () => {
         code: 'leyyo.cli.publish.summary-stale',
         params: { packages: [`@leyyo/store@1.0.0: ${SUMMARY_FILE} ${problem}`] },
       });
-    await assert.rejects(publish(shell, root, { isDryRun: true }), stale('missing'));
+    assert.throws(() => publish(shell, root, { isDryRun: true }), stale('missing'));
     manifestSummaries.write(dir, { ...manifest, project: 'shop' });
-    await assert.rejects(publish(shell, root, { isDryRun: true }), stale('differs'));
+    assert.throws(() => publish(shell, root, { isDryRun: true }), stale('differs'));
     testMatch.same(
       shell.runs.filter((r) => r.includes('npm publish')),
       [],
@@ -1170,12 +1212,12 @@ describe('publish', () => {
     // The summary of that manifest: both packages would go out, `plain` without either file.
     manifestSummaries.write(dir, manifest);
     testMatch.same(
-      (await publish(shell, root, { isDryRun: true })).map((p) => p.label),
+      publish(shell, root, { isDryRun: true }).map((p) => p.label),
       ['@leyyo/plain@1.0.0', '@leyyo/store@1.0.0'],
     );
   });
 
-  test('[cli-t229] a build that does not load in Node.js stops the publish before anything goes out', async () => {
+  test('[cli-t229] a build that does not load in Node.js stops the publish before anything goes out', () => {
     const { pwd } = makeCluster({
       'store-mono': [
         { name: 'good', version: '1.0.0' },
@@ -1216,15 +1258,15 @@ describe('publish', () => {
       code: 'leyyo.cli.publish.load-failed',
       params: { package: '@leyyo/store@1.0.0' },
     };
-    await assert.rejects(publish(shell, root, { isDryRun: true }), testMatch.error(failure));
-    await assert.rejects(
-      publish(shell, root, { message: 'release' }),
+    assert.throws(() => publish(shell, root, { isDryRun: true }), testMatch.error(failure));
+    assert.throws(
+      () => publish(shell, root, { message: 'release' }),
       testMatch.error({
         code: 'leyyo.cli.publish.load-failed',
         params: { package: '@leyyo/store@1.0.1' },
       }),
     );
-    const error = await testTool.rejectionOf(publish(shell, root, { message: 'release' }));
+    const error = testTool.errorOf(() => publish(shell, root, { message: 'release' }));
     assert.ok((error as DeveloperError).message.includes("Named export 'GrpcStatus' not found"));
     testMatch.same(
       shell.runs.filter((r) => r.includes('npm publish')),
@@ -1252,20 +1294,10 @@ describe('publish', () => {
     return root;
   };
 
-  test('[cli-t931] a root test:dist script runs after the build and the minify, before the first publish', async () => {
+  test('[cli-t931] a root test:dist script runs after the build, before the first publish', () => {
     const root = distProject({ test: 'vitest run', 'test:dist': 'vitest run --mode dist' });
-    const map = path.join(root, 'workspaces/demo/dist/index.js.map');
-    let isMinifiedAtDistTest: boolean | undefined;
-    class Watching extends FakeShell {
-      override run(command: string, args: readonly string[], cwd: string): void {
-        if (command === 'npm' && args[1] === 'test:dist') {
-          isMinifiedAtDistTest = fs.existsSync(map);
-        }
-        super.run(command, args, cwd);
-      }
-    }
-    const shell = new Watching();
-    const done = await publish(shell, root, { message: 'release', isMinified: true });
+    const shell = new FakeShell();
+    const done = publish(shell, root, { message: 'release' });
     assert.equal(done.length, 2);
     const at = (line: string): number => shell.runs.findIndex((r) => r.startsWith(line));
     const distTest = at('demo-mono: npm run test:dist');
@@ -1274,15 +1306,13 @@ describe('publish', () => {
     assert.ok(distTest < at('demo-mono: npm publish'));
     assert.equal(shell.runs.filter((r) => r === 'demo-mono: npm run test:dist').length, 1);
     assert.equal(shell.runs.filter((r) => r.startsWith('demo-mono: npm publish')).length, 2);
-    // The tests of the build see what is published: the minified files.
-    assert.equal(isMinifiedAtDistTest, true);
   });
 
-  test('[cli-t932] a project without a test:dist script, or with an empty one, publishes without running it', async () => {
+  test('[cli-t932] a project without a test:dist script, or with an empty one, publishes without running it', () => {
     for (const scripts of [{ test: 'vitest run' }, { test: 'vitest run', 'test:dist': ' ' }]) {
       const root = distProject(scripts);
       const shell = new FakeShell();
-      const done = await publish(shell, root, { message: 'release' });
+      const done = publish(shell, root, { message: 'release' });
       assert.equal(done.length, 2);
       testMatch.same(
         shell.runs.filter((r) => r.includes('test:dist')),
@@ -1292,7 +1322,7 @@ describe('publish', () => {
     }
   });
 
-  test('[cli-t933] a failing test:dist stops the publish before anything is published, with the error of a failing npm test', async () => {
+  test('[cli-t933] a failing test:dist stops the publish before anything is published, with the error of a failing npm test', () => {
     class Failing extends FakeShell {
       constructor(private readonly _script: string) {
         super();
@@ -1307,7 +1337,7 @@ describe('publish', () => {
     }
     const scripts = { test: 'vitest run', 'test:dist': 'vitest run --mode dist' };
     const red = new Failing('test:dist');
-    const error = await testTool.rejectionOf(
+    const error = testTool.errorOf(() =>
       publish(red, distProject(scripts), { message: 'release' }),
     );
     assert.ok(error instanceof RangeError);
@@ -1320,7 +1350,7 @@ describe('publish', () => {
     );
     // A failing npm test leaves the same kind of error: the shell's, as it came.
     const redTest = new Failing('test');
-    const testError = await testTool.rejectionOf(
+    const testError = testTool.errorOf(() =>
       publish(redTest, distProject(scripts), { message: 'release' }),
     );
     assert.ok(testError instanceof RangeError);
@@ -1331,11 +1361,11 @@ describe('publish', () => {
     );
   });
 
-  test('[cli-t934] a dry run says it would run test:dist and does not run it', async () => {
+  test('[cli-t934] a dry run says it would run test:dist and does not run it', () => {
     const lines = logger.$testCapture();
     const shell = new FakeShell();
     const root = distProject({ test: 'vitest run', 'test:dist': 'vitest run --mode dist' });
-    const pending = await publish(shell, root, { isDryRun: true });
+    const pending = publish(shell, root, { isDryRun: true });
     assert.equal(pending.length, 2);
     const said = lines.filter((l) => l.message === 'would run');
     assert.equal(said.length, 1);
@@ -1350,7 +1380,7 @@ describe('publish', () => {
     );
     // Without the script the dry run says nothing about it.
     const before = lines.length;
-    await publish(new FakeShell(), distProject({ test: 'vitest run' }), { isDryRun: true });
+    publish(new FakeShell(), distProject({ test: 'vitest run' }), { isDryRun: true });
     assert.equal(lines.slice(before).filter((l) => l.message === 'would run').length, 0);
   });
 

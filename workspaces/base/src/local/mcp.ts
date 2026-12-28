@@ -10,16 +10,10 @@ import {
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { DeveloperError } from '@leyyo/core';
-import {
-  dependencyManifests,
-  LIST_WORDS,
-  listOf,
-  readManifest,
-  type Manifest,
-} from '@leyyo/cli-manifest';
+import { LIST_WORDS, listOf, projectWorkspaces, readManifest } from '@leyyo/cli-manifest';
 import { generate, generateKinds } from '../generate/generate.ts';
-import { Workspace } from '../generate/workspace.ts';
 import type { Shell } from '../shell.ts';
+import { selectedPackages } from './selected-packages.ts';
 import { agentContext } from './agent-context.ts';
 import { doctor } from './doctor.ts';
 import { explain } from './explain.ts';
@@ -137,8 +131,8 @@ class LeyyoMcpImpl implements LeyyoMcp {
       isReadOnly: true,
       call: (ctx, args) => {
         const word = this._string(args, 'word', true);
-        const dirs = this._dirs(ctx.pwd, this._string(args, 'workspace', false));
-        const manifests = this._manifests(dirs, args['deps'] === true);
+        const dirs = selectedPackages.dirs(ctx.pwd, this._string(args, 'workspace', false));
+        const manifests = selectedPackages.manifests(dirs, args['deps'] === true);
         const listing = listOf(word, manifests);
         if (listing === undefined) {
           throw this._argument('word', `one of ${LIST_WORDS.join(', ')}`);
@@ -163,7 +157,9 @@ class LeyyoMcpImpl implements LeyyoMcp {
       },
       isReadOnly: true,
       call: (ctx, args) =>
-        this._dirs(ctx.pwd, this._string(args, 'workspace', false)).map((d) => readManifest(d)),
+        selectedPackages
+          .dirs(ctx.pwd, this._string(args, 'workspace', false))
+          .map((d) => readManifest(d)),
     },
     {
       name: 'leyyo_search',
@@ -223,7 +219,11 @@ class LeyyoMcpImpl implements LeyyoMcp {
       },
       isReadOnly: true,
       call: (ctx, args) =>
-        fillPackages(this._dirs(ctx.pwd, this._string(args, 'workspace', false)), ctx.pwd, {}),
+        fillPackages(
+          selectedPackages.dirs(ctx.pwd, this._string(args, 'workspace', false)),
+          ctx.pwd,
+          {},
+        ),
     },
     {
       name: 'leyyo_explain',
@@ -442,8 +442,7 @@ class LeyyoMcpImpl implements LeyyoMcp {
   todos(pwd: string, root: string): { readonly file: string; readonly text: string }[] {
     let workspaces: readonly string[] = [];
     try {
-      const top = Workspace.root(root);
-      workspaces = top.workspaces.map((w) => path.join(top.dir, w));
+      workspaces = projectWorkspaces.dirsOf(projectWorkspaces.rootOf(root) ?? root);
     } catch {
       // A single package: only its own folder.
     }
@@ -489,36 +488,6 @@ class LeyyoMcpImpl implements LeyyoMcp {
     }
     flush();
     return sections;
-  }
-
-  /** The package folders of `workspace`, or of every workspace at a monorepo root. */
-  private _dirs(pwd: string, workspace: string | undefined): string[] {
-    let dirs: string[];
-    try {
-      dirs = [Workspace.find(pwd, workspace).dir];
-    } catch (e) {
-      if (workspace !== undefined) {
-        throw e;
-      }
-      const root = Workspace.root(pwd);
-      dirs = root.workspaces.map((w) => path.join(root.dir, w));
-    }
-    return dirs.filter((d) => fs.existsSync(path.join(d, 'src')));
-  }
-
-  private _manifests(dirs: readonly string[], shouldIncludeDeps: boolean): Manifest[] {
-    const byName = new Map<string, Manifest>();
-    for (const manifest of dirs.map((d) => readManifest(d))) {
-      byName.set(manifest.package.name, manifest);
-    }
-    if (shouldIncludeDeps) {
-      for (const dep of dirs.flatMap((d) => dependencyManifests(d))) {
-        if (!byName.has(dep.package.name)) {
-          byName.set(dep.package.name, dep);
-        }
-      }
-    }
-    return [...byName.values()];
   }
 
   private _string(args: Readonly<Record<string, unknown>>, key: string, isRequired: true): string;

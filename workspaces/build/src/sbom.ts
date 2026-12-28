@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { linkedDir } from '@leyyo/cli-manifest';
 
 /** The file a package ships its SBOM in, below its folder. */
 export const SBOM_FILE = 'dist/leyyo.sbom.json';
@@ -208,15 +209,7 @@ class InstalledTree implements Tree {
   }
 
   resolve(from: string, name: string): string | undefined {
-    for (let current = from; ; current = path.dirname(current)) {
-      const candidate = path.join(current, 'node_modules', name);
-      if (fs.existsSync(path.join(candidate, 'package.json'))) {
-        return fs.realpathSync(candidate);
-      }
-      if (path.dirname(current) === current) {
-        return undefined;
-      }
-    }
+    return linkedDir(from, name);
   }
 }
 

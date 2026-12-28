@@ -102,56 +102,60 @@ describe('doctor on @Inject in an import cycle (common-1715)', { timeout: 30_000
   });
 });
 
-describe('doctor on the access line of leyyo g controller (cli-720)', { timeout: 30_000 }, () => {
-  test('[cli-t755] warns about the line once the file imports @leyyo/security; --fix removes it, a file without it is quiet', () => {
-    const root = healthy();
-    const src = path.join(root, 'workspaces/base/src');
-    const line = '// TODO(leyyo): say who may call these routes: @Public() or a security rule';
-    const controller = (name: string, isPublic: boolean): string =>
-      [
-        ...(isPublic ? ["import { Public } from '@leyyo/security';"] : []),
-        "import { Controller } from '@leyyo/server';",
-        '',
-        line,
-        `@Controller({ path: '/${name}' })`,
-        ...(isPublic ? ['@Public()'] : []),
-        `export class ${name}Controller {}`,
-        '',
-      ].join('\n');
-    fs.writeFileSync(path.join(src, 'health.controller.ts'), controller('health', true));
-    fs.writeFileSync(path.join(src, 'orders.controller.ts'), controller('orders', false));
-    const found = doctor(root).problems.filter((p) => p.rule === 'leyyo.cli.access-todo');
-    testMatch.like(found, [
-      { file: 'workspaces/base/src/health.controller.ts', isWarning: true, isFixable: true },
-    ]);
-    doctor(root, { isFix: true });
-    const fixed = fs.readFileSync(path.join(src, 'health.controller.ts'), 'utf8');
-    assert.equal(fixed.includes(line), false);
-    assert.ok(fixed.includes('@Public()'));
-    // The other one has not said it yet: its line stays.
-    assert.ok(fs.readFileSync(path.join(src, 'orders.controller.ts'), 'utf8').includes(line));
-  });
+describe(
+  'doctor on the access line of leyyo generate controller (cli-720)',
+  { timeout: 30_000 },
+  () => {
+    test('[cli-t755] warns about the line once the file imports @leyyo/security; --fix removes it, a file without it is quiet', () => {
+      const root = healthy();
+      const src = path.join(root, 'workspaces/base/src');
+      const line = '// TODO(leyyo): say who may call these routes: @Public() or a security rule';
+      const controller = (name: string, isPublic: boolean): string =>
+        [
+          ...(isPublic ? ["import { Public } from '@leyyo/security';"] : []),
+          "import { Controller } from '@leyyo/server';",
+          '',
+          line,
+          `@Controller({ path: '/${name}' })`,
+          ...(isPublic ? ['@Public()'] : []),
+          `export class ${name}Controller {}`,
+          '',
+        ].join('\n');
+      fs.writeFileSync(path.join(src, 'health.controller.ts'), controller('health', true));
+      fs.writeFileSync(path.join(src, 'orders.controller.ts'), controller('orders', false));
+      const found = doctor(root).problems.filter((p) => p.rule === 'leyyo.cli.access-todo');
+      testMatch.like(found, [
+        { file: 'workspaces/base/src/health.controller.ts', isWarning: true, isFixable: true },
+      ]);
+      doctor(root, { isFix: true });
+      const fixed = fs.readFileSync(path.join(src, 'health.controller.ts'), 'utf8');
+      assert.equal(fixed.includes(line), false);
+      assert.ok(fixed.includes('@Public()'));
+      // The other one has not said it yet: its line stays.
+      assert.ok(fs.readFileSync(path.join(src, 'orders.controller.ts'), 'utf8').includes(line));
+    });
 
-  test('[cli-t954] a built manifest without its summary, or with one that differs, is a problem whose fix is the build; a package that is not built has none', () => {
-    const root = healthy();
-    const dir = path.join(root, 'workspaces/base');
-    const ofSummary = (): string[] =>
-      doctor(root)
-        .problems.filter((p) => p.file.endsWith('leyyo.summary.json'))
-        .map((p) => `${p.rule} ${p.file}: ${p.message}`);
-    testMatch.same(ofSummary(), []);
-    const manifest = readManifest(dir);
-    fs.mkdirSync(path.join(dir, 'dist'), { recursive: true });
-    fs.writeFileSync(path.join(dir, MANIFEST_FILE), JSON.stringify(manifest));
-    const file = path.join('workspaces/base', SUMMARY_FILE);
-    testMatch.same(ofSummary(), [
-      `cli.3.5 ${file}: ${SUMMARY_FILE} is missing beside ${MANIFEST_FILE}; run npm run build`,
-    ]);
-    manifestSummaries.write(dir, { ...manifest, package: { name: 'other', version: '0.0.1' } });
-    testMatch.same(ofSummary(), [
-      `cli.3.5 ${file}: ${SUMMARY_FILE} differs from ${MANIFEST_FILE}; run npm run build`,
-    ]);
-    manifestSummaries.write(dir, manifest);
-    testMatch.same(ofSummary(), []);
-  });
-});
+    test('[cli-t954] a built manifest without its summary, or with one that differs, is a problem whose fix is the build; a package that is not built has none', () => {
+      const root = healthy();
+      const dir = path.join(root, 'workspaces/base');
+      const ofSummary = (): string[] =>
+        doctor(root)
+          .problems.filter((p) => p.file.endsWith('leyyo.summary.json'))
+          .map((p) => `${p.rule} ${p.file}: ${p.message}`);
+      testMatch.same(ofSummary(), []);
+      const manifest = readManifest(dir);
+      fs.mkdirSync(path.join(dir, 'dist'), { recursive: true });
+      fs.writeFileSync(path.join(dir, MANIFEST_FILE), JSON.stringify(manifest));
+      const file = path.join('workspaces/base', SUMMARY_FILE);
+      testMatch.same(ofSummary(), [
+        `cli.3.5 ${file}: ${SUMMARY_FILE} is missing beside ${MANIFEST_FILE}; run npm run build`,
+      ]);
+      manifestSummaries.write(dir, { ...manifest, package: { name: 'other', version: '0.0.1' } });
+      testMatch.same(ofSummary(), [
+        `cli.3.5 ${file}: ${SUMMARY_FILE} differs from ${MANIFEST_FILE}; run npm run build`,
+      ]);
+      manifestSummaries.write(dir, manifest);
+      testMatch.same(ofSummary(), []);
+    });
+  },
+);

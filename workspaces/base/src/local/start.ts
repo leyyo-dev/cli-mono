@@ -1,11 +1,7 @@
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { NO_TIMEOUT, type Shell } from '../shell.ts';
-import { packageDirs } from './files.ts';
-import { jsonFile } from './json-file.ts';
-
-/** The package types that are applications started by `leyyo start`. */
-const APPS = ['x-bare-app', 'x-nest-app'];
+import { packageJson, packageTypes, projectWorkspaces } from '@leyyo/cli-manifest';
 
 interface AppJson {
   readonly name?: string;
@@ -22,15 +18,25 @@ export interface App {
 
 /** The applications of a project: its workspaces (or itself) of an application type. */
 export function appsOf(root: string): App[] {
-  return packageDirs(root).flatMap((dir) => {
-    const json = jsonFile.read(path.join(dir, 'package.json')) as AppJson | undefined;
-    return json?.keywords?.some((k) => APPS.includes(k)) === true ? [{ dir, json }] : [];
+  return projectWorkspaces.dirsOf(root).flatMap((dir) => {
+    const json = packageJson.read(dir) as AppJson | undefined;
+    return json?.keywords?.some((k) => packageTypes.services.includes(k)) === true
+      ? [{ dir, json }]
+      : [];
   });
+}
+
+/** The package folders `-w` names (`projectWorkspaces.named`); a single package goes by its own. */
+function namedDirs(root: string, workspace: string): string[] {
+  if (projectWorkspaces.isRoot(root)) {
+    return projectWorkspaces.named(root, workspace).map((f) => path.join(root, f));
+  }
+  return [packageJson.read(root)?.name, path.basename(root)].includes(workspace) ? [root] : [];
 }
 
 /**
  * The one application of a project that `leyyo start` or `leyyo run` works on; `workspace`
- * picks one when there are several (a folder or package name).
+ * picks one when there are several (its folder, its path or its package name).
  * @throws {DeveloperError} `leyyo.cli.start.no-app`, `leyyo.cli.start.which-app`.
  */
 export function pickApp(
@@ -40,17 +46,15 @@ export function pickApp(
 ): App {
   const apps = appsOf(root);
   const picked =
-    workspace === undefined
-      ? apps
-      : apps.filter((a) => a.json.name === workspace || path.basename(a.dir) === workspace);
+    workspace === undefined ? apps : apps.filter((a) => namedDirs(root, workspace).includes(a.dir));
   if (picked.length === 0) {
     throw new DeveloperError(
       'leyyo.cli.start.no-app',
-      `No application (${APPS.join(', ')}) ${workspace === undefined ? 'in' : `named ${workspace} in`} ${root}`,
+      `No application (${packageTypes.services.join(', ')}) ${workspace === undefined ? 'in' : `named ${workspace} in`} ${root}`,
       {
         root,
         workspace,
-        hint: `leyyo ${command} runs a workspace (or the project) whose package.json keywords hold ${APPS.join(' or ')}.`,
+        hint: `leyyo ${command} runs a workspace (or the project) whose package.json keywords hold ${packageTypes.services.join(' or ')}.`,
         fix: `Pass the folder or package name of an application with -w, or add x-bare-app or x-nest-app to the keywords of its package.json.`,
       },
     );
@@ -112,7 +116,7 @@ const MIGRATE_AREAS = [
 
 /** What `leyyo start` was given. */
 export interface StartOptions {
-  /** The application when the project has several (a folder or package name). */
+  /** The application when the project has several (its folder, its path or its package name). */
   readonly workspace?: string;
   /** Builds the application and runs its `start` script instead of `dev`. */
   readonly isProd?: boolean;
@@ -159,7 +163,7 @@ export function startEnvOf(
 /**
  * Starts the application of a project: its `dev` script (watching the sources), or with
  * `isProd` its `build` and then its `start` script. `workspace` picks one when there are
- * several (a folder or package name). `isMigrate` and `isSeed` set the `*_MIGRATE_ON_START` and
+ * several (its folder, its path or its package name). `isMigrate` and `isSeed` set the `*_MIGRATE_ON_START` and
  * `*_SEED_ON_START` of every area of `@leyyo/migrate` (`SQL_`, `DOCUMENT_`, `WIDECOLUMN_`, `GRAPHDB_`, `COLUMNAR_`, `SEARCH_`, `VECTOR_`, `TIMESERIES_`) to `true` in the
  * environment of the application, the same as setting them by hand (an area the application does
  * not use reads nothing); `env` adds more variables to it.

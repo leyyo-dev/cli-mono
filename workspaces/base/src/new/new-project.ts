@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DeveloperError, Namespace, namespaceTool } from '@leyyo/core';
@@ -51,11 +52,13 @@ export interface NewProjectOptions {
   readonly isGitInit?: boolean;
   /**
    * Runs `npm install` in the new project, after `git init` so its `prepare` script sets the
-   * hooks and runs `leyyo gen`; `true` by default, as `nest new` installs (nvl-1038).
+   * hooks and runs `leyyo extract`; `true` by default, as `nest new` installs (nvl-1038).
    */
   readonly isInstall?: boolean;
   /** Writes the README banners of a monorepo; `true` by default. */
   readonly isBanner?: boolean;
+  /** Writes nothing in the target folder; `files` names what it would write. */
+  readonly isDryRun?: boolean;
   readonly shell?: Shell;
 }
 
@@ -96,6 +99,7 @@ const VERSIONED: Readonly<Record<string, readonly [string, string]>> = {
 const MONO_ALIASES: Readonly<Record<string, string>> = {
   __CORE__: '__V_CORE__',
   __BUILD__: '__V_BUILD__',
+  __RUNNER__: '__V_CLI_RUNNER__',
   __ESLINT__: '__V_CLI_ESLINT__',
   __TS__: '__V_CLI_TS__',
 };
@@ -165,10 +169,12 @@ const TEMPLATE_SPECS: Readonly<Record<NewTemplate, TemplateSpec>> = {
     droppedScripts: ['dev', 'prestart', 'start'],
     values: {
       __ENTRY__: 'src/handler.ts',
+      // A function is loaded at every cold start, so its files are kept small.
+      __BUILD_FLAGS__: ' --minify',
       __RUN_DEV__:
         '- The function is `handler` of `src/handler.ts`, for AWS Lambda (`@leyyo/server-aws`); it\n' +
         '  serves the same routes a server would. `npm install`, `npm test` and `npm run build` keep\n' +
-        '  `src/assets/leyyo/types.json` up to date (`leyyo gen`).',
+        '  `src/assets/leyyo/types.json` up to date (`leyyo extract`).',
       __RUN_BUILT__:
         '`npm run build`: the function in `dist/`, its handler `dist/handler.handler`.',
     },
@@ -177,11 +183,12 @@ const TEMPLATE_SPECS: Readonly<Record<NewTemplate, TemplateSpec>> = {
 
 /** The placeholders of `AGENTS.md` of an application without a template. */
 const APP_VALUES: Readonly<Record<string, string>> = {
+  __BUILD_FLAGS__: '',
   __ENTRY__: 'src/main.ts',
   __RUN_DEV__:
     '- `npm run dev`: starts `src/main.ts` on port 8040 (`SERVER_PORT` or `PORT`, read by the server),\n' +
     '  restarts on every change, and keeps `src/assets/leyyo/types.json` up\n' +
-    '  to date (`leyyo gen`).',
+    '  to date (`leyyo extract`).',
   __RUN_BUILT__:
     '`npm run build`, then `npm start`: the built application from `dist/`; `npm start` builds only\n' +
     '  when there is no `dist/main.js`, so build again after a change.',
@@ -484,6 +491,9 @@ export function newProject(
     });
   }
   const shell = options.shell ?? nodeShell;
+  if (options.isDryRun === true) {
+    return dryRun(dir, name ?? '', isHere ? trimmed : undefined, options);
+  }
   const packageName = options.scope === undefined ? base : `${options.scope}/${base}`;
   const fqn = options.fqn ?? namespaceTool.derive(packageName);
   const values: Record<string, string> = {
@@ -491,9 +501,8 @@ export function newProject(
     '__SCOPE__/': options.scope === undefined ? '' : `${options.scope}/`,
     __PACKAGE__: packageName,
     __NAME__: base,
-    // The project of the test ids (`[salesreport-t1]`): the name without dashes, as `leyyo id`
-    // takes it.
-    __ID__: base.replaceAll('-', ''),
+    // Only the tests of a leyyo project are numbered; the id is the name without dashes.
+    __TEST_ID__: options.scope === '@leyyo' ? `[${base.replaceAll('-', '')}-t1] ` : '',
     __GITHUB__: options.github ?? '',
     __DESCRIPTION__:
       options.description ??
@@ -562,7 +571,7 @@ export function newProject(
     // package fails the build instead of changing every FQN silently.
     packageNamespace.writeLock(dir, { prefix: fqn, derivedFrom: packageName });
   }
-  // A monorepo's hook guards the versions; an application's checks the files of `leyyo gen`.
+  // A monorepo's hook guards the versions; an application's checks the files of `leyyo extract`.
   fs.chmodSync(path.join(dir, '.githooks', 'pre-commit'), 0o755);
   // A folder that is a repository already keeps it.
   if (options.isGitInit !== false && !(isHere && fs.existsSync(path.join(dir, '.git')))) {
@@ -598,6 +607,32 @@ export function newProject(
       (step) => !(isHere && step.startsWith('cd ')) && !(isInstall && step === 'npm install'),
     ),
   };
+}
+
+/**
+ * `leyyo new --dry-run`: the project made in a temporary folder, without git and npm, so the
+ * files named are the ones a real run writes; a file a real run keeps (`KEPT_IF_THERE`) is left out.
+ */
+function dryRun(
+  dir: string,
+  name: string,
+  hereName: string | undefined,
+  options: NewProjectOptions,
+): NewProjectResult {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'leyyo-new-'));
+  try {
+    const { files } = newProject(temp, hereName ?? name, {
+      ...options,
+      isDryRun: false,
+      isGitInit: false,
+      isInstall: false,
+    });
+    const isKept = (file: string): boolean =>
+      hereName !== undefined && KEPT_IF_THERE.has(file) && fs.existsSync(path.join(dir, file));
+    return { dir, files: files.filter((f) => !isKept(f)), next: [] };
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 /**

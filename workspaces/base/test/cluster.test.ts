@@ -133,14 +133,14 @@ describe('state', () => {
 });
 
 describe('publish', () => {
-  test('[cli-t76] changed projects publish in order, users whose ranges they leave follow', async () => {
+  test('[cli-t76] changed projects publish in order, users whose ranges they leave follow', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
     setVersion(pwd('core-mono'), 'core', '5.0.0');
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('call language');
-    const summary = await cluster.publish();
+    const summary = cluster.publish();
     testMatch.same(
       summary.published.map((p) => p.project),
       ['@leyyo/core-mono', '@leyyo/http-mono', '@leyyo/app-mono', '@leyyo/server-mono'],
@@ -176,13 +176,13 @@ describe('publish', () => {
     );
   });
 
-  test('[cli-t77] an unstaged change stops the publish', async () => {
+  test('[cli-t77] an unstaged change stops the publish', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['http-mono'] = 1;
     const cluster = Cluster.find(pwd('core-mono'), shell);
-    await assert.rejects(
-      cluster.publish(),
+    assert.throws(
+      () => cluster.publish(),
       testMatch.error({ code: 'leyyo.cli.publish.not-staged' }),
     );
     testMatch.same(
@@ -190,7 +190,7 @@ describe('publish', () => {
       [],
     );
     cluster.projectOf(pwd('http-mono')).stage('retry delay');
-    const summary = await cluster.publish({ registry: 'verdaccio' });
+    const summary = cluster.publish({ registry: 'verdaccio' });
     // http gets a build number, which stays in the range of app: app does not publish.
     testMatch.same(
       summary.published.map((p) => p.project),
@@ -204,7 +204,7 @@ describe('publish', () => {
     );
   });
 
-  test('[cli-t78] a failure skips the projects that use it; only limits the targets', async () => {
+  test('[cli-t78] a failure skips the projects that use it; only limits the targets', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
@@ -212,7 +212,7 @@ describe('publish', () => {
     shell.failing.add('http-mono');
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('call language');
-    const summary = await cluster.publish();
+    const summary = cluster.publish();
     testMatch.same(
       summary.failed.map((f) => f.project),
       ['@leyyo/http-mono'],
@@ -226,7 +226,7 @@ describe('publish', () => {
     shell.failing.clear();
     cluster.projectOf(pwd('server-mono')).stage('new routes');
     cluster.projectOf(pwd('http-mono')).stage('retry delay');
-    const only = await cluster.publish({ only: ['@leyyo/server-mono'] });
+    const only = cluster.publish({ only: ['@leyyo/server-mono'] });
     testMatch.same(
       only.published.map((p) => p.project),
       ['@leyyo/server-mono'],
@@ -255,7 +255,7 @@ describe('publish', () => {
     assert.ok(!JSON.stringify(cli.help('all')).includes('force'));
   });
 
-  test('[cli-t1008] a project whose check fails gets its files back, and the next publish raises the projects the first one left', async () => {
+  test('[cli-t1008] a project whose check fails gets its files back, and the next publish raises the projects the first one left', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     const rangeOf = (project: string, workspace: string, name: string): string | undefined =>
@@ -273,7 +273,7 @@ describe('publish', () => {
     shell.failing.add('http-mono');
     const first = Cluster.find(pwd('core-mono'), shell);
     first.projectOf(pwd('core-mono')).stage('call language');
-    const stopped = await first.publish();
+    const stopped = first.publish();
     assert.ok(stopped.failed.some((f) => f.project === '@leyyo/http-mono'));
     // Not left behind as changes nobody staged.
     assert.equal(
@@ -285,12 +285,12 @@ describe('publish', () => {
     shell.dirty = { 'http-mono': 1 };
     const second = Cluster.find(pwd('http-mono'), shell);
     second.projectOf(pwd('http-mono')).stage('fix the check');
-    const done = await second.publish();
+    const done = second.publish();
     assert.deepEqual(done.failed, []);
     assert.equal(rangeOf('http-mono', 'http', '@leyyo/core'), '^5.0.0');
   });
 
-  test('[cli-t1028] a checkout with an older version never lowers a range of its users', async () => {
+  test('[cli-t1028] a checkout with an older version never lowers a range of its users', () => {
     const { pwd } = makeCluster(
       {
         'core-mono': [{ name: 'core', version: '4.1.20' }],
@@ -303,7 +303,7 @@ describe('publish', () => {
       Cluster.find(pwd('core-mono'), new FakeShell()).projectOf(pwd('http-mono')).packages[0]
         ?.ranges['@leyyo/core'];
     const shell = new FakeShell();
-    testMatch.like(await Cluster.find(pwd('core-mono'), shell).publish(), {
+    testMatch.like(Cluster.find(pwd('core-mono'), shell).publish(), {
       published: [],
       failed: [],
     });
@@ -312,11 +312,11 @@ describe('publish', () => {
     shell.dirty = { 'core-mono': 1 };
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('fix the delay');
-    testMatch.like(await cluster.publish(), { current: ['@leyyo/http-mono'], failed: [] });
+    testMatch.like(cluster.publish(), { current: ['@leyyo/http-mono'], failed: [] });
     assert.equal(range(), '^4.1.29');
   });
 
-  test('[cli-t1029] a project behind its upstream is not published, nor is anything else', async () => {
+  test('[cli-t1029] a project behind its upstream is not published, nor is anything else', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty = { 'core-mono': 1, 'server-mono': 1 };
@@ -325,8 +325,8 @@ describe('publish', () => {
     cluster.projectOf(pwd('core-mono')).stage('fix the delay');
     cluster.projectOf(pwd('server-mono')).stage('fix the port');
     for (const isDryRun of [true, false]) {
-      await assert.rejects(
-        cluster.publish({ isDryRun }),
+      assert.throws(
+        () => cluster.publish({ isDryRun }),
         testMatch.error({
           code: 'leyyo.cli.publish.behind',
           params: { projects: ['@leyyo/core-mono'] },
@@ -337,13 +337,13 @@ describe('publish', () => {
     // A project behind that has nothing to publish stops nobody.
     shell.dirty = { 'server-mono': 1 };
     cluster.projectOf(pwd('core-mono')).stage(undefined);
-    testMatch.like(await cluster.publish(), {
+    testMatch.like(cluster.publish(), {
       published: [{ project: '@leyyo/server-mono' }],
       failed: [],
     });
   });
 
-  test('[cli-t1030] a commit that fails leaves no raised range, on disk or staged', async () => {
+  test('[cli-t1030] a commit that fails leaves no raised range, on disk or staged', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     const file = path.join(pwd('http-mono'), 'workspaces', 'http', 'package.json');
@@ -353,7 +353,7 @@ describe('publish', () => {
     shell.refusing.add('http-mono');
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('a new contract');
-    const done = await cluster.publish();
+    const done = cluster.publish();
     testMatch.same(
       done.failed.map((f) => f.project),
       ['@leyyo/http-mono'],
@@ -366,13 +366,13 @@ describe('publish', () => {
     );
     // The next publish finds nothing changed there and finishes the job.
     shell.refusing.clear();
-    testMatch.like(await Cluster.find(pwd('core-mono'), shell).publish(), {
+    testMatch.like(Cluster.find(pwd('core-mono'), shell).publish(), {
       published: [{ project: '@leyyo/http-mono' }, { project: '@leyyo/app-mono' }],
       failed: [],
     });
   });
 
-  test('[cli-t1036] a version below the latest of the registry stops a project before its commit, and its files are put back', async () => {
+  test('[cli-t1036] a version below the latest of the registry stops a project before its commit, and its files are put back', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     const file = path.join(pwd('http-mono'), 'workspaces', 'http', 'package.json');
@@ -382,7 +382,7 @@ describe('publish', () => {
     shell.published['@leyyo/http'] = '9.0.0';
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('a new contract');
-    const { failed } = await cluster.publish();
+    const { failed } = cluster.publish();
     testMatch.same(
       failed.map((f) => f.project),
       ['@leyyo/http-mono'],
@@ -395,7 +395,7 @@ describe('publish', () => {
     assert.equal(fs.readFileSync(file, 'utf8'), before);
   });
 
-  test('[cli-t1037] a project without a lock has none after a failed publish, and commits the new one otherwise', async () => {
+  test('[cli-t1037] a project without a lock has none after a failed publish, and commits the new one otherwise', () => {
     const { pwd } = standard();
     /** npm writes the lock of a project that had none. */
     class LockShell extends FakeShell {
@@ -413,7 +413,7 @@ describe('publish', () => {
     shell.failing.add('http-mono');
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('a new contract');
-    const { failed } = await cluster.publish();
+    const { failed } = cluster.publish();
     testMatch.same(
       failed.map((f) => f.project),
       ['@leyyo/http-mono'],
@@ -421,7 +421,7 @@ describe('publish', () => {
     assert.equal(fs.existsSync(lock), false);
     shell.failing.clear();
     shell.runs.length = 0;
-    await Cluster.find(pwd('core-mono'), shell).publish();
+    Cluster.find(pwd('core-mono'), shell).publish();
     assert.equal(fs.existsSync(lock), true);
     assert.ok(shell.runs.some((r) => /^http-mono: git add -- .*package-lock\.json/.test(r)));
   });
@@ -512,13 +512,13 @@ describe('publish', () => {
     );
   });
 
-  test('[cli-t80] a build number stays in every range: only the changed project publishes', async () => {
+  test('[cli-t80] a build number stays in every range: only the changed project publishes', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['core-mono'] = 1;
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('core-mono')).stage('call language');
-    const summary = await cluster.publish();
+    const summary = cluster.publish();
     testMatch.same(summary.published, [{ project: '@leyyo/core-mono', version: '4.1.31' }]);
     testMatch.same(summary.current, ['@leyyo/http-mono', '@leyyo/app-mono', '@leyyo/server-mono']);
     const http = JSON.parse(
@@ -526,14 +526,14 @@ describe('publish', () => {
     ) as { peerDependencies: Record<string, string> };
     assert.equal(http.peerDependencies['@leyyo/core'], '^4.1.29');
   });
-  test('[cli-t81] a project committed but not in the registry publishes; its users follow', async () => {
+  test('[cli-t81] a project committed but not in the registry publishes; its users follow', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     // leyyo commit raised core to a major and committed it: clean, nothing staged, pushed.
     setVersion(pwd('core-mono'), 'core', '5.0.0');
     shell.run('git', ['commit', '-m', 'call language'], pwd('core-mono'));
     const cluster = Cluster.find(pwd('core-mono'), shell);
-    const summary = await cluster.publish();
+    const summary = cluster.publish();
     testMatch.same(
       summary.published.map((p) => p.project),
       ['@leyyo/core-mono', '@leyyo/http-mono', '@leyyo/app-mono', '@leyyo/server-mono'],
@@ -548,23 +548,23 @@ describe('publish', () => {
       ['@leyyo/core-mono'],
     );
     // Published now: nothing is pending any more.
-    const again = await cluster.publish();
+    const again = cluster.publish();
     testMatch.like(again, { published: [], current: [], upToDate: [] });
   });
 
-  test('[cli-t82] commits not pushed make a project pending too', async () => {
+  test('[cli-t82] commits not pushed make a project pending too', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.ahead['server-mono'] = 1;
     const cluster = Cluster.find(pwd('core-mono'), shell);
-    const summary = await cluster.publish();
+    const summary = cluster.publish();
     // The registry has its version already: it is pushed, but nothing is published.
     assert.ok(shell.runs.includes('server-mono: git push'));
     testMatch.same(summary.published, []);
     testMatch.same(summary.upToDate, ['@leyyo/server-mono']);
   });
 
-  test('[cli-t83] a project whose publish puts nothing into the registry is not reported published', async () => {
+  test('[cli-t83] a project whose publish puts nothing into the registry is not reported published', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.dirty['http-mono'] = 1;
@@ -573,7 +573,7 @@ describe('publish', () => {
     const cluster = Cluster.find(pwd('core-mono'), shell);
     cluster.projectOf(pwd('http-mono')).stage('docs');
     const lines = logger.$testCapture();
-    const summary = await cluster.publish();
+    const summary = cluster.publish();
     testMatch.same(summary.published, []);
     testMatch.same(summary.upToDate, ['@leyyo/http-mono']);
     testMatch.same(
@@ -585,12 +585,12 @@ describe('publish', () => {
     );
   });
 
-  test('[cli-t84] a registry that does not answer stops the publish before anything runs', async () => {
+  test('[cli-t84] a registry that does not answer stops the publish before anything runs', () => {
     const { pwd } = standard();
     const shell = new FakeShell();
     shell.isRegistryDown = true;
     const cluster = Cluster.find(pwd('core-mono'), shell);
-    await assert.rejects(cluster.publish(), testMatch.error({ name: 'CliCommandError' }));
+    assert.throws(() => cluster.publish(), testMatch.error({ name: 'CliCommandError' }));
     testMatch.same(shell.runs, []);
   });
 });
@@ -616,12 +616,6 @@ describe('commands', () => {
     });
     await cli.one(['version', '--registry=verdaccio'], pwd('core-mono'), shell);
     assert.equal(lines.at(-1)?.fields?.['published'], undefined);
-    await cli.one(['clear-dist'], pwd('server-mono'), shell);
-    await cli.one(['clear-nm'], pwd('server-mono'), shell);
-    assert.equal(
-      shell.runs.at(-1),
-      'server-mono: npx rimraf --glob node_modules workspaces/*/node_modules',
-    );
     await assert.rejects(
       cli.one(['stage'], pwd('server-mono'), shell),
       testMatch.error({
@@ -647,7 +641,7 @@ describe('commands', () => {
       }),
     );
     shell.failing.clear();
-    for (const command of ['pull', 'install', 'lint', 'format', 'test', 'clear-dist', 'clear-nm']) {
+    for (const command of ['pull', 'install', 'lint', 'format', 'test', 'clean']) {
       await cli.all([command], pwd('core-mono'), shell);
     }
     assert.ok(shell.runs.includes('app-mono: git pull'));
@@ -664,10 +658,12 @@ describe('commands', () => {
         code: 'leyyo.cli.unknown-command',
       }),
     );
-    assert.ok(Object.keys(cli.help('all')).includes('publish'));
+    const namesOf = (help: ReturnType<typeof cli.help>): string[] => help.map((c) => c.name);
+    assert.ok(namesOf(cli.help('all')).includes('publish'));
+    testMatch.same(namesOf(cli.help('one')), testMatch.someOf(['stage', 'bump', 'commit']));
     testMatch.same(
-      Object.keys(cli.help('one')),
-      testMatch.someOf(['stage', 'bump', 'commit', 'banner']),
+      namesOf(cli.help('one', { isInternal: true })),
+      testMatch.someOf(['banner', 'guard', 'id']),
     );
   });
 

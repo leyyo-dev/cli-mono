@@ -61,7 +61,7 @@ export interface ExplainStep {
 /** A field of a type, as the input and output pipelines see it. */
 export interface ExplainField {
   readonly name: string;
-  /** Its type expression: of `@Field`, else of the record of `leyyo gen`. */
+  /** Its type expression: of `@Field`, else of the record of `leyyo extract`. */
   readonly type?: string;
   /** Validators (category `validator`) and the rules of its record, in written order. */
   readonly rules: readonly ExplainRule[];
@@ -79,7 +79,7 @@ export interface ExplainField {
   readonly others: readonly ExplainDecorator[];
 }
 
-/** A rule or a pipe of a field: from a decorator or from the record of `leyyo gen`. */
+/** A rule or a pipe of a field: from a decorator or from the record of `leyyo extract`. */
 export interface ExplainRule {
   readonly fqn: string;
   readonly name: string;
@@ -102,7 +102,7 @@ export interface ExplainType {
 export interface ExplainIo {
   /** The type expression: `OrderDto`, `OrderDto[]`, `undefined`. */
   readonly type: string;
-  /** Where the type comes from: `@Input` / `@Output`, or the signature `leyyo gen` recorded. */
+  /** Where the type comes from: `@Input` / `@Output`, or the signature `leyyo extract` recorded. */
   readonly source: 'decorator' | 'record';
   /** The options of `@Input` / `@Output` (groups, view). */
   readonly options?: ExplainValue;
@@ -118,7 +118,7 @@ export interface ExplainDependency {
   readonly scope?: 'singleton' | 'transient' | 'call';
   /**
    * How the class reads it: `container` (its factory or what its instance read when it was
-   * made), `inject` (an `inject()` read `leyyo gen` recorded), `accessor` (an `@Inject` field).
+   * made), `inject` (an `inject()` read `leyyo extract` recorded), `accessor` (an `@Inject` field).
    */
   readonly via: readonly ('container' | 'inject' | 'accessor')[];
 }

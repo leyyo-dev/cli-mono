@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * The warning of `leyyo-build manifest` on known defects (common-1598): an open `hot` item of the
+ * The warning of `leyyo build` on known defects (common-1598): an open `hot` item of the
  * shared to-do list names the package being built, and the package has no `limits.md` (nor
  * `docs/limits.md`) that tells its users what the defect breaks. The list lives in another
  * repository (leyyo/common-mono `docs/todo.md`), so it is read only from the path the build is

@@ -364,24 +364,23 @@ const isRegistryUp = await fetch(`${REGISTRY}-/ping`, { signal: AbortSignal.time
 const PACKS = process.env['LEYYO_CLI_PACKS'];
 
 /**
- * Whether the CLI a generated project installs knows the layout of the templates: its own
- * `npm run check` runs `leyyo gen --check` of the installed CLI, and an older one writes the
- * generated files to their old place.
+ * Whether the CLI a generated project installs is one of the templates: their scripts run
+ * `leyyo build` and `leyyo extract`, which an older one does not have.
  */
-function knowsLayout(): boolean {
+function knowsScripts(): boolean {
   if (PACKS !== undefined) {
     return true;
   }
   // By the module itself, not by a version: another release may come before the one with the
-  // layout. Through npm, as the registry answers its packages only with the login of `.npmrc`.
+  // commands. Through npm, as the registry answers its packages only with the login of `.npmrc`.
   const listed = spawnSync(
     'npm',
     ['pack', '@leyyo/cli-manifest', '--dry-run', '--json', `--@leyyo:registry=${REGISTRY}`],
     { encoding: 'utf8', timeout: 20_000 },
   );
-  return listed.stdout.includes('"dist/project-layout.js"');
+  return listed.stdout.includes('"dist/package-extract.js"');
 }
-const isCliReady = isRegistryUp && knowsLayout();
+const isCliReady = isRegistryUp && knowsScripts();
 
 /** Takes the `@leyyo` packages of the projects in `root` from the local registry, or the packs. */
 function useRegistry(root: string, projects: readonly string[] = [root]): void {
@@ -847,7 +846,7 @@ describe.skipIf(!isCliReady)('new --template, end to end', { timeout: 300_000 },
     },
   );
 
-  test('[cli-t869] a command of leyyo g command and two classes of one @Lazy unit: generated, checked, built and run (cli-862)', async () => {
+  test('[cli-t869] a command of leyyo generate command and two classes of one @Lazy unit: generated, checked, built and run (cli-862)', async () => {
     const dir = installed(undefined);
     await cli.one(
       [
@@ -902,8 +901,8 @@ describe.skipIf(!isCliReady)('new --template, end to end', { timeout: 300_000 },
       );
     }
     // The CLI of this repository writes the generated files; the project's own check
-    // (`leyyo gen --check` of the installed CLI) then agrees with them.
-    await cli.one(['gen'], dir);
+    // (`leyyo extract --check` of the installed CLI) then agrees with them.
+    await cli.one(['extract'], dir);
     const lazy = fs.readFileSync(path.join(dir, 'src/leyyo/gen/lazy.ts'), 'utf8');
     assert.ok(lazy.includes('export const rentalsUnit = defineUnit("e2eapp.RentalsUnit", {'));
     assert.equal(lazy.match(/unit: "e2eapp\.RentalsUnit",/g)?.length, 2);

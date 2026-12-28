@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NamespaceLock } from '@leyyo/core';
+import { jsonFile } from './json-file.ts';
+import { packageJson } from './package-json.ts';
 import { sourceNames } from './names.ts';
 import { projectLayout } from './project-layout.ts';
 
@@ -104,15 +106,15 @@ class PackageNamespaceImpl implements PackageNamespace {
 
   writeLock(dir: string, lock: NamespaceLock): void {
     const file = path.join(dir, 'package.json');
-    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const json = { ...packageJson.need(dir) } as Record<string, unknown>;
     const leyyo = (json['leyyo'] ?? {}) as Record<string, unknown>;
     json['leyyo'] = { ...leyyo, namespace: lock };
-    fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+    jsonFile.write(file, json);
   }
 
   dropLock(dir: string): boolean {
     const file = path.join(dir, 'package.json');
-    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const json = { ...packageJson.need(dir) } as Record<string, unknown>;
     const leyyo = json['leyyo'] as Record<string, unknown> | undefined;
     if (leyyo?.['namespace'] === undefined) {
       return false;
@@ -121,12 +123,12 @@ class PackageNamespaceImpl implements PackageNamespace {
     if (Object.keys(leyyo).length === 0) {
       Reflect.deleteProperty(json, 'leyyo');
     }
-    fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+    jsonFile.write(file, json);
     return true;
   }
 
   private _json(dir: string): PackageJson {
-    return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as PackageJson;
+    return packageJson.need(dir);
   }
 }
 

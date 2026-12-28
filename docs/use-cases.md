@@ -95,7 +95,7 @@ fixed or independent mode. None checks at commit time that the changed packages 
 
 **What Leyyo offers.** `leyyo commit` commits what is staged and raises the build number of each
 changed package that is not above `HEAD`; `leyyo bump [minor|major|patch|beta|rc|x.y.z]` raises
-by a chosen step. The pre-commit hook runs `leyyo guard`, which refuses a commit that leaves a
+by a chosen step. The pre-commit hook refuses a commit that leaves a
 changed package at its version or moves the version of an unchanged one.
 
 ```bash
@@ -132,8 +132,8 @@ with `leyyo.cli.publish.load-failed`, naming the package and Node's error. `--dr
 build and this check too.
 
 A project whose root has a `test:dist` script (its tests against the built packages instead of
-the sources, `vitest run --mode dist`) gets it run by the same release, after the build and the
-minify and before the first `npm publish` (2026-12-23). No other command runs it, so without this
+the sources, `vitest run --mode dist`) gets it run by the same release, after the
+build and before the first `npm publish` (2026-12-23). No other command runs it, so without this
 the script could stay red unnoticed: in leyyo/common-mono it did, from 2026-12-10 to 2026-12-23. A
 failure stops the release like a failing `npm test`; `--dry-run` only says it would run it.
 
@@ -161,7 +161,7 @@ library monorepo set up like the team's other repositories.
 `src/hello.controller.ts` answers `GET /hello`, a test calls it through the whole pipeline without a
 server, and `npm run dev`, `npm test` and `npm start` run it. Leyyo's own concepts stay out of
 sight: no guard written by hand, no scope or GitHub organization unless given, the namespace derived
-from the package name and locked in package.json, and `leyyo gen` run by `dev`, `build` and `test`,
+from the package name and locked in package.json, and `leyyo extract` run by `dev`, `build` and `test`,
 so a handler is typed before the server sees it. `AGENTS.md` (with `CLAUDE.md` and `.cursor/rules`
 pointing to it) tells a coding agent that this is not NestJS. `leyyo new my-platform --mono` creates
 `<name>-mono` with its base workspace from the templates of the CLI, runs `git init` with the hooks
@@ -177,14 +177,14 @@ cd my-api && npm install && npm run dev
 **What it brings.**
 
 - The first minute ends with an answer on `GET /hello`, not with a list of setup steps.
-- The first commit already checks the generated files (`leyyo gen --check` in the commit hook and
+- The first commit already checks the generated files (`leyyo extract --check` in the commit hook and
   in `npm run check`).
 - A new monorepo passes `leyyo doctor` on the first day.
 - The templates follow the root files of the leyyo monorepos, so a change there is a change of
   the templates, not of forty repositories by hand.
 
 **What Leyyo plans.** A class marked `@Lazy()` already gets its unit from `src/leyyo/gen/lazy.ts`,
-written by `leyyo gen`, and classes that name one unit (`@Lazy({ unit: 'RentalsUnit' })`) share a
+written by `leyyo extract`, and classes that name one unit (`@Lazy({ unit: 'RentalsUnit' })`) share a
 generated `defineUnit` (cli-u859); an `events` template (an outbox and a broker) waits for a decision on the broker
 it runs on without a server.
 
@@ -212,7 +212,7 @@ server or the cloud account it needs.
 | `serverless` | the handler of `@leyyo/server-aws` for the routes of the application (`GET /hello`) | its tests, with an event of API Gateway | the Lambda runtime `nodejs24.x`                      |
 
 Each comes with its tests on the test kit, the README of the project naming the production setup
-in a few lines, and the same toolchain as a new application (`leyyo gen`, `npm run check`, the
+in a few lines, and the same toolchain as a new application (`leyyo extract`, `npm run check`, the
 commit hook).
 
 ```bash
@@ -308,11 +308,11 @@ the core refuses a handler whose input or output has no type (common-145).
 
 **In NestJS.** Types are erased; nothing checks an untyped `@Body()` at start.
 
-**What Leyyo offers.** The `dev` script of `leyyo new` is `leyyo gen --watch --run "node --import
+**What Leyyo offers.** The `dev` script of `leyyo new` is `leyyo extract --watch --run "node --import
 tsx src/main.ts"`: gen watches `src`, writes `types.json` and only then starts the server again,
 so the restart never meets an untyped handler. A `void` input or return is recorded as
 `undefined` (no input, no output; cli-412). Its `test` and `test:watch` scripts generate the
-records first too (`leyyo gen && vitest run`, `leyyo gen && vitest`), so the tests never run on
+records first too (`leyyo extract && vitest run`, `leyyo extract && vitest`), so the tests never run on
 stale records (cli-t427).
 
 **cli-u60** cli-t426, cli-t422, cli-t427
@@ -328,14 +328,14 @@ the declaration should stay on the class, where the team reads it.
 pattern from the source ahead of time, and a controller cannot be lazy at all (`LazyModuleLoader`
 registers no controllers).
 
-**What Leyyo offers.** `leyyo gen` reads every class marked `@Lazy()` with ts-morph and writes
+**What Leyyo offers.** `leyyo extract` reads every class marked `@Lazy()` with ts-morph and writes
 `src/leyyo/gen/lazy.ts`: per class its FQN, its area, the literal options of `@Scheduler` or of
 `@Listener` with the arguments of each `@OnEvent`, its own and those of the classes of the package
 it extends (and the same for workers, subscribers and MQTT subscribers), the
 routes of a `@Controller` with those of the contract it extends (method, path, version, event
 stream, upload storage), a hash of that declaration and a literal `import()` of its file. `main.ts` of `leyyo new` imports the module first, and `vitest.config.ts`
 sets `LEYYO_LAZY=off` so tests load the classes before the start. `dev`, `build` and `test` run
-`leyyo gen`; `leyyo gen --check` fails while the module is out of date. What cannot be read without
+`leyyo extract`; `leyyo extract --check` fails while the module is out of date. What cannot be read without
 running the class (a constant, an imported policy, a class without an FQN or not exported, a
 listener without an `@OnEvent` method, a lazy class whose base class is in another package, a
 controller that has no route) is reported with its file and line, never guessed. A route of a lazy controller that
@@ -358,20 +358,20 @@ cli-t558
 ## A stale lazy module never reaches a commit or a deploy (2026-11-28)
 
 **Situation.** A developer changes the pattern of a `@Lazy()` job or the topic of a lazy listener
-and commits without running `leyyo gen`. The committed `src/leyyo/gen/lazy.ts` still holds the old
+and commits without running `leyyo extract`. The committed `src/leyyo/gen/lazy.ts` still holds the old
 declaration, and the start times the job or subscribes the listener by it until the class loads
 and the core warns that the record is stale.
 
 **In NestJS.** There is no generated record of a declaration, so there is nothing to keep in step;
 a team that generates code (a client, a schema) wires its own check into a hook or the CI.
 
-**What Leyyo offers.** An application of `leyyo new` checks the files of `leyyo gen` in three
-places: its commit hook (`.githooks/pre-commit`, `npx --no leyyo gen --check`, set up by `git init`
+**What Leyyo offers.** An application of `leyyo new` checks the files of `leyyo extract` in three
+places: its commit hook (`.githooks/pre-commit`, `npx --no leyyo extract --check`, set up by `git init`
 and by the `prepare` script on `npm install`), its `npm run check`, which starts with
-`leyyo gen --check` and is the step a CI runs (so a stale module fails there instead of being
+`leyyo extract --check` and is the step a CI runs (so a stale module fails there instead of being
 written by `npm test`), and `leyyo doctor`, which reports a missing or out-of-date
 `src/leyyo/gen/lazy.ts` (also one edited by hand) as a warning under `leyyo.cli.gen`. `npm run fix`
-and `leyyo doctor --fix` write the module and `types.json` with one run of `leyyo gen`.
+and `leyyo doctor --fix` write the module and `types.json` with one run of `leyyo extract`.
 
 **What it brings.**
 
@@ -389,18 +389,18 @@ the record's `load` function, and the path of the file differs between the sourc
 **In NestJS.** There is no record and no isolated class; a worker is started by hand with the path
 of a compiled file.
 
-**What Leyyo offers.** `leyyo gen` writes, beside `load`, the URL of the same file resolved from
+**What Leyyo offers.** `leyyo extract` writes, beside `load`, the URL of the same file resolved from
 the generated module (`url: new URL('./jobs/report.scheduler.ts', import.meta.url).href`), and
 `isolated: true` for a scheduled job that carries `@Isolated()`. A build reads the `.js` beside the
 missing `.ts`, so the line serves both. Adding or removing `@Isolated()` makes the module stale, and
-`leyyo gen --check` catches it. `@Isolated()` where no worker would run the class (a listener, a
+`leyyo extract --check` catches it. `@Isolated()` where no worker would run the class (a listener, a
 worker, a subscriber or a controller, which run on the main thread, or a job without `@Lazy()`)
-fails `leyyo gen` with what to do instead, before the core would only warn at run time.
+fails `leyyo extract` with what to do instead, before the core would only warn at run time.
 
 **What it brings.**
 
 - An isolated lazy class needs nothing written by hand: no path, no worker script.
-- The mark lives on the class; the record follows it on the next `leyyo gen`.
+- The mark lives on the class; the record follows it on the next `leyyo extract`.
 - A mark that would not isolate anything is caught at the build, not found in production.
 
 **cli-u528** cli-t524, cli-t525, cli-t527
@@ -509,7 +509,7 @@ the port, and the next start fails with "address in use".
 **In NestJS.** `nest start --watch` stops its child on a normal signal; nothing stops the child
 when the watcher itself is killed with `SIGKILL`, and the operating system leaves it running.
 
-**What Leyyo offers.** `leyyo gen --watch --run` runs the command in a process group led by a small
+**What Leyyo offers.** `leyyo extract --watch --run` runs the command in a process group led by a small
 guard that holds a pipe from the watch: when the watch dies in any way, the pipe closes and the
 guard kills the group. npm killed alone is seen by the watch within a second (its parent changed),
 and a normal stop sends `SIGTERM`, waits 5 s for the server to drain and then kills the group.
@@ -521,7 +521,7 @@ and a normal stop sends `SIGTERM`, waits 5 s for the server to drain and then ki
 
 **cli-u539** cli-t533
 
-## The records of `leyyo gen` say what the application casts
+## The records of `leyyo extract` say what the application casts
 
 **Situation.** An entity stores a relation as a ref (`@Field('object | undefined') brand?:
 ...`), two files of a package each declare an interface `BikeRef`, and an options interface holds
@@ -530,10 +530,10 @@ and a normal stop sends `SIGTERM`, waits 5 s for the server to drain and then ki
 **In NestJS.** Types are erased; nothing records them, so nothing notices a mismatch, a name used
 twice or a field that is no data.
 
-**What Leyyo offers.** `leyyo gen` records an explicit `@Field(...)` as written, as the core casts
+**What Leyyo offers.** `leyyo extract` records an explicit `@Field(...)` as written, as the core casts
 the field at run time, also where the TypeScript type has no type expression. A second type under
 a taken FQN (the same interface or alias name in another file, an `@Infer` class on the FQN of a
-shape or of another class) fails `leyyo gen` with both places named; the first type keeps its
+shape or of another class) fails `leyyo extract` with both places named; the first type keeps its
 record. A field that may hold a function and a platform global are left out with a warning.
 
 **What it brings.**
@@ -554,11 +554,11 @@ that a tool can name it doubles the code.
 **In NestJS.** `@nestjs/swagger` cannot read an inline type: each nested object needs a DTO class
 with `@ApiProperty({ type: ... })`, and a union needs `oneOf` with `getSchemaPath` by hand.
 
-**What Leyyo offers.** `leyyo gen` records an inline object type under the FQN of its path
+**What Leyyo offers.** `leyyo extract` records an inline object type under the FQN of its path
 (`velo.sales.RunList.pagination`, `...pagination.cursor`) and the object types of a union under
 the value of the literal field that tells them apart (`velo.sales.Notice.started`,
 `velo.sales.Notice.inProgress`). A shape it cannot name the same way on every run (no such field,
-a value that is no FQN segment, a taken FQN, the owner's type parameters) fails `leyyo gen` with
+a value that is no FQN segment, a taken FQN, the owner's type parameters) fails `leyyo extract` with
 what to add.
 
 **What it brings.**
@@ -578,7 +578,7 @@ FQN.
 **In NestJS.** `@nestjs/swagger` cannot read an interface at all; the field needs a DTO class with
 `@ApiProperty` copied by hand from the library's type.
 
-**What Leyyo offers.** `leyyo gen` writes the library's object type into the record that uses it,
+**What Leyyo offers.** `leyyo extract` writes the library's object type into the record that uses it,
 under the FQN of the field's path (`velo.sales.Customer.address`), as it does with an inline object
 type, and the types that one names in its own declaration files the same way, with a warning that
 says so. A generic type or one with parents keeps waiting for its package; the project's
@@ -602,7 +602,7 @@ two of them say the same, and the type is always written twice (`@IsString() nam
 
 **What Leyyo offers.** `leyyo doctor` warns of a validator decorator the type of its field already
 applies, and `leyyo doctor --fix` removes it from the source. It never removes a pipe: pipes run
-in order, so `leyyo gen` notes a pipe the format covers only when it is the field's only explicit
+in order, so `leyyo extract` notes a pipe the format covers only when it is the field's only explicit
 pipe or the first one written, where the implied pipe runs; the canonical pipe of the format
 itself counts (`@ToIban()` on an `Iban`, read from the `canonical` of the validator). A class whose `@Field`s say exactly
 what its TypeScript types say (an FQN, no parent, no behavior, no tag, option or mark that would
@@ -917,7 +917,7 @@ sources or the changelog, and nothing checks it against what the code does.
 sources: the classes and public members with `@Deprecated` of `@leyyo/core` or the JSDoc tag, the
 deprecated values of `defineLiteral` / `defineEnum` and the old keys of `@Alias(..., { deprecated
 })`, by FQN, with `since`, `removeIn`, `use`, `deprecatedAt` and `sunset`, and whether each has
-the decorator and the tag. `leyyo-build manifest` warns, without failing, where only one of the
+the decorator and the tag. `leyyo build` warns, without failing, where only one of the
 two is written, with the exact tag text to add; `llms.md` gets a `## Deprecated` section.
 
 **What it brings.**
@@ -945,7 +945,7 @@ deletes it already in 2.5 breaks the promise of a warning period without noticin
 **In NestJS.** Nothing records a removal: the changelog says it if someone wrote it, and nothing
 checks that an object stayed until the version its `@deprecated` tag promised.
 
-**What Leyyo offers.** `leyyo-build manifest` keeps `leyyo.removed.json` at the root of the
+**What Leyyo offers.** `leyyo build` keeps `leyyo.removed.json` at the root of the
 package, committed (`dist/` is cleaned on every build). Each build replaces its `deprecated` with
 the objects marked `@Deprecated` (or the `deprecated` of `defineLiteral` / `defineEnum` /
 `@Alias`) now; an object of the last `deprecated` that the package no longer defines moves to
@@ -985,7 +985,7 @@ only fills the context of an agent that wanted to know what they are.
 **In NestJS.** Nothing writes documentation for agents; each project writes its `llms.txt` by hand,
 or has none.
 
-**What Leyyo offers.** `leyyo-build manifest` writes `dist/llms.md` by the type keyword of the
+**What Leyyo offers.** `leyyo build` writes `dist/llms.md` by the type keyword of the
 package.json (the leyyo `llm.1.1`–`llm.1.3`). A library (`x-be-component`, `x-js-component`,
 `x-nj-component`, `x-ng-component`) keeps the detailed form. An application (`x-bare-app`,
 `x-nest-app`, `x-ng-app`) or a monorepo root (`x-monorepo`) gets a short one: the name, the version
@@ -1043,7 +1043,7 @@ loaded together writes a `defineUnit` by hand and keeps its list of files curren
 **In NestJS.** A lazy module is loaded by hand (`LazyModuleLoader.load(() => import(...))`) from
 the code that needs it; nothing groups classes from a decorator, and nothing checks the list.
 
-**What Leyyo offers.** `@Lazy({ unit: 'RentalsUnit' })` on each class. `leyyo gen` writes one
+**What Leyyo offers.** `@Lazy({ unit: 'RentalsUnit' })` on each class. `leyyo extract` writes one
 `defineUnit` per unit name into `src/leyyo/gen/lazy.ts`, with the files of its classes as entries, and
 each record names its unit; the first use of one class loads all of them. A class without the
 option is as before.
@@ -1051,15 +1051,15 @@ option is as before.
 **What it brings.**
 
 - The list of a unit's files is never written by hand: adding the option to a class adds its
-  file, `leyyo gen --check` refuses a module that is out of date.
+  file, `leyyo extract --check` refuses a module that is out of date.
 - The unit is an export (`rentalsUnit`), so a warm-up can load it before the first use.
 
 Edge cases (cli-t848): an `@Isolated()` class cannot share a unit; a plain name needs the
 package's namespace; an FQN taken by a hand-written entry, two units with the same last part and
-an export name taken twice are problems of `leyyo gen`.
+an export name taken twice are problems of `leyyo extract`.
 
 The whole path is proven on an application of `leyyo new` installed from the registry (cli-t869):
-the generated module compiles, passes the project's own `leyyo gen --check`, and the built server
+the generated module compiles, passes the project's own `leyyo extract --check`, and the built server
 mounts the routes of two lazy controllers of one unit from their records and loads them on a call.
 
 **cli-u859** cli-t847, cli-t848, cli-t869
@@ -1074,7 +1074,7 @@ options DTO by hand, and nobody sees which commands an application has without s
 **In NestJS.** `nest-commander` adds commands through a second entry and a `CommandFactory`;
 `nest generate` has no kind for them and nothing lists them without running the application.
 
-**What Leyyo offers.** `leyyo g command import-users --fields file:text,batchSize:integer=100`
+**What Leyyo offers.** `leyyo generate command import-users --fields file:text,batchSize:integer=100`
 writes `src/commands/import-users.command.ts`: the options DTO, the `@Command` class with `run()`
 and its test. The manifest reads `@Command` classes as entries of kind `command`, and
 `leyyo list commands` shows each with its description and its options, as `--help` writes them,
@@ -1091,7 +1091,7 @@ an options DTO of another package by its name; `@Command` of another package (a 
 no command of the command line.
 
 End to end (cli-t869): in an application of `leyyo new` installed from the registry, the file and
-the test of `leyyo g command` pass the project's check as they are written; the scaffold fails by
+the test of `leyyo generate command` pass the project's check as they are written; the scaffold fails by
 its own key until `run` is written; then `node dist/main.js import-users --file x.csv
 --batch-size 5` ends with 0 and the options cast (`batchSize: 5`, 100 without the flag), `--help`
 with 0, an unknown command and an option that is no integer or is missing with 2.
@@ -1124,7 +1124,7 @@ logical name, the one written in the code, by the rule of its transport and neve
 | the `group` of an MQTT subscription | one kebab-case name; the driver writes the `$share/<group>/...` filter                                                    |
 
 ```text
-$ leyyo g producer Order --events orders.order-created.v1
+$ leyyo generate producer Order --events orders.order-created.v1
 The topic 'orders.order-created.v1' is not <domain>.<event-name> without a version (only a last v2, v3, ... may stand; never v0 or v1) (nam.9.1)
   fix: Give the version as dataVersion on the same topic ('orders.order-created'); end the topic with v2, v3, ... only for ...
 ```
@@ -1158,7 +1158,7 @@ so each call carries a cast (`'ada@velo.example' as Email`).
 **In NestJS.** There is no remote of a contract: a client is written by hand (`HttpService`, a
 generated OpenAPI client), with the types its author gives it.
 
-**What Leyyo offers.** `leyyo g remote Order` (and `leyyo g resource`) writes the remote over
+**What Leyyo offers.** `leyyo generate remote Order` (and `leyyo generate resource`) writes the remote over
 `remoteContract.of` of `@leyyo/http`: the inputs of its calls without the brands of their formats,
 the answers with them.
 
@@ -1180,7 +1180,7 @@ export class OrderRemote extends remoteContract.of(OrderApi) {}
   `extends OrderApi` and for `extends remoteContract.of(OrderApi)`, and the decorator checks follow
   the contract's class decorators through the call. Another call after `extends` stays as written.
 - The generated body is empty, and the generator never writes a route again in a remote. A route
-  written again to decorate it (`@Timeout`) cannot stand in a class that extends
+  written again to decorate it (`@Timeout` of `@leyyo/core`) cannot stand in a class that extends
   `remoteContract.of(...)` (TS2425: a method over a mapped member); it goes into a class between
   the two, `class OrderCalls extends OrderApi { ... }`, and the remote extends
   `remoteContract.of(OrderCalls)`. The manifest then names `OrderCalls` as the remote's contract.
@@ -1358,7 +1358,7 @@ resolves one over the manifests at hand.
 
 - `leyyo doctor` follows the class decorators a class inherits through the right classes: a
   namesake of another package is another class.
-- `leyyo gen` finds the handler an undecorated override takes over from a base class two packages
+- `leyyo extract` finds the handler an undecorated override takes over from a base class two packages
   up, by the reference of each parent.
 - `leyyo dev` gives a service the address of the one that serves the contract its remote imports
   from that service's package; a contract of the same name in a third service is not mistaken
@@ -1385,7 +1385,7 @@ are read only when a developer asks for them.
 package it is hundreds of kilobytes. A service read and parsed it at every start, for two values:
 the namespace the package was built with and its project group.
 
-**What the build does.** `leyyo-build manifest` writes `dist/leyyo.summary.json` beside the
+**What the build does.** `leyyo build` writes `dist/leyyo.summary.json` beside the
 manifest, from the manifest it has just built: `version`, `package`, `namespace`, `project`, and
 nothing else. Both ship in `dist`.
 
@@ -1401,7 +1401,7 @@ nothing else. Both ship in `dist`.
 **What it brings.**
 
 - The start of a service reads a file of a few lines per package, whatever the package holds.
-- `leyyo doctor`, `leyyo gen`, `leyyo search`, a site or an agent still read the full manifest,
+- `leyyo doctor`, `leyyo extract`, `leyyo search`, a site or an agent still read the full manifest,
   when a developer asks.
 - The two files cannot drift unnoticed: `leyyo doctor` names a missing or differing summary with
   its fix (the build), and `leyyo publish` refuses to publish such a package.
@@ -1429,10 +1429,40 @@ the markers, as it is. `--check` fails and names the stale files with the rows t
 
 **cli-u996** cli-t991, cli-t992, cli-t993, cli-t994, cli-t995
 
+## A server knows what a release defines: `leyyo sync` (2026-12-28)
+
+**Situation.** A release adds a config field, renames a secret and brings five new error classes. The
+people who set the values and write the translations hear of it when the service fails to start, or
+when a user reads an English text.
+
+**In NestJS.** Nothing in the framework knows the list: `@nestjs/config` reads keys where the code asks
+for them, translations are files. A team keeps a wiki page or a script of its own.
+
+**What Leyyo offers.** After the publish, the pipeline runs one command over the built packages:
+
+```sh
+leyyo sync --all            # i18n, config, secret
+leyyo sync config --check   # fails when the server knows something else
+```
+
+**What it brings.**
+
+- The new field stands on the server with its type and default before the version is deployed.
+- What a person entered there is never overwritten, and what is gone is marked unused, not deleted,
+  as the older version still runs.
+- A secret is known by its name; its value never passes through the pipeline.
+
+**Why it is shaped this way.** A release step, not something each pod does at its start: the hub tells
+what a running service uses, `sync` what a version defines. The routes are leyyo's and name no
+product, so a team can put its own server behind them.
+
+**cli-u1134** cli-t252, cli-t1123, cli-t1124, cli-t1125, cli-t1126, cli-t1127, cli-t1128, cli-t1130
+
 ## At parity with NestJS
 
-- Builds are plain `npm run build` (tsc, then `leyyo-build manifest`), like `nest build`;
-  `leyyo minify` runs terser over `dist` with class and function names kept.
+- `leyyo build` is the whole build of a package, like `nest build`: it extracts the types, clears
+  `dist`, compiles, copies the assets and writes the manifest; `--minify` runs terser over `dist`
+  with the class and function names kept and the source maps written.
 - `leyyo start` and `nest start --watch` both run the application in development.
 - `--help` on every command prints its description and never runs it.
 

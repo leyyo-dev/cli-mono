@@ -1,11 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  dependencyManifests,
-  installedDir,
-  type Manifest,
-  readManifest,
-} from '@leyyo/cli-manifest';
+import { installedDir, jsonFile, type Manifest, projectWorkspaces } from '@leyyo/cli-manifest';
+import { selectedPackages } from './selected-packages.ts';
 
 /** The package of the JSON schemas, found in the project's own `node_modules`. */
 const SCHEMAS = '@leyyo/cli-schemas';
@@ -57,6 +53,8 @@ export interface EditorOptions {
   readonly isIdea?: boolean;
   /** VS Code: `.vscode/tasks.json` and `.vscode/settings.json`. */
   readonly isVscode?: boolean;
+  /** Writes nothing; `written` names what it would write. */
+  readonly isDryRun?: boolean;
 }
 
 /** What `leyyo editor` wrote and what it could not. */
@@ -95,7 +93,11 @@ export interface EditorFiles {
 }
 
 class EditorFilesImpl implements EditorFiles {
+  /** Set for the time of one `write`, which runs in one go. */
+  private _isDryRun = false;
+
   write(root: string, options: EditorOptions = {}): EditorResult {
+    this._isDryRun = options.isDryRun === true;
     const isAsked = options.isIdea === true || options.isVscode === true;
     const hasIdea = fs.existsSync(path.join(root, '.idea'));
     const hasVscode = fs.existsSync(path.join(root, '.vscode'));
@@ -131,7 +133,7 @@ class EditorFilesImpl implements EditorFiles {
     const dir = installedDir(root, SCHEMAS);
     const folder = dir === undefined ? undefined : path.join(dir, 'dist', 'assets', 'schemas');
     const catalog =
-      folder === undefined ? undefined : this._readJson(path.join(folder, 'catalog.json'));
+      folder === undefined ? undefined : jsonFile.read(path.join(folder, 'catalog.json'));
     if (folder === undefined || catalog === undefined) {
       notes.push(
         `${SCHEMAS} is not installed; no schema mappings (npm i -D ${SCHEMAS}, then leyyo editor again)`,
@@ -165,7 +167,7 @@ class EditorFilesImpl implements EditorFiles {
     if (sections.length === 0) {
       return undefined;
     }
-    const base = this._readJson(generic) ?? {};
+    const base = jsonFile.read(generic) ?? {};
     const properties = Object.fromEntries(
       sections.map((e) => [
         e.fqn ?? '',
@@ -208,20 +210,10 @@ class EditorFilesImpl implements EditorFiles {
 
   /** The manifests of the packages of the project (root and workspaces) and their dependencies. */
   private _manifestsOf(root: string): Manifest[] {
-    const json = this._readJson(path.join(root, 'package.json')) ?? {};
-    const workspaces = Array.isArray(json['workspaces'])
-      ? (json['workspaces'] as unknown[]).filter((w): w is string => typeof w === 'string')
-      : [];
-    const dirs = [root, ...workspaces.map((w) => path.join(root, w))].filter(
+    const dirs = [...new Set([root, ...projectWorkspaces.dirsOf(root)])].filter(
       (d) => fs.existsSync(path.join(d, 'src')) && fs.existsSync(path.join(d, 'package.json')),
     );
-    const byName = new Map<string, Manifest>();
-    for (const dir of dirs) {
-      for (const m of [readManifest(dir), ...dependencyManifests(dir)]) {
-        byName.set(m.package.name, m);
-      }
-    }
-    return [...byName.values()];
+    return selectedPackages.manifests(dirs, true);
   }
 
   /** `.vscode/tasks.json`: the tasks and the input of the commit message, merged. */
@@ -457,7 +449,7 @@ class EditorFilesImpl implements EditorFiles {
     if (!fs.existsSync(full)) {
       return {};
     }
-    const json = this._readJson(full);
+    const json = jsonFile.read(full);
     if (json === undefined) {
       notes.push(
         `${file} is not plain JSON (comments?); left alone, add the leyyo entries by hand`,
@@ -466,22 +458,14 @@ class EditorFilesImpl implements EditorFiles {
     return json;
   }
 
-  private _readJson(file: string): Record<string, unknown> | undefined {
-    try {
-      const json = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
-      return typeof json === 'object' && json !== null && !Array.isArray(json)
-        ? (json as Record<string, unknown>)
-        : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
   /** Writes `text` to `file` below `root` unless it holds it already; answers what it wrote. */
   private _writeIfChanged(root: string, file: string, text: string): string[] {
     const full = path.join(root, file);
     if (fs.existsSync(full) && fs.readFileSync(full, 'utf8') === text) {
       return [];
+    }
+    if (this._isDryRun) {
+      return [file];
     }
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, text);

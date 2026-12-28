@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Manifest, PackageObjects } from '@leyyo/cli-manifest';
+import { compareSemver, packageJson, jsonFile } from '@leyyo/cli-manifest';
 
 /** The ledger of a package, at its root next to its package.json; committed. */
 export const REMOVED_FILE = 'leyyo.removed.json';
@@ -44,7 +45,7 @@ export interface RemovedLedgerResult {
 /**
  * The ledger of removed objects of a package (common-230, decided by the user 2026-11-28):
  * `leyyo.removed.json` at the root of the package, committed, since `dist/` is cleaned on every
- * build. `leyyo-build manifest` fills it from what it saw at the build before: the deprecations of
+ * build. `leyyo build` fills it from what it saw at the build before: the deprecations of
  * this build replace `deprecated`; a deprecated object of the last build that the package no
  * longer defines at all (`PackageObjects`) moves to `removed` with the current version as
  * `removedIn`; one still defined but no longer deprecated just drops out. The file has no
@@ -167,29 +168,12 @@ class RemovedLedgerImpl implements RemovedLedger {
    * before its version; versions that are not numbers compare as text.
    */
   private _compareVersions(a: string, b: string): number {
-    const parse = (v: string): { numbers: number[]; pre: string } | undefined => {
-      const match = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(v);
-      return match === null
-        ? undefined
-        : {
-            numbers: [match[1], match[2], match[3]].map((n) => Number(n ?? '0')),
-            pre: match[4] ?? '',
-          };
-    };
-    const [x, y] = [parse(a), parse(b)];
-    if (x === undefined || y === undefined) {
-      return a.localeCompare(b, 'en');
-    }
-    for (let index = 0; index < 3; index++) {
-      const d = (x.numbers[index] ?? 0) - (y.numbers[index] ?? 0);
-      if (d !== 0) {
-        return d;
-      }
-    }
-    if (x.pre === '' || y.pre === '') {
-      return (y.pre === '' ? 0 : 1) - (x.pre === '' ? 0 : 1);
-    }
-    return x.pre.localeCompare(y.pre, 'en', { numeric: true });
+    // The version of a `@deprecated since` note may be short (`1.2`) or start with a `v`.
+    const full = (v: string): string =>
+      v
+        .replace(/^v/, '')
+        .replace(/^\d+(\.\d+)?(?=$|-|\+)/, (m) => (m.includes('.') ? `${m}.0` : `${m}.0.0`));
+    return compareSemver(full(a), full(b));
   }
 
   /** The ledger in `file`; `undefined` when there is none. */
@@ -220,7 +204,7 @@ class RemovedLedgerImpl implements RemovedLedger {
    */
   private _addToFiles(dir: string): void {
     const file = path.join(dir, 'package.json');
-    const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const json = { ...packageJson.need(dir) } as Record<string, unknown>;
     const files = json['files'];
     if (!Array.isArray(files)) {
       return;
@@ -233,7 +217,7 @@ class RemovedLedgerImpl implements RemovedLedger {
       return;
     }
     json['files'] = [...(files as unknown[]), entry];
-    fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+    jsonFile.write(file, json);
   }
 }
 

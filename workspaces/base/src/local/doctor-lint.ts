@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packageJson, projectWorkspaces } from '@leyyo/cli-manifest';
 import { cacheTool } from './cache.ts';
 import type { DoctorProblem, DoctorResult } from './doctor.ts';
 
@@ -149,32 +150,12 @@ class DoctorLintImpl implements DoctorLint {
 
   /** Whether the project is a static website (`x-site`, `key.1.1`): Astro sources, no leyyo code. */
   private _isSite(root: string): boolean {
-    try {
-      const json = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
-        keywords?: unknown;
-      };
-      return Array.isArray(json.keywords) && json.keywords.includes('x-site');
-    } catch {
-      return false;
-    }
+    return packageJson.read(root)?.keywords?.includes('x-site') === true;
   }
 
   /** The root and the workspaces of the project. */
   private _foldersOf(root: string): string[] {
-    let workspaces: unknown;
-    try {
-      workspaces = (
-        JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
-          workspaces?: unknown;
-        }
-      ).workspaces;
-    } catch {
-      return ['.'];
-    }
-    const list = Array.isArray(workspaces)
-      ? workspaces.filter((w): w is string => typeof w === 'string')
-      : [];
-    return ['.', ...list];
+    return ['.', ...projectWorkspaces.foldersOf(root)];
   }
 }
 

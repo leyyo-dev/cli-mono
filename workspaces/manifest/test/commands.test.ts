@@ -102,11 +102,12 @@ describe('commands of the command line', () => {
     );
   });
 
-  test('[cli-t854] @Command of another package (a CQRS message) is no command of the command line', () => {
+  test('[cli-t854] a CQRS message and @Command of another package are no command of the command line', () => {
     const manifest = readManifest(
       makePackage({
         'create-order.ts':
-          "import { Command } from '@leyyo/cqrs';\n\n@Command()\nexport class CreateOrder {}\n",
+          "import { CqrsCommand } from '@leyyo/cqrs';\n\n@CqrsCommand()\nexport class CreateOrder {}\n",
+        'say.ts': "import { Command } from '@acme/chat';\n\n@Command()\nexport class Say {}\n",
       }),
     );
     testMatch.same(

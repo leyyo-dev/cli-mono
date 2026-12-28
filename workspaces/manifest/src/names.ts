@@ -8,6 +8,7 @@
  */
 import { kebabCase } from './kebab-case.ts';
 
+export { installedDir, linkedDir } from './installed.ts';
 export {
   projectLayout,
   type LayoutLeftover,

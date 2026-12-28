@@ -27,7 +27,7 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   of `defineNamespace`, diagnostics, quick fixes), `@leyyo/cli-eslint` (`workspaces/eslint`, the
   mechanical rules, also in CI) and `@leyyo/cli-schemas` (`workspaces/schemas`, JSON schemas of
   the texts, the settings and `cluster.yaml`). They hold no logic of their own: a quick fix runs
-  `generate` of `@leyyo/cli` (the code of `leyyo g`), a diagnostic runs a check of the engine or
+  `generate` of `@leyyo/cli` (the code of `leyyo generate`), a diagnostic runs a check of the engine or
   the manifest reader, which `leyyo doctor` runs too, or walks the AST of the language service with
   the names of `@leyyo/cli-manifest/names` (the plugin cannot run the ts-morph reader per
   keystroke). The areas bring their editor features through `"leyyo": { "editor": { "entry" } }`
@@ -36,7 +36,7 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   2026-11-15), so VS Code needs `typescript.tsserver.nodePath` on a Node 26 when its own Node is
   older.
 - The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are.
-- `leyyo gen` writes `src/leyyo/gen/lazy.ts` beside `types.json` (`generateLazy` of
+- `leyyo extract` writes `src/leyyo/gen/lazy.ts` beside `types.json` (`generateLazy` of
   `workspaces/manifest/src/lazy.ts`): a `lazyRecords.register(...)` of `@leyyo/core` per `@Lazy()`
   class, with the literal options of its area's decorator. An area that becomes lazy adds its
   decorator to `LAZY_KINDS` there and reads `lazyRecords.of(kind)` at its start. A host area
@@ -61,12 +61,12 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   several entries (`main`, `exports`, `bin`) gets `src/leyyo/gen/lazy.<entry>.ts` per entry
   instead (`entryModules` there, cli-651): the records the entry's imports reach, the routes
   checked per entry, since the server mounts every record of the modules an entry imports.
-- `leyyo gen` also writes `src/leyyo/gen/models.ts` (`generateModels` of
+- `leyyo extract` also writes `src/leyyo/gen/models.ts` (`generateModels` of
   `workspaces/manifest/src/models.ts`): the `{Model}Lookup` and `{Model}Ref` aliases of the
   entities, literals and enums that the package does not write itself (leyyo `nam.6.3`), read
   statically from the decorators (`@InLookup`, the `lookup` option of `@Entity`, `inRef`, the `id`
   field) and the `display` option of `defineLiteral` / `defineEnum`, in a `-types` package also
-  from the literal markers and the exported enums. It never fails `leyyo gen`; what it leaves out
+  from the literal markers and the exported enums. It never fails `leyyo extract`; what it leaves out
   is a warning. Packages of the `@leyyo` scope get nothing.
 - The manifest records the direction of a driver (`ConnectionDirection` of `@leyyo/core`,
   broker-308) from its `static direction`, read statically (`workspaces/manifest/src/driver-direction.ts`):
@@ -74,7 +74,7 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   `src` when linked, else the `.js` of its `dist`; only the files that name the class are read). A
   class with `create` and a direction that is not named `*Provider` is a `driver` entry, a
   `*Provider` carries it beside its `area`. Only `'inbound'`, `'outbound'` and `'mixed'` written as
-  literals count; any other value leaves the direction out and is a warning of `leyyo gen`.
+  literals count; any other value leaves the direction out and is a warning of `leyyo extract`.
   `leyyo list providers` and `dist/llms.md` show it.
 - A field of the manifest that names a class holds a reference (`ManifestReference`: `Name`,
   `file#Name`, `ns.Name`, `@package/Name`; `docs/design.md`, "The references of a manifest entry
@@ -111,7 +111,7 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 `npm run check` must pass. Packages version on their own: every commit raises the version of
 each package it changes and leaves the others as they are. Stage the files (`git add`), then
 `leyyo commit "<message>"` raises the build number of the changed packages when needed. The
-pre-commit hook (`leyyo guard`) refuses a commit that leaves a changed package at its version in
+pre-commit hook refuses a commit that leaves a changed package at its version in
 `HEAD` or moves the version of a package that did not change. The one exception is `leyyo reset <x.y.z>`: a
 fresh start of every package at one version, which commits only the versions and ranges it sets
 and which the hook takes through `LEYYO_RESET`, only together with the one-shot token

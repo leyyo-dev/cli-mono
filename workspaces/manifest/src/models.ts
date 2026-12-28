@@ -7,6 +7,8 @@ import {
   type Project,
   type SourceFile,
 } from 'ts-morph';
+import { installedDir } from './installed.ts';
+import { packageJson } from './package-json.ts';
 import { exportedNode } from './exported-node.ts';
 import type { FillProblem } from './fill.ts';
 import type { Manifest, ManifestEntry } from './manifest.ts';
@@ -40,7 +42,7 @@ export interface ModelAlias {
   readonly imports?: { readonly name: string; readonly from: string };
 }
 
-/** What `leyyo gen` found of the lookup and ref types, and whether their module is out of date. */
+/** What `leyyo extract` found of the lookup and ref types, and whether their module is out of date. */
 export interface ModelsGenResult {
   /** The module, relative to the package (`src/leyyo/gen/models.ts`, `projectLayout`). */
   readonly file: string;
@@ -56,7 +58,7 @@ export interface ModelsGenResult {
    */
   readonly isStale: boolean;
   readonly isWritten: boolean;
-  /** What it left out and why; never a failure of `leyyo gen`. */
+  /** What it left out and why; never a failure of `leyyo extract`. */
   readonly warnings: readonly FillProblem[];
 }
 
@@ -69,7 +71,7 @@ export interface ModelsGenOptions {
 }
 
 /**
- * Generates `src/leyyo/gen/models.ts` (`projectLayout`) of the package in `dir` (`leyyo gen`, leyyo
+ * Generates `src/leyyo/gen/models.ts` (`projectLayout`) of the package in `dir` (`leyyo extract`, leyyo
  * `nam.6.3`): per entity `{Model}Lookup` and `{Model}Ref`, per literal and enum the same, as
  * aliases of the types of `@leyyo/entity-types`, unless the package declares or imports a type of
  * that name itself (a hand-written one wins). An entity is on `DisplayLookup` when a display key
@@ -149,7 +151,7 @@ export function generateModels(
     if (first !== undefined) {
       warn(
         first,
-        `the package has ${entities.length > 0 ? 'entities' : 'literals or enums for its users'} but does not depend on ${TYPES_PACKAGE}; add it to its dependencies, and leyyo gen writes their lookup and ref types into ${module}`,
+        `the package has ${entities.length > 0 ? 'entities' : 'literals or enums for its users'} but does not depend on ${TYPES_PACKAGE}; add it to its dependencies, and leyyo extract writes their lookup and ref types into ${module}`,
       );
     }
   }
@@ -223,11 +225,7 @@ interface DeclaredValue extends Anchor {
  * section.
  */
 function packageOf(dir: string): { readonly name: string; readonly dependsOnTypes: boolean } {
-  const file = path.join(dir, 'package.json');
-  if (!fs.existsSync(file)) {
-    return { name: '', dependsOnTypes: false };
-  }
-  const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Readonly<Record<string, unknown>>;
+  const json = (packageJson.read(dir) ?? {}) as Readonly<Record<string, unknown>>;
   const name = typeof json['name'] === 'string' ? json['name'] : '';
   const dependsOnTypes = ['dependencies', 'peerDependencies', 'devDependencies'].some((section) => {
     const deps = json[section];
@@ -364,7 +362,7 @@ function entityAliasesOf(
     if (model.ref.length > 0) {
       warn(
         entry,
-        `the ref of ${entry.name} embeds ${model.ref.join(', ')}; write export interface ${ref} extends BaseRef<${id}> { ... } with them (leyyo nam.6.3), leyyo gen writes no alias for it`,
+        `the ref of ${entry.name} embeds ${model.ref.join(', ')}; write export interface ${ref} extends BaseRef<${id}> { ... } with them (leyyo nam.6.3), leyyo extract writes no alias for it`,
       );
     } else {
       aliases.push({ name: ref, type: `BaseRef<${id}>`, model: entry.name, kind: 'entity' });
@@ -495,7 +493,7 @@ function valueAliasesOf(
   if (from === undefined) {
     warn(
       entry,
-      `the type ${entry.name} of the ${entry.kind} is not found; export it beside its ${entry.kind === 'literal' ? `${entry.name}Items` : 'declaration'}, leyyo gen writes its lookup and ref types over it`,
+      `the type ${entry.name} of the ${entry.kind} is not found; export it beside its ${entry.kind === 'literal' ? `${entry.name}Items` : 'declaration'}, leyyo extract writes its lookup and ref types over it`,
     );
     return [];
   }
@@ -615,17 +613,11 @@ function packageNameOf(specifier: string): string {
  */
 function declaresDisplayLookup(dir: string, specifier: string, name: string): boolean {
   const pkg = packageNameOf(specifier);
-  let root: string | undefined;
-  for (let at = dir; ; at = path.dirname(at)) {
-    const candidate = path.join(at, 'node_modules', pkg);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      root = fs.realpathSync(candidate);
-      break;
-    }
-    if (path.dirname(at) === at) {
-      return false;
-    }
+  const installed = installedDir(dir, pkg);
+  if (installed === undefined) {
+    return false;
   }
+  const root = fs.realpathSync(installed);
   const pattern = new RegExp(
     `\\b(type\\s+${name}\\s*=\\s*DisplayLookup\\s*<|interface\\s+${name}\\b[^{]*\\bDisplayLookup\\s*<)`,
   );
@@ -666,7 +658,7 @@ function importOf(dir: string, file: SourceFile): string {
 /** The text of the generated module: the imports, then the aliases sorted by name. */
 function modelsText(aliases: readonly ModelAlias[]): string {
   const lines = [
-    '// Generated by `leyyo gen` from the entities, literals and enums of the package; never edit it',
+    '// Generated by `leyyo extract` from the entities, literals and enums of the package; never edit it',
     '// by hand. Each has a lookup and a ref type (leyyo nam.6.3); a type of the same name written in',
     '// the package wins, and none is written here for it.',
   ];

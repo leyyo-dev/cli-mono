@@ -23,19 +23,19 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "leyyo gen --watch --run \"node --env-file-if-exists=.env --import tsx src/main.ts\"",
-    "build": "leyyo gen && rimraf dist && tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "dev": "leyyo extract --watch --run \"node --env-file-if-exists=.env --import tsx src/main.ts\"",
+    "build": "leyyo build__BUILD_FLAGS__",
     "prestart": "node -e \"require('node:fs').existsSync('dist/main.js')||require('node:child_process').execSync('npm run build',{stdio:'inherit'})\"",
     "start": "node --env-file-if-exists=.env dist/main.js",
-    "test": "leyyo gen && vitest run",
-    "test:watch": "leyyo gen && vitest",
+    "test": "leyyo extract && vitest run",
+    "test:watch": "leyyo extract && vitest",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --check .",
     "format:fix": "prettier --write .",
-    "check": "leyyo gen --check && tsc --noEmit && npm run lint && npm run format && npm test",
-    "fix": "leyyo gen && npm run format:fix && npm run lint:fix",
-    "prepare": "leyyo gen && git config core.hooksPath .githooks || exit 0"
+    "check": "leyyo extract --check && tsc --noEmit && npm run lint && npm run format && npm test",
+    "fix": "leyyo extract && npm run format:fix && npm run lint:fix",
+    "prepare": "leyyo extract && git config core.hooksPath .githooks || exit 0"
   },
   "dependencies": {
     "@leyyo/app-web": "__V_APP_WEB__",
@@ -56,7 +56,6 @@
     "eslint": "^10.13.0",
     "eslint-config-prettier": "^10.1.8",
     "prettier": "^3.9.10",
-    "rimraf": "^6.1.3",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.72.0",

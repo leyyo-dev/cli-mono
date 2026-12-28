@@ -59,7 +59,7 @@ describe('unreadable files', () => {
     );
     for (const args of [
       ['list', 'errors', '--deps'],
-      ['gen'],
+      ['extract'],
       ['fill', '--dry-run'],
       ['info'],
       ['generate', 'dto', 'Order', '--dry-run'],

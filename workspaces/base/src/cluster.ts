@@ -7,20 +7,20 @@ import { CliCommandError } from './cli-command.error.ts';
 import {
   assertStaged,
   commit as commitProject,
-  isPublished,
   publish as publishProject,
   publishTargets,
   type PublishTarget,
   releaseCheck,
   restoreFiles,
 } from './local/release.ts';
+import { registryView } from './local/registry-view.ts';
 import { nodeShell, type Shell } from './shell.ts';
 import { FQN } from './leyyo/namespace.ts';
 
 const log = logger.named(FQN.of('Cluster'));
 
-/** How long one question to the registry may take while finding the pending projects. */
-const REGISTRY_TIMEOUT_MS = 30_000;
+/** How long the registry may take to answer the first `npm ping`. */
+const PING_TIMEOUT_MS = 30_000;
 
 /** The file a cluster is defined in, found in the current folder or a parent. */
 export const CLUSTER_FILE = 'cluster.yaml';
@@ -232,7 +232,7 @@ export class Cluster {
    * staged message: every changed project gives its own; `leyyo.cli.publish.behind` when a project
    * to publish is behind its upstream, as the last fetch knows it.
    */
-  async publish(options: PublishOptions = {}): Promise<PublishSummary> {
+  publish(options: PublishOptions = {}): PublishSummary {
     const registry = options.registry ?? this.file.registry.default;
     this.readState(this.registryUrl(registry));
     const only = options.only;
@@ -308,7 +308,7 @@ export class Cluster {
           });
           continue;
         }
-        const done = await this._publishOne(project, registry, versions);
+        const done = this._publishOne(project, registry, versions);
         const version = project.version ?? '';
         for (const pkg of project.packages) {
           versions.set(pkg.name, pkg.version);
@@ -336,7 +336,7 @@ export class Cluster {
    * Marks the projects that are committed but not published: commits not pushed, or a version
    * of a published package the registry lacks. One `npm ping` first, so a registry that does not
    * answer stops the publish instead of making every project pending; then at most one
-   * `npm view` per package, each bounded by `REGISTRY_TIMEOUT_MS`.
+   * `npm view` per package, each with a time limit.
    * @throws {CliCommandError} when the registry does not answer.
    */
   private _readPending(url: string): void {
@@ -345,7 +345,7 @@ export class Cluster {
         'npm',
         ['ping', '--registry', url, '--loglevel', 'error'],
         this.dir,
-        REGISTRY_TIMEOUT_MS,
+        PING_TIMEOUT_MS,
       );
     } catch (e) {
       throw CliCommandError.from(e, `The registry ${url} does not answer`, {
@@ -367,7 +367,7 @@ export class Cluster {
         missing = publishTargets(project.pwd)
           .filter((t) => !t.isPrivate)
           .map((t) => `${t.name}@${t.version}`)
-          .find((label) => !isPublished(this.shell, project.pwd, label, url, REGISTRY_TIMEOUT_MS));
+          .find((label) => !registryView.has({ shell: this.shell, root: project.pwd, url }, label));
       } catch {
         // The overview goes on; publish asks again and stops on its own.
         project.isPending = true;
@@ -382,11 +382,11 @@ export class Cluster {
   }
 
   /** Publishes one project; answers the packages it published (none when the registry had all). */
-  private async _publishOne(
+  private _publishOne(
     project: Project,
     registry: string,
     versions: Map<string, string>,
-  ): Promise<PublishTarget[]> {
+  ): PublishTarget[] {
     const { shell } = this;
     const pwd = project.pwd;
     // The files the publish writes: the ranges and the lock. They are staged after writing, so
@@ -433,7 +433,7 @@ export class Cluster {
       throw e;
     }
     project.stage(undefined);
-    const done = await publishProject(shell, pwd, {
+    const done = publishProject(shell, pwd, {
       registry,
       registries: this.file.registry.available,
     });

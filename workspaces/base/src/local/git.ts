@@ -1,16 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError, logger } from '@leyyo/core';
+import { compareSemver, packageJson, type PackageJsonFile, parseSemver } from '@leyyo/cli-manifest';
 import type { Shell } from '../shell.ts';
-import {
-  changedPackages,
-  compareSemver,
-  parseSemver,
-  readPackage,
-  versionFiles,
-  withoutVersions,
-  type PackageFile,
-} from './version.ts';
+import { changedPackages, versionFiles, withoutVersions } from './version.ts';
 import { FQN } from '../leyyo/namespace.ts';
 
 /** Answers a git question, `undefined` when git fails (no HEAD, no upstream, ...). */
@@ -160,7 +153,8 @@ export function changedVersionFiles(shell: Shell, root: string, isStaged: boolea
   const head = packageAt(shell, root, 'HEAD');
   const current = isStaged
     ? packageAt(shell, root, '')
-    : (file: string): PackageFile | undefined => readPackage(path.join(root, file));
+    : (file: string): PackageJsonFile | undefined =>
+        packageJson.read(path.dirname(path.join(root, file)));
   const isVersionOnly = (file: string): boolean => {
     const [before, after] = [head(file), current(file)];
     return (
@@ -196,7 +190,8 @@ export function guardProblems(
   const head = packageAt(shell, root, 'HEAD');
   const current = isStaged
     ? packageAt(shell, root, '')
-    : (file: string): PackageFile | undefined => readPackage(path.join(root, file));
+    : (file: string): PackageJsonFile | undefined =>
+        packageJson.read(path.dirname(path.join(root, file)));
   if (reset !== undefined && reset !== '') {
     return resetProblems(shell, root, isStaged, reset, current);
   }
@@ -241,7 +236,7 @@ function resetProblems(
   root: string,
   isStaged: boolean,
   reset: string,
-  current: (file: string) => PackageFile | undefined,
+  current: (file: string) => PackageJsonFile | undefined,
 ): GuardProblem[] {
   if (parseSemver(reset) === undefined) {
     return [{ file: RESET_ENV, kind: 'invalid', message: `"${reset}" is not a semver version` }];
@@ -288,11 +283,11 @@ function packageAt(
   shell: Shell,
   root: string,
   rev: string,
-): (file: string) => PackageFile | undefined {
+): (file: string) => PackageJsonFile | undefined {
   return (file) => {
     const text = tryGit(shell, root, 'show', `${rev}:${file}`);
     try {
-      return text === undefined ? undefined : (JSON.parse(text) as PackageFile);
+      return text === undefined ? undefined : (JSON.parse(text) as PackageJsonFile);
     } catch {
       return undefined;
     }

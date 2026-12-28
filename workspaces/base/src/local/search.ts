@@ -4,8 +4,8 @@ import path from 'node:path';
 import type { Manifest } from '@leyyo/cli-manifest';
 import { logger } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
-import { isNotFound } from './floors.ts';
 import { registryArgs } from './registry-args.ts';
+import { registryView } from './registry-view.ts';
 import { FQN } from '../leyyo/namespace.ts';
 
 const log = logger.named(FQN.of('PackageSearch'));
@@ -224,7 +224,7 @@ class PackageSearchImpl implements PackageSearch {
     } catch (e) {
       if (batch.length === 1) {
         const [only] = batch;
-        if (only !== undefined && isNotFound(e)) {
+        if (only !== undefined && registryView.isNotFound(e)) {
           // Cached as a package without a manifest: its next version is fetched again.
           fs.mkdirSync(cacheDir, { recursive: true });
           fs.writeFileSync(

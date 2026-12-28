@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { jsonFile } from './json-file.ts';
+import type { PackageJsonFile } from './package-json.ts';
+import { projectWorkspaces } from './project-workspaces.ts';
 
 /** A system file of a project that is not the shared one. */
 export interface ProjectFileProblem {
@@ -18,6 +21,8 @@ export interface ProjectFileProblem {
  * name of the project differs, and `types` of a package that front ends use too.
  */
 export interface ProjectFiles {
+  /** The commit hook (`.githooks/pre-commit`) of every project that commits with the CLI. */
+  readonly hook: string;
   /** The templates by their place in the project, for `leyyo new`; `workspace` is one's folder. */
   templates(workspace: string): ReadonlyMap<string, string>;
   /** Whether the project keeps to them: a monorepo of the leyyo scope (`@leyyo/<name>-mono`). */
@@ -33,6 +38,10 @@ const NAME_IN_TEXT = '__SCOPE__/__NAME__-mono';
 const HOOK = '.githooks/pre-commit';
 
 class ProjectFilesImpl implements ProjectFiles {
+  get hook(): string {
+    return fs.readFileSync(path.join(FOLDER, 'root', 'dot-githooks', 'pre-commit.tpl'), 'utf8');
+  }
+
   templates(workspace: string): ReadonlyMap<string, string> {
     return new Map([
       ...this._read('root', ''),
@@ -105,24 +114,15 @@ class ProjectFilesImpl implements ProjectFiles {
   }
 
   private _workspaces(root: string): string[] {
-    const folder = path.join(root, 'workspaces');
-    return fs.existsSync(folder)
-      ? fs
-          .readdirSync(folder)
-          .filter((w) => fs.existsSync(path.join(folder, w, 'package.json')))
-          .sort()
-          .map((w) => `workspaces/${w}`)
-      : [];
+    return projectWorkspaces
+      .foldersOf(root, this._json(root).workspaces ?? [])
+      .filter((w) => fs.existsSync(path.join(root, w, 'package.json')))
+      .sort();
   }
 
-  private _json(dir: string): { readonly name?: string; readonly keywords?: readonly string[] } {
-    const file = path.join(dir, 'package.json');
-    try {
-      return JSON.parse(fs.readFileSync(file, 'utf8')) as { name?: string; keywords?: string[] };
-    } catch {
-      // Missing or not valid JSON: other checks name it (`leyyo doctor`).
-      return {};
-    }
+  private _json(dir: string): PackageJsonFile {
+    // Missing or not valid JSON: other checks name it (`leyyo doctor`).
+    return jsonFile.read(path.join(dir, 'package.json')) ?? {};
   }
 }
 

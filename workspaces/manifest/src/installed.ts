@@ -22,3 +22,9 @@ export function installedDir(dir: string, name: string): string | undefined {
     }
   }
 }
+
+/** `installedDir` with its links resolved: the own folder of a package of the same monorepo. */
+export function linkedDir(dir: string, name: string): string | undefined {
+  const installed = installedDir(dir, name);
+  return installed === undefined ? undefined : fs.realpathSync(installed);
+}

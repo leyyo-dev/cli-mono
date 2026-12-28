@@ -95,7 +95,7 @@ export {
   type EditorOptions,
   type EditorResult,
 } from './local/editor.ts';
-export { bannerOf, copyAssets, packageDirs, writeBanner, writeBanners } from './local/files.ts';
+export { bannerOf, copyAssets, writeBanner, writeBanners } from './local/files.ts';
 export {
   changedVersionFiles,
   cleanCheck,
@@ -113,7 +113,7 @@ export {
   type GuardProblem,
   type GuardProblemKind,
 } from './local/git.ts';
-export { installGuard, PRE_COMMIT } from './local/hook.ts';
+export { installGuard } from './local/hook.ts';
 export { minify, type MinifiedFile } from './local/minify.ts';
 export { runTask, type RunTaskOptions } from './local/run-task.ts';
 export { appTask, type AppTask, type AppTaskOptions, type AppTaskSpec } from './local/app-task.ts';
@@ -227,12 +227,10 @@ export {
 export {
   bump,
   changedPackages,
-  compareSemver,
   isAbove,
   isVersionRange,
   leaves,
   nextVersion,
-  parseSemver,
   reset,
   satisfies,
   versionFiles,

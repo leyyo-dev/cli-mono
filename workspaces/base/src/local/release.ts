@@ -14,27 +14,24 @@ import {
   tryGit,
 } from './git.ts';
 import {
+  compareSemver,
   MANIFEST_FILE,
   manifestSummaries,
+  packageJson,
+  packageTypes,
+  parseSemver,
+  projectWorkspaces,
   scanPackage,
   SINCE_FILE,
   sinceLedger,
   SUMMARY_FILE,
 } from '@leyyo/cli-manifest';
 import { changelog, CHANGELOG_FILE } from './changelog.ts';
-import { floorCheck, isNotFound } from './floors.ts';
-import { minify } from './minify.ts';
-import {
-  bump,
-  compareSemver,
-  parseSemver,
-  readPackage,
-  reset,
-  versionFiles,
-  withoutVersions,
-  type RaisedVersion,
-} from './version.ts';
+import { floorCheck } from './floors.ts';
+import { buildScript } from './build-script.ts';
+import { bump, reset, versionFiles, withoutVersions, type RaisedVersion } from './version.ts';
 import { registryArgs } from './registry-args.ts';
+import { registryView } from './registry-view.ts';
 import { FQN } from '../leyyo/namespace.ts';
 
 const log = logger.named(FQN.of('Release'));
@@ -44,12 +41,6 @@ export const DEFAULT_REGISTRIES: Readonly<Record<string, string>> = {
   verdaccio: 'http://localhost:4873',
   npm: 'https://registry.npmjs.org',
 };
-
-/** How long a registry may take to tell the versions of a package before a reset: 30 seconds. */
-const REGISTRY_TIMEOUT_MS = 30_000;
-
-/** The keywords of the published component types (leyyo rule `key`). */
-const COMPONENT_TYPES = ['x-be-component', 'x-nj-component', 'x-ng-component', 'x-js-component'];
 
 /** What `commit` did. */
 export interface CommitResult {
@@ -164,7 +155,7 @@ export function commit(shell: Shell, root: string, message: string): CommitResul
 
 /**
  * Updates `leyyo.since.json` (`sinceLedger` of `@leyyo/cli-manifest`, common-1296) of every package
- * whose version this commit raises and whose build writes a manifest (`leyyo-build manifest`), with
+ * whose version this commit raises and whose build writes a manifest (`buildScript.writesManifest`), with
  * the version it is raised to, and stages it: the ledger is committed with the change that adds the
  * objects, so the build of `leyyo publish` finds it up to date and leaves the tree clean (the user,
  * 2026-12-04). Each file is handed to `remember` before it is written, so a failed commit puts it
@@ -179,7 +170,7 @@ function writeSinceLedgers(
   remember: (file: string) => void,
 ): void {
   const dirs = versionFiles(root).flatMap((file) => {
-    const json = readPackage(path.join(root, file)) as
+    const json = packageJson.read(path.dirname(path.join(root, file))) as
       | { readonly version?: unknown; readonly scripts?: Readonly<Record<string, unknown>> }
       | undefined;
     const build = json?.scripts?.['build'];
@@ -188,7 +179,7 @@ function writeSinceLedgers(
       typeof json.version !== 'string' ||
       json.version === headOf(file) ||
       typeof build !== 'string' ||
-      !build.includes('leyyo-build manifest')
+      !buildScript.writesManifest(build)
     ) {
       return [];
     }
@@ -233,7 +224,7 @@ function writeChangelogs(
   remember: (file: string) => void,
 ): void {
   const raised = versionFiles(root).flatMap((file) => {
-    const json = readPackage(path.join(root, file));
+    const json = packageJson.read(path.dirname(path.join(root, file)));
     const version = json?.version;
     if (
       json === undefined ||
@@ -513,7 +504,7 @@ function refusePublished(
   const major = parseSemver(version)?.numbers[0];
   const names = new Set<string>();
   for (const file of versionFiles(root)) {
-    const name = readPackage(path.join(root, file))?.name;
+    const name = packageJson.read(path.dirname(path.join(root, file)))?.name;
     if (name !== undefined) {
       names.add(name);
     }
@@ -521,7 +512,15 @@ function refusePublished(
   const found: string[] = [];
   for (const name of names) {
     for (const [key, url] of Object.entries(registries)) {
-      const versions = versionsOf(shell, root, name, url);
+      let versions: string[] = [];
+      try {
+        versions = registryView.versions({ shell, root, url }, name);
+      } catch {
+        log.warn('the registry did not answer; its versions are not checked', {
+          package: name,
+          registry: key,
+        });
+      }
       const above = versions.filter((v) => (parseSemver(v)?.numbers[0] ?? 0) > (major ?? 0));
       if (above.length > 0) {
         log.warn('a higher major is published: npm refuses this version as the latest', {
@@ -553,29 +552,6 @@ function refusePublished(
         fix: `Reset to a version above every one of that major on the registries (e.g. the next minor or major), or remove those versions from the registry first (npm unpublish <name>@<version> on Verdaccio).`,
       },
     );
-  }
-}
-
-/** The versions of a package on a registry; none when it does not answer or know the package. */
-function versionsOf(shell: Shell, root: string, name: string, url: string): string[] {
-  let output: string;
-  try {
-    output = shell.capture(
-      'npm',
-      ['view', name, 'versions', '--json', ...registryArgs(name, url), '--loglevel', 'error'],
-      root,
-      REGISTRY_TIMEOUT_MS,
-    );
-  } catch {
-    return [];
-  }
-  try {
-    const versions: unknown = JSON.parse(output === '' ? '[]' : output);
-    // One version comes as a string, several as an array.
-    const list: unknown[] = Array.isArray(versions) ? versions : [versions];
-    return list.filter((v): v is string => typeof v === 'string');
-  } catch {
-    return [];
   }
 }
 
@@ -629,8 +605,6 @@ export interface PublishLocalOptions {
   readonly registries?: Readonly<Record<string, string>>;
   /** The commit message when there are changes; without one, changes stop the publish. */
   readonly message?: string;
-  /** Minifies `dist` before publishing (`leyyo minify`). */
-  readonly isMinified?: boolean;
   /** Builds and runs the load check, then only lists what would be published. */
   readonly isDryRun?: boolean;
 }
@@ -648,9 +622,8 @@ export function publishTargets(root: string): {
   readonly dir: string;
   readonly isPrivate: boolean;
 }[] {
-  const rootPackage = readPackage(path.join(root, 'package.json'));
   const isComponent = (keywords: readonly string[] | undefined): boolean =>
-    (keywords ?? []).some((k) => COMPONENT_TYPES.includes(k));
+    (keywords ?? []).some((k) => packageTypes.components.includes(k));
   const fromNg = (
     dir: string,
   ): { name: string; version: string; dir: string; isPrivate: boolean }[] => {
@@ -659,7 +632,7 @@ export function publishTargets(root: string): {
       return [];
     }
     return fs.readdirSync(projects).flatMap((name) => {
-      const pkg = readPackage(path.join(projects, name, 'package.json'));
+      const pkg = packageJson.read(path.join(projects, name));
       return pkg?.name === undefined || pkg.version === undefined
         ? []
         : [
@@ -675,7 +648,7 @@ export function publishTargets(root: string): {
   const of = (
     dir: string,
   ): { name: string; version: string; dir: string; isPrivate: boolean }[] => {
-    const pkg = readPackage(path.join(dir, 'package.json'));
+    const pkg = packageJson.read(dir);
     if (!isComponent(pkg?.keywords)) {
       return [];
     }
@@ -686,9 +659,7 @@ export function publishTargets(root: string): {
       ? []
       : [{ name: pkg.name, version: pkg.version, dir, isPrivate: pkg.private === true }];
   };
-  return rootPackage?.workspaces === undefined
-    ? of(root)
-    : rootPackage.workspaces.flatMap((w) => of(path.join(root, w)));
+  return projectWorkspaces.dirsOf(root).flatMap((dir) => of(dir));
 }
 
 /**
@@ -710,7 +681,7 @@ const COVERAGE_ARGS = [
  * on the commit it publishes; a script of another runner is run as it is.
  */
 function testArgs(root: string): string[] {
-  const script = readPackage(path.join(root, 'package.json'))?.scripts?.['test'];
+  const script = packageJson.read(root)?.scripts?.['test'];
   return typeof script === 'string' && /\bvitest run\b[^&|;]*$/.test(script)
     ? ['test', ...COVERAGE_ARGS]
     : ['test'];
@@ -721,12 +692,12 @@ const DIST_TEST = 'test:dist';
 
 /**
  * Whether the root package of the project has a `test:dist` script: its tests run against the
- * built (bundled, minified) packages instead of the sources. A release runs it after the build
- * and the minify, on what it is about to publish; no other command does (`leyyo check` tests the
+ * built (bundled, minified) packages instead of the sources. A release runs it after the build,
+ * on what it is about to publish; no other command does (`leyyo check` tests the
  * sources), so a project whose script fails would not notice it otherwise.
  */
 function hasDistTest(root: string): boolean {
-  const script = readPackage(path.join(root, 'package.json'))?.scripts?.[DIST_TEST];
+  const script = packageJson.read(root)?.scripts?.[DIST_TEST];
   return typeof script === 'string' && script.trim() !== '';
 }
 
@@ -760,7 +731,7 @@ function writeCoverage(shell: Shell, root: string, targets: readonly PublishTarg
 /**
  * Publishes a project: commits its changes first (with `message`, else stops), pushes, checks
  * that the tree matches the pushed commit, then runs `npm test` (with coverage, `testArgs`) and
- * `npm run build`, minifies when asked, checks that every package loads from its build
+ * `npm run build`, checks that every package loads from its build
  * (`loadCheck`), runs `npm run test:dist` when the root package has that script (the tests against
  * the built packages; a failure stops the release before anything is published), writes the coverage of every package (`writeCoverage`) and publishes every
  * component whose version is not in the registry yet, in the order of the workspaces. Private
@@ -770,11 +741,11 @@ function writeCoverage(shell: Shell, root: string, targets: readonly PublishTarg
  * `leyyo.cli.publish.summary-stale`, and the errors of
  * `cleanCheck`.
  */
-export async function publish(
+export function publish(
   shell: Shell,
   root: string,
   options: PublishLocalOptions = {},
-): Promise<PublishTarget[]> {
+): PublishTarget[] {
   const key = options.registry ?? 'verdaccio';
   const url = (options.registries ?? DEFAULT_REGISTRIES)[key];
   if (url === undefined) {
@@ -791,7 +762,7 @@ export async function publish(
       const label = `${target.name}@${target.version}`;
       if (target.isPrivate) {
         log.info('skip, private', { package: label });
-      } else if (isPublished(shell, root, label, url)) {
+      } else if (registryView.has({ shell, root, url }, label)) {
         log.info('skip, already published', { package: label, registry: key });
       } else {
         pending.push({ label, dir: target.dir });
@@ -810,7 +781,7 @@ export async function publish(
       loadCheck(dry, pending);
       summaryCheck(pending);
       if (hasDistTest(root)) {
-        log.info('would run', { script: DIST_TEST, after: 'the build and the minify' });
+        log.info('would run', { script: DIST_TEST, after: 'the build' });
       }
     }
     for (const p of pending) {
@@ -849,9 +820,6 @@ export async function publish(
   }
   shell.run('npm', testArgs(root), root);
   shell.run('npm', ['run', 'build'], root);
-  if (options.isMinified === true) {
-    await minify(root);
-  }
   loadCheck(shell, pending);
   summaryCheck(pending);
   if (hasDistTest(root)) {
@@ -877,7 +845,7 @@ export async function publish(
       // registry answered late. It is there, so the run goes on with the next package.
       let isThere = false;
       try {
-        isThere = isPublished(shell, root, p.label, url);
+        isThere = registryView.has({ shell, root, url }, p.label);
       } catch {
         // No clear answer: the refusal of npm stands.
       }
@@ -984,18 +952,8 @@ function checkFloors(shell: Shell, root: string, url: string): void {
 function checkLatest(shell: Shell, root: string, url: string): void {
   const below: string[] = [];
   for (const target of publishTargets(root).filter((t) => !t.isPrivate)) {
-    let latest: string;
-    try {
-      latest = shell.capture(
-        'npm',
-        ['view', target.name, 'version', ...registryArgs(target.name, url), '--loglevel', 'error'],
-        root,
-        REGISTRY_TIMEOUT_MS,
-      );
-    } catch {
-      continue;
-    }
-    if (parseSemver(latest) !== undefined && compareSemver(latest, target.version) > 0) {
+    const latest = registryView.latest({ shell, root, url }, target.name);
+    if (latest !== undefined && compareSemver(latest, target.version) > 0) {
       below.push(`${target.name}@${target.version} (latest is ${latest})`);
     }
   }
@@ -1031,7 +989,7 @@ function summaryCheck(targets: readonly PublishTarget[]): void {
       `The summary of the manifest is missing or stale: ${stale.join('; ')}`,
       {
         packages: stale,
-        hint: `The build writes ${SUMMARY_FILE} from ${MANIFEST_FILE} in the same run (leyyo-build manifest); an older @leyyo/build writes only the manifest.`,
+        hint: `The build writes ${SUMMARY_FILE} from ${MANIFEST_FILE} in the same run (leyyo build); an older @leyyo/build writes only the manifest.`,
         fix: 'Update @leyyo/build (leyyo update), run npm run build and publish again.',
       },
     );
@@ -1057,7 +1015,7 @@ const LOAD_SCRIPT = `try { await import(process.argv[1]); process.exit(0); } cat
  */
 function loadCheck(shell: Shell, targets: readonly PublishTarget[]): void {
   for (const target of targets) {
-    const pkg = readPackage(path.join(target.dir, 'package.json'));
+    const pkg = packageJson.read(target.dir);
     if (pkg?.peerDependencies?.['@angular/core'] !== undefined) {
       log.info('skip load check, Angular library', { package: target.label });
       continue;
@@ -1086,37 +1044,5 @@ function loadCheck(shell: Shell, targets: readonly PublishTarget[]): void {
       );
     }
     log.info('loads', { package: target.label });
-  }
-}
-
-/**
- * Whether the registry at `url` has the package version `label` (`name@version`). Only an answer
- * that the registry has no such version (`E404`) counts as missing; any other failure (no answer
- * in `timeoutMs`, a refused connection, an error of the registry) is thrown, since reading it as
- * missing would publish a version that is there already. `timeoutMs` bounds the question (the
- * default of `capture`).
- * @throws {CliCommandError} when the registry gives no clear answer.
- */
-export function isPublished(
-  shell: Shell,
-  root: string,
-  label: string,
-  url: string,
-  timeoutMs?: number,
-): boolean {
-  try {
-    return (
-      shell.capture(
-        'npm',
-        ['view', label, 'version', ...registryArgs(label, url), '--loglevel', 'error'],
-        root,
-        timeoutMs,
-      ) !== ''
-    );
-  } catch (e) {
-    if (isNotFound(e)) {
-      return false;
-    }
-    throw e;
   }
 }

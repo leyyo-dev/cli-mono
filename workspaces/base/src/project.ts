@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  compareSemver,
+  jsonFile,
+  packageJson,
+  type PackageJsonFile,
+  projectWorkspaces,
+} from '@leyyo/cli-manifest';
 import { stagedFileOf } from './local/git.ts';
-import { compareSemver, isAbove } from './local/version.ts';
+import { isAbove, rangeOn } from './local/version.ts';
 import type { Shell } from './shell.ts';
 
 /** One published package of a project: a workspace, or a library inside an Angular workspace. */
@@ -21,16 +28,6 @@ export interface GitState {
   /** Commits not pushed and not pulled; `undefined` without an upstream. */
   readonly ahead: number | undefined;
   readonly behind: number | undefined;
-}
-
-interface PackageJson {
-  readonly name?: string;
-  readonly version?: string;
-  readonly private?: boolean;
-  readonly workspaces?: readonly string[];
-  readonly dependencies?: Record<string, string>;
-  readonly peerDependencies?: Record<string, string>;
-  readonly devDependencies?: Record<string, string>;
 }
 
 const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'] as const;
@@ -62,7 +59,7 @@ export class Project {
 
   constructor(pwd: string) {
     this.pwd = pwd;
-    const root = readJson(path.join(pwd, 'package.json'));
+    const root = packageJson.read(pwd);
     this.name = root?.name ?? path.basename(pwd);
     this.reload();
   }
@@ -162,27 +159,27 @@ export class Project {
   }
 
   /**
-   * Sets the range `^<version>` in every package.json of the project whose range the version
+   * Sets the range of the version (`rangeOn`: an exact pin stays exact) in every package.json of the project whose range the version
    * is above, e.g. after it was published; a range that holds it, one that needs a newer version
    * and specifiers that are no version range (`*`, `workspace:`, `file:`) stay.
    */
   useVersions(versions: ReadonlyMap<string, string>): void {
     for (const pkg of this._packages) {
       const file = path.join(pkg.dir, 'package.json');
-      const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+      const json = { ...packageJson.need(pkg.dir) } as Record<string, unknown>;
       let isChanged = false;
       for (const kind of KINDS) {
         const ranges = json[kind] as Record<string, string> | undefined;
         for (const [name, version] of versions) {
           const current = ranges?.[name];
           if (ranges !== undefined && current !== undefined && isAbove(version, current)) {
-            ranges[name] = `^${version}`;
+            ranges[name] = rangeOn(version, current);
             isChanged ||= current !== ranges[name];
           }
         }
       }
       if (isChanged) {
-        fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+        jsonFile.write(file, json);
       }
     }
     this.reload();
@@ -193,13 +190,7 @@ export class Project {
   }
 }
 
-function readJson(file: string): PackageJson | undefined {
-  return fs.existsSync(file)
-    ? (JSON.parse(fs.readFileSync(file, 'utf8')) as PackageJson)
-    : undefined;
-}
-
-function infoOf(dir: string, json: PackageJson): PackageInfo | undefined {
+function infoOf(dir: string, json: PackageJsonFile): PackageInfo | undefined {
   if (json.name === undefined || json.version === undefined) {
     return undefined;
   }
@@ -212,7 +203,7 @@ function infoOf(dir: string, json: PackageJson): PackageInfo | undefined {
 
 /** The packages of a project: its workspaces (and the libraries of Angular workspaces), or itself. */
 function packagesOf(pwd: string): PackageInfo[] {
-  const root = readJson(path.join(pwd, 'package.json'));
+  const root = packageJson.read(pwd);
   if (root === undefined) {
     return [];
   }
@@ -221,9 +212,8 @@ function packagesOf(pwd: string): PackageInfo[] {
     return self === undefined ? [] : [self];
   }
   const out: PackageInfo[] = [];
-  for (const workspace of root.workspaces) {
-    const dir = path.join(pwd, workspace);
-    const json = readJson(path.join(dir, 'package.json'));
+  for (const dir of projectWorkspaces.dirsOf(pwd)) {
+    const json = packageJson.read(dir);
     const info = json === undefined ? undefined : infoOf(dir, json);
     if (info !== undefined) {
       out.push(info);
@@ -234,7 +224,7 @@ function packagesOf(pwd: string): PackageInfo[] {
     if (fs.existsSync(projects)) {
       for (const entry of fs.readdirSync(projects)) {
         const lib = path.join(projects, entry);
-        const libJson = readJson(path.join(lib, 'package.json'));
+        const libJson = packageJson.read(lib);
         const libInfo = libJson === undefined ? undefined : infoOf(lib, libJson);
         if (libInfo !== undefined) {
           out.push(libInfo);

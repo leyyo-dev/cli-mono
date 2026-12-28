@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.64 (2026-12-28)
+
+leyyo build, extract, list <kind>, clean and sync: one place per job, one shape for the commands (cli-1087, cli-1088)
+
 ## 2.0.63 (2026-12-28)
 
 one source for the system files of every repository (leyyo-build files, projectConfig of cli-eslint/project, tol.3.1); leyyo codemod layout moves a package to src/leyyo/ and writes its names as FQN.of; the repository moved itself; gen reads types split by condition (cli-t1090 to cli-t1097)

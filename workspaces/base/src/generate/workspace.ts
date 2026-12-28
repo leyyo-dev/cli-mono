@@ -1,30 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
-import { errorTexts } from '@leyyo/cli-manifest';
+import {
+  errorTexts,
+  packageJson,
+  packageTypes,
+  projectWorkspaces,
+  type PackageJsonFile,
+} from '@leyyo/cli-manifest';
 import { projectLayout, sourceNames } from '@leyyo/cli-manifest/names';
 import type { Draft } from './draft.ts';
 import { ENTRY_FILE, entryImports } from '../local/entry-imports.ts';
 import { testIds } from './test-ids.ts';
-
-interface WorkspaceJson {
-  readonly name?: string;
-  readonly private?: boolean;
-  readonly keywords?: readonly string[];
-  readonly workspaces?: readonly string[];
-  readonly dependencies?: Record<string, string>;
-  readonly peerDependencies?: Record<string, string>;
-  readonly devDependencies?: Record<string, string>;
-}
-
-/** The types of packages that are published and export what they have from `src/index.ts`. */
-const COMPONENTS = ['x-be-component', 'x-nj-component', 'x-js-component'];
-
-function readJson(file: string): WorkspaceJson | undefined {
-  return fs.existsSync(file)
-    ? (JSON.parse(fs.readFileSync(file, 'utf8')) as WorkspaceJson)
-    : undefined;
-}
 
 /**
  * The package that `leyyo generate` writes into: the folder of the nearest package.json, or
@@ -43,30 +30,35 @@ export class Workspace {
    * (`errorTexts` of `@leyyo/cli-manifest`, cli-461).
    */
   readonly hasErrorTexts: boolean;
-  private readonly _json: WorkspaceJson;
+  private readonly _json: PackageJsonFile;
 
-  constructor(dir: string, json: WorkspaceJson) {
+  constructor(dir: string, json: PackageJsonFile) {
     this.dir = dir;
     this._json = json;
     this.name = json.name ?? path.basename(dir);
-    const keywords = json.keywords ?? [];
-    this.isPublished = json.private !== true && keywords.some((k) => COMPONENTS.includes(k));
+    this.isPublished = json.private !== true && packageTypes.isComponent(json);
     this.hasErrorTexts = errorTexts.isKept(json);
   }
 
   /**
-   * Finds the package of `pwd`: the nearest folder with a package.json; at the root of a
-   * monorepo, its workspace `workspace` (a path from the root or the folder name).
+   * Finds the package of `pwd`: the workspace `workspace` of its monorepo when it is given (a path
+   * from the root, the folder name or the package name), also inside another workspace; else the
+   * nearest folder with a package.json.
    * @throws {DeveloperError} `leyyo.cli.project.not-found`, `leyyo.cli.generate.no-workspace`
    * (at the root of a monorepo without `-w`), `leyyo.cli.generate.unknown-workspace`.
    */
   static find(pwd: string, workspace: string | undefined): Workspace {
     for (let dir = path.resolve(pwd); ; dir = path.dirname(dir)) {
-      const json = readJson(path.join(dir, 'package.json'));
+      const json = packageJson.read(dir);
       if (json !== undefined) {
-        return json.workspaces === undefined
-          ? new Workspace(dir, json)
-          : Workspace._child(dir, json.workspaces, workspace);
+        const root = json.workspaces === undefined ? projectWorkspaces.rootOf(dir) : dir;
+        if (root !== undefined && (root === dir || workspace !== undefined)) {
+          return Workspace._child(root, workspace);
+        }
+        if (workspace !== undefined && ![json.name, path.basename(dir)].includes(workspace)) {
+          throw unknownWorkspace(workspace, []);
+        }
+        return new Workspace(dir, json);
       }
       if (path.dirname(dir) === dir) {
         throw new DeveloperError(
@@ -87,35 +79,28 @@ export class Workspace {
    * @throws {DeveloperError} `leyyo.cli.generate.no-monorepo`.
    */
   static root(pwd: string): Workspace {
-    for (let dir = path.resolve(pwd); ; dir = path.dirname(dir)) {
-      const json = readJson(path.join(dir, 'package.json'));
-      if (json?.workspaces !== undefined) {
-        return new Workspace(dir, json);
-      }
-      if (path.dirname(dir) === dir) {
-        throw new DeveloperError(
-          'leyyo.cli.generate.no-monorepo',
-          `No monorepo root at or above ${pwd}`,
-          {
-            pwd,
-            hint: 'Without -w the command covers every workspace, so it needs the monorepo root: a package.json with workspaces.',
-            fix: 'Run it inside a monorepo, or name the package folder with -w <workspace>.',
-          },
-        );
-      }
+    const dir = projectWorkspaces.rootOf(pwd);
+    if (dir === undefined) {
+      throw new DeveloperError(
+        'leyyo.cli.generate.no-monorepo',
+        `No monorepo root at or above ${pwd}`,
+        {
+          pwd,
+          hint: 'Without -w the command covers every workspace, so it needs the monorepo root: a package.json with workspaces.',
+          fix: 'Run it inside a monorepo, or name the package folder with -w <workspace>.',
+        },
+      );
     }
+    return new Workspace(dir, packageJson.need(dir));
   }
 
   /** The folders of its workspaces, relative to it (`workspaces/base`); empty for a package. */
   get workspaces(): readonly string[] {
-    return this._json.workspaces ?? [];
+    return projectWorkspaces.foldersOf(this.dir, this._json.workspaces ?? []);
   }
 
-  private static _child(
-    root: string,
-    workspaces: readonly string[],
-    workspace: string | undefined,
-  ): Workspace {
+  private static _child(root: string, workspace: string | undefined): Workspace {
+    const workspaces = projectWorkspaces.foldersOf(root);
     if (workspace === undefined) {
       throw new DeveloperError(
         'leyyo.cli.generate.no-workspace',
@@ -127,21 +112,12 @@ export class Workspace {
         },
       );
     }
-    const match = workspaces.find((w) => w === workspace || path.basename(w) === workspace);
-    const json = match === undefined ? undefined : readJson(path.join(root, match, 'package.json'));
-    if (match === undefined || json === undefined) {
-      throw new DeveloperError(
-        'leyyo.cli.generate.unknown-workspace',
-        `No workspace ${workspace}`,
-        {
-          workspace,
-          workspaces,
-          hint: '-w takes a path of the root package.json workspaces (workspaces/base) or its folder name (base).',
-          fix: `Use one of: ${workspaces.join(', ')}; or add the folder to workspaces in the root package.json.`,
-        },
-      );
+    const [folder, ...others] = projectWorkspaces.named(root, workspace);
+    const json = folder === undefined ? undefined : packageJson.read(path.join(root, folder));
+    if (folder === undefined || json === undefined || others.length > 0) {
+      throw unknownWorkspace(workspace, others.length > 0 ? [folder ?? '', ...others] : workspaces);
     }
-    return new Workspace(path.join(root, match), json);
+    return new Workspace(path.join(root, folder), json);
   }
 
   /** A path inside `src`. */
@@ -171,14 +147,7 @@ export class Workspace {
   }
 
   private _isInMonorepo(): boolean {
-    for (let dir = path.dirname(this.dir); ; dir = path.dirname(dir)) {
-      if (readJson(path.join(dir, 'package.json'))?.workspaces !== undefined) {
-        return true;
-      }
-      if (path.dirname(dir) === dir) {
-        return false;
-      }
-    }
+    return projectWorkspaces.rootOf(path.dirname(this.dir)) !== undefined;
   }
 
   /** Whether the package depends on `name` in any way (dependencies, peer, dev). */
@@ -354,12 +323,29 @@ export class Workspace {
   }
 
   /**
-   * The ids of `count` new tests (`velo-t2`), as `testIds.take` gives them; the files of this run
-   * count too, and a dry run never moves the counter of the org.
+   * The titles of new tests, numbered where the repository numbers them (`testIds.titles`); the
+   * files of this run count too, and a dry run never moves the counter of the org.
    */
-  nextTestIds(draft: Draft, count: number, isDryRun = false): string[] {
-    return testIds.take(this.dir, count, { drafted: draft.files, isDryRun });
+  testTitles(draft: Draft, names: readonly string[], isDryRun = false): string[] {
+    return testIds.titles(this.dir, names, { drafted: draft.files, isDryRun });
   }
+}
+
+/** The error for a `-w` that names no workspace, or several (`among` are the ones to choose from). */
+function unknownWorkspace(workspace: string, among: readonly string[]): DeveloperError {
+  return new DeveloperError(
+    'leyyo.cli.generate.unknown-workspace',
+    `No workspace ${workspace}, or more than one`,
+    {
+      workspace,
+      workspaces: among,
+      hint: '-w takes a path of the root package.json workspaces (workspaces/base), a package name (@acme/shop) or a folder name (base) that only one workspace has.',
+      fix:
+        among.length === 0
+          ? 'Leave -w out: the project is one package.'
+          : `Use one of: ${among.join(', ')}; or add the folder to workspaces in the root package.json.`,
+    },
+  );
 }
 
 /** `export { a, type B } from './x.ts';`, the names in order (a type by its name). */

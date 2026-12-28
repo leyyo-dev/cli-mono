@@ -40,6 +40,12 @@ function makePackage(
   return dir;
 }
 
+/** Writes a test whose title has a number, which makes the repository one that numbers its tests. */
+function numberedTest(dir: string): void {
+  fs.mkdirSync(path.join(dir, 'test'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'test/first.test.ts'), `test('[sales-t1] loads', () => {});\n`);
+}
+
 const read = (dir: string, file: string): string => fs.readFileSync(path.join(dir, file), 'utf8');
 
 describe('generate', () => {
@@ -125,13 +131,15 @@ describe('generate', () => {
     const test = read(dir, 'test/order-locked.error.test.ts');
     assert.ok(test.includes("import { OrderLockedError } from '@acme/sales';"));
     assert.ok(test.includes("describe('OrderLockedError', () => {"));
-    // The id of the project comes from the package name without its scope (no tests yet).
-    assert.match(test, /\n {2}test\('\[sales-t1\] /);
+    // No test of the project has a number, so neither has the generated one (cli-1087).
+    assert.match(test, /\n {2}test\('[^[]/);
     assert.ok(test.includes("const e = new OrderLockedError(1, 'x');"));
   });
 
   test('[cli-t162] exports stay in path order and tests take the next free number', () => {
     const dir = makePackage();
+    // A repository that numbers its tests: the generated ones go on from its highest number.
+    numberedTest(dir);
     generate(dir, 'error', 'PaymentFailedError', { flags: { message: "Can't pay" } });
     generate(dir, 'config', 'Orders', {
       flags: {
@@ -434,12 +442,13 @@ describe('generate', () => {
     );
     fs.writeFileSync(path.join(dir, 'src/index.ts'), "import './guard.ts';\n");
     generate(dir, 'fqn', 'velo.sales');
+    numberedTest(dir);
     const idsOf = (text: string): number[] =>
       [...text.matchAll(/'\[sales-t(\d+)\] /g)].map((m) => Number(m[1]));
     const testOf = (files: readonly { file: string; content: string }[]): string =>
       files.find((f) => f.file.endsWith('.test.ts'))?.content ?? '';
     const dry = generate(dir, 'error', 'Gone', { isDryRun: true });
-    testMatch.same(idsOf(testOf(dry.files)), [1]);
+    testMatch.same(idsOf(testOf(dry.files)), [2]);
     assert.equal(fs.readFileSync(counter, 'utf8'), '{ "sales": 40 }\n');
     const written = generate(dir, 'error', 'Gone');
     testMatch.same(idsOf(testOf(written.files)), [41]);
@@ -601,20 +610,20 @@ describe('generate', () => {
     assert.equal(fs.existsSync(path.join(dir, 'src/leyyo/namespace.ts')), true);
   });
 
-  test('[cli-t713] leyyo g writes the type records of the new classes, so the check needs no leyyo gen', async () => {
+  test('[cli-t713] leyyo generate writes the type records of the new classes, so the check needs no leyyo extract', async () => {
     const dir = makePackage();
     await cli.one(['g', 'dto', 'Order', '--fields', 'total:integer'], dir);
     assert.ok(fs.existsSync(path.join(dir, 'src/order.dto.ts')));
     // What `npm run check` runs: nothing is out of date after the generate.
-    await cli.one(['gen', '--check'], dir);
+    await cli.one(['extract', '--check'], dir);
     assert.ok(fs.existsSync(path.join(dir, 'src/assets/leyyo/types.json')));
   });
 
-  test('[cli-t170] leyyo g reads the flags of the command line', async () => {
+  test('[cli-t170] leyyo generate reads the flags of the command line', async () => {
     const dir = makePackage();
     await cli.one(['g', 'error', 'Locked', '--parent', 'locked', '--params=id:integer'], dir);
-    await cli.one(['generate', 'dto', 'Order', '--dry-run', '-w', 'ignored'], dir);
-    await cli.one(['generate', 'help'], dir);
+    await cli.one(['generate', 'dto', 'Order', '--dry-run'], dir);
+    await cli.one(['generate'], dir);
     assert.ok(read(dir, 'src/errors/locked.error.ts').includes('extends LockedError'));
     assert.equal(fs.existsSync(path.join(dir, 'src/order.dto.ts')), false);
     testMatch.same(Object.keys(generateKinds()), [
@@ -1039,6 +1048,7 @@ describe('generate', () => {
 
   test('[cli-t180] resource and test', () => {
     const dir = makePackage();
+    numberedTest(dir);
     generate(dir, 'resource', 'Invoice', { flags: { routes: 'one', 'no-remote': 'true' } });
     assert.equal(fs.existsSync(path.join(dir, 'src/invoice.api.ts')), true);
     assert.equal(fs.existsSync(path.join(dir, 'src/invoice.controller.ts')), true);
@@ -1863,7 +1873,7 @@ describe('generate', () => {
     generate(billing, 'workspace', 'tools', { flags: { package: '@acme/toolbox' } });
     assert.equal(prefixOf(billing, 'tools'), 'acme.toolbox');
     const made = generate(billing, 'workspace', '2fa');
-    assert.ok(made.notes.some((n) => n.includes('leyyo g fqn <prefix> -w 2fa')));
+    assert.ok(made.notes.some((n) => n.includes('leyyo generate fqn <prefix> -w 2fa')));
     assert.equal(fs.existsSync(path.join(billing, 'workspaces/2fa/src/leyyo/namespace.ts')), false);
   });
 

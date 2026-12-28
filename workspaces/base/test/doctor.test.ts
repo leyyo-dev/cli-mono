@@ -126,7 +126,7 @@ describe('doctor', { timeout: 30_000 }, () => {
     assert.equal(problems.find((p) => p.rule === 'cli.1.1')?.isFixable, false);
   });
 
-  test('[cli-t670] repeats the @Isolated() check of leyyo gen in a package: a worker without @Lazy(), a class without an FQN', () => {
+  test('[cli-t670] repeats the @Isolated() check of leyyo extract in a package: a worker without @Lazy(), a class without an FQN', () => {
     const root = healthy();
     const src = path.join(root, 'workspaces/base/src');
     write(
@@ -154,7 +154,7 @@ export class PlainTask {}
 `,
     );
     const found = doctor(root)
-      .problems.filter((p) => p.rule === 'leyyo.cli.gen')
+      .problems.filter((p) => p.rule === 'leyyo.cli.extract')
       .map((p) => [p.file, p.message.split(';')[0]]);
     testMatch.same(found.sort(), [
       ['workspaces/base/src/plain.task.ts:3', 'PlainTask: @Isolated() PlainTask has no FQN'],
@@ -630,12 +630,12 @@ export class PlainTask {}
       // No keywords, license, banner or commit guard: the rules of leyyo's own repositories.
       testMatch.same(
         doctor(root).problems.map((p) => `${p.rule} ${p.file} ${String(p.isWarning)}`),
-        ['leyyo.cli.gen src/assets/leyyo/types.json true'],
+        ['leyyo.cli.extract src/assets/leyyo/types.json true'],
       );
       const fixed = doctor(root, { isFix: true });
       testMatch.same(
         fixed.fixed.map((p) => p.rule),
-        ['leyyo.cli.gen'],
+        ['leyyo.cli.extract'],
       );
       assert.ok(fs.existsSync(path.join(root, 'src/assets/leyyo/types.json')));
       assert.equal(fs.readFileSync(file, 'utf8'), before);
@@ -665,7 +665,7 @@ export class ReportScheduler {}
         doctor(root)
           .problems.filter((p) => p.file === 'src/leyyo/gen/lazy.ts')
           .map((p) => `${p.rule} ${String(p.isWarning)} ${String(p.isFixable)}`);
-      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+      testMatch.same(stale(), ['leyyo.cli.extract true true']);
       const fixed = doctor(root, { isFix: true }).fixed.filter(
         (p) => p.file === 'src/leyyo/gen/lazy.ts',
       );
@@ -676,11 +676,11 @@ export class ReportScheduler {}
 
       // The declaration changes: the record would time the job by the old pattern.
       fs.writeFileSync(path.join(root, 'src/jobs/report.scheduler.ts'), job('0 4 * * *'));
-      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+      testMatch.same(stale(), ['leyyo.cli.extract true true']);
       // A module edited by hand is stale as well.
       doctor(root, { isFix: true });
       fs.appendFileSync(lazyFile, '// edited\n');
-      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+      testMatch.same(stale(), ['leyyo.cli.extract true true']);
     },
   );
 
@@ -743,7 +743,7 @@ export class Cart {
       );
       assert.match(
         left[1] ?? '',
-        /^src\/leyyo\.models\.gen\.ts undefined false: .*leyyo gen writes src\/leyyo\/gen\/models\.ts now/,
+        /^src\/leyyo\.models\.gen\.ts undefined false: .*leyyo extract writes src\/leyyo\/gen\/models\.ts now/,
       );
       // Only the old place: a move, since nothing is at the new one.
       fs.rmSync(from('src/leyyo/namespace.ts'));
@@ -789,7 +789,7 @@ export class Order {
         doctor(root)
           .problems.filter((p) => p.file === 'src/leyyo/gen/models.ts')
           .map((p) => `${p.rule} ${String(p.isWarning)} ${String(p.isFixable)}`);
-      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+      testMatch.same(stale(), ['leyyo.cli.extract true true']);
       const fixed = doctor(root, { isFix: true }).fixed.filter(
         (p) => p.file === 'src/leyyo/gen/models.ts',
       );
@@ -807,7 +807,7 @@ export class Order {
         path.join(root, 'src/entities/order.ts'),
         entity(", { lookup: { color: { from: ['id'], compute: () => 'red' } } }"),
       );
-      testMatch.same(stale(), ['leyyo.cli.gen true true']);
+      testMatch.same(stale(), ['leyyo.cli.extract true true']);
     },
   );
 
@@ -839,11 +839,11 @@ export class OrdersController {
         'leyyo.cli.app .gitignore',
         'g:git.3.4 .gitignore',
         'g:tol.2.2 .nvmrc',
-        'leyyo.cli.gen src/orders.controller.ts:9',
+        'leyyo.cli.extract src/orders.controller.ts:9',
       ],
     );
     assert.match(
-      problems.find((p) => p.rule === 'leyyo.cli.gen' && p.isWarning !== true)?.message ?? '',
+      problems.find((p) => p.rule === 'leyyo.cli.extract' && p.isWarning !== true)?.message ?? '',
       /export interface CreateOrder/,
     );
     doctor(root, { isFix: true });
@@ -1137,7 +1137,7 @@ export class OrdersResolver {
       'grpc-js is re-exported as `grpcJs`, so applications never install it themselves.',
       'Applications/services take it from here and never install it themselves.',
       'Services read `caller`, never the headers:',
-      'Such a class is reported by `leyyo gen` and left out; never edit the generated file by hand.',
+      'Such a class is reported by `leyyo extract` and left out; never edit the generated file by hand.',
       '`download` keeps the lock until the stream ends: always read the stream to its end or destroy it.',
       '- Fix: use `rediss://` and give a private CA as `.native({ tls: { ca } })`, never `rejectUnauthorized: false`.',
       '- Tested with `signedLinkStoreSuite` of `@acme/testing`: the memory store always, MongoDB and Couchbase when their variables are set.',

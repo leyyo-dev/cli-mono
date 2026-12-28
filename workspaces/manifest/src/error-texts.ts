@@ -1,5 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { packageTypes } from './package-types.ts';
+import { packageJson } from './package-json.ts';
 
 /** The fields of a package.json that tell whether a package keeps the texts of its errors. */
 export interface ErrorTextsJson {
@@ -30,17 +30,11 @@ export interface ErrorTexts {
   isKeptIn(dir: string): boolean;
 }
 
-const COMPONENTS: readonly string[] = [
-  'x-be-component',
-  'x-nj-component',
-  'x-js-component',
-  'x-ng-component',
-];
 const I18N_PACKAGE = /^@leyyo\/(?:common-i18n|i18n(?:-[a-z0-9-]+)?)$/;
 
 class ErrorTextsImpl implements ErrorTexts {
   isKept(json: ErrorTextsJson): boolean {
-    if ((json.keywords ?? []).some((k) => COMPONENTS.includes(k))) {
+    if (packageTypes.isComponent(json)) {
       return true;
     }
     return [json.dependencies, json.peerDependencies].some((deps) =>
@@ -50,9 +44,7 @@ class ErrorTextsImpl implements ErrorTexts {
 
   isKeptIn(dir: string): boolean {
     try {
-      return this.isKept(
-        JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as ErrorTextsJson,
-      );
+      return this.isKept(packageJson.need(dir));
     } catch {
       return false;
     }

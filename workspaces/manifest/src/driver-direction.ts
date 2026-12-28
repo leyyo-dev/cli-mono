@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ConnectionDirectionItems, type ConnectionDirection } from '@leyyo/core';
 import { Node, Project, type ClassDeclaration, type SourceFile } from 'ts-morph';
+import { linkedDir } from './installed.ts';
 import { packageClasses, type ClassReader } from './package-classes.ts';
 
 /** What a class says of its direction: a literal, or a `static direction` that is not one. */
@@ -15,7 +16,7 @@ type DirectionFound =
       readonly text: string;
     };
 
-/** A `static direction` that cannot be read statically, for a warning of `leyyo gen`. */
+/** A `static direction` that cannot be read statically, for a warning of `leyyo extract`. */
 interface DirectionNote {
   readonly class: string;
   readonly line: number;
@@ -176,15 +177,7 @@ class DirectionReaderImpl implements DirectionReader {
   private _packageDir(dir: string, specifier: string): string | undefined {
     const parts = specifier.split('/');
     const name = (specifier.startsWith('@') ? parts.slice(0, 2) : parts.slice(0, 1)).join('/');
-    for (let at = path.resolve(dir); ; at = path.dirname(at)) {
-      const candidate = path.join(at, 'node_modules', name);
-      if (fs.existsSync(path.join(candidate, 'package.json'))) {
-        return fs.realpathSync(candidate);
-      }
-      if (path.dirname(at) === at) {
-        return undefined;
-      }
-    }
+    return linkedDir(dir, name);
   }
 
   /**

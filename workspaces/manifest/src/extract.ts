@@ -16,11 +16,13 @@ import {
   SyntaxKind,
   VariableDeclarationKind,
 } from 'ts-morph';
+import { packageJson } from './package-json.ts';
 import { baseClass } from './base-class.ts';
 import { dependencyFqns, type DependencyFqnReader, type FqnSource } from './dependency-fqns.ts';
 import { driverDirection, type DirectionReader } from './driver-direction.ts';
 import { exportedNode } from './exported-node.ts';
 import { manifestRef } from './manifest-ref.ts';
+import { migrationTables } from './migration-tables.ts';
 import { namespaceExpr } from './namespace-expr.ts';
 import { packageClasses, type ClassReader, type ImportedName } from './package-classes.ts';
 import { packageNamespace } from './package-namespace.ts';
@@ -411,7 +413,7 @@ class Extractor {
   /**
    * The decorators a decorator factory puts on the method it decorates, by the factory's name
    * (`ChunkedUpload` applies `Post`, `Patch`, `Input`): routes, transport handlers and the I/O
-   * decorators, so `leyyo gen` records its methods like those it applies (`_composites`).
+   * decorators, so `leyyo extract` records its methods like those it applies (`_composites`).
    */
   private readonly _applied = new Map<string, readonly string[]>();
   /** The deprecations of classes and members, resolved to FQNs by `deprecations`. */
@@ -500,6 +502,7 @@ class Extractor {
             : {}),
           ...(e.repeat === undefined && base.repeat !== undefined ? { repeat: base.repeat } : {}),
           ...(base.endpoint === true ? { endpoint: true as const } : {}),
+          ...(base.answersResult === true ? { answersResult: true as const } : {}),
           ...(e.stereotype === undefined && base.stereotype !== undefined
             ? { stereotype: base.stereotype }
             : {}),
@@ -641,7 +644,7 @@ class Extractor {
   /** The name of the package read. */
   private _packageName(): string {
     this._name ??= (
-      JSON.parse(fs.readFileSync(path.join(this._dir, 'package.json'), 'utf8')) as {
+      packageJson.need(this._dir) as {
         name?: string;
       }
     ).name;
@@ -1616,7 +1619,13 @@ class Extractor {
             }),
           )
           .map((m) => m.getName());
-        entry = { ...entry, hooks, methods: [...new Set(methods)] };
+        const collection = this._collectionOf(cls);
+        entry = {
+          ...entry,
+          hooks,
+          methods: [...new Set(methods)],
+          ...(collection === undefined ? {} : { collection }),
+        };
         break;
       }
       case 'provider':
@@ -1633,6 +1642,23 @@ class Extractor {
         break;
     }
     this._entries.push(entry);
+  }
+
+  /**
+   * The collection a repository names in its constructor: `collection` (and `store`) of the options
+   * of `super(Entity, { ... })`, written as texts or as constants of the package.
+   */
+  private _collectionOf(cls: ClassDeclaration): ManifestEntry['collection'] {
+    const call = cls
+      .getConstructors()[0]
+      ?.getDescendantsOfKind(SyntaxKind.CallExpression)
+      .find((c) => c.getExpression().getKind() === SyntaxKind.SuperKeyword);
+    const options = call?.getArguments().at(-1);
+    const textOf = (key: string): string | undefined =>
+      stringOf(this._constValue(propOf(options, key)));
+    const name = textOf('collection');
+    const store = textOf('store');
+    return name === undefined ? undefined : { name, ...(store === undefined ? {} : { store }) };
   }
 
   /** The section `config.get(...)` of a remote names in a file: a reference when the name is shared. */
@@ -2387,6 +2413,10 @@ class Extractor {
         ...(targets === undefined ? {} : { targets }),
         ...(contexts === undefined ? {} : { contexts }),
         ...(repeat === undefined ? {} : { repeat }),
+        ...(specKind === 'interceptor' &&
+        /answers-result|ANSWERS_RESULT_TAG/.test(propOf(first, 'tags')?.getText() ?? '')
+          ? { answersResult: true as const }
+          : {}),
       });
       return;
     }
@@ -2547,11 +2577,11 @@ export function readManifest(dir: string): Manifest {
 
 /**
  * The manifest of the package in `dir` (`readManifest`) and the objects it defines
- * (`PackageObjects`), read once: `leyyo-build manifest` tells a removed deprecation from one that
+ * (`PackageObjects`), read once: `leyyo build` tells a removed deprecation from one that
  * is no longer deprecated by them (common-230).
  */
 export function scanPackage(dir: string): { manifest: Manifest; objects: PackageObjects } {
-  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+  const json = packageJson.need(dir) as {
     name?: string;
     version?: string;
   };
@@ -2562,6 +2592,7 @@ export function scanPackage(dir: string): { manifest: Manifest; objects: Package
   const sameNames = extractor.sameNames();
   const entries = typesByFqn(extractor.run(), sameNames);
   const deprecations = extractor.deprecations(entries);
+  const tables = migrationTables.of(dir);
   const manifest: Manifest = {
     version: 1,
     package: { name: json.name ?? path.basename(dir), version: json.version },
@@ -2569,6 +2600,7 @@ export function scanPackage(dir: string): { manifest: Manifest; objects: Package
     fqnPrefix,
     ...(namespace === undefined ? {} : { namespace }),
     entries,
+    ...(tables.length === 0 ? {} : { tables }),
     classes: extractor.classes(),
     ...(sameNames.length === 0 ? {} : { sameNames }),
     usages: extractor.usages(),

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { packageJson } from '@leyyo/cli-manifest';
 
 /** The file `graphqlSchema.write` writes, relative to the package. */
 export const SCHEMA_FILE = 'dist/schema.graphql';
@@ -114,10 +115,7 @@ class GraphqlSchemaImpl implements GraphqlSchema {
 
   /** The package.json of `dir`; `undefined` when it has none. */
   private _package(dir: string): PackageJson | undefined {
-    const file = path.join(dir, 'package.json');
-    return fs.existsSync(file)
-      ? (JSON.parse(fs.readFileSync(file, 'utf8')) as PackageJson)
-      : undefined;
+    return packageJson.read(dir) as PackageJson | undefined;
   }
 
   /** The built entry of a package, relative to it: `exports['.']`, `main` or `dist/index.js`. */

@@ -46,7 +46,7 @@ export interface PackageReading {
    */
   tree(file: string): ts.SourceFile;
   /**
-   * A reading of the package in `dir` that lasts across runs (`leyyo gen --watch`, nvl-1057): each
+   * A reading of the package in `dir` that lasts across runs (`leyyo extract --watch`, nvl-1057): each
    * `run` is a `keep` of its own, with nothing of `once` kept, but the parsed files stay; a file
    * whose text changed on disk since is parsed again, a removed one is dropped and a new one of
    * `src` is added. What a run writes (`types.json`, the generated files) is read again by the

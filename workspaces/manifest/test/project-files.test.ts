@@ -9,7 +9,7 @@ import { projectFiles } from '@leyyo/cli-manifest';
 describe('project files', () => {
   test('[cli-t1093] every project gets the same files, front-end packages without Node types', () => {
     const dir = testKit.tempFolder({
-      'package.json': JSON.stringify({ name: '@leyyo/sample-mono' }),
+      'package.json': JSON.stringify({ name: '@leyyo/sample-mono', workspaces: ['workspaces/*'] }),
       'workspaces/base/package.json': JSON.stringify({ keywords: ['x-be-component'] }),
       'workspaces/types/package.json': JSON.stringify({ keywords: ['x-js-component'] }),
       '.prettierrc.json': '{}\n',

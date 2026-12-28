@@ -6,7 +6,7 @@ import { guardSuite } from '@leyyo/test/vitest';
 guardSuite(2, '@leyyo/cli', () => import('@leyyo/cli'));
 
 describe('one copy per process', () => {
-  test('[cli-t195] depends on no other workspace but the light manifest reader, which build uses alone', () => {
+  test('[cli-t195] depends on the light manifest reader and on build, which depends on the manifest reader alone', () => {
     const json = (file: string): Record<string, Record<string, string> | undefined> =>
       JSON.parse(fs.readFileSync(new URL(file, import.meta.url), 'utf8')) as Record<
         string,
@@ -22,7 +22,7 @@ describe('one copy per process', () => {
         names.has(n),
       );
     };
-    testMatch.same(workspacesOf('../package.json'), ['@leyyo/cli-manifest']);
+    testMatch.same(workspacesOf('../package.json').sort(), ['@leyyo/build', '@leyyo/cli-manifest']);
     testMatch.same(workspacesOf('../../build/package.json'), ['@leyyo/cli-manifest']);
   });
 });

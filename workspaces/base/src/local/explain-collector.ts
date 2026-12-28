@@ -65,7 +65,7 @@ const MAX_MATCHES = 8;
 /**
  * Explains a target of the running application from its registry and container: a handler
  * (`Class.method`), a class (`Class`, its name or FQN) or a field (`Type.field`, of a class or of
- * a record of `leyyo gen`).
+ * a record of `leyyo extract`).
  */
 export interface ExplainCollector {
   /** The explanation of `target`, or the close matches when nothing is named so. */
@@ -593,7 +593,7 @@ class ExplainCollectorImpl implements ExplainCollector {
     return false;
   }
 
-  /** The record of `leyyo gen` of a class, by its FQN. */
+  /** The record of `leyyo extract` of a class, by its FQN. */
   private _recordOf(
     core: ExplainCore,
     cls: AnyClass,
@@ -604,7 +604,7 @@ class ExplainCollectorImpl implements ExplainCollector {
     return fqn === undefined || record === undefined ? undefined : { fqn, record };
   }
 
-  /** A record of `leyyo gen` by its FQN, or by its last part when one record has it. */
+  /** A record of `leyyo extract` by its FQN, or by its last part when one record has it. */
   private _findRecord(
     core: ExplainCore,
     name: string,

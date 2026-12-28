@@ -1,21 +1,10 @@
+import { packageAssets } from '@leyyo/build';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bannerFiglet } from './banner-font.ts';
-import { readPackage, type PackageFile } from './version.ts';
+import { packageJson, projectWorkspaces, type PackageJsonFile } from '@leyyo/cli-manifest';
 
 const GITKEEP = '.gitkeep';
-
-/**
- * The folders of a project that build on their own: every workspace of a monorepo (the projects
- * of an Angular workspace in it), or the root.
- */
-export function packageDirs(root: string): string[] {
-  const rootPackage = readPackage(path.join(root, 'package.json'));
-  if (rootPackage?.workspaces === undefined) {
-    return [root];
-  }
-  return rootPackage.workspaces.map((w) => path.join(root, w));
-}
 
 function addGitkeepIfEmpty(dir: string): void {
   if (fs.readdirSync(dir).length === 0) {
@@ -30,7 +19,7 @@ function addGitkeepIfEmpty(dir: string): void {
  */
 export function copyAssets(root: string): string[] {
   const copied: string[] = [];
-  for (const dir of packageDirs(root)) {
+  for (const dir of projectWorkspaces.dirsOf(root)) {
     if (!fs.existsSync(path.join(dir, 'src'))) {
       continue;
     }
@@ -38,8 +27,7 @@ export function copyAssets(root: string): string[] {
     const target = path.join(dir, 'dist', 'assets');
     fs.mkdirSync(source, { recursive: true });
     addGitkeepIfEmpty(source);
-    fs.rmSync(target, { recursive: true, force: true });
-    fs.cpSync(source, target, { recursive: true });
+    packageAssets.copy(dir);
     addGitkeepIfEmpty(target);
     copied.push(dir);
   }
@@ -74,7 +62,7 @@ function measure(value: string): number {
 }
 
 /** The banner block of a package name (leyyo rule `ban`): Terrace, split at dashes over 80 columns. */
-export function bannerOf(pkg: PackageFile): string {
+export function bannerOf(pkg: PackageJsonFile): string {
   const text =
     pkg.readmeBanner?.text ?? (pkg.name ?? '').replace(/^@[^/]+\//, '').replace(/_+/g, ' ');
   const lines: string[] = [];
@@ -95,7 +83,7 @@ export function bannerOf(pkg: PackageFile): string {
  * missing, replaced when it changed, untouched otherwise. Answers whether the file changed.
  */
 export function writeBanner(dir: string): boolean {
-  const pkg = readPackage(path.join(dir, 'package.json'));
+  const pkg = packageJson.read(dir);
   if (pkg?.name === undefined) {
     return false;
   }
@@ -120,7 +108,7 @@ export function writeBanner(dir: string): boolean {
  * libraries of an Angular workspace). Answers the files it changed.
  */
 export function writeBanners(root: string): string[] {
-  const dirs = new Set([root, ...packageDirs(root)]);
+  const dirs = new Set([root, ...projectWorkspaces.dirsOf(root)]);
   for (const dir of [...dirs]) {
     const projects = path.join(dir, 'projects');
     if (fs.existsSync(projects)) {

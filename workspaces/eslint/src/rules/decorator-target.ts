@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Rule } from 'eslint';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/types';
+import { linkedDir } from '@leyyo/cli-manifest/names';
 import { DECORATOR_KINDS, decoratorTargets } from '@leyyo/cli-manifest/roles';
 import { RULES_URL } from '../constants.ts';
 
@@ -14,22 +15,6 @@ interface ManifestDecorator {
 
 /** The targets of the decorators of each package folder, read once per folder. */
 const packageTargets = new Map<string, ReadonlyMap<string, readonly string[]>>();
-
-/**
- * The folder of `name` (`@leyyo/common-http`, or its subpath's package) as Node.js finds it from
- * `dir`: the first `node_modules/<name>` up the folders. `undefined` when none is installed.
- */
-function packageDir(dir: string, name: string): string | undefined {
-  for (let at = dir; ; at = path.dirname(at)) {
-    const candidate = path.join(at, 'node_modules', name);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      return fs.realpathSync(candidate);
-    }
-    if (path.dirname(at) === at) {
-      return undefined;
-    }
-  }
-}
 
 /**
  * The decorators a package defines with their targets, from the `leyyo.manifest.json` it ships
@@ -166,7 +151,7 @@ export const decoratorTarget: Rule.RuleModule = {
         if (imported === undefined || target === undefined) {
           return;
         }
-        const folder = packageDir(dir, imported.from);
+        const folder = linkedDir(dir, imported.from);
         const targets = folder === undefined ? undefined : targetsIn(folder).get(imported.name);
         if (targets === undefined || targets.includes(target)) {
           return;

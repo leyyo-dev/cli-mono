@@ -65,7 +65,7 @@ class IdCounterImpl implements IdCounter {
           dir,
           files: inside,
           hint: 'An org keeps its counters in one docs/ids.json; two side by side would give the same number twice.',
-          fix: 'Keep one docs/ids.json for the org, or name it: leyyo id <project> --root <folder of its docs>.',
+          fix: 'Keep one docs/ids.json for the org, or name the folder above its docs with --root <folder>.',
         });
       }
       const [found] = inside;
@@ -76,7 +76,7 @@ class IdCounterImpl implements IdCounter {
         throw new DeveloperError('leyyo.cli.id.no-file', `No docs/ids.json at or above ${pwd}`, {
           pwd,
           hint: 'The counters of an org live in docs/ids.json at its root (or in one of its repositories), found from the current folder upwards.',
-          fix: 'Create it with an empty object (echo {} > docs/ids.json at the root of the org), or name its folder: leyyo id <project> --root <folder>.',
+          fix: 'Create it with an empty object (echo {} > docs/ids.json at the root of the org), or name its folder with --root <folder>.',
         });
       }
     }
@@ -227,7 +227,7 @@ class IdCounterImpl implements IdCounter {
           throw new DeveloperError('leyyo.cli.id.locked', 'Another run holds the counters', {
             lock,
             hint: 'A run takes ids under a lock file; one that holds it this long was most likely cut short and left it.',
-            fix: `Remove the lock when no other leyyo id runs: rm ${lock}`,
+            fix: `Remove the lock when nothing else takes ids now: rm ${lock}`,
           });
         }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
@@ -245,7 +245,7 @@ class IdCounterImpl implements IdCounter {
       throw new DeveloperError('leyyo.cli.id.invalid-project', `Not a project name: ${project}`, {
         project,
         hint: 'A project is named by the folder of its repository without -mono, lowercase letters and digits.',
-        fix: 'Give the short name: leyyo id server 3 --kind t (for leyyo/server-mono).',
+        fix: 'Give the short name: server for leyyo/server-mono.',
       });
     }
     if (!(KINDS as readonly string[]).includes(kind)) {
@@ -262,7 +262,7 @@ class IdCounterImpl implements IdCounter {
         {
           count,
           hint: 'The count is how many ids to take, a whole number of 1 or more.',
-          fix: 'Give a whole number: leyyo id server 3 --kind t.',
+          fix: 'Give a whole number after the project: server 3.',
         },
       );
     }

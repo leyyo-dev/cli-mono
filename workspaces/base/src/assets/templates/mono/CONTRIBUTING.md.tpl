@@ -2,8 +2,8 @@
 
 A Leyyo monorepo (the leyyo `mon` rules). Its packages live in `workspaces/<folder>` and each has its
 own version; the root `workspaces` field lists them in build order. The developer tools (bump, commit,
-publish, banner, generate) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing
-a CI runs needs it.
+publish, generate) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); the build,
+`leyyo extract` and the commit hook use the one of the root's dev dependencies.
 
 ## Dependencies
 
@@ -23,10 +23,8 @@ typed by hand: `@Fqn(FQN)`, `@ErrorDef(FQN, { ... })` and `@Config(FQN, ...)` ad
 
 ## Tests
 
-- Vitest; tests live in each package's `test/` folder as `*.test.ts`. Every test name starts with its
-  id, `[__ID__-t12] ...`, taken with `leyyo id __ID__ N --kind t` (the org's `docs/ids.json`); a
-  `describe` title carries none. Tests assert with `node:assert` and `testMatch` of
-  `@leyyo/core/testing`.
+- Vitest; tests live in each package's `test/` folder as `*.test.ts`. Tests assert with
+  `node:assert` and `testMatch` of `@leyyo/core/testing`.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
 
 ## Before committing
@@ -34,6 +32,5 @@ typed by hand: `@Fqn(FQN)`, `@ErrorDef(FQN, { ... })` and `@Config(FQN, ...)` ad
 `npm run check` must pass. Packages version on their own: every commit raises the version of
 each package it changes and leaves the others as they are. Stage the files (`git add`), then
 `leyyo commit "<message>"` raises the build number of the changed packages when needed
-(`leyyo bump minor -w <workspace>` and the like for a bigger step). The pre-commit hook
-(`leyyo guard`) refuses a commit that leaves a changed package at its version in `HEAD` or moves
-the version of a package that did not change.
+(`leyyo bump minor -w <workspace>` and the like for a bigger step). The pre-commit hook refuses
+a commit that leaves a changed package at its version in `HEAD` or moves the version of a package that did not change.

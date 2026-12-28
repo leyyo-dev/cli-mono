@@ -1,6 +1,6 @@
 ---
 name: leyyo
-description: Write, change or review code of a Leyyo application or package (imports from @leyyo/*, a src/leyyo folder, leyyo gen). Leyyo looks like NestJS but is not; use this before writing a controller, service, DTO, config, entity, consumer or test in such a project.
+description: Write, change or review code of a Leyyo application or package (imports from @leyyo/*, a src/leyyo folder, leyyo extract). Leyyo looks like NestJS but is not; use this before writing a controller, service, DTO, config, entity, consumer or test in such a project.
 ---
 
 # Leyyo code
@@ -24,21 +24,21 @@ When the docs do not show an API, it does not exist: say so instead of guessing 
 
 ## Not NestJS
 
-| NestJS                                         | Leyyo                                                                       |
-| ---------------------------------------------- | --------------------------------------------------------------------------- |
-| Constructor injection                          | An `@Inject(OrderService)` accessor above `orders`, or `inject(...)`        |
-| `@Module({ providers, imports, exports })`     | No modules: an imported `@Injectable()` or `@Controller()` class is known   |
-| `@Body() dto`, `@Param()`, `@Query()` as args  | One input parameter per handler; its fields say their source (`@Path`, ...) |
-| `class-validator`, `class-transformer`         | The TypeScript types (`leyyo gen`), or `@Field(...)` and the rules of Leyyo |
-| `ValidationPipe`, `ClassSerializerInterceptor` | Built in: the input is checked, the output is a whitelist of its type       |
-| `HttpException`                                | The error classes of `@leyyo/core` (`NotFoundError`, ...), or a subclass    |
-| `NestFactory.create(AppModule)`                | `attach.apply()` (`src/leyyo/attach.ts`), then `await lifecycle.start()`    |
+| NestJS                                         | Leyyo                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| Constructor injection                          | An `@Inject(OrderService)` accessor above `orders`, or `inject(...)`            |
+| `@Module({ providers, imports, exports })`     | No modules: an imported `@Injectable()` or `@Controller()` class is known       |
+| `@Body() dto`, `@Param()`, `@Query()` as args  | One input parameter per handler; its fields say their source (`@Path`, ...)     |
+| `class-validator`, `class-transformer`         | The TypeScript types (`leyyo extract`), or `@Field(...)` and the rules of Leyyo |
+| `ValidationPipe`, `ClassSerializerInterceptor` | Built in: the input is checked, the output is a whitelist of its type           |
+| `HttpException`                                | The error classes of `@leyyo/core` (`NotFoundError`, ...), or a subclass        |
+| `NestFactory.create(AppModule)`                | `attach.apply()` (`src/leyyo/attach.ts`), then `await lifecycle.start()`        |
 
 ## Writing
 
 - Make new files with `leyyo_generate` (or `npx --no-install leyyo generate <kind>`): it writes the file, its
   export, its texts and a test.
-- Never edit what `leyyo gen` writes (`src/assets/leyyo/types.json`, `src/leyyo/gen/`, `*.gen.ts`).
+- Never edit what `leyyo extract` writes (`src/assets/leyyo/types.json`, `src/leyyo/gen/`, `*.gen.ts`).
 - What applies to a handler, a class or a field: `leyyo_explain`.
 
 ## Before saying it is done

@@ -410,13 +410,23 @@ export interface ManifestEntry {
   readonly direction?: ConnectionDirection;
   /** The lifecycle hooks of a service. */
   readonly hooks?: readonly string[];
+  /**
+   * The collection a repository keeps its records in and the store of it, as its constructor names
+   * them: `super(Note, { collection: 'notes', store: 'main' })`; a table in a SQL store.
+   */
+  readonly collection?: { readonly name: string; readonly store?: string };
   /** The public methods a service declares itself (not `_x`, `$x`, accessors), for `sty.3.2`. */
   readonly methods?: readonly string[];
   /**
    * A decorator defined by `defineEndpoint`: the methods it is on are handlers, recorded by
-   * `leyyo gen` like routes.
+   * `leyyo extract` like routes.
    */
   readonly endpoint?: true;
+  /**
+   * An interceptor that writes the result of its handler itself (`tags: ['answers-result']`, the
+   * `ANSWERS_RESULT_TAG` of `@leyyo/core`: `@Download`): its handler needs no `@Output`.
+   */
+  readonly answersResult?: true;
   /**
    * The stereotype a class decorator gives the classes it is on: `host` of `defineHost`, the
    * `stereotype` of `registry.define({ ... })` written as a literal (cli-30). A class with such a
@@ -425,7 +435,7 @@ export interface ManifestEntry {
   readonly stereotype?: string;
   /**
    * The decorators a decorator factory puts on its method, as their exported names, when it makes
-   * a handler (`ChunkedUpload`: `Delete`, `Get`, `Input`, `Patch`, `Post`): `leyyo gen` reads the
+   * a handler (`ChunkedUpload`: `Delete`, `Get`, `Input`, `Patch`, `Post`): `leyyo extract` reads the
    * method as if they were written on it.
    */
   readonly applies?: readonly string[];
@@ -520,6 +530,11 @@ export interface Manifest {
    */
   readonly namespace?: { readonly prefix: string; readonly derivedFrom?: string };
   readonly entries: readonly ManifestEntry[];
+  /**
+   * The tables the migrations of the package create (`src/assets/migrations/<tech>/<connection>/`),
+   * in the order of the files; missing in a package without any and in older manifests.
+   */
+  readonly tables?: readonly ManifestTable[];
   /** The number of classes of each source file, relative to the package (`fil.1.4`). */
   readonly classes: Readonly<Record<string, number>>;
   /**
@@ -539,10 +554,22 @@ export interface Manifest {
   readonly deprecations?: readonly ManifestDeprecation[];
   /**
    * The version that first defined each object of `PackageObjects.fqns` (common-1296), by FQN, as
-   * `major.minor.0` (`2.0.0`, `2.1.0`), sorted by FQN. `leyyo-build manifest` fills it from the
+   * `major.minor.0` (`2.0.0`, `2.1.0`), sorted by FQN. `leyyo build` fills it from the
    * package's `leyyo.since.json`; missing in older manifests and in a package without such objects.
    */
   readonly since?: Readonly<Record<string, string>>;
+}
+
+/** A table a migration creates (`CREATE TABLE`). */
+export interface ManifestTable {
+  /** As written, without its quotes: `bikes`, `sales.orders`. */
+  readonly name: string;
+  /** The technology and the connection, the folders of the file: `postgres`, `main`. */
+  readonly tech: string;
+  readonly connection: string;
+  /** The migration, relative to the package, and the line of the statement. */
+  readonly file: string;
+  readonly line: number;
 }
 
 /**
@@ -568,7 +595,7 @@ export interface ManifestSameName {
 
 /**
  * The objects of a package that a deprecation can name (`ManifestDeprecation.fqn`), read with its
- * manifest (`scanPackage`) and not written into it: `leyyo-build manifest` tells by them whether a
+ * manifest (`scanPackage`) and not written into it: `leyyo build` tells by them whether a
  * deprecated object was removed or is only no longer deprecated (common-230).
  */
 export interface PackageObjects {
@@ -580,7 +607,7 @@ export interface PackageObjects {
   /**
    * The objects of the package that carry an FQN, sorted: every class with an FQN (of its entry
    * or its `@Fqn`) and its public members (`acme.orders.OrderService.place`), every literal and
-   * enum with an FQN and its values (`acme.orders.OrderStatus#draft`). `leyyo-build manifest`
+   * enum with an FQN and its values (`acme.orders.OrderStatus#draft`). `leyyo build`
    * gives each its `since` by them (common-1296).
    */
   readonly fqns: readonly string[];

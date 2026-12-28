@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Node, type SourceFile } from 'ts-morph';
+import { packageJson, projectWorkspaces } from '@leyyo/cli-manifest';
 
 /** The types workspace of the monorepo of a project. */
 export interface TypesTarget {
@@ -24,60 +25,25 @@ export interface TypesMove {
   readonly names: readonly string[];
 }
 
-interface PackageJson {
-  readonly name?: string;
-  readonly version?: string;
-  readonly workspaces?: readonly string[] | { readonly packages?: readonly string[] };
-}
-
-function readPackage(file: string): PackageJson | undefined {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as PackageJson;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The folders of the workspaces of a root, `dir/*` patterns expanded. */
-function workspacesOf(root: string, pkg: PackageJson): string[] {
-  const list = Array.isArray(pkg.workspaces)
-    ? (pkg.workspaces as readonly string[])
-    : ((pkg.workspaces as { packages?: readonly string[] } | undefined)?.packages ?? []);
-  return list.flatMap((pattern) => {
-    if (pattern.endsWith('/*')) {
-      const base = path.join(root, pattern.slice(0, -2));
-      return fs.existsSync(base)
-        ? fs
-            .readdirSync(base, { withFileTypes: true })
-            .filter((e) => e.isDirectory())
-            .map((e) => path.join(base, e.name))
-        : [];
-    }
-    return [path.join(root, pattern)];
-  });
-}
-
 /**
  * The types workspace of the monorepo `dir` belongs to: the one sibling workspace whose package
  * name ends with `-types`; `undefined` outside a monorepo, or with none or several.
  */
 export function typesTargetOf(dir: string): TypesTarget | undefined {
   const own = path.resolve(dir);
-  for (let at = path.dirname(own); at !== path.dirname(at); at = path.dirname(at)) {
-    const pkg = readPackage(path.join(at, 'package.json'));
-    if (pkg?.workspaces === undefined) {
-      continue;
-    }
-    const found = workspacesOf(at, pkg)
-      .filter((w) => path.resolve(w) !== own)
-      .map((w) => ({ dir: w, pkg: readPackage(path.join(w, 'package.json')) }))
-      .filter((w) => w.pkg?.name?.endsWith('-types') === true);
-    const [one] = found;
-    return found.length === 1 && one?.pkg?.name !== undefined
-      ? { dir: one.dir, name: one.pkg.name, version: one.pkg.version }
-      : undefined;
+  const root = projectWorkspaces.rootOf(path.dirname(own));
+  if (root === undefined) {
+    return undefined;
   }
-  return undefined;
+  const found = projectWorkspaces
+    .dirsOf(root)
+    .filter((w) => path.resolve(w) !== own)
+    .map((w) => ({ dir: w, pkg: packageJson.read(w) }))
+    .filter((w) => w.pkg?.name?.endsWith('-types') === true);
+  const [one] = found;
+  return found.length === 1 && one?.pkg?.name !== undefined
+    ? { dir: one.dir, name: one.pkg.name, version: one.pkg.version }
+    : undefined;
 }
 
 /**

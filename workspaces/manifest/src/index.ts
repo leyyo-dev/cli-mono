@@ -18,7 +18,8 @@ export {
   type UnreadableFile,
   type UnreadableFiles,
 } from './dependency-file.ts';
-export { installedDir, MANIFEST_FILE, SUMMARY_FILE } from './installed.ts';
+export { i18nDefinitions, type I18nDefinition, type I18nDefinitions } from './i18n-definitions.ts';
+export { installedDir, linkedDir, MANIFEST_FILE, SUMMARY_FILE } from './installed.ts';
 export {
   manifestSummaries,
   type ManifestSummaries,
@@ -54,6 +55,23 @@ export {
   type LayoutPaths,
   type ProjectLayout,
 } from './project-layout.ts';
+export {
+  packageExtract,
+  type ExtractedFile,
+  type ExtractOptions,
+  type ExtractResult,
+  type PackageExtract,
+} from './package-extract.ts';
+export { packageTypes, type PackageTypes } from './package-types.ts';
+export { jsonFile, type JsonFile } from './json-file.ts';
+export {
+  packageJson,
+  type BrokenPackageJson,
+  type PackageJson,
+  type PackageJsonFile,
+} from './package-json.ts';
+export { compareSemver, parseSemver, type Semver } from './semver.ts';
+export { projectWorkspaces, type ProjectWorkspaces } from './project-workspaces.ts';
 export { packageNamespace, type PackageNamespace } from './package-namespace.ts';
 export { packageReading, type LastingReading, type PackageReading } from './package-reading.ts';
 export { moveLayout } from './layout-codemod.ts';
@@ -109,6 +127,7 @@ export {
 } from './fill.ts';
 export {
   emptyNoteOf,
+  kindCounts,
   LIST_COVERS,
   LIST_WORDS,
   listOf,
@@ -133,6 +152,7 @@ export type {
   ManifestRelation,
   ManifestRoute,
   ManifestSameName,
+  ManifestTable,
   PackageObjects,
 } from './manifest.ts';
 export {

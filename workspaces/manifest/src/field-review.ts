@@ -38,7 +38,7 @@ export interface FieldReviewResult {
   readonly redundant: readonly RedundantRule[];
   /**
    * The classes that can become `@Infer`: every public field has a `@Field(...)` that says what
-   * its TypeScript type says, so the record `leyyo gen` writes is the same (one per class, at the
+   * its TypeScript type says, so the record `leyyo extract` writes is the same (one per class, at the
    * class).
    */
   readonly inferable: readonly FillProblem[];
@@ -59,7 +59,7 @@ export interface FieldReviewOptions {
 export interface FieldReview {
   /**
    * Reviews the classes of the package in `dir`, with the manifests of its dependencies (`deps`).
-   * Never fails; a type it cannot read is left alone (`leyyo fill` and `leyyo gen` report it).
+   * Never fails; a type it cannot read is left alone (`leyyo fill` and `leyyo extract` report it).
    */
   find(dir: string, deps: readonly Manifest[], options?: FieldReviewOptions): FieldReviewResult;
 }

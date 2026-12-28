@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ts } from 'ts-morph';
+import { projectWorkspaces } from '@leyyo/cli-manifest';
 import { appTemplates } from '../new/new-project.ts';
 import type { Shell } from '../shell.ts';
 import { CONVERT_JSON, CONVERT_MD } from './convert-record.ts';
@@ -150,7 +151,7 @@ class NestToolchainImpl implements NestToolchain {
       put('eslint.config.js', appTemplates.fileOf('eslint.config.js', {}));
     }
     if (!exists('src/assets')) {
-      // The build copies src/assets to dist/assets; `leyyo gen` writes its types there.
+      // The build copies src/assets to dist/assets; `leyyo extract` writes its types there.
       put('src/assets/.gitkeep', '');
     }
     const template = JSON.parse(
@@ -171,22 +172,7 @@ class NestToolchainImpl implements NestToolchain {
   }
 
   isWorkspace(dir: string): boolean {
-    const own = path.resolve(dir);
-    for (let at = path.dirname(own); at !== path.dirname(at); at = path.dirname(at)) {
-      const file = path.join(at, 'package.json');
-      if (!fs.existsSync(file)) {
-        continue;
-      }
-      try {
-        const json = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-        if (json['workspaces'] !== undefined) {
-          return true;
-        }
-      } catch {
-        // A package.json that does not parse names no workspaces.
-      }
-    }
-    return false;
+    return projectWorkspaces.rootOf(path.dirname(path.resolve(dir))) !== undefined;
   }
 
   /** The tsconfig.json of the template with the strictness options the project set. */

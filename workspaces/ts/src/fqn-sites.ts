@@ -43,7 +43,7 @@ export interface FqnSite {
 const NOT_DEFINED = new Set(['builtin', 'token']);
 
 /**
- * The FQNs of a source file as `leyyo g` writes them, over the AST of the language service:
+ * The FQNs of a source file as `leyyo generate` writes them, over the AST of the language service:
  * `FQN.of('X')` (config, settings, enum, type, rule, unit, error params), `@Fqn(FQN)` on a DTO
  * and the strings of `@Fqn('…')` and the other places an FQN is given (`FQN_CALLEES` of
  * `@leyyo/cli-manifest/names`, the ones `leyyo/prefer-fqn-of` reads, and an `fqn:` property).
@@ -304,7 +304,7 @@ class FqnSitesImpl implements FqnSites {
     return undefined;
   }
 
-  /** The name a definer call defines, as `leyyo g` names it. */
+  /** The name a definer call defines, as `leyyo generate` names it. */
   private _definedName(
     ts: TypeScript,
     call: ts.CallExpression,

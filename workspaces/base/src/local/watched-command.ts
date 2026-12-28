@@ -6,7 +6,7 @@ import { FQN } from '../leyyo/namespace.ts';
 
 const genLog = logger.named(FQN.of('Gen'));
 
-/** The signals that stop `leyyo gen --watch --run`: Ctrl-C, a stop, a closed terminal. */
+/** The signals that stop `leyyo extract --watch --run`: Ctrl-C, a stop, a closed terminal. */
 const STOP_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 /** How long a stop waits for the command to end before it kills it. */
@@ -55,7 +55,7 @@ export function spawnGuarded(run: string, cwd: string, env: NodeJS.ProcessEnv): 
 }
 
 /**
- * The command of `leyyo gen --watch --run`: started in a process group of its own, so a restart
+ * The command of `leyyo extract --watch --run`: started in a process group of its own, so a restart
  * stops the whole command (a shell and the server it started); Ctrl-C, a stop of the watch and a
  * closed terminal stop it too. A stop sends `SIGTERM` to the group, waits for it to end (a server
  * drains), and sends `SIGKILL` after `STOP_WAIT_MS`, so the server never outlives the watch; the

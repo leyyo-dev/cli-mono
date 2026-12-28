@@ -120,8 +120,8 @@ describe('doctor on context fields (cli-727)', { timeout: 30_000 }, () => {
     fs.writeFileSync(
       path.join(base, 'src/texts.ts'),
       [
-        'declare const textClient: { configure(options: unknown): void };',
-        "textClient.configure({ variations: { tenant: 'tenant', device: 'client.device', region: 'nowhere' } });",
+        'declare const i18nClient: { configure(options: unknown): void };',
+        "i18nClient.configure({ variations: { tenant: 'tenant', device: 'client.device', region: 'nowhere' } });",
         '',
       ].join('\n'),
     );

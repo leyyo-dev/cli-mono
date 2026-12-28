@@ -11,14 +11,16 @@ afterEach(() => {
 
 describe('run', () => {
   test('[cli-t357] help lists the commands of leyyo and leyyo-all', async () => {
-    const lines = logger.$testCapture();
-    assert.equal(await run('one', ['help'], '/'), 0);
-    assert.equal(await run('all', ['--help'], '/'), 0);
-    const messages = lines.map((l) => l.message);
-    assert.equal(messages[0], 'leyyo <command>');
-    assert.ok(messages.includes('leyyo-all <command>'));
-    assert.ok(messages.includes('bump'));
-    assert.ok('description' in (lines.find((l) => l.message === 'publish')?.fields ?? {}));
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      assert.equal(await run('one', ['help'], '/'), 0);
+      assert.equal(await run('all', ['--help'], '/'), 0);
+      const [help, all] = write.mock.calls.map(([text]) => String(text));
+      assert.match(help ?? '', /^leyyo <command> \[flags\]\n\nCreate\n {2}new /);
+      assert.match(all ?? '', /^leyyo-all <command> \[flags\]\n[^]*\n {2}publish +\S/);
+    } finally {
+      write.mockRestore();
+    }
   });
 
   test('[cli-t358] a command runs in the project of the folder; a failure answers 1', async () => {

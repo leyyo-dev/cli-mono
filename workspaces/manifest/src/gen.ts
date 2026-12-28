@@ -16,6 +16,8 @@ import {
   type TypeLiteralNode,
   type TypeNode as TsTypeNode,
 } from 'ts-morph';
+import { packageTypes } from './package-types.ts';
+import { packageJson } from './package-json.ts';
 import { HANDLER_KINDS, readManifest, VERBS } from './extract.ts';
 import { packageNamespace } from './package-namespace.ts';
 import { projectLayout } from './project-layout.ts';
@@ -29,7 +31,6 @@ import {
   isDiscriminatedRef,
   isShapeAlias,
   libGlobals,
-  packageFolderOf,
   isNamespaceMarker,
   namespaceMarkerOf,
   tagFqnOf,
@@ -38,7 +39,7 @@ import {
   type FieldSourceMark,
   type Scope,
 } from './fill.ts';
-import { installedDir } from './installed.ts';
+import { installedDir, linkedDir } from './installed.ts';
 import { driverDirection } from './driver-direction.ts';
 import { generateLazy, type LazyGenResult } from './lazy.ts';
 import { generateModels, type ModelsGenResult } from './models.ts';
@@ -52,7 +53,7 @@ import { packageReading } from './package-reading.ts';
 /** The version of the layout of `types.json`; a reader refuses another one. */
 export const TYPES_VERSION = 1;
 
-/** Where `leyyo gen` writes the records of a package, relative to the package. */
+/** Where `leyyo extract` writes the records of a package, relative to the package. */
 export const TYPES_FILE = 'src/assets/leyyo/types.json';
 
 /** What the JSDoc of a type or a field says for the catalog and the documents. */
@@ -118,7 +119,7 @@ export interface TypesFile {
   readonly version: number;
   /**
    * The package the records belong to. Its version is left out: it changes on every release and
-   * would make `leyyo gen --check` fail after each version bump (nothing reads it).
+   * would make `leyyo extract --check` fail after each version bump (nothing reads it).
    */
   readonly package: { readonly name: string };
   /** The package of each FQN scope the records refer to (`leyyo/cli-mono` [17]). */
@@ -126,7 +127,7 @@ export interface TypesFile {
   /**
    * The installed version of each of those packages, so the core warns when it finds another
    * major version at runtime (leyyo/common-mono [106]). Only their majors decide whether the file
-   * is stale: a minor or patch release of a dependency does not fail `leyyo gen --check`.
+   * is stale: a minor or patch release of a dependency does not fail `leyyo extract --check`.
    */
   readonly versions: Readonly<Record<string, string>>;
   readonly types: Readonly<Record<string, TypeRecord>>;
@@ -172,7 +173,7 @@ export interface GenResult {
   /**
    * What is open only because of types of other packages (no FQN or no record there); those
    * fields and signatures are left out until the other package records them. In a library it
-   * never fails `leyyo gen`: every exported interface gets a record there, also those no input
+   * never fails `leyyo extract`: every exported interface gets a record there, also those no input
    * reaches. In an application, which keeps only what its handlers and `@Infer` classes reach, an
    * input would lose the field, so there they are `problems` and this is empty.
    */
@@ -201,7 +202,7 @@ export function typesText(file: TypesFile): string {
 }
 
 /**
- * Generates the records of the `@Infer` classes of the package in `dir` (`leyyo gen`): each
+ * Generates the records of the `@Infer` classes of the package in `dir` (`leyyo extract`): each
  * public instance field with the type expression of its TypeScript type, the names of the package
  * and of its dependencies (`deps`) as their FQNs, a format type as its validator's FQN; an explicit
  * `@Field(...)` wins over the TypeScript type. A class without an FQN, or a field whose type has no
@@ -344,7 +345,7 @@ export function generateTypes(
       [...available.records.keys(), ...Object.keys(types)],
     ),
   );
-  const isApp = isApplication(dir);
+  const isApp = packageTypes.isApplication(packageJson.need(dir));
   if (isApp) {
     // Only what an input or an answer reaches is left here: a field left out would be lost.
     problems.push(...foreign.map((p) => ({ ...p, message: `${p.message}; ${FOREIGN_FIX}` })));
@@ -922,7 +923,7 @@ function shapeRecordOf(
     }
     const field = shapeFieldOf(
       member,
-      `${shape.fqn}.${member.getName()}`,
+      `${shape.fqn}.${keyOf(member)}`,
       writer,
       scopeOf(),
       place,
@@ -932,7 +933,7 @@ function shapeRecordOf(
     );
     if (field !== undefined) {
       // A field declared again wins over an earlier one (a merged declaration, a narrower type).
-      fields[member.getName()] = field;
+      fields[keyOf(member)] = field;
     }
   }
   return {
@@ -943,6 +944,12 @@ function shapeRecordOf(
     ...(rules.length === 0 ? {} : { rules }),
     fields,
   };
+}
+
+/** The name of a member as the data has it: `multi-file` of `'multi-file': string`. */
+function keyOf(member: PropertySignature): string {
+  const node = member.getNameNode();
+  return Node.isStringLiteral(node) ? node.getLiteralText() : member.getName();
 }
 
 /**
@@ -959,7 +966,7 @@ function shapeFieldOf(
   warnings: FillProblem[],
   foreign: FillProblem[],
 ): TypeField | undefined {
-  const memberPlace = { ...place, line: member.getStartLineNumber(), member: member.getName() };
+  const memberPlace = { ...place, line: member.getStartLineNumber(), member: keyOf(member) };
   const typeNode = member.getTypeNode();
   if (typeNode === undefined) {
     problems.push({ ...memberPlace, message: `${member.getName()} has no type` });
@@ -1090,9 +1097,8 @@ const PARSED_FQN = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
  */
 class InlineTypes {
   /** The hook of a scope (`Scope.inline`) that records an inline object type here. */
-  readonly hook: NonNullable<Scope['inline']> = (node, fqn, params) => {
+  readonly hook: NonNullable<Scope['inline']> = (node, fqn, params) =>
     this._record(node, fqn, params);
-  };
   /** The object type recorded under each FQN. */
   private readonly _nodes = new Map<string, TypeLiteralNode | InterfaceDeclaration>();
 
@@ -1112,10 +1118,10 @@ class InlineTypes {
     node: TypeLiteralNode | InterfaceDeclaration,
     fqn: string,
     params: ReadonlySet<string>,
-  ): void {
+  ): boolean {
     const known = this._nodes.get(fqn);
     if (known === node) {
-      return;
+      return true;
     }
     const { problems, warnings, foreign } = this._out;
     const file = node.getSourceFile();
@@ -1130,7 +1136,7 @@ class InlineTypes {
         ...place,
         message: `${fqn}: the path of the inline object type is no FQN (a field name that is no identifier); export an interface for it`,
       });
-      return;
+      return false;
     }
     const taken = this._owners.get(fqn);
     if (taken !== undefined) {
@@ -1138,7 +1144,7 @@ class InlineTypes {
         ...place,
         message: `${fqn} is the FQN of ${taken} too; export an interface for the inline object type`,
       });
-      return;
+      return false;
     }
     const used = node
       .getDescendantsOfKind(SyntaxKind.TypeReference)
@@ -1149,7 +1155,7 @@ class InlineTypes {
         ...place,
         message: `${fqn}: the inline object type uses the type parameters of its owner (${[...new Set(used)].join(', ')}), so it has no record of its own; export an interface with the parameters`,
       });
-      return;
+      return false;
     }
     this._nodes.set(fqn, node);
     this._owners.set(fqn, `the inline object type at ${place.file}:${String(place.line)}`);
@@ -1176,7 +1182,7 @@ class InlineTypes {
       };
       const field = shapeFieldOf(
         member,
-        `${fqn}.${member.getName()}`,
+        `${fqn}.${keyOf(member)}`,
         this._writer,
         scope,
         place,
@@ -1185,10 +1191,11 @@ class InlineTypes {
         foreign,
       );
       if (field !== undefined) {
-        fields[member.getName()] = field;
+        fields[keyOf(member)] = field;
       }
     }
     this._types[fqn] = { fields };
+    return true;
   }
 }
 
@@ -1213,6 +1220,20 @@ function endpointNamesOf(
     }
   }
   return names;
+}
+
+/**
+ * The decorators whose handler answers its result as it is (`answersResult`: `@Download` of
+ * `@leyyo/server`), by their exported name and by the variable of their definition: such a handler
+ * has a raw output, as one with `@RawOutput`, and the core asks no type of it.
+ */
+function resultNamesOf(own: Manifest, deps: readonly Manifest[]): ReadonlySet<string> {
+  return new Set(
+    [own, ...deps]
+      .flatMap((m) => m.entries)
+      .filter((e) => e.answersResult === true)
+      .flatMap((e) => [e.name, ...(e.defVar === undefined ? [] : [e.defVar])]),
+  );
 }
 
 /** What the decorators of a handler say of its input and its output. */
@@ -1287,6 +1308,7 @@ function handlerDecoratorsOf(
   method: MethodDeclaration,
   deps: readonly Manifest[],
   endpoints: ReadonlyMap<string, readonly string[]>,
+  results: ReadonlySet<string>,
 ): HandlerDecorators {
   const nameOf = (d: { getExpression(): Node; getCallExpression(): Node | undefined }): string => {
     const call = d.getCallExpression();
@@ -1337,6 +1359,11 @@ function handlerDecoratorsOf(
   const isHandler = [...own, ...inherited].some(
     (d) => VERBS[d] !== undefined || HANDLER_KINDS[d] !== undefined || endpoints.has(d),
   );
+  for (const names of [own, inherited]) {
+    if ([...names].some((d) => results.has(d))) {
+      names.add('RawOutput');
+    }
+  }
   return { isHandler, own, inherited };
 }
 
@@ -1430,9 +1457,13 @@ function handlersOf(
   const fqn = own.entries.find((e) => e.name === name && e.file === relative)?.fqn;
   const out: Record<string, HandlerRecord> = {};
   const endpoints = endpointNamesOf(own, deps);
+  const results = resultNamesOf(own, deps);
   const handlers = cls
     .getMethods()
-    .map((method) => ({ method, decorators: handlerDecoratorsOf(cls, method, deps, endpoints) }))
+    .map((method) => ({
+      method,
+      decorators: handlerDecoratorsOf(cls, method, deps, endpoints, results),
+    }))
     .filter((h) => h.decorators.isHandler);
   if (fqn === undefined) {
     // Records are keyed by the class FQN (cli-29): without one, the signatures of its own handlers
@@ -2075,15 +2106,6 @@ function memberName(node: Node): string {
 const FOREIGN_FIX =
   'the field would be missing in the record and an input would lose it: declare its type in this application (an exported interface), or build the package when it is one of yours';
 
-/** Whether the package is an application (`x-bare-app`, `x-nest-app`): its file is merged. */
-function isApplication(dir: string): boolean {
-  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
-    keywords?: unknown;
-  };
-  const keywords = Array.isArray(json.keywords) ? (json.keywords as unknown[]) : [];
-  return keywords.includes('x-bare-app') || keywords.includes('x-nest-app');
-}
-
 /** The FQNs a type expression names (`velo.Order[] | undefined` → `velo.Order`). */
 function namesOf(expression: string): string[] {
   const out: string[] = [];
@@ -2110,7 +2132,7 @@ function namesOf(expression: string): string[] {
   try {
     walk(parseType(expression));
   } catch {
-    // not a type expression the core reads; leyyo gen reports such fields itself
+    // not a type expression the core reads; leyyo extract reports such fields itself
   }
   return out;
 }
@@ -2140,16 +2162,14 @@ function packageFilesOf(dir: string): PackageFiles {
   const visit = (from: string): void => {
     // A broken package.json of the package itself is an error, one of a dependency is skipped.
     const json = (
-      from === dir
-        ? JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8'))
-        : (dependencyFile.read(from, 'package.json') ?? {})
+      from === dir ? packageJson.need(from) : (dependencyFile.read(from, 'package.json') ?? {})
     ) as Record<string, Record<string, string> | undefined>;
     const deps = new Set([
       ...Object.keys(json['dependencies'] ?? {}),
       ...Object.keys(json['peerDependencies'] ?? {}),
     ]);
     for (const name of deps) {
-      const folder = packageFolderOf(from, name);
+      const folder = linkedDir(from, name);
       if (folder === undefined || seen.has(folder)) {
         continue;
       }
@@ -2210,14 +2230,14 @@ interface ShapeOutput {
  * other interfaces are no DTOs. `"shapes": "all"` records every one in an application too.
  */
 function listedShapesOf(dir: string): readonly string[] | undefined {
-  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+  const json = packageJson.need(dir) as {
     leyyo?: { gen?: { shapes?: unknown } };
   };
   const shapes = json.leyyo?.gen?.shapes;
   if (Array.isArray(shapes)) {
     return shapes.filter((s): s is string => typeof s === 'string');
   }
-  return isApplication(dir) && shapes !== 'all' ? [] : undefined;
+  return packageTypes.isApplication(packageJson.need(dir)) && shapes !== 'all' ? [] : undefined;
 }
 
 /**

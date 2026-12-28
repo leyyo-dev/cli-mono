@@ -3,6 +3,7 @@ import path from 'node:path';
 import { projectLayout } from '@leyyo/cli-manifest/names';
 import { DeveloperError } from '@leyyo/core';
 import { Node, Project, QuoteKind, SyntaxKind, type SourceFile } from 'ts-morph';
+import { projectPrettier } from '../local/prettier.ts';
 import { nodeShell, type Shell } from '../shell.ts';
 import {
   CONVERT_TAG,
@@ -39,6 +40,9 @@ import {
   type TokenFact,
 } from './nest-tokens.ts';
 import { EXCEPTIONS, isNestModule, MAPPED_TYPES, NEST } from './nest-tables.ts';
+
+/** The one test of `schemaTestText`. */
+const SCHEMA_TITLE = 'keeps the schema NestJS wrote: no field added, removed or retyped';
 
 /** How `leyyo convert nest` runs. */
 export interface ConvertOptions {
@@ -335,7 +339,7 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     const fields = {
       ...(read.length === 0 ? {} : { to: read.join(', ') }),
       deploy:
-        'the keys keep their names; each one is read by a field of a @Config section in src/config/ (leyyo g config <Name> for the keys the converter did not see), and a missing required key now stops the start: check that every environment sets them',
+        'the keys keep their names; each one is read by a field of a @Config section in src/config/ (leyyo generate config <Name> for the keys the converter did not see), and a missing required key now stops the start: check that every environment sets them',
     };
     if (env !== undefined) {
       // The item is always there; a file that has an env-keys marker already (a record that
@@ -465,7 +469,13 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     for (const rel of deleted) {
       fs.rmSync(path.join(dir, rel), { force: true });
     }
-    if (formatWritten(shell, dir, written)) {
+    if (
+      projectPrettier.format(
+        dir,
+        written.filter((f) => f.endsWith('.ts')),
+        shell,
+      ) === 'done'
+    ) {
       // Prettier moved lines: the lines of the markers are read again.
       for (const item of items) {
         if (item.isMarked !== false) {
@@ -652,7 +662,7 @@ function graphqlSchemaTest(
   const drafted = [...texts]
     .filter(([f]) => f.endsWith('.test.ts'))
     .map(([f, content]) => ({ file: path.join(dir, f), content }));
-  const [testId = ''] = testIds.take(dir, 1, { drafted, isDryRun: !isWrite });
+  const [title = ''] = testIds.titles(dir, [SCHEMA_TITLE], { drafted, isDryRun: !isWrite });
   const item = draft(ids, 'new', 'graphql-schema', file, {
     why: `the schema of the converted resolvers must equal ${known.schemaFile ?? ''}, the one NestJS wrote: its clients must not break`,
   });
@@ -663,7 +673,7 @@ function graphqlSchemaTest(
   texts.set(
     file,
     schemaTestText(
-      testId,
+      title,
       spec(sdl),
       [...known.resolvers].map(spec),
       convertMarkers.note(item.id, 'new', 'graphql-schema', item.fields),
@@ -705,30 +715,6 @@ function packageText(
   }
   const text = `${JSON.stringify({ ...pkg, ...(pkg['type'] === undefined ? { type: 'module' } : {}) }, null, indent)}\n`;
   return text === old ? undefined : text;
-}
-
-/**
- * Runs the Prettier of the project (its `node_modules/.bin/prettier`, or the one of its monorepo)
- * over the written TypeScript files; whether it ran.
- */
-function formatWritten(shell: Shell, dir: string, written: readonly string[]): boolean {
-  const files = written.filter((f) => f.endsWith('.ts'));
-  if (files.length === 0) {
-    return false;
-  }
-  for (let at = path.resolve(dir); at !== path.dirname(at); at = path.dirname(at)) {
-    const bin = path.join(at, 'node_modules', '.bin', 'prettier');
-    if (fs.existsSync(bin)) {
-      try {
-        shell.capture(bin, ['--write', ...files], dir);
-        return true;
-      } catch {
-        // A file Prettier cannot parse stays as written; the developer sees it in tsc.
-        return false;
-      }
-    }
-  }
-  return false;
 }
 
 /** Whether `dir` is inside a git repository. */

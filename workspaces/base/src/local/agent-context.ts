@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { jsonFile } from '@leyyo/cli-manifest';
 import { installedCopies, packageFiles } from './deps.ts';
-import { jsonFile } from './json-file.ts';
 
 /** The file coding agents read first, at the root of the project. */
 export const AGENTS_FILE = 'AGENTS.md';

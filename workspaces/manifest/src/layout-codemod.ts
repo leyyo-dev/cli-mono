@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ts } from 'ts-morph';
+import { packageJson } from './package-json.ts';
 import type { CodemodChange, CodemodResult } from './codemod.ts';
 import { FQN_CALLEES, sourceNames } from './names.ts';
 import { packageNamespace } from './package-namespace.ts';
@@ -123,7 +124,7 @@ function usesCore(dir: string): boolean {
   if (!fs.existsSync(file) || !fs.existsSync(path.join(dir, 'src'))) {
     return false;
   }
-  const json = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+  const json = packageJson.need(dir) as {
     name?: string;
     dependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
@@ -137,7 +138,7 @@ function usesCore(dir: string): boolean {
 
 /** Whether `dir` is `@leyyo/core` itself. */
 function isCorePackage(dir: string): boolean {
-  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+  const json = packageJson.need(dir) as {
     name?: string;
   };
   return json.name === '@leyyo/core';
@@ -235,7 +236,7 @@ function decoratedClass(call: ts.CallExpression, name: string): string | undefin
 
 /** The prefix of a package without a namespace file. */
 function prefixOf(dir: string, drafts: readonly Draft[]): string | undefined {
-  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+  const json = packageJson.need(dir) as {
     name?: string;
   };
   const name = json.name ?? path.basename(dir);

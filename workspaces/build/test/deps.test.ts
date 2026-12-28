@@ -539,7 +539,7 @@ describe('llms.md by the type of the package', () => {
     assert.equal(llmsDoc.formOf(untyped), 'detailed');
     assert.ok(first.text.includes('## Guide'));
     testMatch.same(first.warnings, [
-      'package.json warning: @acme/thing has no type keyword (x-be-component, x-js-component, x-nj-component, x-ng-component, x-bare-app, x-nest-app, x-ng-app, x-monorepo), so dist/llms.md is written in the detailed form of a library; add its type to the keywords.',
+      'package.json warning: @acme/thing has no type keyword (x-be-component, x-nj-component, x-js-component, x-ng-component, x-bare-app, x-nest-app, x-ng-app, x-monorepo), so dist/llms.md is written in the detailed form of a library; add its type to the keywords.',
     ]);
     const bare = testKit.tempFolder({
       'package.json': JSON.stringify({

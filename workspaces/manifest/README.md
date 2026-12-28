@@ -159,7 +159,7 @@ missing in a package without any:
   the class when it has one).
 - A bare name that several classes have, or one written for an entry point that exports none of
   them, is never guessed: `manifestRef.resolve` answers it with `isUnclear`, and `isSame` is false.
-- `@Lazy()` and `@Isolated()` classes and entities need different names still: `leyyo gen` names what
+- `@Lazy()` and `@Isolated()` classes and entities need different names still: `leyyo extract` names what
   it generates after them, and says so with both files.
 - Two classes with the same FQN stay an error (`leyyo doctor`, the start): `@Fqn(FQN)` in two folders
   gives `velo.shop.Address` twice. Write `FQN.sub('shipping')` on one of them, or
@@ -247,7 +247,13 @@ default says so (`isInitialHidden`), never which.
 of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals
 and enums), `config`, `routes`, `commands` (the `@Command` classes of `@leyyo/core`: entries of
 kind `command` with `command`, `description` and `options`, the DTO whose fields give the options
-column), `services`, ... `all`);
+column), `secret` (the secret keys of the config sections), `topics` (a row per topic with who
+sends and who takes it; `ListOptions.direction` keeps one side), `collections` (the names in the
+repositories, `collection` of an entry), `tables` (those the migrations create, `tables` of the
+manifest, read by `migrationTables`), `i18n` (the catalogs of texts the definitions ask for,
+`i18nDefinitions.of(manifest)`), `services`, ... `all`). `LIST_WORDS` names every kind and
+`kindCounts(manifests)` counts them, which `leyyo list` alone shows. An interceptor with the tag
+`answers-result` has `answersResult` in its entry, so its handlers need no type of their output;
 `leyyo list sockets` lists the handlers of the WebSocket controllers and, for each Live plug, the
 reserved types it takes (`message`: `http` with the calls, `subscribe` and `unsubscribe` with the
 events) and what it sends (`event`: `resync` and the topics, with their permission and
@@ -313,7 +319,7 @@ package      baggage key            type                         limits        m
 context field which is not propagated (`leyyo.log.call-rule-local`: it holds only where the call
 enters) or is `secret` (`leyyo.log.call-rule-secret`: the rule is left out).
 It warns in the same way about a dimension of the text variations (`variations` of
-`textClient.configure` in `@leyyo/i18n-client`, i18n-141) that names a context field which is not
+`i18nClient.configure` in `@leyyo/i18n-client`, i18n-141) that names a context field which is not
 propagated (`leyyo.i18n.variation-local`): only the service where the call enters reads its texts
 with that dimension; the services the call goes on to read them without it.
 
@@ -346,7 +352,7 @@ paths of leyyo in a package. `current` holds the places in `src/leyyo/` (`namesp
 `gen/lazy.ts`, `gen/lazy.<entry>.ts` by `lazyOf(entry)`, `gen/isolated.ts`, `gen/models.ts`), `old`
 those of a package that has not moved (`src/namespace.ts`, `src/guard.ts`,
 `src/leyyo.<name>.gen.ts`). `of(dir)`
-answers the paths `leyyo gen` writes (`current` once the package has `src/leyyo/`), `namespaceIn(dir,
+answers the paths `leyyo extract` writes (`current` once the package has `src/leyyo/`), `namespaceIn(dir,
 exists?)` the namespace file, the new place before the old one, or where a new one goes;
 `isLazyModule`, `isModelsModule` and `isGenerated` recognize a path of either layout, and
 `leftovers(dir)` lists the files at an old place in a package that has the folder. The paths below
@@ -414,7 +420,7 @@ another package gets none (with a warning while its `display` values have no han
 `DisplayLookup` there); a package of the `@leyyo` scope gets no module and no warning. The README of
 `@leyyo/cli-runner` ("Lookup and ref types") shows the module.
 
-`generateTypes(dir, deps, options)` writes the records of `types.json` (`leyyo gen`): an explicit
+`generateTypes(dir, deps, options)` writes the records of `types.json` (`leyyo extract`): an explicit
 `@Field(...)` on an `@Infer` field wins over its TypeScript type; an exported interface is
 recorded under the package's prefix and its name, or under the namespace of
 `extends leyyo.Namespace<'velo.Sales'>` (`velo.Sales.Abc`; a namespace not written as a string is a
@@ -440,7 +446,7 @@ A public property without a decorator in a class whose other fields carry `@Fiel
 (`NewBikeDto.color has no field decorator, ...`): the core sees only decorated fields, so an input
 drops it and an answer that needs it fails, after a write may have stored the rest. A `private`,
 `protected`, `#` or `_` property, a static one and a `declare` are left alone (cli-t1051).
-The README of `@leyyo/cli-runner` ("The records of `leyyo gen`") has the examples.
+The README of `@leyyo/cli-runner` ("The records of `leyyo extract`") has the examples.
 
 `leyyo-build manifest [dir]` (the bin of `@leyyo/build`) writes `dist/leyyo.manifest.json` at the
 end of every package's `build` (`cli.3.5`), so the manifest ships with the package.
@@ -492,8 +498,8 @@ classes and the `@Field`s of the others, which `isFix` removes from the sources;
 since pipes run in order and removing one may move another. And the classes it offers for
 `@Infer`: a DTO with an FQN, no parent, no methods or accessors and no class decorator but `@Dto`,
 `@Fqn`, `@Strict` and `@AllowExtraProperties`, whose every public field has a `@Field(...)` that is
-exactly the record `leyyo gen` would write, with no tag, format option, mark or source that would
-start to apply. `leyyo gen` and `leyyo fill` note a pipe that a field's format covers only where it
+exactly the record `leyyo extract` would write, with no tag, format option, mark or source that would
+start to apply. `leyyo extract` and `leyyo fill` note a pipe that a field's format covers only where it
 is safe to drop (cli-t800): the field's only explicit pipe, or the first one written, where the
 implied pipe runs; a pipe of the type's tags beside pipes of the field's decorators is never noted.
 The canonical pipe of a format is one it covers (cli-t831): the manifest records the `canonical`
@@ -510,5 +516,5 @@ is read from its initializer. A type already written is kept when it narrows the
 (`text`, `integer`, `List<T>`, a short name, fewer union members); otherwise it is a mismatch,
 replaced only with `isUpdate`. A type with no expression (a function, an interface without an
 FQN) is left empty and reported. `unfilledFields(dir)` lists the empty `@Field()`s;
-`leyyo-build manifest` fails on them before writing the manifest, as the classes would fail when
+`leyyo build` fails on them before writing the manifest, as the classes would fail when
 loaded (`leyyo.core.dto.no-type`).

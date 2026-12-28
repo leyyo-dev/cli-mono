@@ -31,7 +31,7 @@ curl http://localhost:8040/notes
 | `npm run build` | builds into `dist/`                                                                  |
 | `npm start`     | runs the built `dist/main.js`; builds it first only when it is missing               |
 | `npm run check` | checks the generated files, type checks, lints, checks the format and runs the tests |
-| `npm run fix`   | writes the generated files (`leyyo gen`), formats and fixes the lint                 |
+| `npm run fix`   | writes the generated files (`leyyo extract`), formats and fixes the lint             |
 
 The collection is made at the start in `development` and `test` (`npm run dev`, `npm test`). Where
 `DEPLOY_ENV` is another environment (or none, which counts as production) the start makes nothing:

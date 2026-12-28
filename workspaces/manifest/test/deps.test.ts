@@ -140,6 +140,9 @@ describe('dependencies', () => {
     });
     // The package itself is no dependency: its own broken package.json is an error.
     write(path.join(app, 'package.json'), '{');
-    assert.throws(() => dependencyManifests(app), SyntaxError);
+    assert.throws(
+      () => dependencyManifests(app),
+      testMatch.error({ code: 'leyyo.cli.project.broken-json' }),
+    );
   });
 });

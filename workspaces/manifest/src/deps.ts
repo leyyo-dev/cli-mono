@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { packageJson } from './package-json.ts';
 import type { ManifestProblem } from './checks.ts';
 import { builtManifest } from './built-manifest.ts';
 import { dependencyFile } from './dependency-file.ts';
@@ -16,10 +17,7 @@ const KINDS = ['dependencies', 'peerDependencies', 'devDependencies'];
  * package.json cannot be read: `dependencyFile.collect` tells of it (common-2069).
  */
 export function dependencyManifests(dir: string): Manifest[] {
-  const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as Record<
-    string,
-    unknown
-  >;
+  const json = packageJson.need(dir) as Record<string, unknown>;
   const names = new Set(KINDS.flatMap((k) => Object.keys(json[k] ?? {})));
   const manifests: Manifest[] = [];
   for (const name of [...names].sort()) {

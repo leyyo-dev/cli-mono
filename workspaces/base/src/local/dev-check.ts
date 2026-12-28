@@ -12,7 +12,7 @@ interface DevProblem {
   readonly ts: string;
 }
 
-/** The checks of `leyyo gen --watch --run` around a restart (nvl-1057). */
+/** The checks of `leyyo extract --watch --run` around a restart (nvl-1057). */
 export interface DevCheck {
   /**
    * The syntax errors of the files (absolute paths; missing ones and files that are not

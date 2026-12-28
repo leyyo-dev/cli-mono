@@ -72,7 +72,7 @@ hand:
 
 ## FQNs
 
-In the forms `leyyo g` writes: `FQN.of('Name')` (config, settings, enum, type, rule, unit, error
+In the forms `leyyo generate` writes: `FQN.of('Name')` (config, settings, enum, type, rule, unit, error
 params), `@Fqn(FQN)` on a DTO and `src/leyyo/namespace.ts` with `export const FQN = defineNamespace('<prefix>')`.
 
 | What              | Where                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |

@@ -93,7 +93,7 @@ server, each service on its own port, addresses to the callers, merged lines, a 
   service too. Setting `PORT` per child was rejected: a service would run on another port
   together than alone, and its README, bookmarks and callers outside the run would be wrong.
 - **Addresses from the remotes.** The CLI wrote nothing for remotes before; what exists is the
-  shape `leyyo g remote` writes: `@Remote({ baseUrl: () => config.get(XRemoteConfig).baseUrl })`
+  shape `leyyo generate remote` writes: `@Remote({ baseUrl: () => config.get(XRemoteConfig).baseUrl })`
   over a config section with a prefix. The manifest reader now records that read on the remote
   (`baseUrlConfig`: section and field, from the text of the option; any other form records
   nothing), the section's entry already has the key of the field, and a controller's entry the
@@ -111,7 +111,7 @@ server, each service on its own port, addresses to the callers, merged lines, a 
   variable the `.env` (or the shell) sets to another value is not given at all, and is reported,
   as `.env` keys are kept in v1.
 - **A failed service does not stop the others.** A `dev` script is a watch
-  (`leyyo gen --watch --run`): a server that crashes is restarted by it on the next change, and
+  (`leyyo extract --watch --run`): a server that crashes is restarted by it on the next change, and
   the script itself ends only when it cannot run at all. Stopping five services because one has a
   syntax error would cost more than it saves; the developer sees the line with the code and
   Ctrl-C is one key. The command ends when all ended, and then fails (`CliCommandError`) if one
@@ -119,7 +119,7 @@ server, each service on its own port, addresses to the callers, merged lines, a 
 - **Stop.** v1 blocks in `execFileSync` with the terminal inherited, so Ctrl-C reaches the
   service through the terminal's process group. Lines can only be prefixed through pipes and an
   event loop, so each service is spawned detached, leading a group of its own, and the runner
-  forwards: `SIGINT`, `SIGTERM`, `SIGHUP` (the three of `leyyo gen --watch --run`) send `SIGTERM`
+  forwards: `SIGINT`, `SIGTERM`, `SIGHUP` (the three of `leyyo extract --watch --run`) send `SIGTERM`
   to each group, 8 s later `SIGKILL` to what is left (the watch gives its server 5 s itself), a
   second signal kills at once, and an exit of the CLI by any other way kills the groups. A stop
   the developer asked for ends with 0 unless a service had failed before it. Not covered: the
@@ -179,7 +179,7 @@ is by proposal, by the session that works the todo, not by the user yet.
   on what it is given: a cycle handed to it directly must not hang it.
 - **No restart by default; `--restart` with a doubling wait.** A `dev` script is a watch that
   keeps running when its server crashes and starts it again on the next change, so the script
-  itself ends only when it cannot run at all (a missing script, a broken `leyyo gen`). Starting
+  itself ends only when it cannot run at all (a missing script, a broken `leyyo extract`). Starting
   that again at once hides the error under a loop of new lines; today's rule "a failed service
   does not stop the others" stays the default. `--restart` is for the case the developer knows
   is passing (a server that was not up yet): 1 s, 2 s, 4 s, ... up to 30 s, back to 1 s after a
@@ -459,7 +459,7 @@ ctx.get(GRAPHQL_SIGNAL) }); for await (const { data } of events) { if (filter) y
 
 ## The URL and the isolated mark of a lazy record (2026-11-28)
 
-`leyyo gen` writes two more fields on each record of `src/leyyo/gen/lazy.ts` (leyyo/common-mono
+`leyyo extract` writes two more fields on each record of `src/leyyo/gen/lazy.ts` (leyyo/common-mono
 common-1463, common-1475):
 
 - **`url`, beside `load`, on every record.** A worker imports the file of an isolated class by
@@ -470,7 +470,7 @@ common-1463, common-1475):
   isolated changes one line.
 - **`isolated: true` only when the class carries `@Isolated()` and its area runs isolated
   records.** Today only the scheduler does; on a listener, worker, subscriber or controller the
-  class loads and runs on the main thread, so `leyyo gen` reports `@Isolated()` there as a problem
+  class loads and runs on the main thread, so `leyyo extract` reports `@Isolated()` there as a problem
   instead of writing a mark that nothing reads, and does the same for a scheduled job without
   `@Lazy()` (its worker imports the file by the URL of its lazy record). The check runs at the
   build, before the core's run-time warning (`leyyo.core.isolated.loaded.in.main`). A class without
@@ -484,16 +484,16 @@ common-1463, common-1475):
 left behind its sources starts the class by its old declaration until the class loads and the core
 warns (leyyo/common-mono common-1475).
 
-- **The application's `npm run check` starts with `leyyo gen --check`.** It is the step a CI runs.
-  `npm test` runs `leyyo gen` and would write a stale module instead of failing on it, so the check
-  comes before it. `npm run fix` starts with `leyyo gen`.
+- **The application's `npm run check` starts with `leyyo extract --check`.** It is the step a CI runs.
+  `npm test` runs `leyyo extract` and would write a stale module instead of failing on it, so the check
+  comes before it. `npm run fix` starts with `leyyo extract`.
 - **A commit hook in every application.** `leyyo new` writes `.githooks/pre-commit` with
-  `npx --no leyyo gen --check` (`--no`: never a download, the local `@leyyo/cli-runner` only) and a
+  `npx --no leyyo extract --check` (`--no`: never a download, the local `@leyyo/cli-runner` only) and a
   `prepare` script that sets `core.hooksPath`; `git init` of `leyyo new` sets it too. The monorepo
-  template keeps its version guard and has no check of `leyyo gen` yet.
+  template keeps its version guard and has no check of `leyyo extract` yet.
 - **`leyyo doctor` warns, `--fix` writes both files in one run.** A missing or out-of-date module
   (also one edited by hand) is a warning under `leyyo.cli.gen`, like a stale `types.json`, not an
-  error: `dev`, `build` and `test` write it. One `leyyo gen` writes both files, so the second fix
+  error: `dev`, `build` and `test` write it. One `leyyo extract` writes both files, so the second fix
   finds them written.
 
 ## Types of packages without records, and stale lazy modules at the start (2026-12-26)
@@ -503,8 +503,8 @@ warns (leyyo/common-mono common-1475).
   one is a real loss (cli-t1049); a library records every exported interface, also those no input
   reaches, so an error would stop libraries nothing is wrong with (cli-t454).
 - **A stale lazy module at the start stays a warning** of the core once the class loads: the start
-  does not load a lazy class to compare it. `leyyo gen --check` in `npm run check` and the commit
-  hook, and `leyyo gen` in `npm run build`, catch it before.
+  does not load a lazy class to compare it. `leyyo extract --check` in `npm run check` and the commit
+  hook, and `leyyo extract` in `npm run build`, catch it before.
 
 ## Lazy hosts read their inherited handlers (2026-11-28)
 
@@ -519,7 +519,7 @@ source.
 
 ## The dev server ends with npm
 
-`leyyo gen --watch --run` (`npm run dev`) starts the command in a process group of its own and
+`leyyo extract --watch --run` (`npm run dev`) starts the command in a process group of its own and
 stops the group, not one process: a shell that started the server would otherwise leave the server
 running on its port.
 
@@ -536,7 +536,7 @@ running on its port.
   server to drain, then sends `SIGKILL`, and kills the group once more when the process exits by
   any other way.
 
-## `leyyo gen`: what a record holds
+## `leyyo extract`: what a record holds
 
 - **An explicit `@Field(...)` wins over the TypeScript type.** The core reads the decorator at run
   time, so a record taken from the TypeScript type would describe a field other than the one the
@@ -554,7 +554,7 @@ running on its port.
   empty script under `lib.esnext` and `lib.dom`, read once from the TypeScript checker; the same
   set warns on a format type named like a global (`Url`, `Text`).
 - **Inline object types are named by their path** (cli-421). An object type written in place has
-  no name of its own, and exporting an interface only for `leyyo gen` doubles the code. It is
+  no name of its own, and exporting an interface only for `leyyo extract` doubles the code. It is
   recorded under `{owner FQN}.{field}` (deeper ones further), and the object types of a union under
   `{path}.{value}` of the literal field that tells them apart (`Notice.started`; kebab-case values
   in camelCase, so the FQN stays one name in a type expression). The name comes from the source and
@@ -653,7 +653,7 @@ raises, from the commit message.
 
 ## The ledger of removed objects (2026-11-28)
 
-`leyyo-build manifest` keeps `leyyo.removed.json` at the root of every package that has or had a
+`leyyo build` keeps `leyyo.removed.json` at the root of every package that has or had a
 deprecation: `deprecated` (what the build sees now) and `removed` (what an earlier build saw
 deprecated and this one no longer finds).
 
@@ -702,11 +702,11 @@ CycloneDX 1.6 JSON.
 ## Lookup and ref types are generated beside the lazy module (2026-11-30)
 
 leyyo `nam.6.3` gives every entity, literal and enum a `{Model}Lookup` and a `{Model}Ref` type;
-without extra fields they are aliases, and `leyyo gen` writes them into one generated module,
+without extra fields they are aliases, and `leyyo extract` writes them into one generated module,
 `src/leyyo/gen/models.ts` (`generateModels`), rather than into the files of the models:
 
 - **One module, not a region in each model's file.** A generated region inside a hand-written file
-  would be rewritten by `leyyo gen` and Prettier both, and a model file would mix the developer's
+  would be rewritten by `leyyo extract` and Prettier both, and a model file would mix the developer's
   code with generated code. A module of its own has the life of `src/leyyo/gen/lazy.ts`: one text
   compared as it is (`--check`, the commit hook, `leyyo doctor`), committed, never edited by hand,
   kept with `export {};` once nothing is left in it.
@@ -721,7 +721,7 @@ without extra fields they are aliases, and `leyyo gen` writes them into one gene
   enum when its `defineLiteral` / `defineEnum` gives `display` values written in place (leyyo
   `nam.6.5`, common-1578; options not written in place count as none).
 - **An entity whose ref embeds fields gets no ref alias**: `BaseRef<string>` would drop the
-  embedded refs (`inRef`), so `leyyo gen` warns and the developer writes the interface.
+  embedded refs (`inRef`), so `leyyo extract` warns and the developer writes the interface.
 - **Only packages that depend on `@leyyo/entity-types`.** The aliases import it; a core or a driver
   with literals but no entities does not take a dependency for them. A package with entities but
   without it gets a warning.
@@ -1052,7 +1052,7 @@ nothing of this, so such a file was a source "only a run shows".
 
 ## What a generated remote takes plain (2026-12-23, todo cli-884)
 
-`leyyo g remote` writes `extends remoteContract.of(<Name>Api)` (cli-879). What that takes plain is
+`leyyo generate remote` writes `extends remoteContract.of(<Name>Api)` (cli-879). What that takes plain is
 decided by the user, 2026-12-23: only the brands of formats (`Email`, `Uuid`; `Format` and
 `Constrained` of `@leyyo/rule-types`), never a brand of the project (`UserId`, `OrderId`), which
 keeps two ids apart and is still asked for at the call.
@@ -1075,9 +1075,10 @@ script is part of a release. leyyo/common-mono has one (its tests against the bu
 `@leyyo/core`); nothing ran it, and it stayed red unnoticed from 2026-12-10 to 2026-12-23.
 
 - **Where.** `publish` of `workspaces/base/src/local/release.ts`: `npm test` (with coverage),
-  `npm run build`, the minify when asked, `loadCheck`, then `npm run test:dist` when the root
+  `npm run build`, `loadCheck`, then `npm run test:dist` when the root
   package.json has a non-empty script of that name, then the coverage files and the first
-  `npm publish`. After the minify, since the script tests what is published.
+  `npm publish`. After the build, which minifies where the package's script says so, since the
+  script tests what is published.
 - **A failure** is the shell's error of the command, as it comes, exactly like a failing
   `npm test` (`CliCommandError` of the real shell); nothing is published and no coverage file is
   written. No error of its own: the output of the script already names the failing tests.
@@ -1096,7 +1097,7 @@ script is part of a release. leyyo/common-mono has one (its tests against the bu
   its errors twice (`floors.test.ts`, `text-catalogs.test.ts`; they test parts that are not
   exported and now take everything from the sources), and two tests asked for `explain-hook.ts`
   where the build names `explain-hook.js` (cli-t786, cli-t837). Green since: 785 of 785.
-- Tests: cli-t931 (after the build and the minify, before the first publish), cli-t932 (no script
+- Tests: cli-t931 (after the build, before the first publish), cli-t932 (no script
   or an empty one: not run), cli-t933 (a failure publishes nothing), cli-t934 (the dry run).
 
 ## A test that "timed out" after minutes ran through a sleep of the machine (2026-12-23)
@@ -1188,12 +1189,12 @@ Options>` is `@leyyo/broker/BrokerBase<KafkaClient, Options>`: 247 parents of th
   (`crud.contract` and `crud.controller` are names of the package by construction).
 - **A listing shows the name of the object** (`leyyo list errors`: `BadRequestError`, not
   `leyyo.core.BadRequestError`), as before; the manifest holds the reference.
-- **Two classes of one name in a package** were refused by `leyyo-build manifest` until 2026-12-24;
+- **Two classes of one name in a package** were refused by `leyyo build` until 2026-12-24;
   they build now, see "Two classes of one name in a package" below.
 - **`leyyo dev` compares contracts as references** (`_isSameContract` of `dev-services.ts`): the
   remote that imports the contract from the package of the service that serves it finds that
   service; two services that each keep a copy of the contract file still match by its local name,
-  whatever FQN each copy has (`leyyo g resource` writes one per service, below its namespace;
+  whatever FQN each copy has (`leyyo generate resource` writes one per service, below its namespace;
   cli-t906 runs it end to end).
 
 The readers that changed: `checks.ts` (an error that extends `DeveloperError` or `LateSetupError`
@@ -1212,7 +1213,7 @@ republished, a reader that meets the old manifest of an installed dependency rea
 - `decoratorProblems` (`leyyo doctor`): a chain that passes through such a class is unknown, so
   `requires-class` is skipped for it, as it is for a class of a library without a manifest. A
   missing class decorator there is not reported; nothing is reported wrongly;
-- `leyyo gen`: an undecorated override whose handler decorator sits two packages up, behind an
+- `leyyo extract`: an undecorated override whose handler decorator sits two packages up, behind an
   old manifest, is not seen as a handler, so its record is missing from `types.json` (not
   measured on a real package). One package up still works: the usages of the class itself are
   read by its name;
@@ -1252,7 +1253,7 @@ longer built. Such a package builds now, without a message. Decided by the agent
 - **Fields that were left as written** (`graphqlType`, `options`, `baseUrlConfig.section`, the class of
   a `@Field`) stay so, except where the name is shared.
 - **Still a problem, told with both files:** two `@Lazy()` or `@Isolated()` classes of one name and
-  two entities of one name (`leyyo gen` names its exports after them), and two classes with one FQN.
+  two entities of one name (`leyyo extract` names its exports after them), and two classes with one FQN.
   The text of the last names both files and the way out: `FQN.sub('shipping')` or
   `FQN.of('ShippingAddress')`.
 - **Contracts of `leyyo dev`:** two services that keep a copy of a contract match by its name; where
@@ -1267,7 +1268,7 @@ cli-t786 (`workspaces/base/test/explain.test.ts`).
 
 ## The build writes two files: the manifest and its summary (2026-12-23)
 
-`leyyo-build manifest` writes `dist/leyyo.summary.json` beside `dist/leyyo.manifest.json`, in the
+`leyyo build` writes `dist/leyyo.summary.json` beside `dist/leyyo.manifest.json`, in the
 same run (`writeManifest` of `@leyyo/build`), with exactly four keys: `version` (the format of the
 summary, `1`), `package` (name, version), `namespace` (`prefix`, `derivedFrom`) and `project`.
 
@@ -1447,7 +1448,7 @@ folder (leyyo `fil.2`). About 130 packages still have `src/namespace.ts`, and th
   plugin, the editor plugin and `leyyo-build` ask it. The names in `gen/` are plain (`lazy.ts`,
   `models.ts`), so a module is recognized by its path below `src`, never by its base name: an
   import is resolved to a file first.
-- **The folder decides, not a setting.** `leyyo gen` writes to `src/leyyo/gen/` once `src/leyyo/`
+- **The folder decides, not a setting.** `leyyo extract` writes to `src/leyyo/gen/` once `src/leyyo/`
   exists. A package without the folder is left as it is, so an update of the CLI changes no
   committed file. A new namespace goes to `src/leyyo/`, except in a package whose guard or generated
   files are at the old places: the folder would split them over two layouts.
@@ -1472,3 +1473,216 @@ folder (leyyo `fil.2`). About 130 packages still have `src/namespace.ts`, and th
   `leyyo new --mono` leaves the namespace file out of the unused files, until the first class
   uses it.
 - Tests: cli-t1065 to cli-t1075.
+
+## One place per job (cli-1087, 2026-12-28)
+
+The question was why the commands disagree about the same package. Every command of `cli`, `build`,
+`cli-manifest`, `cli-eslint`, `cli-ts`, `create` and `cli-runner` was read for jobs done in more
+than one place, and the copies were compared on sample packages. The copy that stayed is named in
+the last column; the others are deleted.
+
+| Job                                         | Places                                                      | Did they differ for one package?                                                                                                | Now                                                          |
+| ------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| finding the workspaces                      | 6 (`doctor`, `list`, `gen`, `bump`, `clear-dist`, `minify`) | yes: with `packages/*` `gen --check` passed without looking, `list` was empty, `clear-dist` left every `dist`; `bump` was right | `projectWorkspaces`                                          |
+| choosing the packages of a command (`-w`)   | 4                                                           | yes: `-w @acme/orders` was refused by `list` and `gen`, taken by `bump` and `start`; `-w` inside another workspace was ignored  | `selectedPackages`                                           |
+| the steps of a build                        | 516 build scripts, `doctor`, 3 templates                    | yes: with and without the extraction, with and without the manifest                                                             | `packageBuild`, run by `leyyo build`                         |
+| extract, its check, the check of `doctor`   | 3                                                           | yes: `doctor` said nothing of a library's old `types.json` that `gen --check` refused                                           | `packageExtract`                                             |
+| what an application is, what a component is | 7 keyword lists                                             | yes: a package without a type keyword was an application for `doctor` and `start`, a library for `gen`                          | `packageTypes`                                               |
+| comparing versions, exact pins              | 3                                                           | yes: `update` and `bump` wrote `^1.2.3` over the exact pin `1.2.3`                                                              | `semver` (cli-t1102)                                         |
+| reading package.json and other JSON         | 11                                                          | hardly: a broken file ended in another message                                                                                  | `packageJson`, `jsonFile`                                    |
+| the folder of an installed package          | 6 walks over `node_modules`                                 | no                                                                                                                              | `installedDir`, `linkedDir`                                  |
+| running the Prettier of the project         | 3                                                           | no                                                                                                                              | `projectPrettier`                                            |
+| clearing `dist` and `node_modules`          | 3                                                           | yes: one downloaded rimraf at each run                                                                                          | `clean`                                                      |
+| the text of the commit hook                 | 3 (`guard install`, `doctor`, the shared files)             | no, but each change had to be made three times                                                                                  | `projectFiles.hook`                                          |
+| asking a registry (`npm view`)              | 8                                                           | yes: `reset` read "no answer" as "not published", `publish` as an error                                                         | `registryView`; `reset` warns when a registry did not answer |
+| the help                                    | 2 (`leyyo help`, `leyyo --help`)                            | yes: two lists, one with log prefixes                                                                                           | `helpTool`                                                   |
+
+Looked at and left apart, since each answers another question:
+
+- The entry points of a package are read three times: `package-classes` wants the source behind
+  each import path (patterns too), `reference` the declaration file whose text is documented, `lazy`
+  the files a process starts from (`bin` too, never `types`).
+- The source files of a package: `doctor` reads texts and leaves generated files out, ESLint asks
+  of one file, `cli-ts` follows imports.
+- `sbom` reads the package.json of foreign packages, where a broken one is skipped.
+
+Two suspicions were wrong: a broken package.json is told alike by nearly every command, and
+`generate` without a kind did list the kinds already.
+
+The known problems and their causes:
+
+- `gen` crashed on `@leyyo/doc-types`: an inline object type under the quoted key `'multi-file'` got a
+  path that is no FQN. The hook that records inline types reported it, but the field still got the
+  path as its type, and reading the type failed. The field is left out now, with the problem
+  (cli-t1107).
+- `gen --check` warned of the download routes of `@leyyo/server-testing`: the core lets an interceptor
+  with the tag `answers-result` (`@Download`) go without an `@Output`, and the generator did not
+  know it. The manifest records it (`answersResult`); inside server-mono the check passes at
+  once, as a linked package is read from its sources; elsewhere it needs an `@leyyo/server` built
+  with this version (cli-t1108).
+- `doctor` warned after a build that passed: two readings of "is this package extracted".
+- Pins became caret ranges: two readings of a range.
+
+### The shape of a command
+
+Decided by proposal (2026-12-28), not the user's word; reversible:
+
+- **Target.** `-w <workspace>` (name, folder or package name); without it the package of the current
+  folder, at a monorepo root every workspace. No command takes a folder. `bump`, `commit`, `reset`,
+  `publish`, `doctor`, `update` and `info` are about the repository; `leyyo new` makes a folder.
+- **No argument.** A command that needs a name lists the names (`generate`, `list`, `codemod`,
+  `run`); one that needs none works on the target.
+- **`--dry-run`** shows and writes nothing: every command that writes files of the project. The git
+  commands (`stage`, `unstage`, `commit`, `reset`) have none; git shows the same.
+- **`--check`** writes nothing and fails while something is out of date: what derives committed files.
+- **`--json`** gives the answer to a tool: the commands that only show something. They change
+  nothing without a flag (`doctor --fix`, `caches --apply`).
+- **Exit codes.** 0, or 1 with one error that has a hint and a fix. What is shown goes to stdout
+  as it is for `list`, `explain`, `help`, `id` and `--json`, else as log lines.
+
+| Command                     | Target                        | Without an argument                  | `--dry-run` | `--check`      | `--json`  |
+| --------------------------- | ----------------------------- | ------------------------------------ | ----------- | -------------- | --------- |
+| `new`                       | a new folder                  | asks for a name (error)              | added       |                |           |
+| `generate`                  | `-w`                          | lists the kinds                      | yes         |                |           |
+| `convert`                   | `-w` (was a folder)           | lists the conversions (error)        | yes         | yes            | yes       |
+| `dev`, `start`              | `-w`                          | the application here                 | `dev`       |                |           |
+| `build`                     | `-w`, all                     | builds                               |             | yes (on in CI) |           |
+| `extract`, `fill`           | `-w`, all                     | writes                               | yes         | yes            |           |
+| `proto`                     | `-w` (was the current folder) | generates                            | added       | added          |           |
+| `run`, `migrate`, `seed`    | `-w`                          | lists the tasks; `sql`               | passed on   | passed on      | passed on |
+| `explain`                   | `-w`                          | error with examples                  |             |                | yes       |
+| `sync <kind>`               | `-w`, all                     | the kinds                            | yes         | yes            |           |
+| `list`                      | `-w`, all                     | the kinds with counts (was an error) |             |                | yes       |
+| `doctor`                    | repository                    | checks                               |             | is one         | added     |
+| `codemod`                   | `-w`, all                     | lists the codemods                   | yes         | added          |           |
+| `add`                       | `-w`                          | error                                | added       |                |           |
+| `update`                    | repository                    | raises                               | yes         |                |           |
+| `info`, `status`, `version` | repository                    | shows                                |             |                | added     |
+| `search`                    | registry                      | error                                |             |                | yes       |
+| `bump`                      | `-w`, changed                 | build number                         | added       |                |           |
+| `publish`                   | repository                    | publishes                            | yes         |                |           |
+| `editor`                    | repository                    | writes                               | added       |                |           |
+| `clean`                     | repository                    | deletes `dist`                       | yes         |                |           |
+| `caches`                    | machine                       | shows; `--apply` deletes             |             |                |           |
+
+More decisions taken by proposal the same day:
+
+- **`leyyo build` extracts only where files are kept**: in every application, in a library once it has
+  one generated file. `leyyo extract` itself writes in every package it is given.
+- **A build in CI** (`CI` is set) writes no committed file and fails on an old one: generated files,
+  the namespace lock, the ledgers.
+- **What refuses a build is said before `dist` is cleared**, except a type error.
+- **`--fix` of `doctor` keeps the extra steps** of a build script after `leyyo build`; an
+  application's own build is its own, only the chain written out is a warning.
+- **`leyyo-build manifest` stays** for the repositories that have not moved to `leyyo build`.
+- **The serverless template minifies** (`leyyo build --minify`): a function is loaded at every cold
+  start. No other template does.
+- **`topics` beside `events`**: a row per topic with both sides, against a row per handler.
+  `collections` are the names in the repositories, `tables` those the migrations create; a table
+  made by a code step is not seen.
+- **Short names only for `leyyo`**, not for `leyyo-all`.
+- **Test numbers and banners are leyyo's own.** `leyyo new` and `leyyo generate` write plain test
+  names outside `@leyyo/*`, unless the repository numbers its tests already; the shared ESLint
+  config asks for numbers only in a `@leyyo/*` project. `new --mono` still writes the banners
+  (`--no-banner`).
+- **`.gitignore` counts for ESLint too** (`includeIgnoreFile` of `eslint/config`, in ESLint since
+  10.13 at the latest): `_backup/` was linted. Prettier and knip read `.gitignore` themselves, and
+  the checks of the shared files look only at the files they name.
+- **`--minify` keeps the name of a decorated class** (cli-t1122): TypeScript compiles it to
+  `var Order = class { ... }`, whose name terser dropped, so the built serverless template stopped at
+  `@Fqn`. The older `leyyo minify` had the same fault. The name is written into the class first.
+
+## What a package defines, on a server: `leyyo sync` (cli-1088, 2026-12-28)
+
+Decided by proposal (2026-12-28), not the user's word; reversible. `leyyo sync <kind>` registers what
+the built package defines with a server: once per release, in the pipeline, after `publish`. The hub
+says at run time what a service uses now and brings changes down; `sync` changes no running service.
+
+### The contract
+
+It names no product: a server that answers these two routes takes part.
+
+| Call                               | Does                                                    |
+| ---------------------------------- | ------------------------------------------------------- |
+| `GET /leyyo/sync/{kind}/{package}` | what the server holds of the package; changes nothing   |
+| `PUT /leyyo/sync/{kind}/{package}` | registers all definitions of one version of the package |
+
+`{kind}` is a word of `leyyo list` (`i18n`, `config`, `secret`), `{package}` the package name, URL-encoded
+(`%40acme%2Forders`).
+
+```ts
+// The body of PUT.
+interface SyncRequest {
+  format: 1;
+  version: string; // of the package, semver
+  definitions: { name: string; definition: object }[]; // every one, sorted by name
+}
+
+// The answer of GET, and of PUT: the state after it.
+interface SyncState {
+  version: string | null; // the highest version registered; null for a package never registered
+  definitions: { name: string; definition: object; isUnused: boolean }[];
+}
+```
+
+`name` is unique in the kind and the package. The definitions of the kinds:
+
+| Kind     | `name`            | `definition`                                                                                           |
+| -------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
+| `config` | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`, `hasDefault`, `default`, `isDefaultHidden` |
+| `secret` | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`                                             |
+| `i18n`   | `{catalog}/{key}` | `catalog`, `type`, `key`                                                                               |
+
+`{class}` is the FQN of the config class. `section` and `field` are the names of the schema the config area of the hub declares (the path of
+the section, its FQN without one), so a server joins the two. A field is one definition, so one field
+that goes is one that is marked.
+
+- **Auth.** `Authorization: Bearer <token>`, `https` only; plain `http` to this machine alone. 401 and
+  403 for a missing or a refused token.
+- **What was entered wins.** `PUT` writes definitions only: a value set on the server or a text a
+  translator corrected stays, also when the default changes. A server may send more fields beside
+  `definition`; the CLI neither reads nor prints them.
+- **Unused.** A definition the server has and a `PUT` of the same or a higher version has not is
+  marked `isUnused: true`, never deleted, with its value: an older version of the service may still run.
+  It is taken back into use by the next version that has it.
+- **An older version** (a fix of `1.2` after `1.3`) only adds the definitions the server lacks; it
+  changes none, marks none and leaves `version`. The order of releases is semver's.
+- **Idempotent.** The same `PUT` twice gives the same state, so a failed step is run again. The server
+  applies a `PUT` as a whole or not at all, and decides on its own state, so two pipelines at once
+  end right in either order.
+- **`definition` is opaque**: the server keeps it as it came and answers it so. A newer CLI may add
+  fields to it without a change of the server.
+- **An unknown kind** is a 404, and only that: a package never registered is a 200 with `version: null`.
+  So an older server refuses what it does not know, and `sync --all` leaves that kind out with a line.
+  An unknown `format` is a 400 or 422.
+
+**The texts of `i18n`** go over the contract that exists, `/leyyo/i18n/catalogs/:name` of `@leyyo/i18n`:
+the catalog is read, the texts it lacks are added, and it is written back. Nothing in that contract
+says that a key is no longer used; the route above does. A text server without it (404) still
+gets the texts, with a line that it marks nothing.
+
+### Decisions
+
+- **The address** is `--url`, else `LEYYO_SYNC_URL`, else `leyyo.sync` of the root package.json, one per
+  run. Servers of their own per kind are a run each, as each has its token.
+- **One token**, `LEYYO_SYNC_TOKEN`, in the environment only; without one the calls go without
+  a token, which a server on this machine may take.
+- **It reads `dist`**: the manifest and the texts of the build. Without one, or with one that differs
+  from the sources, nothing is sent (`leyyo.cli.sync.not-built`, `leyyo.cli.sync.stale`). The definitions
+  are compared, not file times, which a checkout or a cache of the pipeline changes. All packages
+  are read before the first call.
+- **A secret** is sent by its definition only; that it has a default is not said either.
+- **A default is sent only when it is a plain value** (a text, a number, a boolean, a list or an object
+  of them). One whose field or value looks like a credential is not sent: `isDefaultHidden`, with a
+  warning that names the field and `@Secret()`.
+- **`texts` is gone.** The catalog files of `texts export` are written by
+  `leyyo sync i18n --out texts --languages en,tr`, which calls no server: the same reading, another
+  target. `texts send` of files has no successor: a translated text belongs in `src/assets/i18n` or is typed on the server.
+- **`--dry-run` and `--check` read the server** and write nothing. The output names definitions and the
+  parts that differ, never a value.
+- **A package that never defined any of a kind** is not registered with an empty list.
+- **A kind is one entry** of `KINDS` in `sync-kinds.ts`: its name, a line of help and how its definitions
+  are read. `enums`, `errors` and `schemas` wait.
+- **Left open**: the two calls of a catalog are not atomic, so a text a translator saves between them is
+  lost; `@leyyo/i18n` needs a version in the catalog, or a merge on the server. Settings (`@Settings`)
+  are not registered. A package registers what it defines itself, not its dependencies' sections.

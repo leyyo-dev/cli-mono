@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { installedDir } from '@leyyo/cli-manifest/names';
 import type { EditorEntry } from './types.ts';
 
 /** The package.json fields the loader reads. */
@@ -49,7 +50,7 @@ class EditorEntriesImpl implements EditorEntries {
     }
     const found: DeclaredEntry[] = [];
     for (const pkg of [...names].sort()) {
-      const pkgDir = this._installed(dir, pkg);
+      const pkgDir = installedDir(dir, pkg);
       const entry = pkgDir === undefined ? undefined : this._json(pkgDir)?.leyyo?.editor?.entry;
       if (pkgDir !== undefined && typeof entry === 'string') {
         found.push({ pkg, file: path.resolve(pkgDir, entry) });
@@ -91,19 +92,6 @@ class EditorEntriesImpl implements EditorEntries {
       }
       if (path.dirname(at) === at) {
         return jsons;
-      }
-    }
-  }
-
-  /** The folder of package `name` as Node finds it from `dir`: `node_modules` there or above. */
-  private _installed(dir: string, name: string): string | undefined {
-    for (let at = path.resolve(dir); ; at = path.dirname(at)) {
-      const candidate = path.join(at, 'node_modules', name);
-      if (fs.existsSync(path.join(candidate, 'package.json'))) {
-        return candidate;
-      }
-      if (path.dirname(at) === at) {
-        return undefined;
       }
     }
   }

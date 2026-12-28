@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type ClassDeclaration, Node, type Project, type SourceFile, ts } from 'ts-morph';
+import { packageJson } from './package-json.ts';
 import { exportedNode } from './exported-node.ts';
 import type { ManifestSameName } from './manifest.ts';
 import { manifestRef } from './manifest-ref.ts';
@@ -215,10 +216,7 @@ class ClassReaderImpl implements ClassReader {
   }
 
   private _json(): Readonly<Record<string, unknown>> {
-    const file = path.join(this._dir, 'package.json');
-    this._package ??= fs.existsSync(file)
-      ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>)
-      : {};
+    this._package ??= (packageJson.read(this._dir) ?? {}) as Record<string, unknown>;
     return this._package;
   }
 

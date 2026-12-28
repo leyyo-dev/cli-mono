@@ -660,6 +660,6 @@ describe('running the service', () => {
     }
     testMatch.same(shell.runs, []);
     assert.ok(!fs.existsSync(envFile));
-    assert.ok('dev' in cli.help('one'));
+    assert.ok(cli.help('one').some((c) => c.name === 'dev' && c.short === 'd'));
   });
 });

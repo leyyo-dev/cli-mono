@@ -5,15 +5,14 @@ import vitest from '@vitest/eslint-plugin';
 import type { Linter } from 'eslint';
 import prettier from 'eslint-config-prettier';
 import jsdoc from 'eslint-plugin-jsdoc';
-import { defineConfig } from 'eslint/config';
+import { defineConfig, includeIgnoreFile } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import { plugin } from './plugin.ts';
 
-/** Never linted: outputs, files shipped as they are, generated code and copied commands. */
+/** Never linted, though git holds them: files shipped as they are, generated code and commands. */
 const IGNORED = [
   '**/dist/',
   '**/coverage/',
-  '**/node_modules/',
   '**/src/assets/',
   '**/src/gen/',
   '**/.lambda/',
@@ -22,7 +21,7 @@ const IGNORED = [
   'workspaces/*/bin/',
   'plugins/*/bin/',
 ];
-/** A test title starts with its id; `leyyo id` gives the project part. */
+/** A test title of a leyyo project starts with its id: `[server-t12] ...`. */
 const TEST_ID = '^\\[[a-z0-9]+-t\\d+\\] ';
 
 /**
@@ -34,7 +33,12 @@ export function projectConfig(root: string): Linter.Config[] {
   const { name } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
     name?: string;
   };
+  const gitignore = path.join(root, '.gitignore');
+  // The tests of an application or a library outside leyyo have no numbers (cli-1087).
+  const isNumbered = name?.startsWith('@leyyo/') === true;
   return defineConfig(
+    // What git ignores is never linted (`_backup/`): ESLint does not read `.gitignore` itself.
+    fs.existsSync(gitignore) ? includeIgnoreFile(gitignore) : [],
     { ignores: IGNORED },
     js.configs.recommended,
     tseslint.configs.strictTypeChecked,
@@ -138,8 +142,12 @@ export function projectConfig(root: string): Linter.Config[] {
           {
             mustMatch: {
               describe: ['^[^[]', 'A describe title carries no id'],
-              it: [TEST_ID, 'Start the title with its id, e.g. [server-t12]'],
-              test: [TEST_ID, 'Start the title with its id, e.g. [server-t12]'],
+              ...(isNumbered
+                ? {
+                    it: [TEST_ID, 'Start the title with its id, e.g. [server-t12]'],
+                    test: [TEST_ID, 'Start the title with its id, e.g. [server-t12]'],
+                  }
+                : {}),
             },
           },
         ],

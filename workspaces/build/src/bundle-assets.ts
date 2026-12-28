@@ -67,7 +67,7 @@ export interface BundleAssets {
   findDynamicRequires(outDir: string): string[];
 
   /**
-   * The classes of the application in `appDir` (the ones its `types.json` of `leyyo gen` names as
+   * The classes of the application in `appDir` (the ones its `types.json` of `leyyo extract` names as
    * classes: the controllers of its handlers, the classes that inject) whose names the bundles in `outDir` (its
    * `.js` and `.mjs` files) no longer carry: no `class Name`, no `var Name = class` and no call
    * that names it (`__name(this, "Name")`, which esbuild writes with `keepNames`). Leyyo finds a

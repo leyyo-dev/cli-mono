@@ -99,7 +99,7 @@ const enumKind: Kind = {
       input.workspace.addText(input.draft, fqn, value, sentenceOf(wordsOf(value)), false);
     }
     input.notes.push(
-      'a literal is preferred over an enum where it fits (lit.2.7): leyyo g literal',
+      'a literal is preferred over an enum where it fits (lit.2.7): leyyo generate literal',
     );
     addTest(
       input,

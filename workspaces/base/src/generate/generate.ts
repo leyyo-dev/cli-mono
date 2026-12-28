@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
+import { projectPrettier } from '../local/prettier.ts';
 import type { Shell } from '../shell.ts';
 import { basicKinds } from './basic.kinds.ts';
 import { defineKinds } from './define.kinds.ts';
@@ -74,7 +73,7 @@ export function generate(
         kind,
         kinds: Object.keys(KINDS),
         hint: 'leyyo generate writes only the kinds it knows; the first word after generate names one.',
-        fix: 'Use one of the listed kinds: leyyo generate <kind> <Name>; leyyo generate help describes each.',
+        fix: 'Use one of the listed kinds: leyyo generate <kind> <Name>; leyyo generate describes each.',
       },
     );
   }
@@ -105,38 +104,10 @@ export function generate(
   });
   if (options.isDryRun !== true) {
     draft.write();
-    try {
-      format(workspace.dir, draft.files, options.shell);
-    } catch {
+    const files = draft.files.map((f) => f.file);
+    if (projectPrettier.format(workspace.dir, files, options.shell) === 'failed') {
       notes.push('Prettier failed on the new files; run npm run fix');
     }
   }
   return { workspace: workspace.name, files: draft.files, notes };
-}
-
-/** Formats the files with the Prettier of the project; skipped when it has none. */
-function format(dir: string, files: readonly GeneratedFile[], shell: Shell | undefined): void {
-  if (shell === undefined) {
-    return;
-  }
-  for (let at = dir; ; at = path.dirname(at)) {
-    if (fs.existsSync(path.join(at, 'node_modules', '.bin', 'prettier'))) {
-      shell.run(
-        'npx',
-        // A step file (`.sql`) has no parser of Prettier: it is left as it was written.
-        [
-          'prettier',
-          '--write',
-          '--ignore-unknown',
-          '--log-level=warn',
-          ...files.map((f) => f.file),
-        ],
-        at,
-      );
-      return;
-    }
-    if (path.dirname(at) === at) {
-      return;
-    }
-  }
 }
