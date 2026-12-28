@@ -795,7 +795,7 @@ const ONE: Readonly<Record<string, Command>> = {
   build: {
     summary: 'builds the packages into dist',
     description:
-      'The build of a package, its whole build script: extracts (leyyo extract), clears dist, compiles src with the TypeScript of the project (tsconfig.build.json, and tsconfig.esm.json when there is one, with source maps), copies src/assets to dist/assets and writes the manifest: build [--minify] [--check] [-w <workspace>]. At the root of a monorepo it builds every workspace in the order of its package.json. --minify minifies dist after it (class and function names kept, source maps too). In CI (the variable CI) or with --check it changes no committed file and fails when one is out of date. What refuses a build is said before dist is cleared.',
+      'The build of a package, its whole build script: extracts (leyyo extract) and, at the same time, compiles src into an empty dist with the TypeScript of the project (tsconfig.build.json, and tsconfig.esm.json when there is one, with source maps), copies src/assets to dist/assets and writes the manifest: build [--minify] [--check] [-w <workspace>]. At the root of a monorepo it builds every workspace in the order of its package.json. --minify minifies dist after it (class and function names kept, source maps too). In CI (the variable CI) or with --check it changes no committed file and fails when one is out of date. A build that is refused or does not compile leaves the last dist as it was.',
     flags: ['minify', 'check', 'workspace'],
     run: async (ctx, parsed) => {
       const isCheck = parsed.flags['check'] === 'true' || isCi();

@@ -68,6 +68,8 @@ export class WatchedCommand {
   private _isRestarting = false;
   private _isStopping = false;
   private _done: (() => void) | undefined;
+  /** Those that wait for the next start of the command. */
+  private _onSpawn: (() => void)[] = [];
 
   constructor(
     private readonly _run: string,
@@ -134,14 +136,18 @@ export class WatchedCommand {
     this._kill('SIGTERM');
   }
 
-  /** Stops the running command and starts it again. */
-  restart(): void {
+  /** Stops the running command and starts it again; resolves once the new one was started. */
+  restart(): Promise<void> {
     if (this._child === undefined) {
       this._spawn();
-      return;
+      return Promise.resolve();
     }
     this._isRestarting = true;
+    const started = new Promise<void>((resolve) => {
+      this._onSpawn.push(resolve);
+    });
     this._kill('SIGTERM');
+    return started;
   }
 
   /**
@@ -166,6 +172,9 @@ export class WatchedCommand {
     // The command line of the developer's own script, run as the script runs it.
     const child = spawnGuarded(this._run, this._pwd, this._env());
     this._child = child;
+    for (const started of this._onSpawn.splice(0)) {
+      started();
+    }
     child.on('error', (e) => {
       genLog.error('the command could not start', e, { run: this._run });
     });

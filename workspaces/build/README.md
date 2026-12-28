@@ -29,10 +29,10 @@ Runtime: Node.js only (a command-line tool).
 # @leyyo/build
 
 The build of a Leyyo package. `packageBuild.run(dir, { isCheck, out })` is the chain behind
-`leyyo build`: it extracts (applications, and a library that keeps generated files), says what
-refuses the build before it touches `dist`, clears `dist`, compiles `tsconfig.build.json` (and
-`tsconfig.esm.json`) with the TypeScript of the project, copies `src/assets` and writes the
-manifest. With `isCheck`, which `leyyo build` sets in CI, no committed file is written and an old
+`leyyo build`: it compiles `tsconfig.build.json` (and `tsconfig.esm.json`) with the TypeScript of
+the project into an empty `dist` and extracts at the same time (applications, and a library that
+keeps generated files), then copies `src/assets` and writes the manifest. A build that is refused
+or does not compile puts the last `dist` back. With `isCheck`, which `leyyo build` sets in CI, no committed file is written and an old
 one fails the build (`leyyo.build.stale`).
 
 The `leyyo-build` bin has the single steps. `leyyo-build manifest [dir]` writes
@@ -384,7 +384,7 @@ esbuild.build({
   beside its own code (pdfkit's fonts) finds them beside its chunk, as it finds them beside the
   one file.
 - `keepNames` stays on: a lazy class is found by the FQN of its class name.
-- Measured 2026-12-14 (Node 26, Apple silicon, the twenty areas of nest-vs-leyyo-mono
+- Measured 2026-12-14 (Node 26, Apple silicon, the twenty areas of vs-nest-mono
   first-minute, 15 fresh processes each, median), from the start to the first answer: `/ping`
   168 ms in one file, 98 ms split, 125 ms unbundled; `/rentals` 182, 115 and 142 ms. NestJS's
   `LazyModuleLoader` row gains as much split (179 -> 111 ms on `/ping`), but only with

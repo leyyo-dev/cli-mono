@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.70 (2026-12-29)
+
+leyyo build compiles the workspaces side by side; watch restarts first on a save that changes no contract; the comparison repository is named vs-nest-mono
+
 ## 2.0.69 (2026-12-28)
 
 npm run fix runs ESLint before Prettier, in the monorepo templates and here

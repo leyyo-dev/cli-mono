@@ -21,6 +21,11 @@ export interface DevCheck {
    */
   syntaxErrors(dir: string, files: Iterable<string>): DevProblem[];
   /**
+   * Remembers the TypeScript files below `src` of the package in `dir`, to tell later which part
+   * of them a save changed.
+   */
+  bodies(dir: string): DevBodies;
+  /**
    * A type check of the package of `dir` (its `tsconfig.json`, nothing emitted) that the caller
    * runs again after every change: each check reads the files again and reuses what the one before
    * it found for the files that did not change. Runs on the project's own `typescript` (the one
@@ -30,17 +35,31 @@ export interface DevCheck {
   typeChecker(dir: string): DevTypeChecker | undefined;
 }
 
+/** The files of a package as they were at the last save; see `DevCheck.bodies`. */
+interface DevBodies {
+  /**
+   * Whether the saves of `files` (absolute paths) changed nothing but the inside of methods and
+   * functions since the last call. What `leyyo extract` writes comes from the rest of a file (its
+   * classes, signatures and decorators), so such a save hardly ever changes it. A new or removed
+   * file is a change.
+   */
+  isOnlyBodies(files: Iterable<string>): boolean;
+}
+
 /** A type check that remembers its last program; see `DevCheck.typeChecker`. */
 interface DevTypeChecker {
   /** The type errors of the package now; an empty list when it has none. */
   check(): DevProblem[];
 }
 
+const isTypeScript = (file: string): boolean =>
+  /\.(?:[cm]?ts|tsx)$/.test(file) && !file.endsWith('.d.ts');
+
 class DevCheckImpl implements DevCheck {
   syntaxErrors(dir: string, files: Iterable<string>): DevProblem[] {
     const out: DevProblem[] = [];
     for (const file of files) {
-      if (!/\.(?:[cm]?ts|tsx)$/.test(file) || file.endsWith('.d.ts') || !fs.existsSync(file)) {
+      if (!isTypeScript(file) || !fs.existsSync(file)) {
         continue;
       }
       const { diagnostics = [] } = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
@@ -51,6 +70,48 @@ class DevCheckImpl implements DevCheck {
       out.push(...diagnostics.map((d) => this._problem(dir, d)));
     }
     return out;
+  }
+
+  bodies(dir: string): DevBodies {
+    const outlines = new Map<string, string>();
+    const src = path.join(dir, 'src');
+    for (const file of fs.readdirSync(src, { recursive: true, encoding: 'utf8' })) {
+      const full = path.join(src, file);
+      if (isTypeScript(full)) {
+        outlines.set(full, this._outline(full));
+      }
+    }
+    return {
+      isOnlyBodies: (files): boolean => {
+        let isSame = true;
+        for (const file of files) {
+          const outline = isTypeScript(file) && fs.existsSync(file) ? this._outline(file) : '';
+          isSame &&= outline !== '' && outlines.get(file) === outline;
+          outlines.set(file, outline);
+        }
+        return isSame;
+      },
+    };
+  }
+
+  /** The text of a file without the inside of its methods and functions. */
+  private _outline(file: string): string {
+    const text = fs.readFileSync(file, 'utf8');
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+    let outline = '';
+    let at = 0;
+    const visit = (node: ts.Node): void => {
+      const isFunction =
+        ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isAccessor(node);
+      if (isFunction && node.body !== undefined) {
+        outline += text.slice(at, node.body.pos);
+        at = node.body.end;
+        return;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return outline + text.slice(at);
   }
 
   typeChecker(dir: string): DevTypeChecker | undefined {

@@ -15,7 +15,9 @@ const log = logger.named(FQN.of('Extract'));
  * also runs the command, in the shell and with the terminal: it starts once the files are
  * written and starts again after every change, only after `types.json` was written, so a handler
  * added while the server runs is typed before the server sees it (a watcher of its own, such as
- * `tsx watch`, would restart first). A command that fails waits for the next change; one that
+ * `tsx watch`, would restart first). A save that changed only the inside of methods and functions
+ * restarts at once and the files are written after it, since they hardly ever change by it; when
+ * they do, the command starts once more (nvl-1057). A command that fails waits for the next change; one that
  * ends with 0 ends the watch.
  *
  * With `run`, a change that leaves a syntax error in a saved file restarts nothing: the error is
@@ -68,10 +70,17 @@ export function watchExtract(
       }
       hadErrors = problems.length > 0;
     };
-    timers.push(setTimeout(typeCheck, 0));
+    let bodies: ReturnType<typeof devCheck.bodies> | undefined;
+    timers.push(
+      setTimeout(() => {
+        bodies = command === undefined ? undefined : devCheck.bodies(dir);
+        typeCheck();
+      }, 0),
+    );
     // The parsed files stay from one save to the next; only what changed is parsed again.
     const reading = packageReading.lasting(dir);
-    const write = (): void => {
+    // Whether it changed a file of the package.
+    const write = (): boolean => {
       const result = reading.run(() => packageExtract.run(dir, { isWrite: true }));
       for (const p of result.problems) {
         log.warn(p.message, {
@@ -80,29 +89,34 @@ export function watchExtract(
           member: p.member === undefined ? p.class : `${p.class}.${p.member}`,
         });
       }
-      log.info(
-        result.files.some((f) => f.state === 'written' || f.state === 'removed')
-          ? 'written'
-          : 'up to date',
-        {
-          workspace,
-          problems: result.problems.length,
-        },
-      );
+      const isWritten = result.files.some((f) => f.state === 'written' || f.state === 'removed');
+      log.info(isWritten ? 'written' : 'up to date', {
+        workspace,
+        problems: result.problems.length,
+      });
+      return isWritten;
     };
     write();
     // Later writes run in a timer: a file saved half-way (a package.json, a source being edited)
     // fails that write only; the next change tries again.
-    const rewrite = (): void => {
+    const tryWrite = (): boolean => {
       try {
-        write();
+        return write();
       } catch (e) {
         log.error('types could not be written', e, { workspace });
+        return false;
       }
+    };
+    const rewrite = async (): Promise<void> => {
       const files = [...changed];
       changed.clear();
       if (command === undefined) {
+        tryWrite();
         return;
+      }
+      const isRestartFirst = bodies?.isOnlyBodies(files) === true;
+      if (!isRestartFirst) {
+        tryWrite();
       }
       const syntax = devCheck.syntaxErrors(dir, files);
       if (syntax.length > 0) {
@@ -116,8 +130,11 @@ export function watchExtract(
         }
         return;
       }
-      command.restart();
-      setTimeout(typeCheck, 0);
+      await command.restart();
+      if (isRestartFirst && tryWrite()) {
+        await command.restart();
+      }
+      typeCheck();
     };
     const watcher = fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
       // The files it writes itself never start it again.
@@ -130,7 +147,7 @@ export function watchExtract(
       }
       changed.add(path.join(dir, 'src', file));
       clearTimeout(timer);
-      timer = setTimeout(rewrite, 250);
+      timer = setTimeout(() => void rewrite(), 250);
     });
     watcher.on('error', (e) => {
       // `src` removed or renamed, too many open files: the watch of this package ends.

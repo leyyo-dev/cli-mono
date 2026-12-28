@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/create",
-  "version": "2.0.142",
+  "version": "2.0.143",
   "description": "npm create @leyyo <name>: a new Leyyo application (or monorepo) from the templates of the leyyo command line",
   "keywords": [
     "leyyo",
@@ -43,7 +43,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "leyyo build",
+    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -53,7 +53,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "check": "npm run x:type && npm run lint && npm run format && npm run test",
-    "fix": "npm run lint:fix && npm run format:fix",
+    "fix": "npm run format:fix && npm run lint:fix",
     "clean": "rimraf dist",
     "clean:all": "rimraf dist",
     "x:type": "tsc --noEmit"
@@ -69,7 +69,7 @@
     "vitest": "^5.0.5"
   },
   "dependencies": {
-    "@leyyo/cli": "2.0.200"
+    "@leyyo/cli": "2.0.201"
   },
   "bin": {
     "leyyo-create": "bin/create.js"

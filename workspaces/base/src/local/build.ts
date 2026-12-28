@@ -24,7 +24,7 @@ export async function buildPackages(
 ): Promise<BuiltPackage[]> {
   const built: BuiltPackage[] = [];
   for (const dir of dirs.map((d) => path.resolve(d))) {
-    packageBuild.run(dir, {
+    await packageBuild.run(dir, {
       isCheck: options.isCheck,
       out: (line) => {
         options.out(dir, line);

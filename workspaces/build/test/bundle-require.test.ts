@@ -205,4 +205,39 @@ describe('a bundle without a require of its own (nvl-1054) or with renamed class
     fs.rmSync(path.join(app, 'dist/assets/leyyo/types.json'));
     assert.deepEqual(bundleAssets.findRenamedClasses(app, path.join(app, 'dist-bundle')), []);
   }, 60_000);
+
+  test('[cli-t1163] the classes of an installed package, whose records `leyyo extract` merges into the types.json of the application, are not taken for renamed when the bundle does not hold them; those of a linked workspace are', () => {
+    const app = makeNamedBundle({ isKeepNames: true });
+    const handlers = { 'velo.tools.UnusedApi.get': { output: 'undefined' } };
+    const own = path.join(app, 'dist/assets/leyyo/types.json');
+    const records = JSON.parse(fs.readFileSync(own, 'utf8')) as { handlers?: object };
+    fs.writeFileSync(
+      own,
+      JSON.stringify({ ...records, handlers: { ...records.handlers, ...handlers } }),
+    );
+    const out = path.join(app, 'dist-bundle');
+    assert.deepEqual(bundleAssets.findRenamedClasses(app, out), ['UnusedApi']);
+
+    const tools = path.join(app, 'node_modules/@velo/tools');
+    fs.mkdirSync(path.join(tools, 'dist/assets/leyyo'), { recursive: true });
+    fs.writeFileSync(path.join(tools, 'package.json'), JSON.stringify({ name: '@velo/tools' }));
+    fs.writeFileSync(
+      path.join(tools, 'dist/assets/leyyo/types.json'),
+      JSON.stringify({ version: 1, types: {}, handlers }),
+    );
+    const manifest = path.join(app, 'package.json');
+    const json = JSON.parse(fs.readFileSync(manifest, 'utf8')) as { dependencies?: object };
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({ ...json, dependencies: { ...json.dependencies, '@velo/tools': '1.0.0' } }),
+    );
+    assert.deepEqual(bundleAssets.findRenamedClasses(app, out), []);
+
+    // Another workspace of the monorepo, linked into node_modules: code of the application.
+    const linked = path.join(app, 'workspaces/tools');
+    fs.mkdirSync(path.dirname(linked), { recursive: true });
+    fs.renameSync(tools, linked);
+    fs.symlinkSync(linked, tools);
+    assert.deepEqual(bundleAssets.findRenamedClasses(app, out), ['UnusedApi']);
+  }, 60_000);
 });

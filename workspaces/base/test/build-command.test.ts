@@ -91,10 +91,15 @@ describe('leyyo build', () => {
     });
     await assert.rejects(run(['build'], dir), testMatch.error({ code: 'leyyo.build.refused' }));
     assert.equal(fs.readFileSync(path.join(dir, 'dist/index.js'), 'utf8'), 'last');
-    const wrong = makePackage({ 'src/index.ts': "export const size: number = 'x';\n" });
+    const wrong = makePackage({
+      'src/index.ts': "export const size: number = 'x';\n",
+      'dist/index.js': 'last',
+    });
     await assert.rejects(run(['build'], wrong), {
       message: /does not compile[^]*src\/index\.ts\(1,14\)/,
     });
+    assert.equal(fs.readFileSync(path.join(wrong, 'dist/index.js'), 'utf8'), 'last');
+    assert.equal(has(wrong, '.leyyo-dist'), false);
     const bare = testKit.tempFolder({ 'package.json': '{ "name": "a" }', 'src/a.ts': '' }).path;
     await assert.rejects(run(['build'], bare), testMatch.error({ code: 'leyyo.build.no-config' }));
   });

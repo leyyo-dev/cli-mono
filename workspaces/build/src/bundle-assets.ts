@@ -74,7 +74,9 @@ export interface BundleAssets {
    * class by its name, and a renamed class takes the new name as its FQN: a lazy controller or a
    * unit then fails at its first request (`leyyo.core.unit.entry-missing`), and an eager one
    * answers under an FQN its logs, config and errors do not expect. A class of another module with
-   * the same name that kept it hides a rename. Empty when the application has no `types.json` or
+   * the same name that kept it hides a rename. The classes of the packages installed
+   * from a registry, whose records `types.json` holds too, are left out; those of another workspace
+   * of the monorepo count. Empty when the application has no `types.json` or
    * `outDir` no bundle. Sorted.
    */
   findRenamedClasses(appDir: string, outDir: string): string[];
@@ -107,7 +109,21 @@ class BundleAssetsImpl implements BundleAssets {
     if (text === '') {
       return [];
     }
-    return [...this._classNamesOf(records)]
+    // `leyyo extract` merges the records of the installed packages into those of the application;
+    // a class of a package the bundle does not hold is not a renamed one. A workspace of the same
+    // monorepo is code of the application: its real folder is outside node_modules.
+    const ofPackages = new Set(
+      this._packagesOf(appDir)
+        .filter((i) => i.dir.split(path.sep).includes('node_modules'))
+        .map((i) => path.join(i.dir, 'dist', 'assets', 'leyyo', 'types.json'))
+        .filter((i) => fs.existsSync(i))
+        .flatMap((i) => this._ownersOf(i)),
+    );
+    const names = this._ownersOf(records)
+      .filter((i) => !ofPackages.has(i))
+      .map((i) => i.slice(i.lastIndexOf('.') + 1))
+      .filter((i) => /^[A-Za-z_$][\w$]*$/.test(i));
+    return [...new Set(names)]
       .filter((name) => {
         const quoted = name.replace(/[$]/g, '\\$');
         return (
@@ -127,21 +143,18 @@ class BundleAssetsImpl implements BundleAssets {
       .map((i) => i.name);
   }
 
-  /** The class names a `types.json` holds: the classes of its handlers and of its injections. */
-  private _classNamesOf(file: string): Set<string> {
+  /** The FQNs of the classes a `types.json` holds: those of its handlers and of its injections. */
+  private _ownersOf(file: string): string[] {
     const records = JSON.parse(fs.readFileSync(file, 'utf8')) as {
       handlers?: Record<string, unknown>;
       injects?: Record<string, unknown>;
     };
     // Only the owners: a handler's class and a class that injects are classes; a type or what is
     // injected may be an interface, which has no name at runtime.
-    const fqns = [
+    return [
       ...Object.keys(records.handlers ?? {}).map((i) => i.slice(0, i.lastIndexOf('.'))),
       ...Object.keys(records.injects ?? {}).filter((i) => !i.startsWith('#')),
     ];
-    return new Set(
-      fqns.map((i) => i.slice(i.lastIndexOf('.') + 1)).filter((i) => /^[A-Za-z_$][\w$]*$/.test(i)),
-    );
   }
 
   findDynamicRequires(outDir: string): string[] {

@@ -78,4 +78,45 @@ setTimeout(() => { fs.appendFileSync('runs.txt', 'kept\\n'); process.exit(0); },
       assert.equal(fs.readFileSync(path.join(dir, 'runs.txt'), 'utf8'), 'run\nkept\n');
     },
   );
+
+  test('[cli-t1164] a save inside a method or a function is told from one of a signature, a decorator, a field, a new or a removed file', () => {
+    const controller = (body: string, rest = ''): string =>
+      `@Controller()\nexport class BikeController {\n  gears = 3;\n  list(): string {\n    ${body}\n  }\n${rest}}\n`;
+    const dir = testKit.tempFolder({
+      'src/bike.controller.ts': controller("return 'one';"),
+      'src/size.ts': 'export function size(): number {\n  return 1;\n}\n',
+    }).path;
+    const bodies = devCheck.bodies(dir);
+    const save = (file: string, text: string): boolean => {
+      const full = path.join(dir, 'src', file);
+      fs.writeFileSync(full, text);
+      return bodies.isOnlyBodies([full]);
+    };
+    testMatch.same(
+      {
+        body: save('bike.controller.ts', controller("return 'two';")),
+        function: save('size.ts', 'export function size(): number {\n  return 2;\n}\n'),
+        signature: save('size.ts', 'export function size(): string {\n  return 2;\n}\n'),
+        method: save('bike.controller.ts', controller("return 'two';", '  count() {}\n')),
+        // Compared with the last save, not with the first.
+        again: save('bike.controller.ts', controller("return 'one';", '  count() {}\n')),
+        field: save(
+          'bike.controller.ts',
+          controller("return 'one';", '  count() {}\n').replace('gears = 3', 'gears = 4'),
+        ),
+        new: save('new.ts', 'export {};\n'),
+      },
+      {
+        body: true,
+        function: true,
+        signature: false,
+        method: false,
+        again: true,
+        field: false,
+        new: false,
+      },
+    );
+    fs.rmSync(path.join(dir, 'src/size.ts'));
+    assert.equal(bodies.isOnlyBodies([path.join(dir, 'src/size.ts')]), false);
+  });
 });

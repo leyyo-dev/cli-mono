@@ -33,16 +33,21 @@ import { graphqlSchema } from './schema.ts';
  * without indentation; answers the manifest file.
  */
 export function writeManifest(dir: string): string {
-  return writeAll(dir).file;
+  return writeAll(dir, scanPackage(dir)).file;
 }
 
+/** What the manifest is written from: the sources of a package, read once. */
+export type ScannedPackage = ReturnType<typeof scanPackage>;
+
 /** `writeManifest`, answering the result of the ledger too. */
-function writeAll(dir: string): {
+function writeAll(
+  dir: string,
+  scanned: ScannedPackage,
+): {
   file: string;
   manifest: Manifest;
   ledger: RemovedLedgerResult;
 } {
-  const scanned = scanPackage(dir);
   const file = path.join(dir, MANIFEST_FILE);
   const { objects } = scanned;
   // The versions that first defined its objects (common-1296), from the committed ledger.
@@ -131,10 +136,16 @@ export function manifestRefusals(dir: string, isRename: boolean): readonly strin
 
 /**
  * Writes the manifest and what goes with it (`writeManifest`) and says each file and warning to
- * `print`, the files relative to `cwd`; answers the manifest file.
+ * `print`, the files relative to `cwd`; answers the manifest file. `scanned` is the package when it
+ * was already read.
  */
-export function writeManifestOf(dir: string, cwd: string, print: (line: string) => void): string {
-  const { file, manifest, ledger } = writeAll(dir);
+export function writeManifestOf(
+  dir: string,
+  cwd: string,
+  print: (line: string) => void,
+  scanned: ScannedPackage = scanPackage(dir),
+): string {
+  const { file, manifest, ledger } = writeAll(dir, scanned);
   print(`manifest written: ${path.relative(cwd, file)}`);
   print(`summary written: ${path.relative(cwd, path.join(dir, SUMMARY_FILE))}`);
   if (ledger.file !== undefined) {

@@ -1230,7 +1230,7 @@ Tests: cli-t935 to cli-t940, cli-t942, cli-t943, cli-t945 to cli-t948
 
 The refusal of 2026-12-23 stopped ordinary applications: `src/billing/address.ts` and
 `src/shipping/address.ts` each with an `Address`, a `Mapper` per area that is not even exported.
-TypeScript allows it and the classes have their own `@Fqn`s; 15 topics of nest-vs-leyyo-mono no
+TypeScript allows it and the classes have their own `@Fqn`s; 15 topics of vs-nest-mono no
 longer built. Such a package builds now, without a message. Decided by the agent that wrote it
 (2026-12-24), open to the user:
 
@@ -1335,27 +1335,27 @@ A profile (`node --cpu-prof`) of `leyyo doctor` on this repo (9 workspaces) name
 Each cut against the build before it, three runs of each by turns, wall time in seconds. The
 machine was under other work; the load average stands beside each. This repo, unless said:
 
-| Cut                                                                                            | Before             | After           | Load     |
-| ---------------------------------------------------------------------------------------------- | ------------------ | --------------- | -------- |
-| 1. exports read from the syntax (`exportedNode`), no type checker                              | 16.3 / 16.5 / 15.9 | 7.7 / 8.2 / 8.2 | 35 to 11 |
-| 2. one reading per run (`packageReading`), ESLint without type information                     | 8.2 / 7.5 / 7.6    | 3.9 / 3.9 / 3.9 | 20 to 9  |
-| 3. ESLint beside the checks, not after them                                                    | 3.9 / 4.4 / 3.9    | 2.4 / 3.0 / 2.5 | 26 to 36 |
-| 4. relative imports followed by path before the type checker is asked                          | 2.7 / 2.2 / 2.2    | 3.3 / 2.0 / 1.9 | 27 to 35 |
-| 5. syntax trees shared by the single-file checks, the compile cache of Node.js                 | 2.0 / 2.0 / 2.0    | 1.8 / 1.9 / 1.8 | 19 to 23 |
-| 6. the declaration of a generic found by path (on `nest-vs-leyyo-mono`, a far larger monorepo) | 11.7 / 11.1 / 11.1 | 6.3 / 6.2 / 6.3 | 8        |
+| Cut                                                                                      | Before             | After           | Load     |
+| ---------------------------------------------------------------------------------------- | ------------------ | --------------- | -------- |
+| 1. exports read from the syntax (`exportedNode`), no type checker                        | 16.3 / 16.5 / 15.9 | 7.7 / 8.2 / 8.2 | 35 to 11 |
+| 2. one reading per run (`packageReading`), ESLint without type information               | 8.2 / 7.5 / 7.6    | 3.9 / 3.9 / 3.9 | 20 to 9  |
+| 3. ESLint beside the checks, not after them                                              | 3.9 / 4.4 / 3.9    | 2.4 / 3.0 / 2.5 | 26 to 36 |
+| 4. relative imports followed by path before the type checker is asked                    | 2.7 / 2.2 / 2.2    | 3.3 / 2.0 / 1.9 | 27 to 35 |
+| 5. syntax trees shared by the single-file checks, the compile cache of Node.js           | 2.0 / 2.0 / 2.0    | 1.8 / 1.9 / 1.8 | 19 to 23 |
+| 6. the declaration of a generic found by path (on `vs-nest-mono`, a far larger monorepo) | 11.7 / 11.1 / 11.1 | 6.3 / 6.2 / 6.3 | 8        |
 
 Before all cuts and after them, by turns (load average 4 to 8, wall / CPU seconds):
 
-| Project                                                                | Before                        | After                                  | Runs  |
-| ---------------------------------------------------------------------- | ----------------------------- | -------------------------------------- | ----- |
-| this repo                                                              | 15.5 / 15.3 / 15.3 (CPU 21.7) | 2.8 (cold cache) / 1.7 / 1.7 (CPU 4.3) | 3 + 3 |
-| one application (`crud/leyyo` of `nest-vs-leyyo-mono`, standing alone) | 1.6 / 1.5 / 1.5 (CPU 2.3)     | 0.8 / 0.8 / 0.8 (CPU 1.5)              | 3 + 3 |
-| the whole `nest-vs-leyyo-mono`                                         | 95 (CPU 114), 2.5 GB          | 6.3 / 6.4 / 6.1 (CPU 11.5), 0.9 GB     | 1 + 3 |
+| Project                                                          | Before                        | After                                  | Runs  |
+| ---------------------------------------------------------------- | ----------------------------- | -------------------------------------- | ----- |
+| this repo                                                        | 15.5 / 15.3 / 15.3 (CPU 21.7) | 2.8 (cold cache) / 1.7 / 1.7 (CPU 4.3) | 3 + 3 |
+| one application (`crud/leyyo` of `vs-nest-mono`, standing alone) | 1.6 / 1.5 / 1.5 (CPU 2.3)     | 0.8 / 0.8 / 0.8 (CPU 1.5)              | 3 + 3 |
+| the whole `vs-nest-mono`                                         | 95 (CPU 114), 2.5 GB          | 6.3 / 6.4 / 6.1 (CPU 11.5), 0.9 GB     | 1 + 3 |
 
 The findings are the same: the output of `doctor`, `gen --check`, `fill --dry-run` and
 `list all --deps --json` was compared before and after on ten projects (this repo, the application,
 `rentals-app` of the site, rule-, http-, entity-, server-, common- and sql-mono,
-`nest-vs-leyyo-mono`), without a difference.
+`vs-nest-mono`), without a difference.
 
 - **Decided by proposal (2026-12-24):**
   - ESLint runs without type information (`projectService: false`) unless a rule doctor asks for
@@ -1579,7 +1579,9 @@ More decisions taken by proposal the same day:
   one generated file. `leyyo extract` itself writes in every package it is given.
 - **A build in CI** (`CI` is set) writes no committed file and fails on an old one: generated files,
   the namespace lock, the ledgers.
-- **What refuses a build is said before `dist` is cleared**, except a type error.
+- **A failed build leaves the last `dist`**, also after a type error: the last build waits in
+  `.leyyo-dist` while the next one runs. The compiler and the extraction run at the same time
+  (nvl-1062); the compiler starts again only when the extraction wrote a module below `src`.
 - **`--fix` of `doctor` keeps the extra steps** of a build script after `leyyo build`; an
   application's own build is its own, only the chain written out is a warning.
 - **`leyyo-build manifest` stays** for the repositories that have not moved to `leyyo build`.
