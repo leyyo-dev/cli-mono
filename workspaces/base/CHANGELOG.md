@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.199 (2026-12-28)
+
+leyyo convert nest fills every placeholder of package.json; npm run fix of a new application runs ESLint before Prettier
+
 ## 2.0.198 (2026-12-28)
 
 leyyo doctor reports enums, value imports of types and classes imported where an interface exists; the manifest tells the exported types from the code; leyyo generate writes no enum

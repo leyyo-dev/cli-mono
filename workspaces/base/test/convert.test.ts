@@ -2610,6 +2610,11 @@ describe('convert nest: what the tutorial of leyyo-site found', () => {
       'leyyo extract --watch --run "node --env-file-if-exists=.env --import tsx src/main.ts"',
     );
     assert.equal(pkg.scripts['test'], 'leyyo extract && vitest run --passWithNoTests');
+    assert.equal(pkg.scripts['build'], 'leyyo build');
+    // Every placeholder of the template is filled.
+    assert.doesNotMatch(read(dir, 'package.json'), /__[A-Z_]+__/);
+    // ESLint's fixes make lines longer: Prettier runs after them, so `check` passes after `fix`.
+    assert.equal(pkg.scripts['fix'], 'leyyo extract && npm run lint:fix && npm run format:fix');
     assert.equal(pkg.jest, undefined);
     assert.equal(pkg.devDependencies['jest'], undefined);
     assert.equal(pkg.devDependencies['supertest'], '^7.1.0');

@@ -337,7 +337,11 @@ class AppTemplatesImpl implements AppTemplates {
         fix: 'Name a file of that template (tsconfig.json, vitest.config.ts, src/leyyo/namespace.ts, ...).',
       });
     }
-    return fill(fs.readFileSync(path.join(templates, source), 'utf8'), target, values);
+    // The values of a plain application first: no placeholder of them is left in the file.
+    return fill(fs.readFileSync(path.join(templates, source), 'utf8'), target, {
+      ...APP_VALUES,
+      ...values,
+    });
   }
 }
 

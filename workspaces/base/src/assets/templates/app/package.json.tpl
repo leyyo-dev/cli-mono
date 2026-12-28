@@ -34,7 +34,7 @@
     "format": "prettier --check .",
     "format:fix": "prettier --write .",
     "check": "leyyo extract --check && tsc --noEmit && npm run lint && npm run format && npm test",
-    "fix": "leyyo extract && npm run format:fix && npm run lint:fix",
+    "fix": "leyyo extract && npm run lint:fix && npm run format:fix",
     "prepare": "leyyo extract && git config core.hooksPath .githooks || exit 0"
   },
   "dependencies": {
