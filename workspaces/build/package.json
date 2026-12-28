@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/build",
-  "version": "2.0.80",
+  "version": "2.0.81",
   "description": "The leyyo-build bin of a Leyyo package: writes its static manifest (dist/leyyo.manifest.json) at the end of its build, and its GraphQL SDL (dist/schema.graphql) when it asks for it",
   "keywords": [
     "leyyo",
@@ -57,8 +57,8 @@
   },
   "peerDependencies": {
     "@leyyo/cli-manifest": "^2.0.127",
-    "@leyyo/core": "^2.0.321",
-    "@leyyo/graphql": "^2.0.60"
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/graphql": "^2.0.61"
   },
   "peerDependenciesMeta": {
     "@leyyo/graphql": {
@@ -67,12 +67,12 @@
   },
   "devDependencies": {
     "@leyyo/cli-manifest": "*",
-    "@leyyo/core": "^2.0.321",
-    "@leyyo/graphql": "^2.0.60",
-    "@leyyo/http": "^2.0.75",
-    "@leyyo/server": "^2.0.170",
-    "@leyyo/test": "^2.0.0",
-    "@leyyo/test-velo": "^2.0.13",
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/graphql": "^2.0.61",
+    "@leyyo/http": "^2.0.76",
+    "@leyyo/server": "^2.0.171",
+    "@leyyo/test": "^2.0.52",
+    "@leyyo/test-velo": "^2.0.29",
     "vitest": "^5.0.5"
   },
   "bin": {

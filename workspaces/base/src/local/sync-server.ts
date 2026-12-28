@@ -1,5 +1,5 @@
 import { BaseError, DeveloperError, NotFoundError } from '@leyyo/core';
-import { HttpClient } from '@leyyo/http';
+import { HttpClient, type HttpResponse } from '@leyyo/http';
 import { CliCommandError } from '../cli-command.error.ts';
 
 /** The environment key of the token of the server (`Authorization: Bearer`). */
@@ -23,6 +23,13 @@ export interface SyncState {
   /** The highest version registered; `null` for a package never registered. */
   readonly version: string | null;
   readonly definitions: readonly (SyncDefinition & { readonly isUnused: boolean })[];
+}
+
+/** What a path answers and its version. */
+export interface SyncVersioned {
+  readonly body: unknown;
+  /** Its strong `ETag`. */
+  readonly version: string;
 }
 
 /** Where and how the server is called. */
@@ -74,13 +81,62 @@ export class SyncServer {
 
   /** The body a path answers; `undefined` for a 404. */
   async get(at: string): Promise<unknown> {
+    return (await this._read(at))?.body;
+  }
+
+  private async _read(
+    at: string,
+    headers: Readonly<Record<string, string>> = {},
+  ): Promise<HttpResponse | undefined> {
     try {
-      return (await this._client.get(at)).body;
+      return await this._client.get(at, { headers });
     } catch (e) {
       if (this._statusOf(e) === 404) {
         return undefined;
       }
       throw this._failure('GET', at, e);
+    }
+  }
+
+  /**
+   * The body a path answers with its version (`ETag`); `undefined` for a 404.
+   * @throws {DeveloperError} `leyyo.cli.sync.no-version` for an answer without a strong `ETag`: a write
+   * after it could not say what it was read from.
+   */
+  async getVersioned(at: string): Promise<SyncVersioned | undefined> {
+    // Uncompressed: a proxy that compresses an answer makes its ETag weak.
+    const found = await this._read(at, { 'Accept-Encoding': 'identity' });
+    if (found === undefined) {
+      return undefined;
+    }
+    const version = Object.entries(found.headers).find(([n]) => n.toLowerCase() === 'etag')?.[1];
+    if (typeof version !== 'string' || !/^"[^"]*"$/.test(version)) {
+      throw new DeveloperError(
+        'leyyo.cli.sync.no-version',
+        `The answer of ${this._client.baseUrl}${at} has no strong ETag`,
+        {
+          hint: 'The ETag is the version of the texts; the write names it in If-Match, so a text saved in between is never lost. A weak one (W/"...") does not count: it says nothing of the exact texts.',
+          fix: 'Let the server answer a strong ETag (the contract of @leyyo/i18n), and the proxy before it pass that on.',
+        },
+      );
+    }
+    return { body: found.body, version };
+  }
+
+  /**
+   * Writes a body to a path while it is still at `version`, or while there is nothing for
+   * `undefined`; `false` when another writer was first (412), nothing is written then.
+   */
+  async putVersioned(at: string, body: unknown, version: string | undefined): Promise<boolean> {
+    const headers = version === undefined ? { 'If-None-Match': '*' } : { 'If-Match': version };
+    try {
+      await this._client.put(at, body, { headers });
+      return true;
+    } catch (e) {
+      if (this._statusOf(e) === 412) {
+        return false;
+      }
+      throw this._failure('PUT', at, e);
     }
   }
 

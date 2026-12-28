@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.128 (2026-12-28)
+
+leyyo sync i18n writes a catalog at the version it was read at and merges again on a 412, so no text of a translator is lost (i18n-151)
+
 ## 2.0.127 (2026-12-28)
 
 leyyo build, extract, list <kind>, clean and sync: one place per job, one shape for the commands (cli-1087, cli-1088)

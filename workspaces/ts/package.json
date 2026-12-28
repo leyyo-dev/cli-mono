@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-ts",
-  "version": "2.0.53",
+  "version": "2.0.54",
   "description": "TypeScript language service plugin: Leyyo completions, diagnostics and quick fixes in VS Code and IntelliJ (FQNs of defineNamespace, the editor features the area packages bring through \"leyyo\": { \"editor\" }), on the engine of @leyyo/cli",
   "keywords": [
     "leyyo",
@@ -60,14 +60,14 @@
   "peerDependencies": {
     "@leyyo/cli": "^2.0.0",
     "@leyyo/cli-manifest": "^2.0.127",
-    "@leyyo/core": "^2.0.321",
+    "@leyyo/core": "^2.0.322",
     "typescript": ">=5.6.0"
   },
   "devDependencies": {
     "@leyyo/cli": "*",
     "@leyyo/cli-manifest": "*",
-    "@leyyo/core": "^2.0.321",
-    "@leyyo/test": "^2.0.0",
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/test": "^2.0.52",
     "typescript": "~6.0.3",
     "vitest": "^5.0.5"
   },

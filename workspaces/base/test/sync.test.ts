@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -106,7 +107,12 @@ class FakeServer {
   /** Answers every call with this status. */
   status: number | undefined;
   isSilent = false;
+  /** Runs before a catalog is written, with the number of the attempt: another writer. */
+  onCatalogWrite: ((name: string, attempt: number) => void) | undefined;
+  /** How a catalog's version is sent. */
+  tag = (version: string): string | undefined => `"${version}"`;
   url = '';
+  private _attempts = 0;
   private readonly _http = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c: Buffer) => (body += c.toString()));
@@ -114,12 +120,28 @@ class FakeServer {
       const at = decodeURIComponent(req.url ?? '');
       const method = req.method ?? '';
       this.calls.push({ method, path: at, auth: req.headers.authorization, body });
+      const catalog = /^\/leyyo\/i18n\/catalogs\/(.+)$/.exec(at)?.[1];
       if (this.isSilent) {
         return;
       }
+      if (catalog !== undefined && method === 'PUT') {
+        this._attempts += 1;
+        this.onCatalogWrite?.(catalog, this._attempts);
+      }
       const [status, answer] =
-        this.status === undefined ? this._answer(method, at, body) : [this.status, {}];
-      res.writeHead(status, { 'content-type': 'application/json' });
+        this.status !== undefined
+          ? [this.status, {}]
+          : catalog !== undefined && method === 'PUT' && !this._isAt(catalog, req.headers)
+            ? [412, {}]
+            : this._answer(method, at, body);
+      const strong = catalog === undefined ? undefined : this.tag(this.versionOf(catalog) ?? '');
+      // As a proxy that compresses: the tag of a compressed answer is weak.
+      const isIdentity = req.headers['accept-encoding'] === 'identity';
+      const tag = strong === undefined || isIdentity || method !== 'GET' ? strong : `W/${strong}`;
+      res.writeHead(status, {
+        'content-type': 'application/json',
+        ...(tag === undefined ? {} : { etag: tag }),
+      });
       res.end(JSON.stringify(answer));
     });
   });
@@ -145,6 +167,25 @@ class FakeServer {
     this.kinds = ['i18n', 'config', 'secret'];
     this.status = undefined;
     this.isSilent = false;
+    this.onCatalogWrite = undefined;
+    this.tag = (version) => `"${version}"`;
+    this._attempts = 0;
+  }
+
+  /** The version of a catalog: a hash of what it holds. */
+  versionOf(name: string): string | undefined {
+    const held = this.catalogs.get(name);
+    return held === undefined
+      ? undefined
+      : createHash('sha256').update(JSON.stringify(held)).digest('hex').slice(0, 16);
+  }
+
+  /** Whether the condition of a write holds; one without a condition never does here. */
+  private _isAt(name: string, headers: http.IncomingHttpHeaders): boolean {
+    const version = this.versionOf(name);
+    return version === undefined
+      ? headers['if-none-match'] === '*'
+      : headers['if-match'] === `"${version}"`;
   }
 
   writes(): string[] {
@@ -324,6 +365,61 @@ describe('leyyo sync', () => {
       isUnused: false,
     });
     assert.ok(server.calls.every((c) => c.auth === `Bearer ${TOKEN}`));
+  });
+
+  test('[cli-t1134] a text a translator saves between the read and the write stays: the catalog is read and merged again', async () => {
+    const { root } = makeRepo();
+    const name = 'velo.orders#errors';
+    server.catalogs.set(name, { name, type: 'errors', values: {} });
+    let saved = 0;
+    server.onCatalogWrite = (catalog) => {
+      if (catalog === name && saved < 2) {
+        saved += 1;
+        const text = `Saved in between ${String(saved)}`;
+        server.catalogs.set(name, {
+          name,
+          type: 'errors',
+          values: { OrderLockedError: { en: text }, [`Own${String(saved)}`]: { en: text } },
+        });
+      }
+    };
+    await cli.one(['sync', 'i18n'], root);
+    testMatch.same(server.catalogs.get(name)?.values, {
+      OrderLockedError: { en: 'Saved in between 2', tr: 'Sipariş {{orderId}} kilitli' },
+      Own2: { en: 'Saved in between 2' },
+      OrderGoneError: { en: 'Order {{orderId}} is gone' },
+    });
+  });
+
+  test('[cli-t1135] a catalog another writer creates first is merged too, and one that never stands still ends with an error', async () => {
+    const { root } = makeRepo();
+    const name = 'velo.orders#errors';
+    server.onCatalogWrite = (catalog, attempt) => {
+      if (catalog === name) {
+        server.catalogs.set(name, {
+          name,
+          type: 'errors',
+          values: { OrderLockedError: { en: `Text ${String(attempt)}` } },
+        });
+      }
+    };
+    await assert.rejects(cli.one(['sync', 'i18n'], root), code('leyyo.cli.sync.busy'));
+    server.onCatalogWrite = undefined;
+    await cli.one(['sync', 'i18n'], root);
+    testMatch.like(server.catalogs.get(name)?.values, {
+      OrderGoneError: { en: 'Order {{orderId}} is gone' },
+    });
+  });
+
+  test('[cli-t1136] an answer without a strong ETag is refused before anything is written', async () => {
+    const { root } = makeRepo();
+    const name = 'velo.orders#errors';
+    server.catalogs.set(name, { name, type: 'errors', values: {} });
+    for (const tag of [(): undefined => undefined, (v: string): string => `W/"${v}"`]) {
+      server.tag = tag;
+      await assert.rejects(cli.one(['sync', 'i18n'], root), code('leyyo.cli.sync.no-version'));
+    }
+    testMatch.same(server.catalogs.get(name)?.values, {});
   });
 
   test('[cli-t1123] without a kind it lists the kinds, each a word of leyyo list; an unknown one is refused', async () => {

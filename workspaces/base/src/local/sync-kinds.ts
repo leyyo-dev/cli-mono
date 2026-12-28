@@ -1,5 +1,6 @@
 import { configSections, type ConfigSectionKey, type Manifest } from '@leyyo/cli-manifest';
-import { i18nCatalogFiles, i18nCheck } from '@leyyo/i18n';
+import { DeveloperError } from '@leyyo/core';
+import { type I18nCatalog, i18nCatalogFiles, i18nCheck } from '@leyyo/i18n';
 import { syncCatalogs } from './sync-catalogs.ts';
 import { syncDefaults } from './sync-default.ts';
 import type { SyncDefinition, SyncServer } from './sync-server.ts';
@@ -57,6 +58,46 @@ function fieldOf(section: string, key: ConfigSectionKey): Record<string, unknown
   };
 }
 
+/** How often a catalog is read and written again when another writer is first. */
+const MAX_WRITES = 5;
+
+/**
+ * Adds the texts a catalog of the server lacks; answers a line per text. The write names the
+ * version it was read at: when a translator saved in between, the catalog is read and merged again,
+ * so no text is lost.
+ */
+async function addTexts(
+  server: SyncServer,
+  catalog: I18nCatalog,
+  isWrite: boolean,
+): Promise<string[]> {
+  const at = `/leyyo/i18n/catalogs/${encodeURIComponent(catalog.name)}`;
+  for (let count = 0; count < MAX_WRITES; count += 1) {
+    const held = await server.getVersioned(at);
+    const { added, catalog: merged } = i18nCatalogFiles.merge(
+      held === undefined ? undefined : i18nCheck.catalog(held.body),
+      catalog,
+    );
+    const { type, values } = merged;
+    const isDone =
+      added.length === 0 ||
+      !isWrite ||
+      (await server.putVersioned(at, { type, values, by: 'leyyo sync' }, held?.version));
+    if (isDone) {
+      return added.map((text) => `+ text ${catalog.name}/${text}`);
+    }
+  }
+  throw new DeveloperError(
+    'leyyo.cli.sync.busy',
+    `The catalog ${catalog.name} changed on the server each of the ${String(MAX_WRITES)} times it was written`,
+    {
+      catalog: catalog.name,
+      hint: 'Another writer saves it all the time (an import, a second pipeline), or the server answers 412 to every write. What was sent before this catalog is kept.',
+      fix: 'Run leyyo sync i18n again once the other writer is done; it adds only what is still missing.',
+    },
+  );
+}
+
 /** The kinds by their word of `leyyo list`, in the order of `--all`. */
 const KINDS: Readonly<Record<string, SyncKind>> = {
   i18n: {
@@ -71,20 +112,7 @@ const KINDS: Readonly<Record<string, SyncKind>> = {
     beside: async (server, pkg, isWrite) => {
       const lines: string[] = [];
       for (const catalog of syncCatalogs.of([pkg])) {
-        const at = `/leyyo/i18n/catalogs/${encodeURIComponent(catalog.name)}`;
-        const held = await server.get(at);
-        const merged = i18nCatalogFiles.merge(
-          held === undefined ? undefined : i18nCheck.catalog(held),
-          catalog,
-        );
-        if (merged.added.length === 0) {
-          continue;
-        }
-        lines.push(...merged.added.map((text) => `+ text ${catalog.name}/${text}`));
-        if (isWrite) {
-          const { type, values } = merged.catalog;
-          await server.put(at, { type, values, by: 'leyyo sync' });
-        }
+        lines.push(...(await addTexts(server, catalog, isWrite)));
       }
       return lines;
     },

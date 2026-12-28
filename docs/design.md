@@ -1657,7 +1657,7 @@ that goes is one that is marked.
   An unknown `format` is a 400 or 422.
 
 **The texts of `i18n`** go over the contract that exists, `/leyyo/i18n/catalogs/:name` of `@leyyo/i18n`:
-the catalog is read, the texts it lacks are added, and it is written back. Nothing in that contract
+the catalog is read, the texts it lacks are added, and it is written back at the version it was read at. Nothing in that contract
 says that a key is no longer used; the route above does. A text server without it (404) still
 gets the texts, with a line that it marks nothing.
 
@@ -1683,6 +1683,9 @@ gets the texts, with a line that it marks nothing.
 - **A package that never defined any of a kind** is not registered with an empty list.
 - **A kind is one entry** of `KINDS` in `sync-kinds.ts`: its name, a line of help and how its definitions
   are read. `enums`, `errors` and `schemas` wait.
-- **Left open**: the two calls of a catalog are not atomic, so a text a translator saves between them is
-  lost; `@leyyo/i18n` needs a version in the catalog, or a merge on the server. Settings (`@Settings`)
+- **A catalog is written at the version it was read at** (i18n-151): the `ETag` of the `GET` goes into
+  `If-Match`, a new catalog into `If-None-Match: *`. On a 412 the catalog is read and merged again, up
+  to 5 times (`leyyo.cli.sync.busy`). A server without a strong `ETag` is refused
+  (`leyyo.cli.sync.no-version`), as a text could be lost without a word.
+- **Left open**: settings (`@Settings`)
   are not registered. A package registers what it defines itself, not its dependencies' sections.
