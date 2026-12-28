@@ -108,6 +108,7 @@ summary written: dist/leyyo.summary.json
 | `leyyo-build sbom [dir]`                          | `dist/leyyo.sbom.json` ("The SBOM a package ships")                                                                                                            |
 | `leyyo-build files [dir] [--check]`               | the system files every project shares ("The shared files of a repository")                                                                                     |
 | `leyyo-build lists [dir...] [--check] [--init]`   | the lists in `README.md` ("The lists of a README")                                                                                                             |
+| `leyyo-build lint [--fix]`                        | nothing: runs ESLint over the project, a large one in parts ("Linting a large repository"); `--fix` lets it fix                                                |
 
 The static manifest itself (ts-morph: `readManifest`, `unfilledFields`, `MANIFEST_FILE`) is read
 by [`@leyyo/cli-manifest`](../manifest/README.md), a peer dependency of this package and its only
@@ -566,6 +567,20 @@ npx leyyo-build files --check   # writes nothing, fails and names them (`npm run
 
 A package for the front end (`x-js-component`) has its own `tsconfig.json`, without the types of
 Node.js. Every other project outside leyyo may change its files: there the command does nothing.
+
+## Linting a large repository
+
+`leyyo-build lint [--fix]` is the `lint` script of every leyyo repository. One ESLint process keeps
+the type information of every workspace until it ends, so a repository of 71 workspaces ran out of
+8 GB. The command keeps each process small:
+
+- up to 16 workspaces: one process, the same as `eslint .`;
+- more: parts of at most 16 workspaces, and one more process for the files of the root. They run
+  side by side, at most half the cores and one for each 4 GB of memory.
+
+It uses the ESLint and the config of the project, and prints what each process said, one after
+another. The exit code is the highest of ESLint's: `1` for errors, `2` when a process could not
+finish. `projectLint.run(root, { isFix, out })` is the same in code.
 
 ## The lists of a README
 

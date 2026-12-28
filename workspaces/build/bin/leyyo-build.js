@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { config, envSource } from '@leyyo/core';
-import { runBuild } from '../dist/index.js';
+import { projectLint, runBuild } from '../dist/index.js';
 
 // The settings of the build come from the environment only (`LEYYO_BUILD_*`): the `.env` and
 // `config/` files of the folder belong to the package being built, never to its build.
@@ -11,4 +11,9 @@ try {
 } catch {
   // left unloaded: runBuild skips the checks that read the config
 }
-process.exitCode = runBuild(process.argv.slice(2), process.cwd());
+const [command, ...rest] = process.argv.slice(2);
+// `lint` waits for processes of its own; an argument it does not know falls to the usage.
+process.exitCode =
+  command === 'lint' && rest.every((arg) => arg === '--fix')
+    ? await projectLint.run(process.cwd(), { isFix: rest.length > 0 })
+    : runBuild(process.argv.slice(2), process.cwd());

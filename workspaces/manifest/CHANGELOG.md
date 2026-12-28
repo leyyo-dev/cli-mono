@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.131 (2026-12-28)
+
+leyyo-build lint: ESLint over a project in parts of 16 workspaces, so a large repository does not run out of memory
+
 ## 2.0.130 (2026-12-28)
 
 packages bring parts to the commands of the CLI, first leyyo sync schema (cli-1143); no word of a command is plural (list error, sync enum, cache); leyyo add reads no peers of a package npm did not install

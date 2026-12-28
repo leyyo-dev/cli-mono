@@ -1718,3 +1718,17 @@ gets the texts, with a line that it marks nothing.
   (`leyyo.cli.sync.no-version`), as a text could be lost without a word.
 - **Left open**: settings (`@Settings`)
   are not registered. A package registers what it defines itself, not its dependencies' sections.
+
+## Lint in parts, 2026-12-28
+
+`eslint .` with type information keeps the program of every workspace in one heap; sms-mono (71
+workspaces) ended at the 8 GB of its `lint` script. Decided by the user: `leyyo-build lint` in every
+repository.
+
+- A larger heap only moves the limit, and a CI machine does not have it. Four parts of 18
+  workspaces took 2.4 GB and 13 s side by side, where one process ended after 47 s.
+- ESLint's own `--concurrency` does not help: it deals out files, not workspaces, so each worker
+  opens the programs of most workspaces again.
+- It is a `leyyo-build` command, as `files` and `lists` of the same `check` are, and `cli-mono`
+  itself keeps `eslint .`: its bin runs from `dist`, which a clean checkout does not have.
+- Tests: cli-t1149 to cli-t1152.

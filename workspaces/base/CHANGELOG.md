@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.196 (2026-12-28)
+
+leyyo-build lint: ESLint over a project in parts of 16 workspaces, so a large repository does not run out of memory
+
 ## 2.0.195 (2026-12-28)
 
 raise the floors of the leyyo ranges to the versions the code needs

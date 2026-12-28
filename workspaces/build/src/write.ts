@@ -194,6 +194,7 @@ const FLAGS: Readonly<Record<string, boolean>> = {
  * stale.
  * `leyyo-build files [dir] [--check]` writes the system files every project shares (`projectFiles`);
  * with `--check` it writes nothing and fails when one differs.
+ * `leyyo-build lint [--fix]` is not here: it waits for its processes, so the bin calls `projectLint`.
  * Answers the exit code.
  */
 export function runBuild(
@@ -339,7 +340,7 @@ export function runBuild(
   }
   if (command !== 'manifest') {
     out.write(
-      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] [--module] | leyyo-build schema [dir] | leyyo-build coverage [dir] [--summary <file>] | leyyo-build sbom [dir] | leyyo-build lists [dir...] [--check] [--init] | leyyo-build files [dir] [--check]\n',
+      'usage: leyyo-build manifest [dir] [--rename-namespace] | leyyo-build assets <out> [dir] [--module] | leyyo-build schema [dir] | leyyo-build coverage [dir] [--summary <file>] | leyyo-build sbom [dir] | leyyo-build lists [dir...] [--check] [--init] | leyyo-build files [dir] [--check] | leyyo-build lint [--fix]\n',
     );
     return command === undefined || command === 'help' ? 0 : 1;
   }

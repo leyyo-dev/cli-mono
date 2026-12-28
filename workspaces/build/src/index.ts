@@ -56,6 +56,7 @@ export {
   type ReadmeLists,
   type ReadmeListsResult,
 } from './readme-lists.ts';
+export { projectLint, type ProjectLint, type ProjectLintOptions } from './project-lint.ts';
 export {
   packageSbom,
   SBOM_FILE,
