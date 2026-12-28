@@ -109,7 +109,8 @@ Windows: WSL 2. `leyyo dev`, `publish` and every command that starts `npm` stop 
 | `publish [--registry k] [--dry-run] [names...]`                | the cascade publish of `@leyyo/cli`: the changed projects, then the ones whose ranges their new versions leave (the others stay, `current`); exits with 1 when a project failed or was skipped; `--dry-run` only lists them in order and runs nothing |
 
 `leyyo help` lists the commands in groups, `leyyo <command> --help` (or `leyyo help <command>`) shows
-the flags and the details of one, `--json` gives either to a tool. Six commands typed often have a
+the flags and the details of one, `--json` gives either to a tool. `leyyo --version`
+prints the version of the installed package (`leyyo version` compares the packages of the project). Six commands typed often have a
 short name, written after the name: `g`, `x`, `e`, `v`, `b`, `d`; the others are typed in full.
 
 The commands share one shape: `-w <workspace>` (its name, its folder or its package name) picks one

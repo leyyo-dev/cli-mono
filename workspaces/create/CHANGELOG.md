@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.133 (2026-12-28)
+
+leyyo --version and leyyo-all --version print the installed version
+
 ## 2.0.132 (2026-12-28)
 
 leyyo sync i18n writes a catalog at the version it was read at and merges again on a 412, so no text of a translator is lost (i18n-151)

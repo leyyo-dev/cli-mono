@@ -153,6 +153,7 @@ class HelpToolImpl implements HelpTool {
       ]),
       '',
       `${program} <command> --help shows the flags and the details; ${program} help --json gives the list to tools.`,
+      `${program} --version prints the version of the installed ${program}.`,
       '',
     ].join('\n');
   }
