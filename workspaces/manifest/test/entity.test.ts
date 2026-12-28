@@ -293,9 +293,9 @@ export class Order {
     ]);
   });
 
-  test('[cli-t287] leyyo list entities and models', () => {
+  test('[cli-t287] leyyo list entity and models', () => {
     const manifest = readManifest(makePackage(FILES));
-    const entities = listOf('entities', [manifest]);
+    const entities = listOf('entity', [manifest]);
     testMatch.same(entities?.columns, [
       'package',
       'entity',
@@ -326,7 +326,7 @@ export class Order {
       ],
     ]);
     testMatch.same(
-      listOf('models', [manifest])?.rows.map((r) => `${r[1] ?? ''} ${r[2] ?? ''}`),
+      listOf('model', [manifest])?.rows.map((r) => `${r[1] ?? ''} ${r[2] ?? ''}`),
       ['entity Brand', 'entity Product', 'literal ProductStatus'],
     );
   });

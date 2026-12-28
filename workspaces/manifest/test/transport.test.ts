@@ -72,7 +72,7 @@ describe('transport hosts', () => {
   test('[cli-t351] listings of events, schedulers, sockets and gRPC methods', () => {
     const manifest = readManifest(makePackage(FILES));
     testMatch.same(
-      listOf('events', [manifest])?.rows.map((r) => r.slice(1, 4).join(' ')),
+      listOf('event', [manifest])?.rows.map((r) => r.slice(1, 4).join(' ')),
       [
         'listen orders.order-created OrderListener.changed',
         'listen orders.order-paid OrderListener.changed',
@@ -80,11 +80,11 @@ describe('transport hosts', () => {
         'publish Orders_Bad OrderProducer.bad',
       ],
     );
-    testMatch.same(listOf('schedulers', [manifest])?.rows, [
+    testMatch.same(listOf('scheduler', [manifest])?.rows, [
       ['@acme/sales', 'InvoiceScheduler', '0 3 * * *', 'src/invoice.scheduler.ts:1'],
     ]);
     testMatch.same(
-      listOf('sockets', [manifest])?.rows.map((r) => r[1]),
+      listOf('socket', [manifest])?.rows.map((r) => r[1]),
       ['message', 'connect'],
     );
     testMatch.same(listOf('grpc', [manifest])?.rows, [
@@ -119,7 +119,7 @@ export class LocalCachePublisher {
       'subscriber LocalCacheSubscriber',
     ]);
     testMatch.same(
-      listOf('events', [manifest])
+      listOf('event', [manifest])
         ?.rows.map((r) => r.slice(1, 4).join(' '))
         .sort(),
       [
@@ -155,7 +155,7 @@ export class CommandPublisher {
       'mqtt-subscriber TelemetrySubscriber',
     ]);
     testMatch.same(
-      listOf('events', [manifest])
+      listOf('event', [manifest])
         ?.rows.map((r) => r.slice(1, 4).join(' '))
         .sort(),
       [
@@ -192,7 +192,7 @@ export class MailDispatcher {
       'worker WelcomeMailWorker',
     ]);
     testMatch.same(
-      listOf('jobs', [manifest])
+      listOf('job', [manifest])
         ?.rows.map((r) => r.slice(1).join(' '))
         .sort(),
       [
@@ -354,7 +354,7 @@ export const plugs = [
     );
     const at = (line: number): string => `wsLive (src/main.ts:${String(line)})`;
     testMatch.same(
-      listOf('sockets', [manifest])?.rows.map((r) => r.slice(1)),
+      listOf('socket', [manifest])?.rows.map((r) => r.slice(1)),
       [
         ['message', 'orders.create', 'OrderSocket.create', '', ''],
         ['connect', '', 'OrderSocket.connected', '', ''],
@@ -477,7 +477,7 @@ export class OrderSocket {
       ['connect ', 'event orders.order-paid', 'topic alerts/#'],
     );
     testMatch.same(
-      listOf('events', [manifest])
+      listOf('event', [manifest])
         ?.rows.map((r) => r[2])
         .sort(),
       [
@@ -489,7 +489,7 @@ export class OrderSocket {
       ],
     );
     testMatch.same(
-      listOf('jobs', [manifest])?.rows.map((r) => r[2]),
+      listOf('job', [manifest])?.rows.map((r) => r[2]),
       ["(unknown) queueOf('welcome')"],
     );
   });

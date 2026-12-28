@@ -7,6 +7,21 @@ export {
   type BaggageCount,
   type BaggageFieldCount,
 } from './baggage.ts';
+export {
+  CLI_CONTRACT,
+  CLI_SHARED_OPTIONS,
+  type CliCommandDeclaration,
+  type CliDeclaration,
+  type CliDefinition,
+  type CliKindDeclaration,
+  type CliOption,
+  type CliPartDeclaration,
+  type CliRequest,
+  type CliSharedOption,
+  type CliSyncDeclaration,
+  type CliSyncRequest,
+  type CliSyncResult,
+} from './cli-contract.ts';
 export { manifestProblems, type ManifestProblem } from './checks.ts';
 export { decoratorProblems } from './decorators.ts';
 export { errorStatus, type ErrorStatus } from './error-status.ts';

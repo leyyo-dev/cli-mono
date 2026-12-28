@@ -244,17 +244,17 @@ nested keys, those of a class a method makes, of `forkConfig`, the aliases, the 
 default says so (`isInitialHidden`), never which.
 
 `listOf(word, manifests)` and `renderListing(listing, 'table' | 'json' | 'md')` make the listings
-of `leyyo list <word>` (`errors`, `literals`, `enums`, `entities`, `models` (entities, literals
-and enums), `config`, `routes`, `commands` (the `@Command` classes of `@leyyo/core`: entries of
+of `leyyo list <word>` (`error`, `literal`, `enum`, `entity`, `model` (entities, literals
+and enums), `config`, `route`, `command` (the `@Command` classes of `@leyyo/core`: entries of
 kind `command` with `command`, `description` and `options`, the DTO whose fields give the options
-column), `secret` (the secret keys of the config sections), `topics` (a row per topic with who
-sends and who takes it; `ListOptions.direction` keeps one side), `collections` (the names in the
-repositories, `collection` of an entry), `tables` (those the migrations create, `tables` of the
+column), `secret` (the secret keys of the config sections), `topic` (a row per topic with who
+sends and who takes it; `ListOptions.direction` keeps one side), `collection` (the names in the
+repositories, `collection` of an entry), `table` (those the migrations create, `tables` of the
 manifest, read by `migrationTables`), `i18n` (the catalogs of texts the definitions ask for,
-`i18nDefinitions.of(manifest)`), `services`, ... `all`). `LIST_WORDS` names every kind and
+`i18nDefinitions.of(manifest)`), `service`, ... `all`). `LIST_WORDS` names every kind and
 `kindCounts(manifests)` counts them, which `leyyo list` alone shows. An interceptor with the tag
 `answers-result` has `answersResult` in its entry, so its handlers need no type of their output;
-`leyyo list sockets` lists the handlers of the WebSocket controllers and, for each Live plug, the
+`leyyo list socket` lists the handlers of the WebSocket controllers and, for each Live plug, the
 reserved types it takes (`message`: `http` with the calls, `subscribe` and `unsubscribe` with the
 events) and what it sends (`event`: `resync` and the topics, with their permission and
 isolation). What could not be read is marked `(unknown)`:
@@ -277,7 +277,7 @@ A topic, channel, queue, message or gRPC method in `handlers` is read from a str
 (its `target`), and from a `const` of the package that holds one, also as a member
 (`TOPICS.created`) or in a list (cli-t1040). A name the reader cannot follow (a constant of another
 package, a call, a template with a value) is not left out: the handler has an empty `name` and
-`unread`, the text of the source, and `leyyo list events` shows `(unknown) OrderCreated`
+`unread`, the text of the source, and `leyyo list event` shows `(unknown) OrderCreated`
 (cli-t1041). A reader that needs every name checks that no handler has `unread`.
 
 ### Context fields (cli-727)

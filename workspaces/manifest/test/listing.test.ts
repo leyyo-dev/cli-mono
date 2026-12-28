@@ -130,26 +130,26 @@ describe('every listing', () => {
       ['@acme/x', 'DB_SIZE', 'integer', '5', '', 'DbConfig'],
     ]);
     testMatch.same(
-      listOf('routes', [MANIFEST])?.rows.map((r) => r[3]),
+      listOf('route', [MANIFEST])?.rows.map((r) => r[3]),
       ['OrderApi.one', 'HealthController.probe'],
     );
-    testMatch.same(listOf('errors', [MANIFEST])?.rows[1], [
+    testMatch.same(listOf('error', [MANIFEST])?.rows[1], [
       '@acme/x',
       'BareError',
       '',
       '',
       'velo.BareError',
     ]);
-    testMatch.same(listOf('literals', [MANIFEST])?.rows[1], ['@acme/x', 'Open', '', 'velo.Open']);
+    testMatch.same(listOf('literal', [MANIFEST])?.rows[1], ['@acme/x', 'Open', '', 'velo.Open']);
     testMatch.same(
-      listOf('controllers', [MANIFEST])?.rows.map((r) => r[2]),
+      listOf('controller', [MANIFEST])?.rows.map((r) => r[2]),
       ['OrderApi', '/health', ''],
     );
     testMatch.same(
-      listOf('providers', [MANIFEST])?.rows.map((r) => r[3]),
+      listOf('provider', [MANIFEST])?.rows.map((r) => r[3]),
       ['storage', ''],
     );
-    testMatch.same(listOf('decorators', [MANIFEST])?.rows[1], [
+    testMatch.same(listOf('decorator', [MANIFEST])?.rows[1], [
       '@acme/x',
       'Mark',
       '',
@@ -160,30 +160,30 @@ describe('every listing', () => {
       listOf('middleware', [MANIFEST])?.rows.map((r) => r[3]),
       ['http', ''],
     );
-    testMatch.same(listOf('validators', [MANIFEST])?.rows[1], [
+    testMatch.same(listOf('validator', [MANIFEST])?.rows[1], [
       '@acme/x',
       'IsOdd',
       '',
       'velo.IsOdd',
     ]);
     testMatch.same(
-      listOf('services', [MANIFEST])?.rows.map((r) => r[2]),
+      listOf('service', [MANIFEST])?.rows.map((r) => r[2]),
       ['OnReady', ''],
     );
-    testMatch.same(listOf('rules', [MANIFEST])?.rows, [
+    testMatch.same(listOf('rule', [MANIFEST])?.rows, [
       ['@acme/x', 'rule', 'Audited', '', 'src/a.ts:3'],
     ]);
-    testMatch.same(listOf('settings', [MANIFEST])?.rows, [
+    testMatch.same(listOf('setting', [MANIFEST])?.rows, [
       ['@acme/x', 'WorkerSettings', 'batch', '', ''],
     ]);
   });
 
   test('[cli-t336] Markdown escapes pipes; an empty listing still has its header', () => {
-    const errors = listOf('errors', [
+    const errors = listOf('error', [
       { ...MANIFEST, entries: [entry('error', 'PipeError', { message: 'a | b' })] },
     ]);
     assert.ok((errors === undefined ? '' : renderListing(errors, 'md')).includes('a \\| b'));
-    const none = listOf('enums', []);
+    const none = listOf('enum', []);
     assert.equal(
       none === undefined ? '' : renderListing(none),
       'package  enum  values  fqn\n-------  ----  ------  ---\n',
@@ -195,10 +195,10 @@ describe('every listing', () => {
       ...MANIFEST,
       entries: [entry('entity', 'Bare'), entry('literal', 'Mode', { values: ['on'] })],
     };
-    testMatch.same(listOf('entities', [manifest])?.rows, [
+    testMatch.same(listOf('entity', [manifest])?.rows, [
       ['@acme/x', 'Bare', '', '', '', '', 'velo.Bare'],
     ]);
-    testMatch.same(listOf('models', [manifest])?.rows, [
+    testMatch.same(listOf('model', [manifest])?.rows, [
       ['@acme/x', 'entity', 'Bare', 'velo.Bare', 'src/a.ts:3'],
       ['@acme/x', 'literal', 'Mode', 'velo.Mode', 'src/a.ts:3'],
     ]);

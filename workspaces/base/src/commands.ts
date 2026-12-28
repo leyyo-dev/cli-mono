@@ -7,7 +7,9 @@ import {
   dependencyManifests,
   emptyNoteOf,
   kindCounts,
+  CLI_SHARED_OPTIONS,
   LIST_WORDS,
+  type CliOption,
   type ListingFormat,
   listOf,
   packageExtract,
@@ -62,12 +64,7 @@ import { syncTask } from './local/sync.ts';
 import { CliCommandError } from './cli-command.error.ts';
 import { checkConvert, clearConvert, renderConvertFinding } from './convert/convert-check.ts';
 import { convertNest, renderConvertReport } from './convert/nest-convert.ts';
-import {
-  contributionsOf,
-  missingContribution,
-  runContribution,
-  type Contribution,
-} from './local/contributions.ts';
+import { contributions, type Contribution } from './local/contributions.ts';
 import { dev } from './local/dev.ts';
 import { devServices } from './local/dev-services.ts';
 import { explain } from './local/explain.ts';
@@ -514,8 +511,8 @@ const ONE: Readonly<Record<string, Command>> = {
     },
   },
   list: {
-    summary: 'lists what the project defines: routes, config, errors, ...',
-    description: `Lists what the packages define, read from their sources: list [<kind>] [--deps] [--json|--md] [-w <workspace>]. Without a kind it shows the kinds with how many of each there are. The kinds: ${LIST_WORDS.join(', ')}. list topics takes --produced or --consumed, list asl --expand and --propagated.`,
+    summary: 'lists what the project defines: route, config, error, ...',
+    description: `Lists what the packages define, read from their sources: list [<kind>] [--deps] [--json|--md] [-w <workspace>]. Without a kind it shows the kinds with how many of each there are. The kinds: ${LIST_WORDS.join(', ')}. list topic takes --produced or --consumed, list asl --expand and --propagated.`,
     flags: ['deps', 'json', 'md', 'workspace', 'expand', 'propagated', 'produced', 'consumed'],
     run: (ctx, parsed) => {
       printListing(ctx, parsed);
@@ -523,7 +520,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   sync: {
     summary: 'registers what the built packages define with a server; lists the kinds without one',
-    description: `Registers what the built packages define (dist) with a server, once per release after publish: sync <kind>... or sync --all, with the kinds ${syncKinds.words.join(', ')}. What was entered on the server stays, a secret's value is never read, a definition that is gone is marked unused and never deleted. --dry-run shows the difference, --check fails on one; both send nothing. The address comes from --url, ${SYNC_URL} or "leyyo": { "sync": "https://..." } of the root package.json, the token from ${SYNC_TOKEN}. sync i18n --out <dir> [--languages en,tr] writes the catalogs as files { version, name, type, data } instead and calls no server.`,
+    description: `Registers what the built packages define (dist) with a server, once per release after publish: sync <kind>... or sync --all, with the kinds ${syncKinds.words.join(', ')} and those the packages of the project bring. What was entered on the server stays, a secret's value is never read, a definition that is gone is marked unused and never deleted. --dry-run shows the difference, --check fails on one; both send nothing. The address comes from --url, ${SYNC_URL} or "leyyo": { "sync": "https://..." } of the root package.json, the token from ${SYNC_TOKEN}. sync i18n --out <dir> [--languages en,tr] writes the catalogs as files { version, name, type, data } instead, sync <kind> --out <file> the definitions of any other kind as one JSON object by name; both call no server.`,
     flags: ['all', 'dry-run', 'check', 'url', 'out', 'languages', 'workspace'],
     run: async (ctx, parsed) => {
       await sync(ctx, parsed);
@@ -1354,7 +1351,7 @@ const ONE: Readonly<Record<string, Command>> = {
       process.stdout.write(`${line}\n`);
     },
   },
-  caches: {
+  cache: {
     summary: 'shows the caches on this machine; --apply removes the stale ones',
     description:
       "Shows the caches the tools grow on this machine (Node's compile cache, leyyo-* temp folders); --apply removes the stale ones (another Node.js version, or a day untouched); never npm's cache",
@@ -1383,7 +1380,7 @@ const ONE: Readonly<Record<string, Command>> = {
           size: cacheTool.formatSize(removed.reduce((sum, e) => sum + e.bytes, 0)),
         });
       } else {
-        log.info('next', { step: 'leyyo caches --apply removes the stale ones' });
+        log.info('next', { step: 'leyyo cache --apply removes the stale ones' });
       }
       log.info('npm cache', {
         step: 'npm never trims ~/.npm/_cacache; npm cache verify removes what no package needs',
@@ -1498,39 +1495,68 @@ class CliImpl implements Cli {
     const command = commands[parsed.command];
     const ctx = new Context(pwd, shell);
     // The commands the packages of the project bring (prd.4.2); only for one project.
-    const contributions = commands === ONE ? this._contributions(ctx, parsed) : [];
+    const brought = commands === ONE ? this._contributions(ctx, parsed) : [];
     const contributed =
-      command === undefined ? contributions.find((c) => c.command === parsed.command) : undefined;
+      command === undefined ? contributions.find(brought, parsed.command) : undefined;
     // `--help` and `-h` only print; they never run the command (a publish once ran on `--help`).
     // After the task of `leyyo run` they belong to the task.
     const own = command === ONE['run'] ? cliPartOf(args, parsed.command, parsed.words[0]) : args;
     if (parsed.command === 'help' || own.includes('--help') || own.includes('-h')) {
-      this._help(commands, contributions, parsed);
+      this._help(commands, brought, parsed);
       return;
     }
     if (contributed !== undefined) {
       const dirs = selectedPackages.dirs(ctx.pwd, parsed.flags['workspace']);
-      runContribution(shell, contributed, {
-        args: this._rest(args, parsed.command),
+      contributions.run(shell, contributed, {
+        ...contributions.parse(contributed, this._rest(args, parsed.command)),
         dirs,
         root: this._rootOf(ctx),
         isBuild: parsed.flags['build'] === 'true',
       });
       return;
     }
-    const missing = command === undefined ? missingContribution(parsed.command) : undefined;
+    const missing = command === undefined ? contributions.missing(parsed.command) : undefined;
     if (missing !== undefined) {
       throw missing;
     }
     if (command === undefined) {
       throw this._unknown(commands, parsed.command);
     }
-    this._refuseUnknownFlags(command, parsed);
+    const claiming = brought.find((c) => c.kind === undefined && c.command === parsed.command);
+    if (claiming !== undefined) {
+      log.warn('a package brings a command the CLI has; the one of the CLI runs', {
+        command: parsed.command,
+        package: claiming.pkg,
+      });
+    }
+    // The kinds named, or every one with --all, may have options of their own.
+    const options = Object.assign(
+      {},
+      ...brought
+        .filter(
+          (c) =>
+            c.command === parsed.command &&
+            c.kind !== undefined &&
+            (parsed.flags['all'] === 'true' || parsed.words.includes(c.kind)),
+        )
+        .map((c) => c.options),
+    ) as Readonly<Record<string, CliOption>>;
+    const names = Object.keys(options);
+    const full =
+      names.length === 0
+        ? parsed
+        : this._parse(
+            args,
+            parsed.command,
+            true,
+            names.filter((n) => options[n]?.value !== undefined),
+          );
+    this._refuseUnknownFlags(command, full, names);
     // Before it commits, writes or starts anything.
     if (parsed.command === 'dev' || parsed.command === 'publish') {
       checkPlatform(`leyyo ${parsed.command}`);
     }
-    await command.run(new Context(pwd, shell), parsed);
+    await command.run(new Context(pwd, shell), full);
   }
 
   /**
@@ -1539,7 +1565,7 @@ class CliImpl implements Cli {
    */
   private _help(
     commands: Readonly<Record<string, Command>>,
-    contributions: readonly Contribution[],
+    brought: readonly Contribution[],
     parsed: Parsed,
   ): void {
     const kind = commands === ONE ? 'one' : 'all';
@@ -1554,27 +1580,71 @@ class CliImpl implements Cli {
       return;
     }
     const shown: readonly CommandHelp[] = [
-      ...this.help(kind),
-      ...contributions.map((c) => ({
-        name: c.command,
-        group: 'From the packages of this project',
-        summary: c.description,
-        details: c.description,
-        package: c.pkg,
-      })),
+      ...this.help(kind).map((c) => this._withParts(c, brought)),
+      ...brought
+        // A kind for no command of this CLI has nothing to show; a command of the CLI stays its own.
+        .filter((c) =>
+          c.kind === undefined ? !Object.hasOwn(commands, c.command) : c.command !== '',
+        )
+        .map((c) => this._helpOf(c)),
     ];
-    const [asked] = parsed.command === 'help' ? parsed.words : [parsed.command];
     // `leyyo --help` parses as the default command with the flag.
-    if (asked === undefined || asked === '-h' || (parsed.isDefault && parsed.command !== 'help')) {
+    const [asked, part]: readonly (string | undefined)[] = parsed.isDefault
+      ? []
+      : parsed.command === 'help'
+        ? parsed.words
+        : [parsed.command, ...parsed.words];
+    if (asked === undefined || asked === '-h') {
       print(shown, () => helpTool.screen(program, shown));
       return;
     }
     const name = kind === 'one' ? helpTool.longOf(asked) : asked;
-    const one = [...shown, ...internal].find((c) => c.name === name);
+    const all = [...shown, ...internal];
+    const one =
+      all.find((c) => c.name === `${name} ${part ?? ''}`) ?? all.find((c) => c.name === name);
     if (one === undefined) {
       throw this._unknown(commands, name);
     }
     print(one, () => helpTool.page(program, one));
+  }
+
+  /** A command of the CLI with the parts packages bring to it, also those the project lacks. */
+  private _withParts(command: CommandHelp, brought: readonly Contribution[]): CommandHelp {
+    const own = brought.flatMap(({ command: name, kind, summary, pkg }) =>
+      name === command.name && kind !== undefined ? [{ name: kind, summary, package: pkg }] : [],
+    );
+    const lacking = contributions.known.flatMap(({ command: name, kind, summary, pkg }) =>
+      name === command.name && kind !== undefined && !own.some((p) => p.name === kind)
+        ? [{ name: kind, summary: summary ?? '', package: pkg, add: `leyyo add ${pkg} --dev` }]
+        : [],
+    );
+    const parts = [...own, ...lacking];
+    return parts.length === 0 ? command : { ...command, parts };
+  }
+
+  /** What a package brings, as the help shows it. */
+  private _helpOf(c: Contribution): CommandHelp {
+    const shared = c.shared.flatMap((name) => {
+      const option = (CLI_SHARED_OPTIONS as Readonly<Record<string, CliOption | undefined>>)[name];
+      return option === undefined ? [] : [{ name, ...option }];
+    });
+    const options = [
+      ...Object.entries(c.options).map(([name, option]) => ({ name, ...option })),
+      ...shared,
+    ];
+    const usage = c.usage === undefined ? '' : `leyyo ${c.command} ${c.usage}\n`;
+    return {
+      name: c.kind === undefined ? c.command : `${c.command} ${c.kind}`,
+      group: 'From the packages of this project',
+      summary: c.summary,
+      details: `${usage}${c.description}`,
+      // A kind takes the flags of its command, which its page shows.
+      ...(c.kind === undefined
+        ? { flags: [...options.map((o) => o.name), 'workspace', 'build'] }
+        : {}),
+      ...(options.length === 0 ? {} : { options }),
+      package: c.pkg,
+    };
   }
 
   private _unknown(commands: Readonly<Record<string, Command>>, name: string): DeveloperError {
@@ -1596,8 +1666,8 @@ class CliImpl implements Cli {
    * `publish -dry-run` would publish, and `commit --dry-run` would commit.
    * @throws {DeveloperError} `leyyo.cli.unknown-flag`.
    */
-  private _refuseUnknownFlags(command: Command, parsed: Parsed): void {
-    const known = command.flags;
+  private _refuseUnknownFlags(command: Command, parsed: Parsed, more: readonly string[]): void {
+    const known = command.flags === undefined ? undefined : [...command.flags, ...more];
     // Only `--dry-run` takes a value among the flags without one.
     const names = Object.keys(parsed.flags).map((f) => (f.startsWith('dry-run=') ? 'dry-run' : f));
     const mistyped = (f: string): boolean => f !== '--dry-run' && /^--?dry/i.test(f);
@@ -1643,7 +1713,7 @@ class CliImpl implements Cli {
   /** The commands the packages of the project bring; none outside a project. */
   private _contributions(ctx: Context, parsed: Parsed): Contribution[] {
     try {
-      return contributionsOf(
+      return contributions.of(
         selectedPackages.dirs(ctx.pwd, parsed.flags['workspace']),
         this._rootOf(ctx),
       );
@@ -1677,7 +1747,12 @@ class CliImpl implements Cli {
     return rest;
   }
 
-  private _parse(args: readonly string[], fallback: string, hasShort: boolean): Parsed {
+  private _parse(
+    args: readonly string[],
+    fallback: string,
+    hasShort: boolean,
+    valued: readonly string[] = [],
+  ): Parsed {
     const words: string[] = [];
     const dashed: string[] = [];
     let registry: string | undefined;
@@ -1693,7 +1768,7 @@ class CliImpl implements Cli {
       }
       const flag =
         arg === '-w' ? 'workspace' : arg.startsWith('--') ? (arg.slice(2).split('=')[0] ?? '') : '';
-      if (VALUE_FLAGS.has(flag)) {
+      if (VALUE_FLAGS.has(flag) || valued.includes(flag)) {
         const at = arg.indexOf('=');
         values[flag] = at === -1 ? args[++index] : arg.slice(at + 1);
       } else if (arg === '--registry' || arg === '-m' || arg === '--message') {
@@ -1740,45 +1815,81 @@ class CliImpl implements Cli {
 async function sync(ctx: Context, parsed: Parsed): Promise<void> {
   const { flags, words } = parsed;
   const isAll = flags['all'] === 'true';
+  const dirs = (): readonly string[] => selectedPackages.dirs(ctx.pwd, flags['workspace']);
   if (words.length === 0 && !isAll) {
-    for (const word of syncKinds.words) {
-      log.info('kind', { name: word, registers: syncKinds.find(word)?.summary });
+    for (const k of syncKinds.of(dirs(), ctx.root)) {
+      log.info('kind', {
+        name: k.word,
+        registers: k.summary,
+        ...(k.pkg === undefined ? {} : { package: k.pkg }),
+        ...(k.isMissing && k.pkg !== undefined ? { add: `leyyo add ${k.pkg} --dev` } : {}),
+      });
     }
     return;
   }
-  const packages = (): ReturnType<typeof syncTask.packages> =>
-    syncTask.packages(selectedPackages.dirs(ctx.pwd, flags['workspace']));
+  const packages = (): ReturnType<typeof syncTask.packages> => syncTask.packages(dirs());
   const out = flags['out'];
   if (out !== undefined || flags['languages'] !== undefined) {
-    if (out === undefined || out === '' || isAll || words.join() !== 'i18n') {
+    const [kind = '', ...others] = words;
+    const isTexts = kind === 'i18n';
+    if (
+      out === undefined ||
+      out === '' ||
+      isAll ||
+      others.length > 0 ||
+      flags['check'] === 'true' ||
+      (!isTexts && flags['languages'] !== undefined)
+    ) {
       throw new DeveloperError(
         'leyyo.cli.sync.files-usage',
-        '--out <dir> and --languages belong to leyyo sync i18n',
+        '--out <path> writes one kind to files, without --check; --languages belongs to leyyo sync i18n --out',
         {
           words,
-          hint: 'Only the texts have a file format for translators; the other kinds go to the server.',
-          fix: 'Run leyyo sync i18n --out texts --languages en,tr.',
+          hint: 'i18n writes a folder of catalogs for translators, any other kind one JSON file of its definitions; neither calls the server.',
+          fix: 'Run leyyo sync i18n --out texts --languages en,tr, or leyyo sync schema --out schemas.json.',
         },
       );
     }
-    const folder = path.resolve(ctx.pwd, out);
+    const target = path.resolve(ctx.pwd, out);
+    const shown = path.relative(ctx.pwd, target) || '.';
+    if (!isTexts) {
+      const definitions = syncTask.definitions(kind, packages(), {
+        root: ctx.root,
+        shell: ctx.shell,
+        flags,
+        warn: (line) => {
+          log.warn(line);
+        },
+      });
+      if (!parsed.isDryRun) {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, `${JSON.stringify(definitions, null, 2)}\n`);
+      }
+      log.info(parsed.isDryRun ? 'would write definitions' : 'definitions written', {
+        kind,
+        out: shown,
+        definitions: Object.keys(definitions).length,
+      });
+      return;
+    }
     const languages = flags['languages']
       ?.split(',')
       .map((l) => l.trim())
       .filter((l) => l !== '');
-    const files =
-      parsed.isDryRun || flags['check'] === 'true'
-        ? syncCatalogs.of(packages()).map((c) => `${c.name}.json`)
-        : syncCatalogs.write(packages(), folder, languages);
+    const files = parsed.isDryRun
+      ? syncCatalogs.of(packages()).map((c) => `${c.name}.json`)
+      : syncCatalogs.write(packages(), target, languages);
     log.info(parsed.isDryRun ? 'would write texts' : 'texts written', {
-      out: path.relative(ctx.pwd, folder) || '.',
+      out: shown,
       files: files.length,
     });
     return;
   }
   const isCheck = flags['check'] === 'true';
   const isWrite = !parsed.isDryRun && !isCheck;
-  const results = await syncTask.run(isAll ? syncKinds.words : [...new Set(words)], packages(), {
+  const kinds = isAll ? syncKinds.of(dirs(), ctx.root).map((k) => k.word) : words;
+  const results = await syncTask.run([...new Set(kinds)], packages(), {
+    flags,
     url: flags['url'],
     root: ctx.root,
     shell: ctx.shell,
@@ -1849,7 +1960,7 @@ function printListing(ctx: Context, parsed: Parsed): void {
       {
         word,
         hint: 'leyyo list reads one kind of definition from the sources; the word names that kind.',
-        fix: 'Name one of them (leyyo list routes), or run leyyo list to see the kinds with their counts.',
+        fix: 'Name one of them (leyyo list route), or run leyyo list to see the kinds with their counts.',
       },
     );
   }

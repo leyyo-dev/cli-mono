@@ -10,7 +10,7 @@ import {
 } from '@leyyo/cli-manifest';
 import type { Shell } from '../shell.ts';
 import { syncCatalogs } from './sync-catalogs.ts';
-import { syncKinds, type SyncKind, type SyncPackage } from './sync-kinds.ts';
+import { syncKinds, type SyncKind, type SyncKindLine, type SyncPackage } from './sync-kinds.ts';
 import { SYNC_URL, SyncServer, type SyncDefinition, type SyncState } from './sync-server.ts';
 
 /** Options of `syncTask.run`. */
@@ -19,9 +19,11 @@ interface SyncOptions {
   readonly url?: string | undefined;
   /** The root of the project, whose package.json may name the address. */
   readonly root: string;
-  /** Runs the command of a package that makes definitions (`schemas`). */
+  /** Runs the entry of a package that makes definitions (`schema`). */
   readonly shell: Shell;
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** The options of the kinds that packages bring, by name. */
+  readonly flags?: Readonly<Record<string, string | undefined>>;
   /** Registers; without it only the difference is told. */
   readonly isWrite: boolean;
   /** Every kind was asked for: one the server does not know is left out, not an error. */
@@ -62,6 +64,15 @@ interface SyncTask {
     packages: readonly SyncPackage[],
     options: SyncOptions,
   ): Promise<SyncResult[]>;
+  /**
+   * The definitions of a kind in the packages by name, as `run` would register them; calls no server.
+   * @throws {DeveloperError} `leyyo.cli.sync.unknown-kind`, and those of the kind.
+   */
+  definitions(
+    kind: string,
+    packages: readonly SyncPackage[],
+    options: Pick<SyncOptions, 'root' | 'shell' | 'flags' | 'warn'>,
+  ): Record<string, SyncDefinition['definition']>;
 }
 
 class SyncTaskImpl implements SyncTask {
@@ -98,7 +109,8 @@ class SyncTaskImpl implements SyncTask {
     packages: readonly SyncPackage[],
     options: SyncOptions,
   ): Promise<SyncResult[]> {
-    const kinds = words.map((word) => ({ word, kind: this._kindOf(word) }));
+    const all = this._linesOf(packages, options.root);
+    const kinds = words.map((word) => ({ word, kind: this._kindOf(word, all) }));
     const server = new SyncServer({
       url: this._urlOf(options),
       env: options.env,
@@ -136,6 +148,40 @@ class SyncTaskImpl implements SyncTask {
     return results;
   }
 
+  definitions(
+    word: string,
+    packages: readonly SyncPackage[],
+    options: Pick<SyncOptions, 'root' | 'shell' | 'flags' | 'warn'>,
+  ): Record<string, SyncDefinition['definition']> {
+    const kind = this._kindOf(word, this._linesOf(packages, options.root));
+    const found = packages.flatMap(
+      (pkg) => this._definitionsOf(kind, pkg, { ...options, isAll: false }) ?? [],
+    );
+    return Object.fromEntries(
+      found.sort((a, b) => (a.name < b.name ? -1 : 1)).map((d) => [d.name, d.definition]),
+    );
+  }
+
+  private _linesOf(packages: readonly SyncPackage[], root: string): SyncKindLine[] {
+    return syncKinds.of(
+      packages.map((p) => p.dir),
+      root,
+    );
+  }
+
+  private _definitionsOf(
+    kind: SyncKind,
+    pkg: SyncPackage,
+    options: Pick<SyncOptions, 'root' | 'shell' | 'flags' | 'warn' | 'isAll'>,
+  ): SyncDefinition[] | undefined {
+    return kind.definitions(pkg, (line) => options.warn?.(`${pkg.name}: ${line}`), {
+      root: options.root,
+      shell: options.shell,
+      isAll: options.isAll === true,
+      options: options.flags ?? {},
+    });
+  }
+
   /**
    * A kind of a package; `undefined` when the server takes nothing of the kind, `untold` when the
    * package cannot tell its definitions.
@@ -149,16 +195,12 @@ class SyncTaskImpl implements SyncTask {
   ): Promise<SyncResult | 'untold' | undefined> {
     const state = await server.read(word, pkg.name);
     if (state === undefined && kind.beside === undefined) {
-      // Before the definitions: `schemas` runs code of the project to make them.
+      // Before the definitions: `schema` runs code of the project to make them.
       return undefined;
     }
-    const definitions = kind
-      .definitions(pkg, (line) => options.warn?.(`${pkg.name}: ${line}`), {
-        root: options.root,
-        shell: options.shell,
-        isAll: options.isAll === true,
-      })
-      ?.sort((a, b) => (a.name < b.name ? -1 : 1));
+    const definitions = this._definitionsOf(kind, pkg, options)?.sort((a, b) =>
+      a.name < b.name ? -1 : 1,
+    );
     if (definitions === undefined) {
       return 'untold';
     }
@@ -234,16 +276,16 @@ class SyncTaskImpl implements SyncTask {
     );
   }
 
-  private _kindOf(word: string): SyncKind {
-    const kind = syncKinds.find(word);
+  private _kindOf(word: string, all: readonly SyncKindLine[]): SyncKind {
+    const kind = syncKinds.find(word, all);
     if (kind === undefined) {
-      const known = syncKinds.words.join(', ');
+      const known = all.map((l) => l.word).join(', ');
       throw new DeveloperError(
         'leyyo.cli.sync.unknown-kind',
         `leyyo sync takes no ${word}; one of: ${known}`,
         {
           kind: word,
-          hint: 'The kinds have the names of leyyo list; not each of them is registered with a server.',
+          hint: 'The kinds of the CLI have the names of leyyo list; not each of them is registered with a server. Others come with packages of the project.',
           fix: `Name one of ${known}, or take them all: leyyo sync --all.`,
         },
       );

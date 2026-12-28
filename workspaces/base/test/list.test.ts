@@ -59,13 +59,13 @@ describe('listings', () => {
       path.join(root, 'workspaces/orders/src/commands/import-orders.command.ts'),
       "import { Command } from '@leyyo/core';\n\n@Command({ name: 'import-orders', description: 'Imports orders' })\nexport class ImportOrdersCommand {\n  run(): void {}\n}\n",
     );
-    const text = await printed(['list', 'commands'], root);
+    const text = await printed(['list', 'command'], root);
     assert.ok(text.includes('package       command        description     options  handler'), text);
     assert.ok(
       text.includes('@acme/orders  import-orders  Imports orders           ImportOrdersCommand'),
       text,
     );
-    testMatch.like(JSON.parse(await printed(['list', 'commands', '--json'], root)), [
+    testMatch.like(JSON.parse(await printed(['list', 'command', '--json'], root)), [
       { command: 'import-orders', handler: 'ImportOrdersCommand', options: '' },
     ]);
   });
@@ -73,12 +73,12 @@ describe('listings', () => {
   test('[cli-t196] list over the workspaces of a monorepo or one of them', async () => {
     const root = makeRepo();
     assert.ok(
-      (await printed(['list', 'errors'], root)).includes(
+      (await printed(['list', 'error'], root)).includes(
         '@acme/orders  OrderLockedError  ConflictError  Locked',
       ),
     );
     const json = JSON.parse(
-      await printed(['list', 'errors', '--json', '-w', 'orders'], root),
+      await printed(['list', 'error', '--json', '-w', 'orders'], root),
     ) as unknown[];
     testMatch.same(json, [
       {
@@ -90,12 +90,12 @@ describe('listings', () => {
       },
     ]);
     assert.ok(
-      (await printed(['list', 'routes', '--md'], path.join(root, 'workspaces/orders'))).includes(
+      (await printed(['list', 'route', '--md'], path.join(root, 'workspaces/orders'))).includes(
         '| @acme/orders | GET | /orders/:id | OrderApi.one |',
       ),
     );
     assert.ok((await printed(['list', 'config'], root)).includes('ORDERS_SIZE'));
-    assert.ok((await printed(['list', 'errors', '--deps'], root)).includes('OrderLockedError'));
+    assert.ok((await printed(['list', 'error', '--deps'], root)).includes('OrderLockedError'));
   });
 
   test('[cli-t197] openapi comes with @leyyo/doc-openapi; a project without it is told to add it', async () => {
@@ -110,7 +110,7 @@ describe('listings', () => {
   test('[cli-t198] an unknown word or workspace fails', async () => {
     const root = makeRepo();
     await assert.rejects(cli.one(['list', 'nothing'], root), { message: /list one of/ });
-    await assert.rejects(cli.one(['list', 'errors', '-w', 'nope'], root), { message: /nope/ });
+    await assert.rejects(cli.one(['list', 'error', '-w', 'nope'], root), { message: /nope/ });
   });
 
   test('[cli-t199] --help and -h print the help and never run the command', async () => {
@@ -124,10 +124,10 @@ describe('listings', () => {
     const root = makeRepo();
     const notes = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      assert.equal(await printed(['list', 'events', '--json'], root), '[]\n');
+      assert.equal(await printed(['list', 'event', '--json'], root), '[]\n');
       assert.equal(
         String(notes.mock.calls[0]?.[0]),
-        'list events: this project has none of @leyyo/broker, @leyyo/pubsub, @leyyo/mqtt; nothing to list\n',
+        'list event: this project has none of @leyyo/broker, @leyyo/pubsub, @leyyo/mqtt; nothing to list\n',
       );
       notes.mockClear();
       write(path.join(root, 'workspaces/orders/package.json'), {
@@ -135,14 +135,14 @@ describe('listings', () => {
         version: '1.2.0',
         dependencies: { '@leyyo/broker': '^4.1.0' },
       });
-      await printed(['list', 'events'], root);
+      await printed(['list', 'event'], root);
       assert.equal(
         String(notes.mock.calls[0]?.[0]),
-        'list events: @leyyo/broker is installed, but nothing of it is defined\n',
+        'list event: @leyyo/broker is installed, but nothing of it is defined\n',
       );
       notes.mockClear();
       // A listing with rows, or a word of no area, has no note.
-      await printed(['list', 'errors'], root);
+      await printed(['list', 'error'], root);
       assert.equal(notes.mock.calls.length, 0);
     } finally {
       notes.mockRestore();
@@ -172,22 +172,22 @@ describe('listings', () => {
     write(path.join(orders, sql, 'V002__drop.sql'), 'DROP TABLE old_orders;\n');
     const rows = async (...args: string[]): Promise<Record<string, string>[]> =>
       JSON.parse(await printed(['list', ...args, '--json'], root)) as Record<string, string>[];
-    testMatch.like(await rows('tables'), [
+    testMatch.like(await rows('table'), [
       { table: 'sales.orders', tech: 'postgres', connection: 'main' },
     ]);
     testMatch.like(await rows('secret'), [{ package: '@acme/orders', section: 'MailConfig' }]);
-    testMatch.like(await rows('collections'), [
+    testMatch.like(await rows('collection'), [
       { collection: 'orders', store: 'sales', repository: 'OrderRepository' },
     ]);
     const topics = async (...flags: string[]): Promise<(string | undefined)[]> =>
-      (await rows('topics', ...flags)).map((r) => r['topic']);
+      (await rows('topic', ...flags)).map((r) => r['topic']);
     testMatch.same(await topics(), ['orders.order-created', 'orders.order-paid']);
     testMatch.same(await topics('--consumed'), ['orders.order-created']);
     testMatch.same(await topics('--produced'), ['orders.order-created', 'orders.order-paid']);
     const counts = Object.fromEntries<number>(
       (await rows()).map((r) => [r['kind'] ?? '', Number(r['count'])]),
     );
-    testMatch.like(counts, { tables: 1, secret: 1, collections: 1, topics: 2, errors: 1 });
+    testMatch.like(counts, { table: 1, secret: 1, collection: 1, topic: 2, error: 1 });
   });
 
   test('[cli-t201] a command a package declares runs its entry in the project, with the request', async () => {
@@ -198,7 +198,14 @@ describe('listings', () => {
       leyyo: {
         cli: {
           entry: './cli.mjs',
-          commands: { 'doc-tool': { description: 'Writes the request', covers: [] } },
+          commands: {
+            'doc-tool': {
+              contract: 1,
+              summary: 'Writes the request',
+              options: { title: { summary: 'the title', value: 'text' } },
+              shared: ['out', 'dry-run'],
+            },
+          },
         },
       },
     });
@@ -213,16 +220,51 @@ describe('listings', () => {
       devDependencies: { '@acme/doc-tool': '*' },
     });
     const help = await printed(['doc-tool', '--help', '-w', 'orders'], root);
-    assert.equal(help, 'leyyo doc-tool  Writes the request\n\nBrought by @acme/doc-tool.\n');
-    await cli.one(['doc-tool', '--out', 'x.json', '-w', 'orders'], root);
+    assert.equal(
+      help,
+      [
+        'leyyo doc-tool  Writes the request',
+        '',
+        'Flags: --title, --out, --dry-run, -w, --workspace, --build',
+        '',
+        'Options',
+        '  --title <text>  the title',
+        '  --out <path>    the file or folder it writes to',
+        '  --dry-run       shows what it would do; writes and sends nothing',
+        '',
+        'Brought by @acme/doc-tool.',
+        '',
+      ].join('\n'),
+    );
+    await cli.one(
+      ['doc-tool', '--out', 'x.json', '--title=A=b', '--dry-run', '-w', 'orders'],
+      root,
+    );
     const request = JSON.parse(fs.readFileSync(path.join(root, 'request.json'), 'utf8')) as {
       command: string;
-      args: string[];
+      words: string[];
+      options: unknown;
       project: unknown;
       definitions: { kind: string; name: string; file: string }[];
     };
     assert.equal(request.command, 'doc-tool');
-    testMatch.same(request.args, ['--out', 'x.json']);
+    testMatch.same(request.words, []);
+    testMatch.same(request.options, { out: 'x.json', title: 'A=b', 'dry-run': true });
+    const refusals = [
+      [['--check'], 'leyyo.cli.unknown-flag'],
+      [['--titel', 'x'], 'leyyo.cli.unknown-flag'],
+      [['-dry-run'], 'leyyo.cli.unknown-flag'],
+      [['--title'], 'leyyo.cli.option-value'],
+      [['--title', '--dry-run'], 'leyyo.cli.option-value'],
+      [['--dry-run=yes'], 'leyyo.cli.option-value'],
+      [['now'], 'leyyo.cli.unexpected-word'],
+    ] as const;
+    for (const [args, code] of refusals) {
+      await assert.rejects(
+        cli.one(['doc-tool', '-w', 'orders', ...args], root),
+        testMatch.error({ params: { $code: code } }),
+      );
+    }
     testMatch.same(request.project, {
       name: '@acme/orders',
       version: '1.2.0',
@@ -238,11 +280,13 @@ describe('listings', () => {
     const pkg = path.join(root, 'node_modules', '@acme', 'doc-tool');
     write(path.join(pkg, 'package.json'), {
       name: '@acme/doc-tool',
-      leyyo: { cli: { entry: './cli.mjs', commands: { 'doc-tool': { description: 'x' } } } },
+      leyyo: {
+        cli: { entry: './cli.mjs', commands: { 'doc-tool': { contract: 1, summary: 'x' } } },
+      },
     });
     write(
       path.join(pkg, 'cli.mjs'),
-      "import fs from 'node:fs';\nfs.writeFileSync('request-path.txt', process.env.LEYYO_CLI_REQUEST);\n",
+      "import fs from 'node:fs';\nfs.writeFileSync('request-path.txt', process.argv[2]);\n",
     );
     write(path.join(root, 'package.json'), {
       name: 'acme-mono',

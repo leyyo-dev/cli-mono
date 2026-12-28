@@ -305,7 +305,7 @@ export class OrderResolver {
       },
     ]);
     testMatch.same(
-      listOf('resolvers', [readManifest(dir)])?.rows.map((r) => r.slice(1, 4).concat(r[6] ?? '')),
+      listOf('resolver', [readManifest(dir)])?.rows.map((r) => r.slice(1, 4).concat(r[6] ?? '')),
       [
         ['query', 'orders', 'OrderResolver.orders', ''],
         ['mutation', 'closeOrder', 'OrderResolver.close', ''],
@@ -447,12 +447,12 @@ describe('listings', () => {
         'OrdersConfig',
       ],
     ]);
-    const routes = listOf('routes', [manifest]);
+    const routes = listOf('route', [manifest]);
     testMatch.same(
       routes?.rows.map((r) => `${r[1] ?? ''} ${r[2] ?? ''} ${r[3] ?? ''}`),
       ['GET /orders/:orderId OrderApi.one', 'POST /orders OrderApi.create'],
     );
-    const errors = listOf('errors', [manifest]);
+    const errors = listOf('error', [manifest]);
     assert.notEqual(errors, undefined);
     if (errors === undefined) {
       return;
@@ -1137,7 +1137,7 @@ export class OtherRemote extends wrap.of(OrderApi) {}
     assert.equal(parentOf('OrderRemote'), 'OrderApi');
     assert.equal(parentOf('PlainRemote'), 'OrderApi');
     assert.equal(parentOf('CallsRemote'), 'OrderCalls');
-    const rows = listOf('remotes', [manifest])?.rows.map((r) => r.slice(1, 3));
+    const rows = listOf('remote', [manifest])?.rows.map((r) => r.slice(1, 3));
     testMatch.same(rows, [
       ['CallsRemote', 'OrderCalls'],
       ['OrderRemote', 'OrderApi'],

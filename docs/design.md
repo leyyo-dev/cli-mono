@@ -1187,7 +1187,7 @@ Options>` is `@leyyo/broker/BrokerBase<KafkaClient, Options>`: 247 parents of th
   decorators as a route's. Left as written, for the user to decide: `graphqlType`, `options` of a
   command, `service`, `baseUrlConfig.section`, `fallback`, `requiresClass`, `conflicts`
   (`crud.contract` and `crud.controller` are names of the package by construction).
-- **A listing shows the name of the object** (`leyyo list errors`: `BadRequestError`, not
+- **A listing shows the name of the object** (`leyyo list error`: `BadRequestError`, not
   `leyyo.core.BadRequestError`), as before; the manifest holds the reference.
 - **Two classes of one name in a package** were refused by `leyyo build` until 2026-12-24;
   they build now, see "Two classes of one name in a package" below.
@@ -1364,7 +1364,7 @@ The findings are the same: the output of `doctor`, `gen --check`, `fill --dry-ru
   - The parsed files of one package at a time are kept (`packageReading.keep`), not of all: the
     memory of a run on a large monorepo stays that of its largest package.
   - The bins turn on the compile cache of Node.js (`module.enableCompileCache()`), in the CLI's
-    own folder (`~/.cache/leyyo/node-compile-cache`), which `leyyo caches` trims;
+    own folder (`~/.cache/leyyo/node-compile-cache`), which `leyyo cache` trims;
     `NODE_DISABLE_COMPILE_CACHE=1` turns it off. `leyyo help` went from 0.31 to 0.20 s.
   - ts-morph is not loaded lazily. It costs 41 to 50 ms with the compile cache, and about 30
     static imports would have to change for it.
@@ -1577,8 +1577,8 @@ More decisions taken by proposal the same day:
 - **`leyyo-build manifest` stays** for the repositories that have not moved to `leyyo build`.
 - **The serverless template minifies** (`leyyo build --minify`): a function is loaded at every cold
   start. No other template does.
-- **`topics` beside `events`**: a row per topic with both sides, against a row per handler.
-  `collections` are the names in the repositories, `tables` those the migrations create; a table
+- **`topic` beside `event`**: a row per topic with both sides, against a row per handler.
+  `collection` are the names in the repositories, `table` those the migrations create; a table
   made by a code step is not seen.
 - **Short names only for `leyyo`**, not for `leyyo-all`.
 - **Test numbers and banners are leyyo's own.** `leyyo new` and `leyyo generate` write plain test
@@ -1607,7 +1607,7 @@ It names no product: a server that answers these two routes takes part.
 | `GET /leyyo/sync/{kind}/{package}` | what the server holds of the package; changes nothing   |
 | `PUT /leyyo/sync/{kind}/{package}` | registers all definitions of one version of the package |
 
-`{kind}` is a word of `leyyo list` (`i18n`, `config`, `secret`, `enums`, `errors`, `schemas`), `{package}` the package name, URL-encoded
+`{kind}` is a word of `leyyo list` (`i18n`, `config`, `secret`, `enum`, `error`, `schema`), `{package}` the package name, URL-encoded
 (`%40acme%2Forders`).
 
 ```ts
@@ -1627,14 +1627,14 @@ interface SyncState {
 
 `name` is unique in the kind and the package. The definitions of the kinds:
 
-| Kind      | `name`            | `definition`                                                                                           |
-| --------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
-| `config`  | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`, `hasDefault`, `default`, `isDefaultHidden` |
-| `secret`  | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`                                             |
-| `i18n`    | `{catalog}/{key}` | `catalog`, `type`, `key`                                                                               |
-| `enums`   | the FQN           | `kind` (`literal`, `enum`), `values`                                                                   |
-| `errors`  | the FQN           | `status`, `message`, `params`, `extends`                                                               |
-| `schemas` | the FQN           | `kind` (`dto`, `entity`), `schema` (JSON Schema 2020-12)                                               |
+| Kind     | `name`            | `definition`                                                                                           |
+| -------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
+| `config` | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`, `hasDefault`, `default`, `isDefaultHidden` |
+| `secret` | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`                                             |
+| `i18n`   | `{catalog}/{key}` | `catalog`, `type`, `key`                                                                               |
+| `enum`   | the FQN           | `kind` (`literal`, `enum`), `values`                                                                   |
+| `error`  | the FQN           | `status`, `message`, `params`, `extends`                                                               |
+| `schema` | the FQN           | `kind` (`dto`, `entity`), `schema` (JSON Schema 2020-12)                                               |
 
 `{class}` is the FQN of the config class. `section` and `field` are the names of the schema the config area of the hub declares (the path of
 the section, its FQN without one), so a server joins the two. A field is one definition, so one field
@@ -1684,16 +1684,26 @@ gets the texts, with a line that it marks nothing.
 - **`--dry-run` and `--check` read the server** and write nothing. The output names definitions and the
   parts that differ, never a value.
 - **A package that never defined any of a kind** is not registered with an empty list.
-- **A kind is one entry** of `KINDS` in `sync-kinds.ts`: its name, a line of help and how its definitions
-  are read.
-- **`enums`, `errors` and `schemas`** (2026-12-28) hold what is exported and has an FQN; without one
+- **A kind of the CLI is one entry** of `KINDS` in `sync-kinds.ts`: its name, a line of help and how its
+  definitions are read. It reads the manifest only; a kind that loads code comes with a package.
+- **What packages bring** (the user, 2026-12-28; cli-1143, the leyyo rule `cli.4`): the contract is
+  `cli-contract.ts` of `@leyyo/cli-manifest`, its reading and running `contributions.ts`.
+  - The entry is a script with a request file, not a module the CLI imports: it runs on the
+    project's own packages, and what the project's code prints cannot mix with its result.
+  - A kind is declared by its word with its parts below, since one package may bring the same word to several
+    commands. A word has one owner. `leyyo list schema` is the CLI's reading of the same classes.
+  - Only `sync` takes parts yet. Another command opens when a package needs it: a part gets its interface
+    beside `CliSyncDeclaration`.
+- **No word of a command is plural** (the user, 2026-12-28): `leyyo list error`, `leyyo sync enum`, `leyyo cache`. The
+  internal steps of the build (`assets`) keep their names.
+- **`enum`, `error` and `schema`** (2026-12-28) hold what is exported and has an FQN; without one
   there is no name a server could keep it by.
-  - `enums` takes the literals too, unlike `leyyo list enums`: both are the values a field may have,
+  - `enum` takes the literals too, unlike `leyyo list enum`: both are the values a field may have,
     and `i18n` treats them the same. `kind` tells them apart.
-  - `errors`: the status is the error's own or that of its nearest base, also one of a dependency.
+  - `error`: the status is the error's own or that of its nearest base, also one of a dependency.
     One that holds others (`MultipleError`) has none; one whose base is not in reach has none
     either, with a warning. `extends` is the FQN of the base.
-  - `schemas` are made by `leyyo schemas` of the project's own `@leyyo/doc`, in a process of its own
+  - `schema` comes with the project's own `@leyyo/doc` (`leyyo.cli.kinds`), in a process of its own
     (the leyyo rule `prd.4.2`), not from the manifest: the manifest has the names of the types, and
     what a type, a validator or a pipe allows is code. A schema guessed from names would say less
     than the documents of the same service. It has the fields of both sides (`readOnly`,

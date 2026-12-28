@@ -8,9 +8,9 @@ import {
 } from '@leyyo/cli-manifest';
 import { DeveloperError } from '@leyyo/core';
 import { type I18nCatalog, i18nCatalogFiles, i18nCheck } from '@leyyo/i18n';
+import { syncBoundKinds, type SyncBoundKind, type SyncBoundRun } from './sync-bound-kinds.ts';
 import { syncCatalogs } from './sync-catalogs.ts';
 import { syncDefaults } from './sync-default.ts';
-import { syncSchemas, type SyncSchemaRun } from './sync-schemas.ts';
 import type { SyncDefinition, SyncServer } from './sync-server.ts';
 
 /** A built package whose definitions are registered. */
@@ -22,7 +22,10 @@ export interface SyncPackage {
   readonly manifest: Manifest;
 }
 
-/** A kind of definition `leyyo sync` registers. A new kind is one entry of `KINDS`. */
+/**
+ * A kind of definition `leyyo sync` registers. A new kind of the CLI is one entry of `KINDS`;
+ * one that loads the code of the project comes with a package (`syncBoundKinds`).
+ */
 export interface SyncKind {
   /** What it registers, in one line. */
   readonly summary: string;
@@ -33,7 +36,7 @@ export interface SyncKind {
   definitions(
     pkg: SyncPackage,
     warn: (line: string) => void,
-    run: SyncSchemaRun,
+    run: SyncBoundRun,
   ): SyncDefinition[] | undefined;
   /**
    * What goes to a contract of its own before the definitions; answers a line per difference and
@@ -204,32 +207,71 @@ const KINDS: Readonly<Record<string, SyncKind>> = {
         .filter(({ key }) => key.isSecret)
         .map(({ section, key, name }) => ({ name, definition: fieldOf(section, key) })),
   },
-  enums: {
+  enum: {
     summary: 'the literals and enums with their values',
     definitions: enumsOf,
   },
-  errors: {
+  error: {
     summary: 'the error classes with their status, default message and params',
     definitions: errorsOf,
   },
-  schemas: {
-    summary: 'the DTOs and entities as JSON Schema, made by @leyyo/doc of the project',
-    definitions: (pkg, warn, run) => syncSchemas.of(pkg, warn, run),
-  },
 };
+
+/** A kind as the listing of `leyyo sync` shows it. */
+export interface SyncKindLine extends Pick<SyncBoundKind, 'word' | 'summary'> {
+  /** The package that brings it; missing for a kind of the CLI. */
+  readonly pkg?: string;
+  readonly isMissing: boolean;
+}
 
 /** The kinds of `leyyo sync`. */
 export interface SyncKinds {
-  /** Their words, which are words of `leyyo list` too. */
+  /** The words of the CLI's own kinds, which are words of `leyyo list` too. */
   readonly words: readonly string[];
-  find(word: string): SyncKind | undefined;
+  /**
+   * Its own kinds and those of the packages, in the order of `--all`.
+   * @throws {DeveloperError} `leyyo.cli.contribution-clash` when a word has two owners.
+   */
+  of(dirs: readonly string[], root: string): SyncKindLine[];
+  /** A kind of the CLI, or one of `all`. */
+  find(word: string, all: readonly SyncKindLine[]): SyncKind | undefined;
 }
 
 class SyncKindsImpl implements SyncKinds {
   readonly words = Object.keys(KINDS);
 
-  find(word: string): SyncKind | undefined {
-    return Object.hasOwn(KINDS, word) ? KINDS[word] : undefined;
+  of(dirs: readonly string[], root: string): SyncKindLine[] {
+    const bound = syncBoundKinds.of(dirs, root);
+    const taken = bound.find((b) => this.words.includes(b.word));
+    if (taken !== undefined) {
+      throw new DeveloperError(
+        'leyyo.cli.contribution-clash',
+        `${taken.pkg} brings the kind ${taken.word}, which is one of the CLI`,
+        {
+          word: taken.word,
+          packages: [taken.pkg, '@leyyo/cli'],
+          hint: 'A word has one owner, under every command; a package never replaces a kind of the CLI.',
+          fix: `Remove ${taken.pkg}, or give the kind another word in its package.json (leyyo.cli.kinds).`,
+        },
+      );
+    }
+    return [
+      ...Object.entries(KINDS).map(([word, { summary }]) => ({ word, summary, isMissing: false })),
+      ...bound,
+    ];
+  }
+
+  find(word: string, all: readonly SyncKindLine[]): SyncKind | undefined {
+    if (Object.hasOwn(KINDS, word)) {
+      return KINDS[word];
+    }
+    const line = all.find((l) => l.word === word);
+    return line === undefined
+      ? undefined
+      : {
+          summary: line.summary,
+          definitions: (pkg, warn, run) => syncBoundKinds.definitions(word, pkg, warn, run),
+        };
   }
 }
 

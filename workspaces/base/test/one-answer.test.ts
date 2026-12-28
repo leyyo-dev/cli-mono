@@ -65,7 +65,7 @@ describe('one answer for the same project', () => {
         testMatch.same(selectedPackages.dirs(pwd, name), [types]);
       }
       await assert.rejects(
-        cli.one(['list', 'dtos', '-w', 'nope'], pwd, new FakeShell()),
+        cli.one(['list', 'dto', '-w', 'nope'], pwd, new FakeShell()),
         testMatch.error({ code: 'leyyo.cli.generate.unknown-workspace' }),
       );
     }
@@ -109,7 +109,7 @@ describe('one answer for the same project', () => {
   test('[cli-t1103] a broken package.json is the same error, with its place, in every command', async () => {
     const root = monorepo(['packages/*']);
     fs.writeFileSync(path.join(root, 'packages/base/package.json'), '{ "name": "@acme/shop",, }');
-    for (const args of [['list', 'dtos'], ['bump'], ['info'], ['extract', '--check']]) {
+    for (const args of [['list', 'dto'], ['bump'], ['info'], ['extract', '--check']]) {
       await assert.rejects(
         cli.one(args, root, new FakeShell()),
         testMatch.error({ code: 'leyyo.cli.project.broken-json' }),

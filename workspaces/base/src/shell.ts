@@ -19,7 +19,7 @@ export const NO_TIMEOUT = 0;
  * Runs the commands of the CLI (`git`, `npm`); tests give a fake one. Every command gets
  * `NODE_COMPILE_CACHE` (`cacheTool.envOf`), unless the developer set it: tsc, ESLint and Prettier
  * turn on Node's compile cache, which never removes anything; one folder for all the projects
- * keeps it in one place that `leyyo caches` shows and trims.
+ * keeps it in one place that `leyyo cache` shows and trims.
  */
 export interface Shell {
   /**

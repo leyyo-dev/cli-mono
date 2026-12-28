@@ -10,7 +10,7 @@ import type {
 import { manifestRef } from './manifest-ref.ts';
 
 /**
- * The direction of an event handler in `leyyo list events`: brokers listen and publish, pub/sub
+ * The direction of an event handler in `leyyo list event`: brokers listen and publish, pub/sub
  * subscribes and emits, MQTT subscribes and publishes.
  */
 const DIRECTIONS: Readonly<Record<string, string>> = {
@@ -35,45 +35,45 @@ const PRODUCES: ReadonlySet<string> = new Set(['publish', 'emit']);
 
 /**
  * The kinds `listOf` knows, by the word of `leyyo list <word>`: the one list of kind names of the
- * CLI, `leyyo sync` too. `tables` and `i18n` read more than one kind of entry, in `listOf`.
+ * CLI, `leyyo sync` too. `table` and `i18n` read more than one kind of entry, in `listOf`.
  */
 const WORDS: Readonly<Record<string, readonly string[]>> = {
-  errors: ['error'],
-  literals: ['literal'],
-  enums: ['enum'],
-  types: ['type'],
-  dtos: ['dto'],
-  entities: ['entity'],
-  schemas: ['dto', 'entity'],
-  models: ['entity', 'literal', 'enum'],
+  error: ['error'],
+  literal: ['literal'],
+  enum: ['enum'],
+  type: ['type'],
+  dto: ['dto'],
+  entity: ['entity'],
+  schema: ['dto', 'entity'],
+  model: ['entity', 'literal', 'enum'],
   config: ['config'],
   secret: ['config'],
   i18n: [],
-  settings: ['settings'],
-  contracts: ['contract'],
-  routes: ['contract', 'controller'],
-  controllers: ['controller'],
-  resolvers: ['resolver'],
-  tables: [],
-  collections: ['service'],
-  topics: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
-  events: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
-  jobs: ['worker', 'dispatcher'],
-  schedulers: ['scheduler'],
-  commands: ['command'],
-  sockets: ['ws-controller', 'ws-live'],
+  setting: ['settings'],
+  contract: ['contract'],
+  route: ['contract', 'controller'],
+  controller: ['controller'],
+  resolver: ['resolver'],
+  table: [],
+  collection: ['service'],
+  topic: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
+  event: ['listener', 'producer', 'subscriber', 'publisher', 'mqtt-subscriber', 'mqtt-publisher'],
+  job: ['worker', 'dispatcher'],
+  scheduler: ['scheduler'],
+  command: ['command'],
+  socket: ['ws-controller', 'ws-live'],
   grpc: ['grpc-controller'],
-  remotes: ['remote'],
-  services: ['service'],
-  providers: ['provider', 'area', 'driver'],
-  decorators: ['decorator'],
-  validators: ['validator'],
-  pipes: ['pipe'],
+  remote: ['remote'],
+  service: ['service'],
+  provider: ['provider', 'area', 'driver'],
+  decorator: ['decorator'],
+  validator: ['validator'],
+  pipe: ['pipe'],
   middleware: ['enricher', 'check', 'interceptor'],
-  rules: ['rule'],
-  units: ['unit'],
+  rule: ['rule'],
+  unit: ['unit'],
   asl: ['asl'],
-  views: ['view', 'group'],
+  view: ['view', 'group'],
   all: [],
 };
 
@@ -85,17 +85,17 @@ export const LIST_WORDS: readonly string[] = Object.keys(WORDS);
  * empty listing and a note of why. A word not here reads what every project may have.
  */
 export const LIST_COVERS: Readonly<Record<string, readonly string[]>> = {
-  events: ['@leyyo/broker', '@leyyo/pubsub', '@leyyo/mqtt'],
-  topics: ['@leyyo/broker', '@leyyo/pubsub', '@leyyo/mqtt'],
-  tables: ['@leyyo/migrate'],
-  collections: ['@leyyo/entity'],
-  jobs: ['@leyyo/queue'],
-  schedulers: ['@leyyo/scheduler'],
-  sockets: ['@leyyo/websocket'],
+  event: ['@leyyo/broker', '@leyyo/pubsub', '@leyyo/mqtt'],
+  topic: ['@leyyo/broker', '@leyyo/pubsub', '@leyyo/mqtt'],
+  table: ['@leyyo/migrate'],
+  collection: ['@leyyo/entity'],
+  job: ['@leyyo/queue'],
+  scheduler: ['@leyyo/scheduler'],
+  socket: ['@leyyo/websocket'],
   grpc: ['@leyyo/grpc'],
-  resolvers: ['@leyyo/graphql'],
-  entities: ['@leyyo/entity'],
-  remotes: ['@leyyo/http'],
+  resolver: ['@leyyo/graphql'],
+  entity: ['@leyyo/entity'],
+  remote: ['@leyyo/http'],
 };
 
 /**
@@ -128,7 +128,7 @@ const nameOf = (h: ManifestHandler): string =>
   h.unread === undefined ? h.name : `${UNKNOWN} ${h.unread}`;
 
 /**
- * The rows of a Live plug in `leyyo list sockets`: the reserved types it takes (`message`: `http`
+ * The rows of a Live plug in `leyyo list socket`: the reserved types it takes (`message`: `http`
  * with the calls, `subscribe` and `unsubscribe` with the events) and what it sends (`event`:
  * `resync` and the topics, with their permission and isolation). A type whose plug part could
  * not be read is marked `(unknown)`, as is a topic list that could not be read in full.
@@ -344,7 +344,7 @@ function commandOptions(e: ManifestEntry, m: Manifest, lookup: readonly Manifest
     .join(', ');
 }
 
-/** The row of a command in `leyyo list commands`. */
+/** The row of a command in `leyyo list command`. */
 function commandRows(e: ManifestEntry, m: Manifest, lookup: readonly Manifest[]): string[][] {
   return [
     [
@@ -380,13 +380,13 @@ function shown(value: string | undefined): string {
 }
 
 /**
- * The rows of `leyyo list topics`: one per topic, with the handlers that send to it and the ones
- * that take from it (`leyyo list events` has a row per handler).
+ * The rows of `leyyo list topic`: one per topic, with the handlers that send to it and the ones
+ * that take from it (`leyyo list event` has a row per handler).
  */
 function topicRows(manifests: readonly Manifest[], options: ListOptions): string[][] {
   const topics = new Map<string, { producers: string[]; consumers: string[] }>();
   for (const m of manifests) {
-    for (const e of m.entries.filter((one) => WORDS['topics']?.includes(one.kind) === true)) {
+    for (const e of m.entries.filter((one) => WORDS['topic']?.includes(one.kind) === true)) {
       for (const h of e.handlers ?? []) {
         const topic = topics.get(nameOf(h)) ?? { producers: [], consumers: [] };
         topics.set(nameOf(h), topic);
@@ -412,11 +412,11 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
   const pkg = m.package.name;
   const name = label(m, e);
   switch (word) {
-    case 'errors':
+    case 'error':
       return [[pkg, name, shown(e.parent), e.message ?? '', e.fqn ?? '']];
-    case 'literals':
-    case 'enums':
-    case 'views':
+    case 'literal':
+    case 'enum':
+    case 'view':
       return [[pkg, name, (e.values ?? []).join(', '), e.fqn ?? '']];
     case 'config':
       return (e.fields ?? []).map((f) => [
@@ -437,13 +437,13 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
           f.isOptional || f.initial !== undefined ? 'optional' : 'required',
           name,
         ]);
-    case 'collections':
+    case 'collection':
       return e.collection === undefined
         ? []
         : [[pkg, e.collection.name, e.collection.store ?? 'main', name, where(e)]];
-    case 'settings':
+    case 'setting':
       return (e.fields ?? []).map((f) => [pkg, name, f.name, f.type ?? '', f.initial ?? '']);
-    case 'routes':
+    case 'route':
       return (e.routes ?? []).map((r) => [
         pkg,
         r.verb,
@@ -452,7 +452,7 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
         shown(r.input),
         shown(r.output),
       ]);
-    case 'events':
+    case 'event':
       return (e.handlers ?? []).map((h) => [
         pkg,
         DIRECTIONS[h.kind] ?? h.kind,
@@ -460,7 +460,7 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
         `${name}.${h.member}`,
         shown(h.input),
       ]);
-    case 'jobs':
+    case 'job':
       return (e.handlers ?? []).map((h) => [
         pkg,
         h.kind === 'job' ? 'run' : 'enqueue',
@@ -468,9 +468,9 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
         `${name}.${h.member}`,
         shown(h.input),
       ]);
-    case 'schedulers':
+    case 'scheduler':
       return [[pkg, name, e.pattern ?? '', where(e)]];
-    case 'sockets':
+    case 'socket':
       return e.kind === 'ws-live'
         ? liveRows(e, pkg)
         : (e.handlers ?? []).map((h) => [pkg, h.kind, nameOf(h), `${name}.${h.member}`, '', '']);
@@ -481,7 +481,7 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
         nameOf(h),
         `${name}.${h.member}`,
       ]);
-    case 'resolvers':
+    case 'resolver':
       return (e.operations ?? []).map((o) => [
         pkg,
         o.kind,
@@ -491,20 +491,20 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
         shown(o.output),
         o.isBatch ? 'batch' : '',
       ]);
-    case 'controllers':
-    case 'remotes':
+    case 'controller':
+    case 'remote':
       return [[pkg, name, e.contract === undefined ? (e.path ?? '') : shown(e.contract), where(e)]];
-    case 'providers':
+    case 'provider':
       return [[pkg, e.kind, name, e.area ?? '', e.direction ?? '', where(e)]];
-    case 'decorators':
+    case 'decorator':
       return [[pkg, name, (e.targets ?? []).join(', '), e.repeat ?? '', e.fqn ?? '']];
     case 'middleware':
       return [[pkg, e.kind, name, (e.contexts ?? []).join(', '), e.fqn ?? '']];
-    case 'validators':
+    case 'validator':
       return [[pkg, name, e.message ?? '', e.fqn ?? '']];
-    case 'services':
+    case 'service':
       return [[pkg, name, (e.hooks ?? []).join(', '), where(e)]];
-    case 'entities': {
+    case 'entity': {
       const model = e.model;
       const lookup = Object.entries(model?.lookup ?? {})
         .map(([key, field]) =>
@@ -533,33 +533,33 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
 }
 
 const COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  errors: ['package', 'error', 'extends', 'message', 'fqn'],
-  literals: ['package', 'literal', 'values', 'fqn'],
-  enums: ['package', 'enum', 'values', 'fqn'],
-  views: ['package', 'set', 'keys', 'fqn'],
+  error: ['package', 'error', 'extends', 'message', 'fqn'],
+  literal: ['package', 'literal', 'values', 'fqn'],
+  enum: ['package', 'enum', 'values', 'fqn'],
+  view: ['package', 'set', 'keys', 'fqn'],
   config: ['package', 'key', 'type', 'default', 'secret', 'section'],
   secret: ['package', 'key', 'type', 'needed', 'section'],
-  tables: ['package', 'table', 'tech', 'connection', 'file'],
-  collections: ['package', 'collection', 'store', 'repository', 'file'],
-  topics: ['topic', 'produced by', 'consumed by'],
+  table: ['package', 'table', 'tech', 'connection', 'file'],
+  collection: ['package', 'collection', 'store', 'repository', 'file'],
+  topic: ['topic', 'produced by', 'consumed by'],
   i18n: ['package', 'catalog', 'type', 'keys'],
-  settings: ['package', 'settings', 'field', 'type', 'default'],
-  routes: ['package', 'method', 'path', 'handler', 'input', 'output'],
-  controllers: ['package', 'controller', 'contract / path', 'file'],
-  resolvers: ['package', 'kind', 'field', 'resolver', 'input', 'output', 'batch'],
-  events: ['package', 'direction', 'topic', 'handler', 'input'],
-  jobs: ['package', 'direction', 'queue', 'handler', 'input'],
-  schedulers: ['package', 'scheduler', 'pattern', 'file'],
-  commands: ['package', 'command', 'description', 'options', 'handler', 'file'],
-  sockets: ['package', 'kind', 'message', 'handler', 'permission', 'isolation'],
+  setting: ['package', 'settings', 'field', 'type', 'default'],
+  route: ['package', 'method', 'path', 'handler', 'input', 'output'],
+  controller: ['package', 'controller', 'contract / path', 'file'],
+  resolver: ['package', 'kind', 'field', 'resolver', 'input', 'output', 'batch'],
+  event: ['package', 'direction', 'topic', 'handler', 'input'],
+  job: ['package', 'direction', 'queue', 'handler', 'input'],
+  scheduler: ['package', 'scheduler', 'pattern', 'file'],
+  command: ['package', 'command', 'description', 'options', 'handler', 'file'],
+  socket: ['package', 'kind', 'message', 'handler', 'permission', 'isolation'],
   grpc: ['package', 'service', 'method', 'handler'],
-  remotes: ['package', 'remote', 'contract', 'file'],
-  providers: ['package', 'kind', 'name', 'area', 'direction', 'file'],
-  decorators: ['package', 'decorator', 'targets', 'repeat', 'fqn'],
+  remote: ['package', 'remote', 'contract', 'file'],
+  provider: ['package', 'kind', 'name', 'area', 'direction', 'file'],
+  decorator: ['package', 'decorator', 'targets', 'repeat', 'fqn'],
   middleware: ['package', 'kind', 'name', 'contexts', 'fqn'],
-  validators: ['package', 'validator', 'message', 'fqn'],
-  services: ['package', 'service', 'hooks', 'file'],
-  entities: ['package', 'entity', 'path', 'lookup', 'ref', 'search', 'fqn'],
+  validator: ['package', 'validator', 'message', 'fqn'],
+  service: ['package', 'service', 'hooks', 'file'],
+  entity: ['package', 'entity', 'path', 'lookup', 'ref', 'search', 'fqn'],
   asl: ['package', 'field', 'type', 'flags', 'limits', 'rule set'],
 };
 
@@ -567,7 +567,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
 const PROPAGATED_COLUMNS = ['package', 'baggage key', 'type', 'limits', 'max bytes', 'taken from'];
 
 /**
- * The listing of `word` (`errors`, `config`, `routes`... see `LIST_WORDS`) over the manifests
+ * The listing of `word` (`error`, `config`, `route`... see `LIST_WORDS`) over the manifests
  * of one or more packages. Routes come from the contracts and the controllers with their own path.
  */
 export function listOf(
@@ -579,12 +579,12 @@ export function listOf(
   if (kinds === undefined) {
     return undefined;
   }
-  if (word === 'topics') {
-    return { columns: COLUMNS['topics'] ?? [], rows: topicRows(manifests, options) };
+  if (word === 'topic') {
+    return { columns: COLUMNS['topic'] ?? [], rows: topicRows(manifests, options) };
   }
-  if (word === 'tables') {
+  if (word === 'table') {
     return {
-      columns: COLUMNS['tables'] ?? [],
+      columns: COLUMNS['table'] ?? [],
       rows: manifests.flatMap((m) =>
         (m.tables ?? []).map((t) => [
           m.package.name,
@@ -612,11 +612,11 @@ export function listOf(
       .filter((e) => kinds.length === 0 || kinds.includes(e.kind))
       // A schema is found by the FQN of its class, as leyyo sync registers it.
       .filter((e) => word !== 'schemas' || (e.isExported && e.fqn !== undefined))
-      .filter((e) => word !== 'routes' || e.kind === 'contract' || e.path !== undefined)
+      .filter((e) => word !== 'route' || e.kind === 'contract' || e.path !== undefined)
       .flatMap((e) =>
         word === 'asl'
           ? aslRows(e, m, options, lookup)
-          : word === 'commands'
+          : word === 'command'
             ? commandRows(e, m, lookup)
             : rowsOf(word, e, m),
       ),

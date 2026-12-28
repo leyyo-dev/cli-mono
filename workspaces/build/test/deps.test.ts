@@ -691,7 +691,7 @@ export class PgConfig {
 });
 
 describe('driver directions', () => {
-  test('[cli-t666] llms.md and leyyo list providers show the direction of a driver and of a provider', () => {
+  test('[cli-t666] llms.md and leyyo list provider show the direction of a driver and of a provider', () => {
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({
         name: '@acme/queue',
@@ -716,7 +716,7 @@ export class PushProvider extends Provider<unknown> {
       text,
     );
     assert.ok(text.includes('### Drivers\n\n- `QueueRedis`, direction `mixed`\n'), text);
-    testMatch.same(listOf('providers', [manifest]), {
+    testMatch.same(listOf('provider', [manifest]), {
       columns: ['package', 'kind', 'name', 'area', 'direction', 'file'],
       rows: [
         ['@acme/queue', 'driver', 'QueueRedis', '', 'mixed', 'src/index.ts:3'],

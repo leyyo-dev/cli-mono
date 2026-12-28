@@ -75,7 +75,7 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   class with `create` and a direction that is not named `*Provider` is a `driver` entry, a
   `*Provider` carries it beside its `area`. Only `'inbound'`, `'outbound'` and `'mixed'` written as
   literals count; any other value leaves the direction out and is a warning of `leyyo extract`.
-  `leyyo list providers` and `dist/llms.md` show it.
+  `leyyo list provider` and `dist/llms.md` show it.
 - A field of the manifest that names a class holds a reference (`ManifestReference`: `Name`,
   `file#Name`, `ns.Name`, `@package/Name`; `docs/design.md`, "The references of a manifest entry
   follow one rule"). Read one with `manifestRef` of `workspaces/manifest/src/manifest-ref.ts` (`parse`,

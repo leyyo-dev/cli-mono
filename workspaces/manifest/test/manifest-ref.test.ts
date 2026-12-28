@@ -728,14 +728,14 @@ export class OtherApi extends EntityApi(Product, Extra) {}
       }),
     );
     testMatch.same(
-      listOf('errors', [manifest])?.rows.map((r) => r.slice(1, 3)),
+      listOf('error', [manifest])?.rows.map((r) => r.slice(1, 3)),
       [
         ['FirstError', 'BadInputError'],
         ['SecondError', 'PlainError'],
       ],
     );
     testMatch.same(
-      listOf('routes', [manifest])
+      listOf('route', [manifest])
         ?.rows.filter((r) => r[3]?.startsWith('OrderApi.'))
         .map((r) => r.slice(3)),
       [
@@ -744,7 +744,7 @@ export class OtherApi extends EntityApi(Product, Extra) {}
       ],
     );
     testMatch.same(
-      listOf('controllers', [manifest])
+      listOf('controller', [manifest])
         ?.rows.filter((r) => r[1] === 'KitController')
         .map((r) => r[2]),
       ['KitApi'],

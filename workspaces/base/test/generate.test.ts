@@ -324,7 +324,7 @@ describe('generate', () => {
     assert.ok(api.includes("@HttpApi('/orders')\n@Fqn(FQN)\nexport class OrderApi {"));
     assert.ok(api.includes("import { FQN } from './leyyo/namespace.ts';"));
     assert.ok(api.includes("import { Field, Fqn, Input, Output } from '@leyyo/core';"));
-    const listing = listOf('contracts', [readManifest(dir)]);
+    const listing = listOf('contract', [readManifest(dir)]);
     testMatch.same(
       listing?.rows.map((r) => r[(listing.columns as string[]).indexOf('fqn')]),
       ['velo.sales.OrderApi'],
@@ -2155,9 +2155,9 @@ describe('generate command', () => {
       ),
     );
     assert.ok(result.notes.some((n) => n.includes("import './commands/import-users.command.ts';")));
-    // The manifest reads what the generator wrote: `leyyo list commands` shows it.
+    // The manifest reads what the generator wrote: `leyyo list command` shows it.
     testMatch.same(
-      listOf('commands', [readManifest(dir)])?.rows.map((r) => r.slice(1, 5)),
+      listOf('command', [readManifest(dir)])?.rows.map((r) => r.slice(1, 5)),
       [
         [
           'import-users',

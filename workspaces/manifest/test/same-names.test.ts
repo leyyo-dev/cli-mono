@@ -393,7 +393,7 @@ export class Bad extends Other { @Tick() run(): void {} }
     assert.match(missing[0] ?? '', /Bad/);
 
     // A listing says which one a class without a unique name is.
-    const listed = listOf('dtos', [manifest])?.rows.flat() ?? [];
+    const listed = listOf('dto', [manifest])?.rows.flat() ?? [];
     assert.ok(listed.includes('billing/address#Address'), listed.join(' '));
     assert.ok(listed.includes('shipping/address#Address'), listed.join(' '));
 

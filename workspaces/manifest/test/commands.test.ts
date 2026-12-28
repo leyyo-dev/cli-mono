@@ -66,8 +66,8 @@ describe('commands of the command line', () => {
 
   test('[cli-t852] list commands: one row per command, its options written as its help does', () => {
     const manifest = readManifest(makePackage(FILES));
-    assert.ok(LIST_WORDS.includes('commands'));
-    const listing = listOf('commands', [manifest]);
+    assert.ok(LIST_WORDS.includes('command'));
+    const listing = listOf('command', [manifest]);
     testMatch.same(listing?.columns, [
       'package',
       'command',
@@ -97,7 +97,7 @@ describe('commands of the command line', () => {
       }),
     );
     testMatch.same(
-      listOf('commands', [manifest])?.rows.map((r) => r.slice(1, 5)),
+      listOf('command', [manifest])?.rows.map((r) => r.slice(1, 5)),
       [['(unknown)', 'Syncs', 'SyncOptions', 'SyncCommand']],
     );
   });
@@ -114,6 +114,6 @@ describe('commands of the command line', () => {
       manifest.entries.filter((e) => e.kind === 'command'),
       [],
     );
-    testMatch.same(listOf('commands', [manifest])?.rows, []);
+    testMatch.same(listOf('command', [manifest])?.rows, []);
   });
 });

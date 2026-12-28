@@ -19,7 +19,7 @@ import { syncKinds } from '../src/local/sync-kinds.ts';
 import { syncDefaults } from '../src/local/sync-default.ts';
 import { syncTask } from '../src/local/sync.ts';
 
-const KINDS = ['i18n', 'config', 'secret', 'enums', 'errors', 'schemas'];
+const KINDS = ['i18n', 'config', 'secret', 'enum', 'error', 'schema'];
 const TOKEN = 'tok-of-the-pipeline';
 /** Values that are never to leave the machine, nor to be printed. */
 const HIDDEN = ['pw-in-the-code', 'pw-of-the-url', 'pw-forgotten'];
@@ -330,7 +330,9 @@ describe('leyyo sync i18n --out', () => {
   test('[cli-t251] files are of i18n only, in languages that are codes; texts is gone', async () => {
     const { root } = makeRepo();
     for (const args of [
-      ['config', '--out', 'out'],
+      ['config', 'error', '--out', 'out'],
+      ['config', '--languages', 'en', '--out', 'out'],
+      ['i18n', '--check', '--out', 'out'],
       ['--all', '--out', 'out'],
       ['i18n', '--languages', 'en'],
     ]) {
@@ -434,7 +436,7 @@ describe('leyyo sync', () => {
       syncKinds.words.filter((w) => !LIST_WORDS.includes(w)),
       [],
     );
-    await assert.rejects(cli.one(['sync', 'routes'], root), code('leyyo.cli.sync.unknown-kind'));
+    await assert.rejects(cli.one(['sync', 'route'], root), code('leyyo.cli.sync.unknown-kind'));
     await assert.rejects(cli.one(['sync', 'toString'], root), code('leyyo.cli.sync.unknown-kind'));
     assert.equal(server.calls.length, 0);
   });
@@ -706,7 +708,7 @@ describe('leyyo sync', () => {
   });
 });
 
-describe('leyyo sync enums, errors and schemas', () => {
+describe('leyyo sync enum, errors and schemas', () => {
   /** Adds an enum, a literal, errors with a status and DTOs to the package. */
   function addObjects(orders: string): void {
     write(
@@ -731,20 +733,25 @@ describe('leyyo sync enums, errors and schemas', () => {
     build(orders);
   }
 
-  /** Installs a package that brings `schemas` as `@leyyo/doc` does, answering `schemas`. */
-  function addDoc(root: string, schemas: unknown): void {
+  /** Installs a package that brings the kind `schema` as `@leyyo/doc` does, answering `result`. */
+  function addDoc(
+    root: string,
+    result: unknown,
+    kind: Record<string, unknown> = { summary: 'x', sync: { reads: ['dto', 'entity'] } },
+  ): void {
     const pkg = path.join(root, 'node_modules/@leyyo/doc');
     write(path.join(pkg, 'package.json'), {
       name: '@leyyo/doc',
       version: '2.0.0',
-      leyyo: { cli: { entry: './cli.mjs', commands: { schemas: { description: 'x' } } } },
+      leyyo: { cli: { entry: './cli.mjs', kinds: { schema: { contract: 1, ...kind } } } },
     });
     write(
       path.join(pkg, 'cli.mjs'),
       [
         "import fs from 'node:fs';",
         "const request = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));",
-        `fs.writeFileSync(request.args[1], ${JSON.stringify(JSON.stringify(schemas))});`,
+        "fs.writeFileSync('request.json', JSON.stringify(request));",
+        `fs.writeFileSync(request.result, ${JSON.stringify(JSON.stringify(result))});`,
         '',
       ].join('\n'),
     );
@@ -759,18 +766,18 @@ describe('leyyo sync enums, errors and schemas', () => {
   test('[cli-t1138] enums sends the literals with their values, errors the status of the nearest base; one out of reach is told', async () => {
     const { root, orders } = makeRepo();
     addObjects(orders);
-    await cli.one(['sync', 'enums', 'errors'], root);
-    testMatch.same(server.held('enums', 'velo.orders.OrderStatus')?.definition, {
+    await cli.one(['sync', 'enum', 'error'], root);
+    testMatch.same(server.held('enum', 'velo.orders.OrderStatus')?.definition, {
       kind: 'literal',
       values: ['open', 'closed'],
     });
-    testMatch.same(server.held('errors', 'velo.orders.NoStockError')?.definition, {
+    testMatch.same(server.held('error', 'velo.orders.NoStockError')?.definition, {
       status: 409,
       message: 'No {{sku}}',
       params: ['sku'],
       extends: 'velo.orders.StockError',
     });
-    const gone = server.held('errors', 'velo.orders.OrderGoneError')?.definition ?? {};
+    const gone = server.held('error', 'velo.orders.OrderGoneError')?.definition ?? {};
     assert.ok(!('status' in gone));
     assert.ok(output().includes('OrderGoneError: its status is not known'), output());
   });
@@ -780,28 +787,32 @@ describe('leyyo sync enums, errors and schemas', () => {
     addObjects(orders);
     addDoc(root, {
       'velo.orders.OrderDto': {
-        $ref: '#/$defs/velo.orders.OrderDto',
-        $defs: {
-          'velo.orders.OrderDto': {
-            type: 'object',
-            properties: {
-              note: { type: 'string', default: 'none', examples: ['a'] },
-              default: { type: 'integer', default: 3 },
-              pin: { type: 'string', writeOnly: true, default: 'pw-in-the-code' },
-              adminPassword: {
-                type: 'string',
-                default: 'pw-forgotten',
-                examples: ['pw-forgotten'],
+        kind: 'dto',
+        source: 'amqp://app:pw-of-the-url@mq',
+        schema: {
+          $ref: '#/$defs/velo.orders.OrderDto',
+          $defs: {
+            'velo.orders.OrderDto': {
+              type: 'object',
+              properties: {
+                note: { type: 'string', default: 'none', examples: ['a'] },
+                default: { type: 'integer', default: 3 },
+                pin: { type: 'string', writeOnly: true, default: 'pw-in-the-code' },
+                adminPassword: {
+                  type: 'string',
+                  default: 'pw-forgotten',
+                  examples: ['pw-forgotten'],
+                },
+                urls: { type: 'array', items: { default: 'amqp://app:pw-of-the-url@mq' } },
               },
-              urls: { type: 'array', items: { default: 'amqp://app:pw-of-the-url@mq' } },
             },
           },
         },
       },
     });
-    await cli.one(['sync', 'schemas'], root);
+    await cli.one(['sync', 'schema'], root);
     testMatch.same(
-      [...(server.states.get('schemas/@acme/orders')?.held ?? [])],
+      [...(server.states.get('schema/@acme/orders')?.held ?? [])],
       [
         [
           'velo.orders.OrderDto',
@@ -840,17 +851,14 @@ describe('leyyo sync enums, errors and schemas', () => {
     const { root, orders } = makeRepo();
     addObjects(orders);
     const held = { definition: { kind: 'dto' }, isUnused: false };
-    server.states.set('schemas/@acme/orders', {
+    server.states.set('schema/@acme/orders', {
       version: '1.0.0',
       held: new Map([['velo.orders.OrderDto', held]]),
     });
-    await assert.rejects(
-      cli.one(['sync', 'schemas'], root),
-      code('leyyo.cli.contribution-missing'),
-    );
+    await assert.rejects(cli.one(['sync', 'schema'], root), code('leyyo.cli.contribution-missing'));
     await cli.one(['sync', '--all'], root);
-    assert.ok(output().includes('its schemas are left out'), output());
-    testMatch.same(server.held('schemas', 'velo.orders.OrderDto'), held);
+    assert.ok(output().includes('its schema definitions are left out'), output());
+    testMatch.same(server.held('schema', 'velo.orders.OrderDto'), held);
   });
 
   test('[cli-t1141] a server that does not know schemas is found out before code of the project runs', async () => {
@@ -860,6 +868,130 @@ describe('leyyo sync enums, errors and schemas', () => {
     write(path.join(root, 'node_modules/@leyyo/doc/cli.mjs'), 'process.exit(3);\n');
     server.kinds = ['i18n', 'config', 'secret'];
     await cli.one(['sync', '--all'], root);
-    assert.ok(output().includes('the server does not know schemas; it is left out'), output());
+    assert.ok(output().includes('the server does not know schema; it is left out'), output());
+  });
+
+  const SCHEMA = { 'velo.orders.OrderDto': { kind: 'dto', schema: { type: 'object' } } };
+
+  test('[cli-t1144] --out writes the definitions of a kind as one file by name and calls no server; --dry-run writes nothing', async () => {
+    const { root, orders } = makeRepo();
+    addObjects(orders);
+    addDoc(root, SCHEMA);
+    await cli.one(['sync', 'schema', '--out', 'out/schemas.json', '--dry-run'], root);
+    assert.equal(fs.existsSync(path.join(root, 'out')), false);
+    await cli.one(['sync', 'schema', '--out', 'out/schemas.json'], root);
+    testMatch.same(read(path.join(root, 'out/schemas.json')), SCHEMA);
+    await cli.one(['sync', 'enum', '--out', 'enums.json'], root);
+    testMatch.same(read(path.join(root, 'enums.json')), {
+      'velo.orders.OrderStatus': { kind: 'literal', values: ['open', 'closed'] },
+    });
+    assert.equal(server.calls.length, 0);
+  });
+
+  test('[cli-t1145] an entry gets the request of the contract with its own options; one of another contract, or with a shared option of its own, is refused', async () => {
+    const { root, orders } = makeRepo();
+    addObjects(orders);
+    const sync = { options: { draft: { summary: 'the draft', value: 'name' } } };
+    addDoc(root, SCHEMA, { summary: 'x', sync });
+    await cli.one(['sync', 'schema', '--draft', '2020-12'], root);
+    const { definitions, result, ...request } = read(path.join(root, 'request.json')) as {
+      definitions: { name: string }[];
+      result: string;
+    };
+    testMatch.same(request, {
+      contract: 1,
+      command: 'sync',
+      kind: 'schema',
+      words: [],
+      options: { draft: '2020-12' },
+      project: { name: '@acme/orders', version: '1.2.0' },
+    });
+    assert.ok(definitions.some((d) => d.name === 'OrderDto'));
+    assert.equal(fs.existsSync(result), false);
+    // The option belongs to the kind: another kind does not take it.
+    await assert.rejects(
+      cli.one(['sync', 'enum', '--draft', '2020-12'], root),
+      code('leyyo.cli.unknown-flag'),
+    );
+    for (const [contract, fix] of [
+      [2, /@leyyo\/cli-runner@latest/],
+      [undefined, /leyyo update/],
+    ] as const) {
+      addDoc(root, SCHEMA, { summary: 'x', contract, sync: {} });
+      const error = await testTool.rejectionOf(cli.one(['sync', 'schema'], root));
+      testMatch.like(error, { code: 'leyyo.cli.contribution-contract' });
+      assert.match(String((error as DeveloperError).params['fix']), fix);
+    }
+    addDoc(root, SCHEMA, { summary: 'x', sync: { options: { 'dry-run': { summary: 'mine' } } } });
+    await assert.rejects(cli.one(['sync', 'schema'], root), code('leyyo.cli.contribution-options'));
+  });
+
+  test('[cli-t1146] a word has one owner: a second package that brings it is refused, also for another command, and so is a word of the CLI', async () => {
+    const { root, orders } = makeRepo();
+    addObjects(orders);
+    addDoc(root, SCHEMA);
+    const other = (kinds: unknown): void => {
+      write(path.join(root, 'node_modules/@acme/kinds/package.json'), {
+        name: '@acme/kinds',
+        leyyo: { cli: { entry: './cli.mjs', kinds } },
+      });
+      write(path.join(root, 'package.json'), {
+        name: 'acme-mono',
+        private: true,
+        workspaces: ['workspaces/orders'],
+        devDependencies: { '@leyyo/doc': '*', '@acme/kinds': '*' },
+      });
+    };
+    for (const kinds of [
+      { schema: { contract: 1, summary: 'x', sync: {} } },
+      { schema: { contract: 1, summary: 'x', generate: {} } },
+      { error: { contract: 1, summary: 'x', sync: {} } },
+    ]) {
+      other(kinds);
+      await assert.rejects(cli.one(['sync', 'schema'], root), code('leyyo.cli.contribution-clash'));
+    }
+    assert.equal(server.calls.length, 0);
+  });
+
+  test('[cli-t1147] the help shows what the packages bring, on the screen, on the page of the command and as JSON; a package the project lacks with how to add it', async () => {
+    const { root } = makeRepo();
+    const printed = async (...args: string[]): Promise<string> => {
+      clearOutput();
+      await cli.one(args, root);
+      return stdout;
+    };
+    const lacking = await printed('sync', '--help');
+    assert.match(lacking, /From packages\n {2}schema {2}.*add it with leyyo add @leyyo\/doc --dev/);
+    assert.ok(!(await printed('help')).includes('sync schema'));
+    addDoc(root, SCHEMA, { summary: 'the schemas', sync: {} });
+    assert.match(await printed('sync', '--help'), /\n {2}schema {2}the schemas \(@leyyo\/doc\)/);
+    assert.match(
+      await printed('help'),
+      /From the packages of this project\n {2}sync schema +the schemas \(@leyyo\/doc\)/,
+    );
+    const page = 'leyyo sync schema  the schemas\n\nBrought by @leyyo/doc.\n';
+    assert.equal(await printed('sync', 'schema', '--help'), page);
+    assert.equal(await printed('help', 'sync', 'schema'), page);
+    const all = JSON.parse(await printed('help', '--json')) as {
+      name: string;
+      package?: string;
+      parts?: unknown;
+    }[];
+    testMatch.same(all.find((c) => c.name === 'sync')?.parts, [
+      { name: 'schema', summary: 'the schemas', package: '@leyyo/doc' },
+    ]);
+    assert.equal(all.find((c) => c.name === 'sync schema')?.package, '@leyyo/doc');
+  });
+
+  test('[cli-t1148] an entry that writes no definitions is an error, never an empty list', async () => {
+    const { root, orders } = makeRepo();
+    addObjects(orders);
+    for (const result of [[], { 'velo.orders.OrderDto': 'text' }]) {
+      addDoc(root, result);
+      await assert.rejects(cli.one(['sync', 'schema'], root), code('leyyo.cli.sync.no-result'));
+    }
+    write(path.join(root, 'node_modules/@leyyo/doc/cli.mjs'), '');
+    await assert.rejects(cli.one(['sync', 'schema'], root), code('leyyo.cli.sync.no-result'));
+    testMatch.same(server.writes(), []);
   });
 });

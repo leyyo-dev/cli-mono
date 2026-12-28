@@ -107,7 +107,7 @@ describe('compile cache of the processes the CLI starts', () => {
   });
 });
 
-describe('leyyo caches', () => {
+describe('leyyo cache', () => {
   test('[cli-t67] finds the compile caches and the leyyo-* temp folders; only old ones of other versions or leyyo are stale', () => {
     const { tmp, home } = machine();
     const own = path.join(home, 'leyyo', 'node-compile-cache');
@@ -173,7 +173,7 @@ describe('leyyo caches', () => {
     const stale = folderOf(path.join(tmp, 'leyyo-cli-stale'), 2048, true);
     const fresh = folderOf(path.join(tmp, 'leyyo-cli-fresh'), 1, false);
     const lines = logger.$testCapture();
-    await cli.one(['caches'], tmp);
+    await cli.one(['cache'], tmp);
     assert.equal(fs.existsSync(stale), true);
     testMatch.like(lines.find((l) => l.message === 'leyyo temp folders')?.fields, {
       stale: 1,
@@ -183,7 +183,7 @@ describe('leyyo caches', () => {
       lines.find((l) => l.message === 'next'),
       undefined,
     );
-    await cli.one(['caches', '--apply'], tmp);
+    await cli.one(['cache', '--apply'], tmp);
     testMatch.same(
       [stale, fresh].map((p) => fs.existsSync(p)),
       [false, true],

@@ -447,7 +447,7 @@ becomes a rule of the codemod.
 
 **cli-d411** cli-t95, cli-t101
 
-## The Live topics in `leyyo list sockets` (2026-11-26)
+## The Live topics in `leyyo list socket` (2026-11-26)
 
 **Situation.** A service turns on Live (`wsLive({ calls, events: { topics } })` of
 `@leyyo/websocket-live`): its socket now takes `http`, `subscribe` and `unsubscribe` and sends the
@@ -458,7 +458,7 @@ socket speaks without starting the service or reading its setup.
 found by searching the code, and what a gateway emits is not declared anywhere.
 
 **What Leyyo offers.** The static manifest reads every `wsLive(...)` call of the sources, and
-`leyyo list sockets` shows, next to the `@OnMessage` handlers, the reserved types each plug takes
+`leyyo list socket` shows, next to the `@OnMessage` handlers, the reserved types each plug takes
 (`message`) and what it sends (`event`: `resync` and the topics with their permission and
 isolation). Options written as literals, also through a `const` that holds one, are read; what is
 not a literal (a `let`, a function call, a spread of a call, a computed name) is listed as
@@ -1077,7 +1077,7 @@ options DTO by hand, and nobody sees which commands an application has without s
 **What Leyyo offers.** `leyyo generate command import-users --fields file:text,batchSize:integer=100`
 writes `src/commands/import-users.command.ts`: the options DTO, the `@Command` class with `run()`
 and its test. The manifest reads `@Command` classes as entries of kind `command`, and
-`leyyo list commands` shows each with its description and its options, as `--help` writes them,
+`leyyo list command` shows each with its description and its options, as `--help` writes them,
 read from the sources.
 
 **What it brings.**
@@ -1176,7 +1176,7 @@ export class OrderRemote extends remoteContract.of(OrderApi) {}
 - `remoteContract` is exported from `@leyyo/http` 2.0.66 on. A package without the dependency gets
   the note `npm i @leyyo/http@^2.0.66`; one whose range accepts an older version (`^2.0.52`) gets
   a note to raise it. `*` (a link of a monorepo) and `workspace:` are left as they are.
-- The manifest reads both forms alike: `leyyo list remotes` names the contract `OrderApi` for
+- The manifest reads both forms alike: `leyyo list remote` names the contract `OrderApi` for
   `extends OrderApi` and for `extends remoteContract.of(OrderApi)`, and the decorator checks follow
   the contract's class decorators through the call. Another call after `extends` stays as written.
 - The generated body is empty, and the generator never writes a route again in a remote. A route
@@ -1370,7 +1370,7 @@ resolves one over the manifests at hand.
 A class without an FQN still needs a name that is unique across packages, and the package with
 the exported name is the one every importer already writes. Inside a package a file and a name are
 one class, so `src/billing/address.ts` and `src/shipping/address.ts` may each have their `Address`,
-as in any TypeScript or NestJS application: nothing is renamed for the manifest, `leyyo list routes`
+as in any TypeScript or NestJS application: nothing is renamed for the manifest, `leyyo list route`
 shows which of the two a route takes, and an import from the package is followed to the one its
 entry point exports.
 

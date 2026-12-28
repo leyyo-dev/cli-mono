@@ -58,7 +58,7 @@ describe('unreadable files', () => {
       before,
     );
     for (const args of [
-      ['list', 'errors', '--deps'],
+      ['list', 'error', '--deps'],
       ['extract'],
       ['fill', '--dry-run'],
       ['info'],
@@ -70,7 +70,7 @@ describe('unreadable files', () => {
     const isNamed = (e: unknown): boolean =>
       e instanceof DeveloperError && e.message.includes('package.json:3:1 is not valid JSON');
     assert.throws(() => dependencyInfo(quiet, root), isNamed);
-    await assert.rejects(cli.one(['list', 'errors'], root, quiet), isNamed);
+    await assert.rejects(cli.one(['list', 'error'], root, quiet), isNamed);
     testMatch.like(
       doctor(root, { env: {} }).problems.find((p) => p.rule === 'mon'),
       { file: 'package.json:3', isFixable: false },

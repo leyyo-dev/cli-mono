@@ -50,6 +50,23 @@ const SHORT: Readonly<Record<string, string>> = {
 /** How wide `<command> --help` writes its text. */
 const WIDTH = 100;
 
+/** An option as the help of a command of a package shows it. */
+interface CommandHelpOption {
+  readonly name: string;
+  /** What its value is; missing for one without a value. */
+  readonly value?: string;
+  readonly summary: string;
+}
+
+/** A part of a command that a package brings: `schema` of `leyyo sync`. */
+interface CommandHelpPart {
+  readonly name: string;
+  readonly summary: string;
+  readonly package: string;
+  /** How to get it, when the project does not have the package. */
+  readonly add?: string;
+}
+
 /** A command as the help shows it; `leyyo help --json` gives these to tools. */
 export interface CommandHelp {
   readonly name: string;
@@ -63,8 +80,12 @@ export interface CommandHelp {
   readonly details: string;
   /** Its flags without the dashes; missing for one that reads its flags itself. */
   readonly flags?: readonly string[];
-  /** The package that brings it (`leyyo.commands`); missing for a command of the CLI. */
+  /** The package that brings it (`leyyo.cli`); missing for a command of the CLI. */
   readonly package?: string;
+  /** The options of its own and the shared ones it supports; only of what a package brings. */
+  readonly options?: readonly CommandHelpOption[];
+  /** What packages bring to it, also those the project could add. */
+  readonly parts?: readonly CommandHelpPart[];
 }
 
 /** What the help says of a command, as the command states it. */
@@ -149,7 +170,10 @@ class HelpToolImpl implements HelpTool {
         group,
         ...commands
           .filter((c) => c.group === group)
-          .map((c) => `  ${this._nameOf(c).padEnd(width)}  ${c.summary}`),
+          .map(
+            (c) =>
+              `  ${this._nameOf(c).padEnd(width)}  ${c.summary}${c.package === undefined ? '' : ` (${c.package})`}`,
+          ),
       ]),
       '',
       `${program} <command> --help shows the flags and the details; ${program} help --json gives the list to tools.`,
@@ -166,9 +190,30 @@ class HelpToolImpl implements HelpTool {
       `${program} ${this._nameOf(command)}  ${command.summary}`,
       ...(command.details === command.summary ? [] : ['', ...this._wrap(command.details)]),
       ...(flags.length === 0 ? [] : ['', ...this._wrap(`Flags: ${flags.join(', ')}`)]),
+      ...this._table(
+        'Options',
+        (command.options ?? []).map((o) => [
+          `--${o.name}${o.value === undefined ? '' : ` <${o.value}>`}`,
+          o.summary,
+        ]),
+      ),
+      ...this._table(
+        'From packages',
+        (command.parts ?? []).map((p) => [
+          p.name,
+          `${p.summary} (${p.add === undefined ? p.package : `add it with ${p.add}`})`,
+        ]),
+      ),
       ...(command.package === undefined ? [] : ['', `Brought by ${command.package}.`]),
       '',
     ].join('\n');
+  }
+
+  private _table(title: string, rows: readonly (readonly [string, string])[]): string[] {
+    const width = Math.max(0, ...rows.map(([name]) => name.length));
+    return rows.length === 0
+      ? []
+      : ['', title, ...rows.map(([name, text]) => `  ${name.padEnd(width)}  ${text}`)];
   }
 
   private _nameOf(command: CommandHelp): string {

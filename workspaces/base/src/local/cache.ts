@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-/** How long a folder stays untouched before `leyyo caches --apply` counts it as stale: a day. */
+/** How long a folder stays untouched before `leyyo cache --apply` counts it as stale: a day. */
 const STALE_MS = 24 * 60 * 60 * 1000;
 /** The folder of Node's compile cache in the temp folder of the machine, its default place. */
 const TEMP_COMPILE_CACHE = 'node-compile-cache';
@@ -15,7 +15,7 @@ const TEMP_PREFIX = 'leyyo-';
  */
 const COMPILE_CACHE_NAME = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?-[a-z0-9_]+-[0-9a-f]+-\d+$/;
 
-/** A folder `leyyo caches` found. */
+/** A folder `leyyo cache` found. */
 export interface CacheEntry {
   /** `compile-cache`: a folder of Node's compile cache (one per Node.js version); `temp`: a `leyyo-*` temp folder. */
   readonly kind: 'compile-cache' | 'temp';
@@ -28,7 +28,7 @@ export interface CacheEntry {
   readonly isStale: boolean;
 }
 
-/** Where `leyyo caches` looks; the machine's by default. */
+/** Where `leyyo cache` looks; the machine's by default. */
 export interface CacheScanOptions {
   /** The temp folder of the machine: `os.tmpdir()`. */
   readonly tmp?: string;

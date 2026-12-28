@@ -184,7 +184,7 @@ export interface ManifestLiveTopic {
 /**
  * The Live plug of `@leyyo/websocket-live` (`wsLive(options)` in a `.ws({ plugs })`), as its
  * options are written. A value that is not a literal (a variable that is not a `const` literal, a
- * function call, a spread of one) is missing, never guessed; `leyyo list sockets` shows it as
+ * function call, a spread of one) is missing, never guessed; `leyyo list socket` shows it as
  * `(unknown)`.
  */
 export interface ManifestLive {

@@ -191,15 +191,14 @@ export function addPackage(
       break;
     }
     shell.run('npm', ['install'], root);
-    wanted = fresh.flatMap(([name]) =>
-      Object.keys(
-        (jsonFile.read(path.join(installedDir(workspace.dir, name) ?? '', 'package.json'))?.[
-          'peerDependencies'
-        ] ?? {}) as Json,
-      )
+    wanted = fresh.flatMap(([name]) => {
+      // One npm did not install has no peers to read, never those of the folder leyyo runs in.
+      const dir = installedDir(workspace.dir, name);
+      const json = dir === undefined ? undefined : jsonFile.read(path.join(dir, 'package.json'));
+      return Object.keys((json?.['peerDependencies'] ?? {}) as Json)
         .filter((peer) => peer.startsWith('@leyyo/'))
-        .map((peer) => [peer, undefined] as const),
-    );
+        .map((peer) => [peer, undefined] as const);
+    });
   }
   const notes = added.flatMap((a) =>
     providersOf(installedDir(workspace.dir, a.name)).map(

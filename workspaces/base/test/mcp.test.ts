@@ -148,7 +148,7 @@ describe('leyyo mcp', () => {
       assert.ok(fs.existsSync(file), file);
     }
     const errors = jsonOf(
-      await client.callTool({ name: 'leyyo_list', arguments: { word: 'errors' } }),
+      await client.callTool({ name: 'leyyo_list', arguments: { word: 'error' } }),
     );
     assert.ok(
       JSON.stringify(errors).includes('velo.sales.OrderLockedError'),
@@ -164,7 +164,7 @@ describe('leyyo mcp', () => {
     const wrong = await client.callTool({ name: 'leyyo_list', arguments: { word: 'nothing' } });
     assert.equal(wrong.isError, true);
     const text = (wrong.content as { text: string }[])[0]?.text ?? '';
-    assert.ok(text.startsWith('The argument word must be one of errors'), text);
+    assert.ok(text.startsWith('The argument word must be one of error'), text);
     assert.ok(text.includes('\nfix: Call the tool again'), text);
     const missing = await client.callTool({ name: 'leyyo_docs', arguments: {} });
     assert.equal(missing.isError, true);
