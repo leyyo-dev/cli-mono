@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.197 (2026-12-28)
+
+the banner of a README is written in the font of its npm scope, Colossal by default; the READMEs here take it
+
 ## 2.0.196 (2026-12-28)
 
 leyyo-build lint: ESLint over a project in parts of 16 workspaces, so a large repository does not run out of memory

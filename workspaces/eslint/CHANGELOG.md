@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.67 (2026-12-28)
+
+the banner of a README is written in the font of its npm scope, Colossal by default; the READMEs here take it
+
 ## 2.0.66 (2026-12-28)
 
 leyyo sync i18n writes a catalog at the version it was read at and merges again on a 412, so no text of a translator is lost (i18n-151)
