@@ -1,8 +1,16 @@
-import { configSections, type ConfigSectionKey, type Manifest } from '@leyyo/cli-manifest';
+import {
+  configSections,
+  dependencyManifests,
+  errorStatus,
+  manifestRef,
+  type ConfigSectionKey,
+  type Manifest,
+} from '@leyyo/cli-manifest';
 import { DeveloperError } from '@leyyo/core';
 import { type I18nCatalog, i18nCatalogFiles, i18nCheck } from '@leyyo/i18n';
 import { syncCatalogs } from './sync-catalogs.ts';
 import { syncDefaults } from './sync-default.ts';
+import { syncSchemas, type SyncSchemaRun } from './sync-schemas.ts';
 import type { SyncDefinition, SyncServer } from './sync-server.ts';
 
 /** A built package whose definitions are registered. */
@@ -18,8 +26,15 @@ export interface SyncPackage {
 export interface SyncKind {
   /** What it registers, in one line. */
   readonly summary: string;
-  /** The definitions of a package; `warn` takes what the developer should know of them. */
-  definitions(pkg: SyncPackage, warn: (line: string) => void): SyncDefinition[];
+  /**
+   * The definitions of a package; `warn` takes what the developer should know of them.
+   * `undefined` when they cannot be told, which is not the same as none: nothing is registered.
+   */
+  definitions(
+    pkg: SyncPackage,
+    warn: (line: string) => void,
+    run: SyncSchemaRun,
+  ): SyncDefinition[] | undefined;
   /**
    * What goes to a contract of its own before the definitions; answers a line per difference and
    * writes only with `isWrite`.
@@ -56,6 +71,45 @@ function fieldOf(section: string, key: ConfigSectionKey): Record<string, unknown
     type: key.type ?? 'unknown',
     isRequired: !key.isOptional && key.initial === undefined && key.isInitialHidden !== true,
   };
+}
+
+/** The exported literals and enums; both are lists of values a field may have. */
+function enumsOf({ manifest }: SyncPackage): SyncDefinition[] {
+  return manifest.entries.flatMap((e) =>
+    (e.kind === 'literal' || e.kind === 'enum') && e.isExported && e.fqn !== undefined
+      ? [{ name: e.fqn, definition: { kind: e.kind, values: e.values ?? [] } }]
+      : [],
+  );
+}
+
+/** The exported error classes: what a caller tells them apart by and gets with them. */
+function errorsOf({ dir, manifest }: SyncPackage, warn: (line: string) => void): SyncDefinition[] {
+  const entries = manifest.entries.filter((e) => e.kind === 'error' && e.isExported);
+  const others = entries.length === 0 ? [] : dependencyManifests(dir);
+  return entries.flatMap((e) => {
+    if (e.fqn === undefined) {
+      return [];
+    }
+    const status = errorStatus.of(e, manifest, others);
+    if (status === undefined) {
+      warn(
+        `${e.name}: its status is not known, as ${e.parent ?? 'its base class'} is not in reach`,
+      );
+    }
+    const parent = manifestRef.resolve(e.parent, manifest, others)?.fqn;
+    return [
+      {
+        name: e.fqn,
+        definition: {
+          // An error that holds others has the status of those.
+          ...(typeof status === 'number' ? { status } : {}),
+          ...(e.message === undefined ? {} : { message: e.message }),
+          params: e.params ?? [],
+          ...(parent === undefined ? {} : { extends: parent }),
+        },
+      },
+    ];
+  });
 }
 
 /** How often a catalog is read and written again when another writer is first. */
@@ -149,6 +203,18 @@ const KINDS: Readonly<Record<string, SyncKind>> = {
       configKeysOf(pkg, warn)
         .filter(({ key }) => key.isSecret)
         .map(({ section, key, name }) => ({ name, definition: fieldOf(section, key) })),
+  },
+  enums: {
+    summary: 'the literals and enums with their values',
+    definitions: enumsOf,
+  },
+  errors: {
+    summary: 'the error classes with their status, default message and params',
+    definitions: errorsOf,
+  },
+  schemas: {
+    summary: 'the DTOs and entities as JSON Schema, made by @leyyo/doc of the project',
+    definitions: (pkg, warn, run) => syncSchemas.of(pkg, warn, run),
   },
 };
 

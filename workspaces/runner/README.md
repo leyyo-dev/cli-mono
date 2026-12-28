@@ -668,6 +668,7 @@ builds the project first.
 | ---------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `openapi`  | `@leyyo/doc-openapi`  | the OpenAPI document as the server serves it: `[--out <file>] [--context-path <path>]`                                                                         |
 | `asyncapi` | `@leyyo/doc-asyncapi` | the AsyncAPI document of the event contracts: `[--out <file>]`                                                                                                 |
+| `schemas`  | `@leyyo/doc`          | the JSON Schemas of the DTOs and entities as one JSON object by FQN: `[--out <file>]`                                                                          |
 | `template` | `@leyyo/template`     | renders a template of `src/assets` with the project's engine and texts: `preview <name> [--data <file.json>] [--lang <code>] [--engine <tech>] [--out <file>]` |
 
 `leyyo list commands` shows the application's own command line, the `@Command` classes of
@@ -692,11 +693,14 @@ leyyo publish
 LEYYO_SYNC_TOKEN=... leyyo sync --all --url https://registry.example.com
 ```
 
-| Kind     | What the server gets                                                                                   |
-| -------- | ------------------------------------------------------------------------------------------------------ |
-| `i18n`   | the texts it lacks (`/leyyo/i18n/catalogs/:name` of `@leyyo/i18n`), and which keys the package has now |
-| `config` | each config field: its section, environment keys, type, whether it is required, its default            |
-| `secret` | the same of each `@Secret()` field, without a default                                                  |
+| Kind      | What the server gets                                                                                           |
+| --------- | -------------------------------------------------------------------------------------------------------------- |
+| `i18n`    | the texts it lacks (`/leyyo/i18n/catalogs/:name` of `@leyyo/i18n`), and which keys the package has now         |
+| `config`  | each config field: its section, environment keys, type, whether it is required, its default                    |
+| `secret`  | the same of each `@Secret()` field, without a default                                                          |
+| `enums`   | the exported literals and enums with their values                                                              |
+| `errors`  | the exported error classes: status, default message, params, base class                                        |
+| `schemas` | the exported DTOs and entities as JSON Schema 2020-12, with the fields of both sides (`readOnly`, `writeOnly`) |
 
 - **It reads the build** (`dist/leyyo.manifest.json` and `dist/assets/i18n`) and stops when it is
   missing or says something else than the sources.
@@ -710,6 +714,9 @@ LEYYO_SYNC_TOKEN=... leyyo sync --all --url https://registry.example.com
 - The address comes from `--url`, else `LEYYO_SYNC_URL`, else `"leyyo": { "sync": "https://..." }` of
   the root package.json: `https`, or `http` to this machine. The token comes from `LEYYO_SYNC_TOKEN`
   only and is never printed.
+- `schemas` needs `@leyyo/doc` in the project (`leyyo add @leyyo/doc --dev`), whose `leyyo schemas`
+  makes them from the built code. Without it the kind is an error when it was named, a warning with
+  `--all`. A class, literal or error without an FQN is not registered.
 - A server that does not know a kind answers 404: an error when the kind was named, a warning with
   `--all`.
 

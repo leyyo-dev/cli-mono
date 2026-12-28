@@ -8,6 +8,7 @@ import {
   readManifest,
   type Manifest,
 } from '@leyyo/cli-manifest';
+import type { Shell } from '../shell.ts';
 import { syncCatalogs } from './sync-catalogs.ts';
 import { syncKinds, type SyncKind, type SyncPackage } from './sync-kinds.ts';
 import { SYNC_URL, SyncServer, type SyncDefinition, type SyncState } from './sync-server.ts';
@@ -18,6 +19,8 @@ interface SyncOptions {
   readonly url?: string | undefined;
   /** The root of the project, whose package.json may name the address. */
   readonly root: string;
+  /** Runs the command of a package that makes definitions (`schemas`). */
+  readonly shell: Shell;
   readonly env: Readonly<Record<string, string | undefined>>;
   /** Registers; without it only the difference is told. */
   readonly isWrite: boolean;
@@ -111,7 +114,9 @@ class SyncTaskImpl implements SyncTask {
           refused.push(word);
           break;
         }
-        results.push(result);
+        if (result !== 'untold') {
+          results.push(result);
+        }
       }
     }
     if (refused.length > 0 && (options.isAll !== true || refused.length === kinds.length)) {
@@ -131,18 +136,32 @@ class SyncTaskImpl implements SyncTask {
     return results;
   }
 
-  /** A kind of a package; `undefined` when the server takes nothing of the kind. */
+  /**
+   * A kind of a package; `undefined` when the server takes nothing of the kind, `untold` when the
+   * package cannot tell its definitions.
+   */
   private async _one(
     word: string,
     kind: SyncKind,
     pkg: SyncPackage,
     server: SyncServer,
     options: SyncOptions,
-  ): Promise<SyncResult | undefined> {
-    const definitions = kind
-      .definitions(pkg, (line) => options.warn?.(`${pkg.name}: ${line}`))
-      .sort((a, b) => (a.name < b.name ? -1 : 1));
+  ): Promise<SyncResult | 'untold' | undefined> {
     const state = await server.read(word, pkg.name);
+    if (state === undefined && kind.beside === undefined) {
+      // Before the definitions: `schemas` runs code of the project to make them.
+      return undefined;
+    }
+    const definitions = kind
+      .definitions(pkg, (line) => options.warn?.(`${pkg.name}: ${line}`), {
+        root: options.root,
+        shell: options.shell,
+        isAll: options.isAll === true,
+      })
+      ?.sort((a, b) => (a.name < b.name ? -1 : 1));
+    if (definitions === undefined) {
+      return 'untold';
+    }
     const beside = (await kind.beside?.(server, pkg, options.isWrite)) ?? [];
     if (state === undefined) {
       if (beside.length === 0) {

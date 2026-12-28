@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.82 (2026-12-28)
+
+leyyo sync registers enums, errors and schemas; leyyo list schemas
+
 ## 2.0.81 (2026-12-28)
 
 leyyo sync i18n writes a catalog at the version it was read at and merges again on a 412, so no text of a translator is lost (i18n-151)

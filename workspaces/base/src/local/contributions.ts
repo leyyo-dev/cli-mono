@@ -30,6 +30,7 @@ export interface Contribution {
 const KNOWN_CONTRIBUTIONS: Readonly<Record<string, string>> = {
   openapi: '@leyyo/doc-openapi',
   asyncapi: '@leyyo/doc-asyncapi',
+  schemas: '@leyyo/doc',
   template: '@leyyo/template',
 };
 
@@ -130,7 +131,7 @@ export function runContribution(
       .filter((k) => typeof own[k] === 'string')
       .map((k) => [k, own[k]]),
   );
-  const file = requestFile(run.root);
+  const file = contributionFile(run.root);
   fs.writeFileSync(
     file,
     JSON.stringify({ command: contribution.command, args: run.args, definitions, project }),
@@ -153,12 +154,12 @@ export function runContribution(
 const REQUEST_STALE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * A new request file in the project's `node_modules/.cache/leyyo/`, not in the temp folder of the
+ * A new file for a run (its request, a result it writes) in the project's `node_modules/.cache/leyyo/`, not in the temp folder of the
  * machine: when Ctrl-C kills the CLI while the entry runs, its `finally` never runs, and the file
  * it leaves stays in the project (`leyyo clean --modules` takes it). The files of runs a day ago or
  * earlier are removed first, so they never pile up.
  */
-function requestFile(root: string): string {
+export function contributionFile(root: string): string {
   const folder = path.join(root, 'node_modules', '.cache', 'leyyo');
   fs.mkdirSync(folder, { recursive: true });
   const now = Date.now();

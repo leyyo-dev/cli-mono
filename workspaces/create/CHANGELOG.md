@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.134 (2026-12-28)
+
+leyyo sync registers enums, errors and schemas; leyyo list schemas
+
 ## 2.0.133 (2026-12-28)
 
 leyyo --version and leyyo-all --version print the installed version

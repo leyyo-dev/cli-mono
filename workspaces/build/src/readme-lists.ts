@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   configSections,
   dependencyManifests,
+  errorStatus,
   manifestRef,
   packageReading,
   packageReference,
@@ -101,15 +102,8 @@ const ON_DEMAND_SECTION =
 /** The columns of the core's scalar types, as the blocks name them. */
 const SCALARS: Readonly<Record<string, string>> = { PlainText: 'text', Integer: 'integer' };
 
-/** The status of an error without one of its own: handlers answer a hidden 500. */
-const DEFAULT_STATUS = '500';
-/** The core's error of several errors: it takes its status from them. */
-const MULTIPLE_ERROR = 'MultipleError';
-
 /** How many messages of one developer error are written out. */
 const MAX_MESSAGES = 3;
-/** How many base classes of an error are followed. */
-const MAX_PARENTS = 10;
 
 /** A heading of the block with the lines below it; the text before the first has no title. */
 interface Section {
@@ -477,13 +471,13 @@ class ReadmeListsImpl implements ReadmeLists {
         parent?.package !== undefined &&
         parent.package !== manifest.package.name &&
         parent.package !== '@leyyo/core';
-      const status = this._statusOf(e, manifest, others);
+      const status = errorStatus.of(e, manifest, others);
       if (status === undefined) {
         unread.push(`the status of ${e.name}: ${e.parent ?? 'its base class'} is not in reach`);
       }
       return [
         this._nameOf(e, manifest, exported),
-        status ?? '',
+        status === 'of-its-errors' ? 'of its errors' : String(status ?? ''),
         `\`${parent?.name ?? e.parent ?? ''}\`${isForeign ? ` (\`${parent.package}\`)` : ''}`,
         markdownTable.escape(e.message ?? ''),
       ];
@@ -494,37 +488,6 @@ class ReadmeListsImpl implements ReadmeLists {
       rows,
       ...(rows.length === 0 ? { replacedBy: NO_ERRORS.slice(0, -1) } : {}),
     };
-  }
-
-  /** The status of an error: its own, or the nearest of its bases; `undefined` when one is unknown. */
-  private _statusOf(
-    e: ManifestEntry,
-    home: Manifest,
-    others: readonly Manifest[],
-    depth = 0,
-  ): string | undefined {
-    if (e.status !== undefined) {
-      return String(e.status);
-    }
-    const parent = manifestRef.resolve(e.parent, home, others);
-    if (parent?.name === 'BaseError') {
-      return DEFAULT_STATUS;
-    }
-    if (parent?.name === MULTIPLE_ERROR) {
-      return 'of its errors';
-    }
-    if (parent?.entry !== undefined && parent.manifest !== undefined) {
-      return depth > MAX_PARENTS
-        ? undefined
-        : this._statusOf(parent.entry, parent.manifest, others, depth + 1);
-    }
-    // Manifests before the references of 2026-12-23 name a class of another package by its name.
-    const named = others.flatMap((m) =>
-      m.entries.filter((o) => o.kind === 'error' && o.isExported && o.name === e.parent),
-    );
-    return named.length === 1 && named[0]?.status !== undefined
-      ? String(named[0].status)
-      : undefined;
   }
 
   private _codes(dir: string, unread: string[]): Generated {

@@ -44,6 +44,7 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   types: ['type'],
   dtos: ['dto'],
   entities: ['entity'],
+  schemas: ['dto', 'entity'],
   models: ['entity', 'literal', 'enum'],
   config: ['config'],
   secret: ['config'],
@@ -609,6 +610,8 @@ export function listOf(
   const rows = manifests.flatMap((m) =>
     m.entries
       .filter((e) => kinds.length === 0 || kinds.includes(e.kind))
+      // A schema is found by the FQN of its class, as leyyo sync registers it.
+      .filter((e) => word !== 'schemas' || (e.isExported && e.fqn !== undefined))
       .filter((e) => word !== 'routes' || e.kind === 'contract' || e.path !== undefined)
       .flatMap((e) =>
         word === 'asl'

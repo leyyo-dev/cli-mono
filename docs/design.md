@@ -1607,7 +1607,7 @@ It names no product: a server that answers these two routes takes part.
 | `GET /leyyo/sync/{kind}/{package}` | what the server holds of the package; changes nothing   |
 | `PUT /leyyo/sync/{kind}/{package}` | registers all definitions of one version of the package |
 
-`{kind}` is a word of `leyyo list` (`i18n`, `config`, `secret`), `{package}` the package name, URL-encoded
+`{kind}` is a word of `leyyo list` (`i18n`, `config`, `secret`, `enums`, `errors`, `schemas`), `{package}` the package name, URL-encoded
 (`%40acme%2Forders`).
 
 ```ts
@@ -1627,11 +1627,14 @@ interface SyncState {
 
 `name` is unique in the kind and the package. The definitions of the kinds:
 
-| Kind     | `name`            | `definition`                                                                                           |
-| -------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
-| `config` | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`, `hasDefault`, `default`, `isDefaultHidden` |
-| `secret` | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`                                             |
-| `i18n`   | `{catalog}/{key}` | `catalog`, `type`, `key`                                                                               |
+| Kind      | `name`            | `definition`                                                                                           |
+| --------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
+| `config`  | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`, `hasDefault`, `default`, `isDefaultHidden` |
+| `secret`  | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`                                             |
+| `i18n`    | `{catalog}/{key}` | `catalog`, `type`, `key`                                                                               |
+| `enums`   | the FQN           | `kind` (`literal`, `enum`), `values`                                                                   |
+| `errors`  | the FQN           | `status`, `message`, `params`, `extends`                                                               |
+| `schemas` | the FQN           | `kind` (`dto`, `entity`), `schema` (JSON Schema 2020-12)                                               |
 
 `{class}` is the FQN of the config class. `section` and `field` are the names of the schema the config area of the hub declares (the path of
 the section, its FQN without one), so a server joins the two. A field is one definition, so one field
@@ -1682,7 +1685,23 @@ gets the texts, with a line that it marks nothing.
   parts that differ, never a value.
 - **A package that never defined any of a kind** is not registered with an empty list.
 - **A kind is one entry** of `KINDS` in `sync-kinds.ts`: its name, a line of help and how its definitions
-  are read. `enums`, `errors` and `schemas` wait.
+  are read.
+- **`enums`, `errors` and `schemas`** (2026-12-28) hold what is exported and has an FQN; without one
+  there is no name a server could keep it by.
+  - `enums` takes the literals too, unlike `leyyo list enums`: both are the values a field may have,
+    and `i18n` treats them the same. `kind` tells them apart.
+  - `errors`: the status is the error's own or that of its nearest base, also one of a dependency.
+    One that holds others (`MultipleError`) has none; one whose base is not in reach has none
+    either, with a warning. `extends` is the FQN of the base.
+  - `schemas` are made by `leyyo schemas` of the project's own `@leyyo/doc`, in a process of its own
+    (the leyyo rule `prd.4.2`), not from the manifest: the manifest has the names of the types, and
+    what a type, a validator or a pipe allows is code. A schema guessed from names would say less
+    than the documents of the same service. It has the fields of both sides (`readOnly`,
+    `writeOnly`) and stands alone (`$defs`). Without `@leyyo/doc` the kind is an error when it was
+    named, and left out with a warning under `--all`; that is never an empty list, which would mark
+    every schema unused. A server that does not know the kind is found out before that process runs.
+  - A default or an example of a `writeOnly` field, or of one named like a credential, is not sent,
+    nor a default that looks like one (the rules of the config defaults).
 - **A catalog is written at the version it was read at** (i18n-151): the `ETag` of the `GET` goes into
   `If-Match`, a new catalog into `If-None-Match: *`. On a 412 the catalog is read and merged again, up
   to 5 times (`leyyo.cli.sync.busy`). A server without a strong `ETag` is refused

@@ -9,6 +9,7 @@ export {
 } from './baggage.ts';
 export { manifestProblems, type ManifestProblem } from './checks.ts';
 export { decoratorProblems } from './decorators.ts';
+export { errorStatus, type ErrorStatus } from './error-status.ts';
 export { errorTexts, type ErrorTexts, type ErrorTextsJson } from './error-texts.ts';
 export { builtManifest, type BuiltManifest } from './built-manifest.ts';
 export { crossProblems, dependencyManifests } from './deps.ts';

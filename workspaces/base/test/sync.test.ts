@@ -19,6 +19,7 @@ import { syncKinds } from '../src/local/sync-kinds.ts';
 import { syncDefaults } from '../src/local/sync-default.ts';
 import { syncTask } from '../src/local/sync.ts';
 
+const KINDS = ['i18n', 'config', 'secret', 'enums', 'errors', 'schemas'];
 const TOKEN = 'tok-of-the-pipeline';
 /** Values that are never to leave the machine, nor to be printed. */
 const HIDDEN = ['pw-in-the-code', 'pw-of-the-url', 'pw-forgotten'];
@@ -103,7 +104,7 @@ class FakeServer {
   readonly catalogs = new Map<string, { name: string; type: string; values: unknown }>();
   readonly states = new Map<string, { version: string; held: Map<string, Held> }>();
   /** The kinds it knows. */
-  kinds: string[] = ['i18n', 'config', 'secret'];
+  kinds: string[] = [...KINDS];
   /** Answers every call with this status. */
   status: number | undefined;
   isSilent = false;
@@ -164,7 +165,7 @@ class FakeServer {
     this.calls.length = 0;
     this.catalogs.clear();
     this.states.clear();
-    this.kinds = ['i18n', 'config', 'secret'];
+    this.kinds = [...KINDS];
     this.status = undefined;
     this.isSilent = false;
     this.onCatalogWrite = undefined;
@@ -427,7 +428,7 @@ describe('leyyo sync', () => {
     await cli.one(['sync'], root);
     testMatch.same(
       logged.map((e) => e.fields?.['name']),
-      ['i18n', 'config', 'secret'],
+      KINDS,
     );
     testMatch.same(
       syncKinds.words.filter((w) => !LIST_WORDS.includes(w)),
@@ -616,6 +617,7 @@ describe('leyyo sync', () => {
       syncTask.run(['config'], syncTask.packages([orders]), {
         url: server.url,
         root,
+        shell: nodeShell,
         env: {},
         isWrite: true,
         timeoutMs: 100,
@@ -701,5 +703,163 @@ describe('leyyo sync', () => {
       CliCommandError,
     );
     assert.ok(Date.now() - started < 5_000);
+  });
+});
+
+describe('leyyo sync enums, errors and schemas', () => {
+  /** Adds an enum, a literal, errors with a status and DTOs to the package. */
+  function addObjects(orders: string): void {
+    write(
+      path.join(orders, 'src/objects.ts'),
+      [
+        '// leyyo-define:literal',
+        "const ITEMS = ['open', 'closed'] as const;",
+        'export type OrderStatus = (typeof ITEMS)[number];',
+        "export const OrderStatusItems = defineLiteral(ITEMS, 'velo.orders.OrderStatus');",
+        "@ErrorDef({ message: 'Stock', status: 409, fqn: 'velo.orders.StockError' })",
+        'export class StockError extends HttpError {}',
+        "@ErrorDef({ message: 'No {{sku}}', params: ['sku'], fqn: 'velo.orders.NoStockError' })",
+        'export class NoStockError extends StockError {}',
+        "@Fqn('velo.orders.OrderDto')",
+        '@Dto()',
+        "export class OrderDto { @Field('leyyo.core.PlainText') note!: string; }",
+        '@Dto()',
+        "export class UnnamedDto { @Field('leyyo.core.PlainText') note!: string; }",
+        '',
+      ].join('\n'),
+    );
+    build(orders);
+  }
+
+  /** Installs a package that brings `schemas` as `@leyyo/doc` does, answering `schemas`. */
+  function addDoc(root: string, schemas: unknown): void {
+    const pkg = path.join(root, 'node_modules/@leyyo/doc');
+    write(path.join(pkg, 'package.json'), {
+      name: '@leyyo/doc',
+      version: '2.0.0',
+      leyyo: { cli: { entry: './cli.mjs', commands: { schemas: { description: 'x' } } } },
+    });
+    write(
+      path.join(pkg, 'cli.mjs'),
+      [
+        "import fs from 'node:fs';",
+        "const request = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));",
+        `fs.writeFileSync(request.args[1], ${JSON.stringify(JSON.stringify(schemas))});`,
+        '',
+      ].join('\n'),
+    );
+    write(path.join(root, 'package.json'), {
+      name: 'acme-mono',
+      private: true,
+      workspaces: ['workspaces/orders'],
+      devDependencies: { '@leyyo/doc': '*' },
+    });
+  }
+
+  test('[cli-t1138] enums sends the literals with their values, errors the status of the nearest base; one out of reach is told', async () => {
+    const { root, orders } = makeRepo();
+    addObjects(orders);
+    await cli.one(['sync', 'enums', 'errors'], root);
+    testMatch.same(server.held('enums', 'velo.orders.OrderStatus')?.definition, {
+      kind: 'literal',
+      values: ['open', 'closed'],
+    });
+    testMatch.same(server.held('errors', 'velo.orders.NoStockError')?.definition, {
+      status: 409,
+      message: 'No {{sku}}',
+      params: ['sku'],
+      extends: 'velo.orders.StockError',
+    });
+    const gone = server.held('errors', 'velo.orders.OrderGoneError')?.definition ?? {};
+    assert.ok(!('status' in gone));
+    assert.ok(output().includes('OrderGoneError: its status is not known'), output());
+  });
+
+  test('[cli-t1139] schemas are made by the @leyyo/doc of the project; no default or example of a credential is sent', async () => {
+    const { root, orders } = makeRepo();
+    addObjects(orders);
+    addDoc(root, {
+      'velo.orders.OrderDto': {
+        $ref: '#/$defs/velo.orders.OrderDto',
+        $defs: {
+          'velo.orders.OrderDto': {
+            type: 'object',
+            properties: {
+              note: { type: 'string', default: 'none', examples: ['a'] },
+              default: { type: 'integer', default: 3 },
+              pin: { type: 'string', writeOnly: true, default: 'pw-in-the-code' },
+              adminPassword: {
+                type: 'string',
+                default: 'pw-forgotten',
+                examples: ['pw-forgotten'],
+              },
+              urls: { type: 'array', items: { default: 'amqp://app:pw-of-the-url@mq' } },
+            },
+          },
+        },
+      },
+    });
+    await cli.one(['sync', 'schemas'], root);
+    testMatch.same(
+      [...(server.states.get('schemas/@acme/orders')?.held ?? [])],
+      [
+        [
+          'velo.orders.OrderDto',
+          {
+            definition: {
+              kind: 'dto',
+              schema: {
+                $ref: '#/$defs/velo.orders.OrderDto',
+                $defs: {
+                  'velo.orders.OrderDto': {
+                    type: 'object',
+                    properties: {
+                      note: { type: 'string', default: 'none', examples: ['a'] },
+                      default: { type: 'integer', default: 3 },
+                      pin: { type: 'string', writeOnly: true },
+                      adminPassword: { type: 'string' },
+                      urls: { type: 'array', items: {} },
+                    },
+                  },
+                },
+              },
+            },
+            isUnused: false,
+          },
+        ],
+      ],
+    );
+    for (const value of HIDDEN) {
+      assert.ok(!output().includes(value), `printed ${value}`);
+    }
+    assert.ok(output().includes('OrderDto: adminPassword looks like a credential'), output());
+    testMatch.same(fs.readdirSync(path.join(root, 'node_modules/.cache/leyyo')), []);
+  });
+
+  test('[cli-t1140] without @leyyo/doc schemas is refused when named and left out with --all, and what the server holds is not marked unused', async () => {
+    const { root, orders } = makeRepo();
+    addObjects(orders);
+    const held = { definition: { kind: 'dto' }, isUnused: false };
+    server.states.set('schemas/@acme/orders', {
+      version: '1.0.0',
+      held: new Map([['velo.orders.OrderDto', held]]),
+    });
+    await assert.rejects(
+      cli.one(['sync', 'schemas'], root),
+      code('leyyo.cli.contribution-missing'),
+    );
+    await cli.one(['sync', '--all'], root);
+    assert.ok(output().includes('its schemas are left out'), output());
+    testMatch.same(server.held('schemas', 'velo.orders.OrderDto'), held);
+  });
+
+  test('[cli-t1141] a server that does not know schemas is found out before code of the project runs', async () => {
+    const { root, orders } = makeRepo();
+    addObjects(orders);
+    addDoc(root, {});
+    write(path.join(root, 'node_modules/@leyyo/doc/cli.mjs'), 'process.exit(3);\n');
+    server.kinds = ['i18n', 'config', 'secret'];
+    await cli.one(['sync', '--all'], root);
+    assert.ok(output().includes('the server does not know schemas; it is left out'), output());
   });
 });

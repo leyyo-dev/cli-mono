@@ -13,6 +13,10 @@ type SyncDefault =
 export interface SyncDefaults {
   /** The default `initial` gives the field `field` of the environment key `env`. */
   of(field: string, env: string, initial: string): SyncDefault;
+  /** Whether a field of this name holds a credential: `dbPassword`. */
+  isSecretName(name: string): boolean;
+  /** Whether a value is, or holds, what looks like a credential. */
+  isSecret(value: unknown): boolean;
 }
 
 /** The last word of a name whose value is a credential: `dbPassword`, `S3_ACCESS_KEY`. */
@@ -33,7 +37,7 @@ const LONG_WORD = /^[\w+/=-]{24,}$/;
 
 class SyncDefaultsImpl implements SyncDefaults {
   of(field: string, env: string, initial: string): SyncDefault {
-    if (SECRET_NAME.test(field) || SECRET_NAME.test(env)) {
+    if (this.isSecretName(field) || this.isSecretName(env)) {
       return { kind: 'hidden' };
     }
     const source = ts.createSourceFile('a.ts', `(${initial})`, ts.ScriptTarget.Latest, false);
@@ -45,7 +49,11 @@ class SyncDefaultsImpl implements SyncDefaults {
     if (read === undefined) {
       return { kind: 'code' };
     }
-    return this._isSecret(read.value) ? { kind: 'hidden' } : { kind: 'value', value: read.value };
+    return this.isSecret(read.value) ? { kind: 'hidden' } : { kind: 'value', value: read.value };
+  }
+
+  isSecretName(name: string): boolean {
+    return SECRET_NAME.test(name);
   }
 
   /** The value of a literal expression; `undefined` for code. */
@@ -102,7 +110,7 @@ class SyncDefaultsImpl implements SyncDefaults {
     return undefined;
   }
 
-  private _isSecret(value: unknown): boolean {
+  isSecret(value: unknown): boolean {
     if (typeof value === 'string') {
       return (
         SECRET_TEXTS.some((t) => t.test(value)) ||
@@ -110,12 +118,12 @@ class SyncDefaultsImpl implements SyncDefaults {
       );
     }
     if (Array.isArray(value)) {
-      return value.some((v) => this._isSecret(v));
+      return value.some((v) => this.isSecret(v));
     }
     return (
       typeof value === 'object' &&
       value !== null &&
-      Object.entries(value).some(([key, v]) => SECRET_NAME.test(key) || this._isSecret(v))
+      Object.entries(value).some(([key, v]) => SECRET_NAME.test(key) || this.isSecret(v))
     );
   }
 }

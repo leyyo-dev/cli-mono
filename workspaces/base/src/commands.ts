@@ -1781,6 +1781,7 @@ async function sync(ctx: Context, parsed: Parsed): Promise<void> {
   const results = await syncTask.run(isAll ? syncKinds.words : [...new Set(words)], packages(), {
     url: flags['url'],
     root: ctx.root,
+    shell: ctx.shell,
     env: process.env,
     isWrite,
     isAll,
