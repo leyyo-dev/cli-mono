@@ -6,7 +6,7 @@ const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const OTHER = /^[A-Za-z0-9](?:[A-Za-z0-9_.:/ -]*[A-Za-z0-9])?$/;
 
 /**
- * The form of the values of a literal or an enum: kebab-case is what leyyo prefers, another form
+ * The form of the values of a literal: kebab-case is what leyyo prefers, another form
  * takes a reason (`--reason`), written as a comment above the declaration (leyyo `lit.2.3`).
  */
 export interface ValueForm {
@@ -55,5 +55,5 @@ class ValueFormImpl implements ValueForm {
   }
 }
 
-/** The form of the values of a literal or an enum. */
+/** The form of the values of a literal. */
 export const valueForm: ValueForm = new ValueFormImpl();

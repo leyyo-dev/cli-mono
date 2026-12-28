@@ -53,7 +53,7 @@ export function projectConfig(root: string): Linter.Config[] {
         '@typescript-eslint/consistent-type-imports': 'error',
         '@typescript-eslint/consistent-type-exports': 'error',
         '@typescript-eslint/no-import-type-side-effects': 'error',
-        // Catches missing cases in switches over unions and enums.
+        // Catches missing cases in switches over unions.
         '@typescript-eslint/switch-exhaustiveness-check': 'error',
         // Empty classes that carry decorators (@Injectable) are legitimate.
         '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }],
@@ -67,6 +67,8 @@ export function projectConfig(root: string): Linter.Config[] {
         'leyyo/fqn-short-form': 'error',
         'leyyo/error-def-fqn': 'error',
         'leyyo/value-form': 'error',
+        'leyyo/no-enum': 'error',
+        'leyyo/prefer-interface': 'error',
       },
     },
     {
@@ -112,6 +114,7 @@ export function projectConfig(root: string): Linter.Config[] {
         'leyyo/max-methods': 'off',
         'leyyo/topic-name': 'off',
         'leyyo/value-form': 'off',
+        'leyyo/no-enum': 'off',
       },
     },
     { files: ['**/test/**/*.ts'], ...vitest.configs.recommended },

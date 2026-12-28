@@ -171,6 +171,25 @@ Manifests built before this rule name a class of another package by its bare nam
 rebuilt, not read differently. Such a name reads as a class of the manifest's own package and is
 not found there: nothing fails, the readers that follow a chain of parents stop at it.
 
+`exports` of the manifest says what each entry point of the package exports and what importing it
+costs: the names under `typeOnly` (interfaces, types, the types of literals) are erased by
+`import type`, those under `runtime` (classes, enums, functions, constants) are code that is loaded.
+`interfaces` names the interface exported with a class (`SlugToolImpl`), which
+`leyyo/prefer-interface` reads:
+
+```json
+{
+  "@acme/kit": {
+    "typeOnly": ["OrderStatus", "SlugTool"],
+    "runtime": ["OrderStatusItems", "SlugToolImpl", "slugTool"],
+    "interfaces": { "SlugToolImpl": "SlugTool" }
+  }
+}
+```
+
+A name that is both (an interface and a constant `Order`) is `runtime`. A name of another package,
+exported on without `type`, is in neither list: its sources are not read.
+
 ### Deprecations
 
 `deprecations` of the manifest lists the deprecated objects of the package, sorted by FQN, as

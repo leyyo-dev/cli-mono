@@ -14,6 +14,11 @@ const input = JSON.parse(process.argv[2] ?? '{}');
 const { root, isFix, folders, plugin: PLUGIN } = input;
 const RULES = new Set(input.rules);
 
+// The rule of typescript-eslint doctor reports; off is off, and nothing said is a recommendation.
+const TYPE_IMPORTS = '@typescript-eslint/consistent-type-imports';
+// Doctor writes the fixes of Leyyo's rules only (doctor-lint.ts).
+const isFixed = (id) => RULES.has(id) && id.startsWith('leyyo/');
+
 const out = { setup: [], found: [], fixed: [] };
 const done = () => {
   process.stdout.write(`${JSON.stringify(out)}\n`);
@@ -83,6 +88,12 @@ try {
     overrides.push({ plugins: { leyyo: loaded }, rules });
     out.setup.push('not-loaded');
   }
+  if (
+    config?.plugins?.['@typescript-eslint'] !== undefined &&
+    config.rules?.[TYPE_IMPORTS] === undefined
+  ) {
+    overrides.push({ files: ['**/*.ts'], rules: { [TYPE_IMPORTS]: 'warn' } });
+  }
   base.overrideConfig = overrides;
   const results = await new Engine.ESLint(base).lintFiles(patterns);
   const found = results.flatMap((result) =>
@@ -92,14 +103,14 @@ try {
         rule: m.ruleId,
         file: `${path.relative(root, result.filePath)}:${String(m.line)}`,
         message: m.message,
-        isFixable: m.fix !== undefined,
+        isFixable: m.fix !== undefined && isFixed(m.ruleId),
         ...(m.severity === 1 ? { isWarning: true } : {}),
       })),
   );
   if (isFix !== true || !found.some((p) => p.isFixable)) {
     out.found = found;
   } else {
-    const fixing = new Engine.ESLint({ ...base, fix: (m) => RULES.has(m.ruleId ?? '') });
+    const fixing = new Engine.ESLint({ ...base, fix: (m) => isFixed(m.ruleId ?? '') });
     await Engine.ESLint.outputFixes(await fixing.lintFiles(patterns));
     out.found = found.filter((p) => !p.isFixable);
     out.fixed = found.filter((p) => p.isFixable);

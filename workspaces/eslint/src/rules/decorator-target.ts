@@ -1,62 +1,29 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import type { Rule } from 'eslint';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/types';
 import { linkedDir } from '@leyyo/cli-manifest/names';
 import { DECORATOR_KINDS, decoratorTargets } from '@leyyo/cli-manifest/roles';
 import { RULES_URL } from '../constants.ts';
-
-/** A decorator definition of a manifest, as far as this rule reads it. */
-interface ManifestDecorator {
-  readonly name: string;
-  readonly kind: string;
-  readonly targets?: readonly string[];
-}
+import { packageManifests } from '../package-manifests.ts';
 
 /** The targets of the decorators of each package folder, read once per folder. */
 const packageTargets = new Map<string, ReadonlyMap<string, readonly string[]>>();
 
-/**
- * The decorators a package defines with their targets, from the `leyyo.manifest.json` it ships
- * (`dist/`, or its root); empty for a package without one or with one that cannot be read.
- */
+/** The decorators the package in `dir` defines with their targets, from the manifest it ships. */
 function targetsIn(dir: string): ReadonlyMap<string, readonly string[]> {
   let known = packageTargets.get(dir);
   if (known === undefined) {
     const found = new Map<string, readonly string[]>();
-    for (const file of ['dist/leyyo.manifest.json', 'leyyo.manifest.json']) {
-      const full = path.join(dir, file);
-      if (!fs.existsSync(full)) {
-        continue;
+    for (const entry of packageManifests.read(dir).entries ?? []) {
+      const targets = DECORATOR_KINDS.has(entry.kind) ? decoratorTargets(entry) : undefined;
+      if (targets !== undefined) {
+        found.set(entry.name, targets);
       }
-      try {
-        const manifest = JSON.parse(fs.readFileSync(full, 'utf8')) as {
-          readonly entries?: readonly ManifestDecorator[];
-        };
-        for (const entry of manifest.entries ?? []) {
-          const targets = DECORATOR_KINDS.has(entry.kind) ? decoratorTargets(entry) : undefined;
-          if (targets !== undefined) {
-            found.set(entry.name, targets);
-          }
-        }
-      } catch {
-        // A manifest that cannot be read judges nothing; `leyyo doctor` reports it.
-      }
-      break;
     }
     known = found;
     packageTargets.set(dir, known);
   }
   return known;
-}
-
-/** The package of an import: `@leyyo/server/testing` -> `@leyyo/server`; `undefined` if relative. */
-function packageOf(from: string): string | undefined {
-  if (from.startsWith('.') || from.startsWith('/') || from.startsWith('node:')) {
-    return undefined;
-  }
-  const parts = from.split('/');
-  return from.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
 }
 
 /** The target a decorator stands on, named as in the manifest; `undefined` for a parameter. */
@@ -129,7 +96,7 @@ export const decoratorTarget: Rule.RuleModule = {
     return {
       ImportDeclaration(node: Rule.Node) {
         const declaration = node as unknown as TSESTree.ImportDeclaration;
-        const from = packageOf(declaration.source.value);
+        const from = packageManifests.packageOf(declaration.source.value);
         if (from === undefined) {
           return;
         }

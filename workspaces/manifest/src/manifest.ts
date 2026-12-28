@@ -543,6 +543,11 @@ export interface Manifest {
    * package without any, which is most of them.
    */
   readonly sameNames?: readonly ManifestSameName[];
+  /**
+   * What each entry point exports (`@acme/kit`, `@acme/kit/testing`), as types and as code
+   * (cli-792); missing in a package without an entry point and in older manifests.
+   */
+  readonly exports?: Readonly<Record<string, ManifestExports>>;
   /** The decorators used on the classes and members of the package; missing in older manifests. */
   readonly usages?: readonly ManifestUsage[];
   /**
@@ -558,6 +563,19 @@ export interface Manifest {
    * package's `leyyo.since.json`; missing in older manifests and in a package without such objects.
    */
   readonly since?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The names an entry point exports, by what importing them costs. A name another package defines,
+ * exported on without `type`, is in neither list: its sources are not read.
+ */
+export interface ManifestExports {
+  /** Interfaces, types and the types of literals: `import type` erases them. Sorted. */
+  readonly typeOnly: readonly string[];
+  /** Classes, enums, functions and constants: code the importer loads. Sorted. */
+  readonly runtime: readonly string[];
+  /** The classes exported with their interface (`SlugToolImpl` → `SlugTool`); missing without any. */
+  readonly interfaces?: Readonly<Record<string, string>>;
 }
 
 /** A table a migration creates (`CREATE TABLE`). */

@@ -477,6 +477,8 @@ describe('new', () => {
     const mono = newProject(parent, 'sales-report', { shell, isMono: true, isBanner: false });
     for (const [result, config, line] of [
       [app, 'eslint.config.js', "{ rules: { 'leyyo/decorator-own-line': 'error' } },"],
+      [app, 'eslint.config.js', "{ rules: { 'leyyo/no-enum': 'error' } },"],
+      [app, 'eslint.config.js', "'@typescript-eslint/consistent-type-imports': 'error'"],
       [mono, 'eslint.config.ts', 'projectConfig(import.meta.dirname)'],
     ] as const) {
       assert.ok(fs.readFileSync(path.join(result.dir, config), 'utf8').includes(line), config);

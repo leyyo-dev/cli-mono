@@ -24,6 +24,7 @@ import { exportedNode } from './exported-node.ts';
 import { manifestRef } from './manifest-ref.ts';
 import { migrationTables } from './migration-tables.ts';
 import { namespaceExpr } from './namespace-expr.ts';
+import { packageExports } from './package-exports.ts';
 import { packageClasses, type ClassReader, type ImportedName } from './package-classes.ts';
 import { packageNamespace } from './package-namespace.ts';
 import { packageReading } from './package-reading.ts';
@@ -44,6 +45,7 @@ import type {
   ManifestHandler,
   ManifestRuleRelation,
   ManifestOperation,
+  ManifestExports,
   ManifestSameName,
   ManifestUsage,
   PackageObjects,
@@ -460,6 +462,11 @@ class Extractor {
   /** The classes whose name does not say which one it is (`sameNames` of the manifest). */
   sameNames(): readonly ManifestSameName[] {
     return this._packageClasses.sameNames();
+  }
+
+  /** What the entry points of the package export (`exports` of the manifest). */
+  exports(): Readonly<Record<string, ManifestExports>> {
+    return packageExports.of(this._packageClasses);
   }
 
   /** The number of classes of each source file. */
@@ -2593,6 +2600,7 @@ export function scanPackage(dir: string): { manifest: Manifest; objects: Package
   const entries = typesByFqn(extractor.run(), sameNames);
   const deprecations = extractor.deprecations(entries);
   const tables = migrationTables.of(dir);
+  const exports = extractor.exports();
   const manifest: Manifest = {
     version: 1,
     package: { name: json.name ?? path.basename(dir), version: json.version },
@@ -2603,6 +2611,7 @@ export function scanPackage(dir: string): { manifest: Manifest; objects: Package
     ...(tables.length === 0 ? {} : { tables }),
     classes: extractor.classes(),
     ...(sameNames.length === 0 ? {} : { sameNames }),
+    ...(Object.keys(exports).length === 0 ? {} : { exports }),
     usages: extractor.usages(),
     ruleRelations: extractor.ruleRelations(),
     ...(deprecations.length === 0 ? {} : { deprecations }),

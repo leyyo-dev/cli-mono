@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.140 (2026-12-28)
+
+leyyo doctor reports enums, value imports of types and classes imported where an interface exists; the manifest tells the exported types from the code; leyyo generate writes no enum
+
 ## 2.0.139 (2026-12-28)
 
 the banner of a README is written in the font of its npm scope, Colossal by default; the READMEs here take it

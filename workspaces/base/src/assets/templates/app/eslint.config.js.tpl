@@ -18,6 +18,12 @@ export default defineConfig(
   { files: ['**/*.js'], extends: [tseslint.configs.disableTypeChecked] },
   // The rules of Leyyo (size limits, file names, FQNs); they warn, but namespace-private is an error.
   leyyo.configs.recommended,
+  // A literal instead of an enum, and import type for what is used as a type: types cost no code.
+  { rules: { 'leyyo/no-enum': 'error' } },
+  {
+    files: ['**/*.ts'],
+    rules: { '@typescript-eslint/consistent-type-imports': 'error' },
+  },
   // Every decorator of a class or a member on its own line above it; --fix moves the member down.
   { rules: { 'leyyo/decorator-own-line': 'error' } },
   prettier,

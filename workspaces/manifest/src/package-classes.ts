@@ -46,6 +46,10 @@ export interface ClassReader {
   importsOf(file: SourceFile): ReadonlyMap<string, ImportedName>;
   /** The `sameNames` of the manifest: none for a package whose class names are all unique. */
   sameNames(): readonly ManifestSameName[];
+  /** The entry points of the package: `exports` (a pattern for each of its files), else `main`. */
+  entries(): readonly PackageEntry[];
+  /** The file of the package that `from`, written in `file`, names; `undefined` for another package. */
+  moduleOf(file: SourceFile, from: string): SourceFile | undefined;
 }
 
 /** An entry point of a package: the module it is imported by, and its file. */
@@ -71,7 +75,7 @@ class ClassReaderImpl implements ClassReader {
   private readonly _imports = new Map<SourceFile, ReadonlyMap<string, ImportedName>>();
   /** The package.json of the package, read once (`_json`). */
   private _package: Readonly<Record<string, unknown>> | undefined;
-  /** The entry points of the package, read once (`_entries`). */
+  /** The entry points of the package, read once (`entries`). */
   private _entryPoints: readonly PackageEntry[] | undefined;
   /** The compiler options of the package, for a module that is no relative path. */
   private _options: ts.CompilerOptions | undefined;
@@ -113,7 +117,7 @@ class ClassReaderImpl implements ClassReader {
 
   exportedAs(spec: string): ClassDeclaration | undefined {
     const at = spec.lastIndexOf('/');
-    const entry = this._entries().find((e) => e.spec === spec.slice(0, at));
+    const entry = this.entries().find((e) => e.spec === spec.slice(0, at));
     return entry === undefined ? undefined : this._exported(entry.file, spec.slice(at + 1), 0);
   }
 
@@ -161,7 +165,7 @@ class ClassReaderImpl implements ClassReader {
     }
     /** Every name an entry point exports for a class, as another package writes it. */
     const exported = new Map<ClassDeclaration, string[]>();
-    for (const { spec, file } of this._entries()) {
+    for (const { spec, file } of this.entries()) {
       for (const name of this._namesOf(file, new Set())) {
         const cls = this._exported(file, name, 0);
         // A unique class under its own name is what a reader takes without being told.
@@ -226,7 +230,7 @@ class ClassReaderImpl implements ClassReader {
     imported: ImportedName,
     depth: number,
   ): ClassDeclaration | undefined {
-    const target = this._moduleOf(file, imported.from);
+    const target = this.moduleOf(file, imported.from);
     return target === undefined ? undefined : this._exported(target, imported.name, depth + 1);
   }
 
@@ -270,7 +274,7 @@ class ClassReaderImpl implements ClassReader {
       }
       if (from !== undefined && declaration.isNamespaceExport() && this._isOwn(from)) {
         const isStar = declaration.getNamespaceExport() === undefined;
-        const target = isStar ? this._moduleOf(file, from) : undefined;
+        const target = isStar ? this.moduleOf(file, from) : undefined;
         stars.push(...(target === undefined ? [] : [target]));
       }
     }
@@ -327,7 +331,7 @@ class ClassReaderImpl implements ClassReader {
         declaration.getNamespaceExport() === undefined &&
         this._isOwn(from)
       ) {
-        const target = this._moduleOf(file, from);
+        const target = this.moduleOf(file, from);
         const behind = target === undefined ? [] : [...this._namesOf(target, seen)];
         behind.filter((n) => n !== 'default').forEach((n) => names.add(n));
       }
@@ -335,12 +339,14 @@ class ClassReaderImpl implements ClassReader {
     return names;
   }
 
-  /** The file of the package a module specifier written in `file` names. */
-  private _moduleOf(file: SourceFile, from: string): SourceFile | undefined {
+  moduleOf(file: SourceFile, from: string): SourceFile | undefined {
+    if (!this._isOwn(from)) {
+      return undefined;
+    }
     if (from.startsWith('.')) {
       return this._fileAt(path.resolve(path.dirname(file.getFilePath()), from));
     }
-    const entry = this._entries().find((e) => e.spec === from);
+    const entry = this.entries().find((e) => e.spec === from);
     if (entry !== undefined) {
       return entry.file;
     }
@@ -392,8 +398,7 @@ class ClassReaderImpl implements ClassReader {
     );
   }
 
-  /** The entry points of the package: `exports` (a pattern for each of its files), else `main`. */
-  private _entries(): readonly PackageEntry[] {
+  entries(): readonly PackageEntry[] {
     if (this._entryPoints !== undefined) {
       return this._entryPoints;
     }

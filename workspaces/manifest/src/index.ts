@@ -167,6 +167,7 @@ export type {
   ManifestReference,
   ManifestRelation,
   ManifestRoute,
+  ManifestExports,
   ManifestSameName,
   ManifestTable,
   PackageObjects,

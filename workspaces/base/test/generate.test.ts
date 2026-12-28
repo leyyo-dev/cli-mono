@@ -634,7 +634,6 @@ describe('generate', () => {
       'validator',
       'literal',
       'asl',
-      'enum',
       'type',
       'view',
       'group',
@@ -732,10 +731,6 @@ describe('generate', () => {
     );
     generate(dir, 'literal', 'TicketRank', { flags: { ...flags, 'no-type': 'true' } });
     assert.ok(read(dir, 'src/constants.ts').includes(`${line}\n// leyyo-define:literal\n`));
-    generate(dir, 'enum', 'TicketKind', { flags });
-    const code = read(dir, 'src/ticket-kind.ts');
-    assert.ok(code.includes(`${line}\n/** Ticket kind. */\nexport enum TicketKind {`));
-    assert.ok(code.includes("  InReview = 'in_review',"));
     // A reason for kebab-case values has nothing to explain.
     generate(dir, 'literal', 'Plain', { flags: { values: 'a,b', reason: 'x' } });
     assert.ok(!read(dir, 'src/plain.ts').includes('value-form'));
@@ -743,16 +738,14 @@ describe('generate', () => {
 
   test('[cli-t1044] without a reason, or with characters no value may have, other forms are refused', () => {
     const dir = makePackage();
-    for (const kind of ['literal', 'enum']) {
-      for (const flags of [
-        { values: 'P1' },
-        { values: 'P1', reason: ' ' },
-        { values: 'P1', reason: 'true' },
-        { values: "it's", reason: 'why' },
-      ]) {
-        const error = testTool.errorOf(() => generate(dir, kind, 'State', { flags }));
-        assert.equal(keyOf(error), 'leyyo.cli.generate.invalid-value', JSON.stringify(flags));
-      }
+    for (const flags of [
+      { values: 'P1' },
+      { values: 'P1', reason: ' ' },
+      { values: 'P1', reason: 'true' },
+      { values: "it's", reason: 'why' },
+    ]) {
+      const error = testTool.errorOf(() => generate(dir, 'literal', 'State', { flags }));
+      assert.equal(keyOf(error), 'leyyo.cli.generate.invalid-value', JSON.stringify(flags));
     }
   });
 
@@ -840,16 +833,8 @@ describe('generate', () => {
     );
   });
 
-  test('[cli-t175] enum, type, view and group', () => {
+  test('[cli-t175] type, view and group; an enum is never generated', () => {
     const dir = makePackage();
-    const result = generate(dir, 'enum', 'PaymentMethod', {
-      flags: { values: 'credit-card,bank-transfer' },
-    });
-    assert.ok(result.notes[0]?.includes('lit.2.7'));
-    const code = read(dir, 'src/payment-method.ts');
-    assert.ok(code.includes("  CreditCard = 'credit-card',"));
-    assert.ok(code.includes("defineEnum(PaymentMethod, FQN.of('PaymentMethod'));"));
-    assert.ok(read(dir, 'src/assets/i18n/en.json').includes('"credit-card": "Credit card"'));
     generate(dir, 'type', 'Iban');
     assert.ok(read(dir, 'src/types/iban.ts').includes('export const ibanType: TypeDef = {'));
     generate(dir, 'view', 'UserView', { flags: { keys: 'public,admin', default: 'true' } });
@@ -868,7 +853,7 @@ describe('generate', () => {
     );
     assert.equal(
       keyOf(testTool.errorOf(() => generate(dir, 'enum', 'Y'))),
-      'leyyo.cli.generate.invalid-value',
+      'leyyo.cli.generate.unknown-kind',
     );
   });
 

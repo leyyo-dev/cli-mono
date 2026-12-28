@@ -4,7 +4,6 @@ import { findClass } from './basic.kinds.ts';
 import { fieldLine, parseFields, sampleOf } from './fields.ts';
 import { addTest, docOf, folderOf, fqnImport, type Kind, type KindInput, withFqn } from './kind.ts';
 import { baseWordsOf, camelOf, kebabOf, pascalOf, sentenceOf, wordsOf } from './names.ts';
-import { valueForm } from './value-form.ts';
 
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -53,76 +52,6 @@ function optionOf(input: KindInput): { tsType: string; sample: string } | undefi
   const [spec] = option === undefined ? [] : parseFields(`option:${option}`);
   return spec === undefined ? undefined : { tsType: spec.tsType, sample: sampleOf(spec) };
 }
-
-/** An enum: `leyyo generate enum PaymentMethod --values credit-card,bank-transfer`. */
-const enumKind: Kind = {
-  description:
-    'A TypeScript enum with string values and its FQN (a literal is preferred, lit.2.7): --values a,b [--reason "<why the values are not kebab-case>"]',
-  /**
-   *
-   */
-  run: (input) => {
-    const words = wordsOf(input.name);
-    const name = pascalOf(words);
-    const values = listOf(input, 'values');
-    if (values.length === 0) {
-      throw new DeveloperError(
-        'leyyo.cli.generate.invalid-value',
-        'An enum needs its values: --values credit-card,bank-transfer',
-        {
-          values,
-          hint: 'Enum values are kebab-case strings (leyyo nam.5); --values gives them, comma-separated.',
-          fix: `Give at least one value: leyyo generate enum ${name} --values credit-card,bank-transfer.`,
-        },
-      );
-    }
-    const form = valueForm.comment(input, values, `leyyo generate enum ${name}`);
-    const file = path.join(folderOf(input), `${kebabOf(words)}.ts`);
-    const fqn = `${input.workspace.fqnPrefix(input.draft)}.${name}`;
-    input.draft.create(
-      file,
-      [
-        `import { defineEnum } from '@leyyo/core';`,
-        fqnImport(input, file),
-        '',
-        ...form,
-        `/** ${docOf(input, words)} */`,
-        `export enum ${name} {`,
-        ...values.map((v) => `  ${pascalOf(wordsOf(v))} = '${v}',`),
-        '}',
-        `defineEnum(${name}, FQN.of('${name}'));`,
-        '',
-      ].join('\n'),
-    );
-    input.workspace.addExport(input.draft, file, [name]);
-    for (const value of values) {
-      input.workspace.addText(input.draft, fqn, value, sentenceOf(wordsOf(value)), false);
-    }
-    input.notes.push(
-      'a literal is preferred over an enum where it fits (lit.2.7): leyyo generate literal',
-    );
-    addTest(
-      input,
-      file,
-      name,
-      [
-        `import { getFqn } from '@leyyo/core';`,
-        `import { ${name} } from '<self>';`,
-        `import en from '<rel:${input.workspace.src('assets', 'i18n', 'en.json')}>' with { type: 'json' };`,
-      ],
-      [
-        [
-          'has its FQN and a text per value',
-          [
-            `assert.equal(getFqn(${name}), '${fqn}');`,
-            `assert.deepEqual(Object.keys(texts['${fqn}'] ?? {}).sort(), Object.values(${name}).sort());`,
-          ],
-        ],
-      ],
-      ['const texts = en as Record<string, Record<string, string> | undefined>;'],
-    );
-  },
-};
 
 /** A type of `@Field` expressions: `leyyo generate type Iban`. */
 const type: Kind = {
@@ -827,9 +756,8 @@ const providerKind: Kind = {
   },
 };
 
-/** The kinds of definitions: enums, types, decorators, rules, middleware, DI, units, providers. */
+/** The kinds of definitions: types, decorators, rules, middleware, DI, units, providers. */
 export const defineKinds: Readonly<Record<string, Kind>> = {
-  enum: enumKind,
   type,
   view: ruleSetKind('view'),
   group: ruleSetKind('group'),

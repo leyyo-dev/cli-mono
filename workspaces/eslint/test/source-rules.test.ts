@@ -596,6 +596,8 @@ describe('recommended config', () => {
         'leyyo/in-event-field': 'error',
         'leyyo/topic-name': 'error',
         'leyyo/value-form': 'warn',
+        'leyyo/no-enum': 'warn',
+        'leyyo/prefer-interface': 'warn',
         'leyyo/developer-error-key': 'error',
         'leyyo/developer-warning-key': 'error',
         'leyyo/prefer-fqn-of': 'warn',

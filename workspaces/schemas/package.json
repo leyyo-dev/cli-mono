@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cli-schemas",
-  "version": "2.0.46",
+  "version": "2.0.47",
   "description": "JSON schemas (draft 2020-12) of the Leyyo files (texts, settings, cluster.yaml) for completion in VS Code and IntelliJ; leyyo editor maps them",
   "keywords": [
     "leyyo",
@@ -55,10 +55,10 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.322"
+    "@leyyo/core": "^2.0.323"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.322",
+    "@leyyo/core": "^2.0.323",
     "@types/js-yaml": "^4.0.9",
     "ajv": "^8.20.0",
     "js-yaml": "~4.3.2"

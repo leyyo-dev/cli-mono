@@ -507,6 +507,39 @@ export class PlainTask {}
     assert.equal(fs.readFileSync(path.join(root, 'src/order.ts'), 'utf8'), source);
   });
 
+  test('[cli-t1159] value imports of types and enums are reported; what the config says of the rule holds, and --fix leaves the imports', async () => {
+    const modules = path.resolve(import.meta.dirname, '../../../node_modules');
+    const source = "import { Order } from './order.ts';\nexport const orders: Order[] = [];\n";
+    const config = (rules: string): string =>
+      [
+        "import tseslint from 'typescript-eslint';",
+        "import leyyo from '@leyyo/cli-eslint';",
+        'export default [tseslint.configs.base, ...leyyo.configs.recommended,',
+        `  { files: ['**/*.ts'], rules: { ${rules} } }];`,
+        '',
+      ].join('\n');
+    const root = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: 'imports', type: 'module' }),
+      'eslint.config.mjs': config(''),
+      'src/orders.ts': source,
+      'src/order.ts': "export interface Order {}\nexport enum Kind { A = 'a', B = 'b' }\n",
+    }).path;
+    fs.symlinkSync(modules, path.join(root, 'node_modules'));
+    const rule = '@typescript-eslint/consistent-type-imports';
+    const shown = async (isFix = false): Promise<string[]> =>
+      (await doctorLint.find(root, { isFix })).problems
+        .map((p) => `${p.rule} ${p.file} ${String(p.isFixable)} ${String(p.isWarning)}`)
+        .sort();
+    const noEnum = 'leyyo/no-enum src/order.ts:2 false true';
+    testMatch.same(await shown(), [`${rule} src/orders.ts:1 false true`, noEnum]);
+    testMatch.same(await shown(true), [`${rule} src/orders.ts:1 false true`, noEnum]);
+    assert.equal(fs.readFileSync(path.join(root, 'src/orders.ts'), 'utf8'), source);
+    write(path.join(root, 'eslint.config.mjs'), config(`'${rule}': 'error'`));
+    testMatch.same(await shown(), [`${rule} src/orders.ts:1 false undefined`, noEnum]);
+    write(path.join(root, 'eslint.config.mjs'), config(`'${rule}': 'off'`));
+    testMatch.same(await shown(), [noEnum]);
+  });
+
   /** A static website as leyyo's own (`key.1.1`): Astro scripts, no tests, no leyyo sources. */
   function site(): string {
     const root = testKit.tempFolder({}).path;

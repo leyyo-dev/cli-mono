@@ -12,7 +12,8 @@ const PLUGIN = '@leyyo/cli-eslint';
 /**
  * The rules of `@leyyo/cli-eslint` that `leyyo doctor` reports: the size of classes and the
  * naming rules of single files. The rules of the project's own config (`max-params`, the
- * TypeScript rules, ...) are not doctor's business.
+ * TypeScript rules, ...) are not doctor's business, but for the one of typescript-eslint that finds
+ * the imports of names used only as types (cli-789): a rule of Leyyo for it would report each twice.
  */
 const DOCTOR_RULES = new Set([
   'leyyo/max-methods',
@@ -24,6 +25,9 @@ const DOCTOR_RULES = new Set([
   'leyyo/developer-error-key',
   'leyyo/developer-warning-key',
   'leyyo/prefer-fqn-of',
+  'leyyo/no-enum',
+  'leyyo/prefer-interface',
+  '@typescript-eslint/consistent-type-imports',
 ]);
 
 /** The rule id of the problems about the plugin itself. */
@@ -35,7 +39,11 @@ const SETUP_RULE = 'leyyo.cli.eslint';
  * `// eslint-disable-next-line leyyo/x -- reason` count, as in the editor and CI. A finding at
  * `error` fails doctor, one at `warn` (the size of classes, `prefer-fqn-of`) is a recommendation.
  * With `isFix`, the fixes of the rules are written (`leyyo/developer-error-key`,
- * `leyyo/developer-warning-key`); suggestions never are.
+ * `leyyo/developer-warning-key`); suggestions never are, and neither is the fix of a rule that is not
+ * Leyyo's: an `import type` no longer loads the module, which only its author can judge.
+ *
+ * `@typescript-eslint/consistent-type-imports` is reported at the level of the project's config, and
+ * as a recommendation when the config has typescript-eslint but says nothing about the rule.
  *
  * A project whose config does not load the plugin still gets the checks when the plugin is
  * installed (its `configs.recommended` levels, plus a warning to add it to `eslint.config`); a
@@ -89,7 +97,7 @@ class DoctorLintImpl implements DoctorLint {
       return {
         problems: [
           this._setup(
-            `${PLUGIN} is not installed; leyyo doctor checks file names, topics, the keys of developer errors and warnings, imports of hooks, FQNs and the size of classes through it (npm i -D ${PLUGIN}, then leyyo.configs.recommended in eslint.config)`,
+            `${PLUGIN} is not installed; leyyo doctor checks file names, topics, the keys of developer errors and warnings, imports of hooks, FQNs and enums and the size of classes through it (npm i -D ${PLUGIN}, then leyyo.configs.recommended in eslint.config)`,
             'package.json',
           ),
         ],

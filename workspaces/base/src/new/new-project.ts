@@ -90,7 +90,7 @@ const VERSIONED: Readonly<Record<string, readonly [string, string]>> = {
   __V_SERVER__: ['@leyyo/server', '^2.0.112'],
   __V_SERVER_NODE__: ['@leyyo/server-node', '^2.0.0'],
   __V_BUILD__: ['@leyyo/build', '^2.0.0'],
-  __V_CLI_ESLINT__: ['@leyyo/cli-eslint', '^2.0.21'],
+  __V_CLI_ESLINT__: ['@leyyo/cli-eslint', '^2.0.68'],
   __V_CLI_TS__: ['@leyyo/cli-ts', '^2.0.47'],
   __V_CLI_RUNNER__: ['@leyyo/cli-runner', '^2.0.0'],
   __V_TEST__: ['@leyyo/test', '^2.0.46'],
