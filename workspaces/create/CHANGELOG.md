@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.131 (2026-12-28)
+
+raise the floors of the leyyo ranges to the versions the code needs
+
 ## 2.0.130 (2026-12-28)
 
 leyyo build, extract, list <kind>, clean and sync: one place per job, one shape for the commands (cli-1087, cli-1088)
