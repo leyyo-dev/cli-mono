@@ -3,10 +3,10 @@ import path from 'node:path';
 import { strict as assert } from 'node:assert';
 import { describe, test } from 'vitest';
 import { testKit } from '@leyyo/test';
-import { packageReading } from '@leyyo/cli-manifest';
 import { type ClassDeclaration, type Node, SyntaxKind } from 'ts-morph';
 import { declaredNames } from '../src/declared-names.ts';
 import { fileIndex } from '../src/file-index.ts';
+import { packageReading } from '../src/package-reading.ts';
 
 /** A package with the given files, by their path in it. */
 function makePackage(files: Readonly<Record<string, string>>): string {

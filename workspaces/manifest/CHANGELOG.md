@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.139 (2026-12-29)
+
+The test of declared names runs against the built package too
+
 ## 2.0.138 (2026-12-29)
 
 extract without the type checker: the same output, a save in half the time (nvl-1062); lint rules lazy-record, type-name, route-param and text-key; the old project layout is gone
