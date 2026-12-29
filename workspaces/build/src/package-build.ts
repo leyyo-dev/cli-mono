@@ -18,8 +18,11 @@ import { manifestRefusals, writeManifestOf, type ScannedPackage } from './write.
 const TSCONFIG = 'tsconfig.build.json';
 const ESM_TSCONFIG = 'tsconfig.esm.json';
 
-/** Where the last build waits while the next one runs; it comes back when that one fails. */
-const LAST_DIST = '.leyyo-dist';
+/**
+ * Where the last build waits while the next one runs; it comes back when that one fails. Below
+ * `node_modules`, which git, ESLint, Prettier and npm pass over without being told (cli-1171).
+ */
+const LAST_DIST = path.join('node_modules', '.cache', 'leyyo', 'last-dist');
 
 /** The committed files a build may write beside the generated ones. */
 const COMMITTED: readonly string[] = [SINCE_FILE, REMOVED_FILE, 'package.json'];
@@ -95,6 +98,7 @@ class PackageBuildImpl implements PackageBuild {
       throw e;
     }
     fs.rmSync(path.join(root, LAST_DIST), { recursive: true, force: true });
+    this._dropEmpty(root);
     return result;
   }
 
@@ -153,6 +157,7 @@ class PackageBuildImpl implements PackageBuild {
       this._takeBack(root);
     }
     if (fs.existsSync(dist)) {
+      fs.mkdirSync(path.dirname(last), { recursive: true });
       fs.renameSync(dist, last);
     }
   }
@@ -164,6 +169,22 @@ class PackageBuildImpl implements PackageBuild {
     fs.rmSync(dist, { recursive: true, force: true });
     if (fs.existsSync(last)) {
       fs.renameSync(last, dist);
+    }
+    this._dropEmpty(root);
+  }
+
+  /** Leaves no empty folder: a workspace often has no `node_modules` of its own. */
+  private _dropEmpty(root: string): void {
+    let folder = path.dirname(LAST_DIST);
+    while (folder !== '.') {
+      const at = path.join(root, folder);
+      if (fs.existsSync(at)) {
+        if (fs.readdirSync(at).length > 0) {
+          return;
+        }
+        fs.rmdirSync(at);
+      }
+      folder = path.dirname(folder);
     }
   }
 

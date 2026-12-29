@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.145 (2026-12-29)
+
+npm run dev answers a save sooner on macOS: each source file is watched, not only the folder, and the wait after a change is 100 ms; doctor --fix stops when the project uses a newer CLI (cli-1170); the last dist waits below node_modules while a build runs (cli-1171)
+
 ## 2.0.144 (2026-12-29)
 
 The packages build with leyyo build again and check runs extract, files and lists again: an older leyyo doctor --fix had put the old scripts back

@@ -1,16 +1,19 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { logger } from '@leyyo/core';
 import { packageExtract, packageReading, projectLayout } from '@leyyo/cli-manifest';
 import { FQN } from '../leyyo/namespace.ts';
 import { devCheck } from './dev-check.ts';
+import { SourceWatch } from './source-watch.ts';
 import { WatchedCommand } from './watched-command.ts';
 
 const log = logger.named(FQN.of('Extract'));
 
+/** How long it waits after a change for the next one: the files of one "save all" are one change. */
+const SETTLE_MS = 100;
+
 /**
  * `leyyo extract --watch`: writes `types.json` of each package now and again after every change of its
- * `src` (the asset folder excluded), a quarter of a second after the last change; until stopped.
+ * `src` (the asset folder excluded), a tenth of a second after the last change; until stopped.
  * With `run` (`--run "node --import tsx src/main.ts"`, the `dev` script of `leyyo new`) the watch
  * also runs the command, in the shell and with the terminal: it starts once the files are
  * written and starts again after every change, only after `types.json` was written, so a handler
@@ -34,7 +37,7 @@ export function watchExtract(
   options: { readonly isTypeCheck?: boolean } = {},
 ): Promise<void> {
   const command = run === undefined || run.trim() === '' ? undefined : new WatchedCommand(run, pwd);
-  const watchers: fs.FSWatcher[] = [];
+  const watchers: SourceWatch[] = [];
   const timers: ReturnType<typeof setTimeout>[] = [];
   for (const dir of dirs) {
     const workspace = path.relative(pwd, dir) || '.';
@@ -136,10 +139,9 @@ export function watchExtract(
       }
       typeCheck();
     };
-    const watcher = fs.watch(path.join(dir, 'src'), { recursive: true }, (_event, file) => {
+    const watcher = new SourceWatch(path.join(dir, 'src'), (file) => {
       // The files it writes itself never start it again.
       if (
-        file === null ||
         file.startsWith('assets') ||
         projectLayout.isGenerated(`src/${file.split(path.sep).join('/')}`)
       ) {
@@ -147,9 +149,9 @@ export function watchExtract(
       }
       changed.add(path.join(dir, 'src', file));
       clearTimeout(timer);
-      timer = setTimeout(() => void rewrite(), 250);
+      timer = setTimeout(() => void rewrite(), SETTLE_MS);
     });
-    watcher.on('error', (e) => {
+    watcher.onError((e) => {
       // `src` removed or renamed, too many open files: the watch of this package ends.
       log.error('the watch failed', e, { workspace });
     });

@@ -32,6 +32,7 @@ import {
 } from '@leyyo/cli-manifest';
 import { checkConvert } from '../convert/convert-check.ts';
 import { buildScript } from './build-script.ts';
+import { cliAge } from './cli-age.ts';
 import { ENTRY_FILE, entryImports, HOST_PACKAGES } from './entry-imports.ts';
 import { writeBanner } from './files.ts';
 import { HOOK_FILE, isHookCurrent, writeHook } from './hook.ts';
@@ -1394,8 +1395,13 @@ function extractFindings(dir: string, folder: string): Finding[] {
  * (`transportExceptions`), warning of a blank reason and of trusted hosts without one
  * (`leyyo.cli.transport`). An application that deploys to a platform with a preset in the catalog
  * of `@leyyo/platform` gets the warnings of `leyyo.cli.platform` (server-34).
+ * @throws {DeveloperError} `leyyo.cli.older-than-project` with `isFix`, when the project uses a
+ * newer CLI than the running one (cli-1170); nothing is written then.
  */
 export function doctor(root: string, options: DoctorOptions = {}): DoctorResult {
+  if (options.isFix === true) {
+    cliAge.checkFix(root);
+  }
   // One reading of each package for every check that asks `staticProject`; the fixes run after
   // it, so nothing they write is read from an older reading.
   const unreadable = dependencyFile.collect();

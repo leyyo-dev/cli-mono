@@ -99,9 +99,35 @@ describe('leyyo build', () => {
       message: /does not compile[^]*src\/index\.ts\(1,14\)/,
     });
     assert.equal(fs.readFileSync(path.join(wrong, 'dist/index.js'), 'utf8'), 'last');
-    assert.equal(has(wrong, '.leyyo-dist'), false);
+    assert.equal(has(wrong, 'node_modules/.cache'), false);
     const bare = testKit.tempFolder({ 'package.json': '{ "name": "a" }', 'src/a.ts': '' }).path;
     await assert.rejects(run(['build'], bare), testMatch.error({ code: 'leyyo.build.no-config' }));
+  });
+
+  test('[cli-t1174] while a build runs the last dist waits below node_modules, which no check reads; a build that was killed gives it back to the next one that fails', async () => {
+    const aside = 'node_modules/.cache/leyyo/last-dist/index.js';
+    const wrong = makePackage({
+      'src/index.ts': "export const size: number = 'x';\n",
+      'dist/index.js': 'half',
+      [aside]: 'last',
+    });
+    const names = new Set<string>();
+    const look = setInterval(() => {
+      for (const name of fs.readdirSync(wrong)) {
+        names.add(name);
+      }
+    }, 5);
+    try {
+      await assert.rejects(run(['build'], wrong), { message: /does not compile/ });
+    } finally {
+      clearInterval(look);
+    }
+    assert.equal(fs.readFileSync(path.join(wrong, 'dist/index.js'), 'utf8'), 'last');
+    assert.equal(has(wrong, 'node_modules/.cache'), false);
+    testMatch.same(
+      [...names].filter((n) => !['dist', 'node_modules', 'package.json', 'src'].includes(n)),
+      ['tsconfig.build.json'],
+    );
   });
 
   test('[cli-t1111] in CI a build changes no committed file and fails on an old one', async () => {

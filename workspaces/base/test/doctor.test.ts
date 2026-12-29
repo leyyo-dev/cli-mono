@@ -52,6 +52,28 @@ describe('doctor', { timeout: 30_000 }, () => {
     testMatch.same(doctor(healthy()), { problems: [], fixed: [] });
   });
 
+  test('[cli-t1172] --fix of a CLI older than the one of the project stops and writes nothing, for an installed one and for one of the lock file; the checks still run, and the same or an older one of the project is fine', async () => {
+    const root = healthy();
+    const ignore = path.join(root, '.gitignore');
+    fs.writeFileSync(ignore, 'node_modules/\n');
+    const installed = path.join(root, 'node_modules/@leyyo/cli/package.json');
+    const lock = path.join(root, 'package-lock.json');
+    const refuses = async (): Promise<void> => {
+      const refused = /uses 999\.0\.0; nothing was fixed/;
+      assert.throws(() => doctor(root, { isFix: true }), refused);
+      await assert.rejects(cli.one(['doctor', '--fix'], root, quiet), refused);
+      assert.equal(fs.readFileSync(ignore, 'utf8'), 'node_modules/\n');
+      assert.ok(doctor(root).problems.some((p) => p.isFixable));
+    };
+    write(installed, { name: '@leyyo/cli', version: '999.0.0' });
+    await refuses();
+    fs.rmSync(path.join(root, 'node_modules'), { recursive: true });
+    write(lock, { packages: { 'node_modules/@leyyo/cli': { version: '999.0.0' } } });
+    await refuses();
+    write(installed, { name: '@leyyo/cli', version: '0.0.1' });
+    assert.ok(doctor(root, { isFix: true }).fixed.length > 0);
+  });
+
   test('[cli-t751] marks a Node.js-only package: the keyword and the README line, fixed by --fix', () => {
     const root = healthy();
     const folder = path.join(root, 'workspaces/base');
