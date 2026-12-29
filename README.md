@@ -20,7 +20,7 @@ Y88b.    888 888        888  888  888 Y88..88P 888  888 Y88..88P
 
 🟥 x-monorepo
 
-# <img src="assets/project-icon.svg" alt="Leyyo CLI project icon" width="36" height="36" align="absmiddle"> @leyyo/cli-mono
+# @leyyo/cli-mono <img src="assets/project-icon.svg" alt="Leyyo CLI project icon" width="36" height="36" align="absmiddle">
 
 The leyyo command line for Node.js: the leyyo monorepos as one cluster, their status, commands
 run in all of them, and the cascade publish that raises the users of a published package. It
