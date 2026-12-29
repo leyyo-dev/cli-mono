@@ -16,6 +16,7 @@ import {
   type TypeLiteralNode,
   type TypeNode as TsTypeNode,
 } from 'ts-morph';
+import { declaredNames } from './declared-names.ts';
 import { packageTypes } from './package-types.ts';
 import { packageJson } from './package-json.ts';
 import { HANDLER_KINDS, readManifest, VERBS } from './extract.ts';
@@ -46,7 +47,9 @@ import { generateModels, type ModelsGenResult } from './models.ts';
 import { unionProblems, variantRulesOf } from './unions.ts';
 import type { Manifest, ManifestUsage } from './manifest.ts';
 import { dependencyFile } from './dependency-file.ts';
+import { editDistance } from './edit-distance.ts';
 import { exportedNode } from './exported-node.ts';
+import { fileIndex } from './file-index.ts';
 import { manifestRef, type ResolvedRef } from './manifest-ref.ts';
 import { packageReading } from './package-reading.ts';
 
@@ -208,8 +211,7 @@ export function typesText(file: TypesFile): string {
  * `@Field(...)` wins over the TypeScript type. A class without an FQN, or a field whose type has no
  * type expression, is a problem and is left out; so is a second type under an FQN taken already.
  * With them it writes `src/leyyo/gen/lazy.ts`, the records of the `@Lazy()` classes (`lazy`), and
- * `src/leyyo/gen/models.ts`, the lookup and ref types of the models (`models`); a package without
- * `src/leyyo/` keeps the paths of the old layout (`projectLayout`).
+ * `src/leyyo/gen/models.ts`, the lookup and ref types of the models (`models`).
  */
 export function generateTypes(
   dir: string,
@@ -1002,10 +1004,54 @@ function isFunctionLike(node: TsTypeNode): boolean {
   }
   if (Node.isTypeReference(node)) {
     // An alias of a function type (`authorize: SchedulerHttpAuthorize`, cli-421).
+    const known = isFunctionName(node.getTypeName());
+    if (known !== undefined) {
+      return known;
+    }
     const type = node.getType();
     return type.getCallSignatures().length > 0 && type.getProperties().length === 0;
   }
   return Node.isUnionTypeNode(node) && node.getTypeNodes().some((n) => isFunctionLike(n));
+}
+
+/**
+ * Whether a name of a type stands for a function, read from its declaration: a class, an enum, a
+ * type parameter and an alias of anything but a function or a reference are none. `undefined` for
+ * what the type checker has to tell (an interface with a call signature, a global, a union).
+ */
+function isFunctionName(name: Node, depth = 0): boolean | undefined {
+  const declarations = declaredNames.read(name);
+  if (declarations?.length === 0) {
+    return false;
+  }
+  const [declaration, ...more] = declarations ?? [];
+  if (declaration === undefined || more.length > 0 || depth > 8) {
+    return undefined;
+  }
+  if (Node.isClassDeclaration(declaration) || Node.isEnumDeclaration(declaration)) {
+    return false;
+  }
+  if (Node.isInterfaceDeclaration(declaration)) {
+    return declaration.getCallSignatures().length === 0 && declaration.getExtends().length === 0
+      ? false
+      : undefined;
+  }
+  let type = Node.isTypeAliasDeclaration(declaration) ? declaration.getTypeNode() : undefined;
+  while (Node.isParenthesizedTypeNode(type)) {
+    type = type.getTypeNode();
+  }
+  if (Node.isFunctionTypeNode(type)) {
+    return true;
+  }
+  if (Node.isTypeReference(type)) {
+    return isFunctionName(type.getTypeName(), depth + 1);
+  }
+  const parts = Node.isUnionTypeNode(type) ? type.getTypeNodes() : [type];
+  return parts.every(
+    (p) => Node.isArrayTypeNode(p) || Node.isLiteralTypeNode(p) || Node.isTupleTypeNode(p),
+  )
+    ? false
+    : undefined;
 }
 
 /**
@@ -1236,6 +1282,29 @@ function resultNamesOf(own: Manifest, deps: readonly Manifest[]): ReadonlySet<st
   );
 }
 
+/** `endpointNamesOf` and `resultNamesOf`, which are the same for every class of a run. */
+interface DecoratorNames {
+  readonly deps: readonly Manifest[];
+  readonly endpoints: ReadonlyMap<string, readonly string[]>;
+  readonly results: ReadonlySet<string>;
+}
+
+const DECORATOR_NAMES = new WeakMap<Manifest, DecoratorNames>();
+
+function decoratorNamesOf(own: Manifest, deps: readonly Manifest[]): DecoratorNames {
+  const known = DECORATOR_NAMES.get(own);
+  if (known?.deps === deps) {
+    return known;
+  }
+  const names = {
+    deps,
+    endpoints: endpointNamesOf(own, deps),
+    results: resultNamesOf(own, deps),
+  };
+  DECORATOR_NAMES.set(own, names);
+  return names;
+}
+
 /** What the decorators of a handler say of its input and its output. */
 interface HandlerDecorators {
   /** Whether it is a handler: a route, a transport handler or an endpoint of `defineEndpoint`. */
@@ -1330,8 +1399,9 @@ function handlerDecoratorsOf(
     let outside: DependencyClass | undefined;
     for (let depth = 0; depth < 8; depth++) {
       if (at !== undefined) {
-        const base: ClassDeclaration | undefined = at.getBaseClass();
-        if (base !== undefined) {
+        // One of a package has no decorators in its declaration file: its manifest records them.
+        const base: ClassDeclaration | undefined = declaredNames.baseOf(at);
+        if (base !== undefined && !base.getSourceFile().isDeclarationFile()) {
           for (const d of base.getMethod(name)?.getDecorators() ?? []) {
             inherited.add(nameOf(d));
           }
@@ -1456,8 +1526,7 @@ function handlersOf(
   const relative = relativeOf(dir, file);
   const fqn = own.entries.find((e) => e.name === name && e.file === relative)?.fqn;
   const out: Record<string, HandlerRecord> = {};
-  const endpoints = endpointNamesOf(own, deps);
-  const results = resultNamesOf(own, deps);
+  const { endpoints, results } = decoratorNamesOf(own, deps);
   const handlers = cls
     .getMethods()
     .map((method) => ({
@@ -1675,9 +1744,7 @@ function injectedIdentifier(argument: Node | undefined): Node | undefined {
  * or `new Token(...)` where it is declared; `undefined` for anything else.
  */
 function tokenFqnOf(identifier: Node): string | undefined {
-  const symbol = identifier.getSymbol();
-  const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
-  for (const declaration of target?.getDeclarations() ?? []) {
+  for (const declaration of declaredNames.of(identifier)) {
     const initializer = Node.isVariableDeclaration(declaration)
       ? declaration.getInitializer()
       : undefined;
@@ -1697,9 +1764,7 @@ function tokenFqnOf(identifier: Node): string | undefined {
  * names `Orders`); `undefined` for anything else (a token, a variable).
  */
 function classNameOf(identifier: Node): string | undefined {
-  const symbol = identifier.getSymbol();
-  const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
-  for (const declaration of target?.getDeclarations() ?? []) {
+  for (const declaration of declaredNames.of(identifier)) {
     if (Node.isClassDeclaration(declaration)) {
       return declaration.getName();
     }
@@ -1723,7 +1788,7 @@ function namespaceFileProblems(dir: string): FillProblem[] {
       line: 1,
       class: '(namespace)',
       member: undefined,
-      message: `the package defines its namespace in several files (${files.join(', ')}), so none is taken; keep one, in ${projectLayout.namespaceIn(dir)}`,
+      message: `the package defines its namespace in several files (${files.join(', ')}), so none is taken; keep one, in ${projectLayout.paths.namespace}`,
     },
   ];
 }
@@ -1734,7 +1799,7 @@ function namespaceFileProblems(dir: string): FillProblem[] {
  */
 function namespaceFileWarnings(dir: string): FillProblem[] {
   const file = packageNamespace.fileOf(dir);
-  const own = projectLayout.namespaceIn(dir);
+  const own = projectLayout.paths.namespace;
   if (file === undefined || file === own) {
     return [];
   }
@@ -1844,7 +1909,7 @@ function directionWarnings(dir: string, project: Project): FillProblem[] {
 function sameNameWarnings(dir: string, project: Project): FillProblem[] {
   const byName = new Map<string, { file: string; line: number }[]>();
   for (const file of project.getSourceFiles()) {
-    for (const cls of file.getDescendantsOfKind(SyntaxKind.ClassDeclaration)) {
+    for (const cls of fileIndex.nodes(file, SyntaxKind.ClassDeclaration)) {
       const name = cls.getName();
       const hasField = cls
         .getProperties()
@@ -1883,7 +1948,7 @@ function sameNameWarnings(dir: string, project: Project): FillProblem[] {
  */
 function undecoratedFieldWarnings(dir: string, project: Project): FillProblem[] {
   return project.getSourceFiles().flatMap((file) =>
-    file.getDescendantsOfKind(SyntaxKind.ClassDeclaration).flatMap((cls) => {
+    fileIndex.nodes(file, SyntaxKind.ClassDeclaration).flatMap((cls) => {
       const properties = cls.getProperties();
       if (!properties.some((p) => p.getDecorators().some((d) => d.getName() === 'Field'))) {
         return [];
@@ -1963,7 +2028,7 @@ function decoratorTargetProblems(
     if (imported.size === 0) {
       continue;
     }
-    for (const decorator of file.getDescendantsOfKind(SyntaxKind.Decorator)) {
+    for (const decorator of fileIndex.nodes(file, SyntaxKind.Decorator)) {
       const ref = imported.get(decorator.getName());
       if (ref === undefined) {
         continue;
@@ -2032,7 +2097,7 @@ function misspeltTypeProblems(
   };
   const out: FillProblem[] = [];
   for (const file of project.getSourceFiles()) {
-    for (const decorator of file.getDescendantsOfKind(SyntaxKind.Decorator)) {
+    for (const decorator of fileIndex.nodes(file, SyntaxKind.Decorator)) {
       const [first] = decorator.getArguments();
       if (decorator.getName() !== 'Field' || first === undefined || !Node.isStringLiteral(first)) {
         continue;
@@ -2058,23 +2123,6 @@ function misspeltTypeProblems(
     }
   }
   return out;
-}
-
-/** The number of single-character edits between two names (Levenshtein). */
-function editDistance(a: string, b: string): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j++) {
-      current[j] = Math.min(
-        (previous[j] ?? 0) + 1,
-        (current[j - 1] ?? 0) + 1,
-        (previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    }
-    previous = current;
-  }
-  return previous[b.length] ?? 0;
 }
 
 /** The target a decorator stands on, in the words of the manifests; `undefined` for another. */

@@ -370,7 +370,8 @@ Two checks keep the loop from serving a mistake without a word (nvl-1057):
   restart, an incremental type check of the package's `tsconfig.json` (nothing emitted; the
   project's own `typescript`; files that did not change are not checked again) logs every type error as a
   warning, `type error, served as it is`, with its file and `ts` number, and `no type errors` once
-  they are fixed (cli-t1054). The code is still served, as `tsx` runs it; the check costs a
+  they are fixed (cli-t1054). The code is still served, as `tsx` runs it: waiting for the
+  check would slow every restart, and `npm run check` and `leyyo build` refuse the error; the check costs a
   TypeScript program in the watch's process, and runs after the restart, so it never delays one.
   `--no-type-check` turns it off.
 
@@ -385,11 +386,14 @@ records into `src/leyyo/gen/lazy.ts` of each package, next to `types.json`: per 
 imports it first. Never edit it by hand; commit it.
 
 The generated modules stand in `src/leyyo/gen/`, beside the namespace in `src/leyyo/namespace.ts`
-and, in an application, the attach in `src/leyyo/attach.ts`. A package without a `src/leyyo`
-folder keeps the places of before: `src/namespace.ts`, `src/guard.ts`, `src/leyyo.lazy.gen.ts`,
-`src/leyyo.lazy.<entry>.gen.ts`, `src/leyyo.isolated.gen.ts` and `src/leyyo.models.gen.ts`. Every
-command reads both and `src/leyyo/` wins; a package with the folder and still a file at an old
-place is an error of `leyyo doctor` (`leyyo.cli.layout`) that names where the file goes.
+and, in an application, the attach in `src/leyyo/attach.ts`. No command reads the places
+of before (`src/namespace.ts`, `src/guard.ts`, `src/leyyo.<name>.gen.ts`): a file still there is an
+error of `leyyo doctor` (`leyyo.cli.layout`) that names its place, and `leyyo codemod layout` moves
+it with its imports.
+
+`leyyo build` extracts first; `tsc` alone compiles without the record of a new `@Lazy()` class and
+says nothing. `leyyo/lazy-record` of `@leyyo/cli-eslint` reports the missing record in the editor and
+in `npm run lint`, `leyyo doctor` does too, and it warns of a `build` script that calls `tsc` itself.
 
 A package whose package.json names several entries gets one module per entry instead,
 `src/leyyo/gen/lazy.<entry>.ts`, and each entry imports its own (`./leyyo/gen/lazy.main.ts`): the

@@ -191,7 +191,7 @@ export function namespaceText(prefix: string): string {
 
 /** The import of the namespace file (`src/leyyo/namespace.ts`) in a file. */
 export function fqnImport(input: KindInput, file: string): string {
-  return `import { FQN } from '${input.workspace.specifier(file, input.workspace.namespaceFile(input.draft))}';`;
+  return `import { FQN } from '${input.workspace.specifier(file, input.workspace.namespaceFile())}';`;
 }
 
 /**

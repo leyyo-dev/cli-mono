@@ -428,7 +428,7 @@ describe('new', () => {
       ]),
     );
     // Leyyo's own repository tooling stays out of an application.
-    for (const file of ['src/guard.ts', 'knip.json', 'docs/todo.md']) {
+    for (const file of ['src/leyyo/guard.ts', 'knip.json', 'docs/todo.md']) {
       assert.ok(!result.files.includes(file), file);
     }
     for (const file of result.files) {

@@ -108,21 +108,21 @@ describe('FQNs', () => {
   test('[cli-t364] FQN.of completes the name it is given to', () => {
     const config = [
       "import { Config } from '@leyyo/core';",
-      "import { FQN } from '../namespace.ts';",
+      "import { FQN } from '../leyyo/namespace.ts';",
       "@Config(FQN.of('Ord'), { prefix: 'ORDERS' })",
       'export class OrdersConfig {}',
       '',
     ].join('\n');
     const status = [
       "import { defineEnum } from '@leyyo/core';",
-      "import { FQN } from './namespace.ts';",
+      "import { FQN } from './leyyo/namespace.ts';",
       "export enum OrderStatus { Placed = 'placed' }",
       "defineEnum(OrderStatus, FQN.of(''));",
       "export const reportUnit = defineUnit(FQN.of(''), { entries: {} });",
       '',
     ].join('\n');
     const service = serviceOf({
-      'src/namespace.ts': FQN_FILE,
+      'src/leyyo/namespace.ts': FQN_FILE,
       'src/config/orders.config.ts': config,
       'src/order-status.ts': status,
     });
@@ -156,12 +156,12 @@ describe('FQNs', () => {
   test("[cli-t815] FQN.of('…') of a token completes the type it is a key of, then the constant", () => {
     const tokens = [
       "import { token } from '@leyyo/core';",
-      "import { FQN } from './namespace.ts';",
+      "import { FQN } from './leyyo/namespace.ts';",
       'export interface PriceList { priceOf(id: string): number }',
       "export const PRICE_LIST = token<PriceList>(FQN.of(''));",
       '',
     ].join('\n');
-    const service = serviceOf({ 'src/namespace.ts': FQN_FILE, 'src/price-list.ts': tokens });
+    const service = serviceOf({ 'src/leyyo/namespace.ts': FQN_FILE, 'src/price-list.ts': tokens });
     const at = service.at('src/price-list.ts', "''") + 1;
     const names = service.ls
       .getCompletionsAtPosition(service.file('src/price-list.ts'), at, undefined)
@@ -178,7 +178,7 @@ describe('FQNs', () => {
       'export class OrderDto {}',
       '',
     ].join('\n');
-    const service = serviceOf({ 'src/namespace.ts': FQN_FILE, 'src/order.dto.ts': dto });
+    const service = serviceOf({ 'src/leyyo/namespace.ts': FQN_FILE, 'src/order.dto.ts': dto });
     const at = service.at('src/order.dto.ts', "velo'") + 4;
     const completions = service.ls.getCompletionsAtPosition(
       service.file('src/order.dto.ts'),
@@ -192,7 +192,7 @@ describe('FQNs', () => {
   test('[cli-t366] an FQN of a class decorator ending with another name, with the fix', () => {
     const error = [
       "import { ConflictError, ErrorDef } from '@leyyo/core';",
-      "import { FQN } from '../namespace.ts';",
+      "import { FQN } from '../leyyo/namespace.ts';",
       "@ErrorDef(FQN.of('OutOfStock'), { message: 'Out of stock' })",
       'export class OutOfStockError extends ConflictError {}',
       "@Fqn('velo.orders.Line')",
@@ -202,7 +202,7 @@ describe('FQNs', () => {
       '',
     ].join('\n');
     const service = serviceOf({
-      'src/namespace.ts': FQN_FILE,
+      'src/leyyo/namespace.ts': FQN_FILE,
       'src/errors/out-of-stock.error.ts': error,
     });
     const file = service.file('src/errors/out-of-stock.error.ts');
@@ -236,7 +236,7 @@ describe('FQNs', () => {
 
   test('[cli-t367] an FQN defined twice in the package', () => {
     const service = serviceOf({
-      'src/namespace.ts': FQN_FILE,
+      'src/leyyo/namespace.ts': FQN_FILE,
       'src/bike.dto.ts': '@Fqn(FQN)\n@Dto()\nexport class BikeDto {}\n',
       'src/bike.ts': [
         "defineLiteral(BikeDtoItems, FQN.of('BikeDto'));",
@@ -266,7 +266,7 @@ describe('FQNs', () => {
 
   test('[cli-t368] FQN without a namespace file, with the fix "add FQN" of leyyo generate fqn', () => {
     const dto =
-      "import { FQN } from './namespace.ts';\n@Fqn(FQN)\n@Dto()\nexport class BikeDto {}\n";
+      "import { FQN } from './leyyo/namespace.ts';\n@Fqn(FQN)\n@Dto()\nexport class BikeDto {}\n";
     const service = serviceOf({ 'src/bike.dto.ts': dto });
     const file = service.file('src/bike.dto.ts');
     const [found] = leyyoDiagnostics(service, 'src/bike.dto.ts');
@@ -297,11 +297,6 @@ describe('FQNs', () => {
     );
     // Nothing is written: the editor applies the change.
     assert.equal(fs.existsSync(service.file('src/leyyo/namespace.ts')), false);
-    // The class imports the old place: the fix points it to the file it writes.
-    const own = fix.changes.find((c) => c.fileName === file);
-    assert.ok(
-      apply(dto, own?.textChanges ?? []).startsWith("import { FQN } from './leyyo/namespace.ts';"),
-    );
     // [cli-t761] Besides, defineNamespace() without a prefix, derived from the package name (cli-435).
     const fixes = service.ls.getCodeFixesAtPosition(
       file,
@@ -321,7 +316,7 @@ describe('FQNs', () => {
       /export const FQN = defineNamespace\(\);/,
     );
     // TypeScript's own error on the import of ./namespace.ts gets the same fix.
-    const importAt = dto.indexOf("'./namespace.ts'");
+    const importAt = dto.indexOf("'./leyyo/namespace.ts'");
     const onImport = service.ls.getCodeFixesAtPosition(
       file,
       importAt,
@@ -346,7 +341,7 @@ describe('FQNs', () => {
       ).length,
       0,
     );
-    // A types-only package names its prefix in package.json and has no src/namespace.ts.
+    // A types-only package names its prefix in package.json and has no src/leyyo/namespace.ts.
     const typesOnly = serviceOf({
       'package.json': JSON.stringify({ name: '@velo/orders-types', leyyo: { fqn: 'velo.orders' } }),
       'src/bike.dto.ts': dto,
@@ -506,7 +501,7 @@ function tsserverOf(cwd: string): TsServer {
 describe('tsserver', () => {
   test('[cli-t371] loads the plugin with require from the tsconfig and answers through it', async () => {
     const error = [
-      "import { FQN } from './namespace.ts';",
+      "import { FQN } from './leyyo/namespace.ts';",
       "@ErrorDef({ fqn: FQN.of('OutOfStock') })",
       'export class OutOfStockError {}',
       "export const reportUnit = defineUnit(FQN.of(''), { entries: {} });",
@@ -524,7 +519,7 @@ describe('tsserver', () => {
         },
         include: ['src'],
       }),
-      'src/namespace.ts': FQN_FILE,
+      'src/leyyo/namespace.ts': FQN_FILE,
       'src/out-of-stock.error.ts': error,
       // The package as tsserver finds it: its main re-exports the plugin of the sources, so
       // require() gets what the export named 'module.exports' of src/index.ts is.
@@ -580,7 +575,7 @@ describe('tsserver', () => {
 describe('a class named by its FQN in strings', () => {
   const extra = [
     "import { Field, Fqn } from '@leyyo/core';",
-    "import { FQN } from './namespace.ts';",
+    "import { FQN } from './leyyo/namespace.ts';",
     '@Fqn(FQN)',
     'export class Extra {',
     "  @Field('leyyo.core.PlainText') name!: string;",
@@ -590,7 +585,7 @@ describe('a class named by its FQN in strings', () => {
   const reserve = [
     "import { Field, Fqn } from '@leyyo/core';",
     "import type { Extra } from './extra.ts';",
-    "import { FQN } from './namespace.ts';",
+    "import { FQN } from './leyyo/namespace.ts';",
     '@Fqn(FQN)',
     'export class Reserve {',
     "  @Field('velo.orders.Extra[]') extras!: Extra[];",
@@ -602,7 +597,7 @@ describe('a class named by its FQN in strings', () => {
     '',
   ].join('\n');
   const files = {
-    'src/namespace.ts': FQN_FILE,
+    'src/leyyo/namespace.ts': FQN_FILE,
     'src/extra.ts': extra,
     'src/reserve.ts': reserve,
   };

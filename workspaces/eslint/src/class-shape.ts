@@ -54,6 +54,11 @@ export interface ClassShapes {
     context: Rule.RuleContext,
     node: TSESTree.Decorator | TSESTree.Expression,
   ): { readonly name: string; readonly from: string | undefined } | undefined;
+  /** `nameOf` in a file other than the linted one, by its program. */
+  nameIn(
+    program: TSESTree.Program,
+    node: TSESTree.Decorator | TSESTree.Expression,
+  ): { readonly name: string; readonly from: string | undefined } | undefined;
 }
 
 class ClassShapesImpl implements ClassShapes {
@@ -61,6 +66,13 @@ class ClassShapesImpl implements ClassShapes {
 
   nameOf(
     context: Rule.RuleContext,
+    node: TSESTree.Decorator | TSESTree.Expression,
+  ): { readonly name: string; readonly from: string | undefined } | undefined {
+    return this.nameIn(context.sourceCode.ast as unknown as TSESTree.Program, node);
+  }
+
+  nameIn(
+    program: TSESTree.Program,
     node: TSESTree.Decorator | TSESTree.Expression,
   ): { readonly name: string; readonly from: string | undefined } | undefined {
     const local =
@@ -72,9 +84,7 @@ class ClassShapesImpl implements ClassShapes {
     if (local === undefined) {
       return undefined;
     }
-    const imported = this._importsOf(context.sourceCode.ast as unknown as TSESTree.Program).get(
-      local,
-    );
+    const imported = this._importsOf(program).get(local);
     return { name: imported?.name ?? local, from: imported?.from };
   }
 

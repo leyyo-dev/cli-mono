@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.93 (2026-12-29)
+
+extract without the type checker: the same output, a save in half the time (nvl-1062); lint rules lazy-record, type-name, route-param and text-key; the old project layout is gone
+
 ## 2.0.92 (2026-12-29)
 
 npm run dev answers a save sooner on macOS: each source file is watched, not only the folder, and the wait after a change is 100 ms; doctor --fix stops when the project uses a newer CLI (cli-1170); the last dist waits below node_modules while a build runs (cli-1171)

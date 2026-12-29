@@ -22,7 +22,7 @@ const UPDATE_PLAIN = `  update(): void {}
 /** The status literal, with `legacy-hold` deprecated or gone. */
 const literal = (values: readonly string[], isDeprecated: boolean): string => `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 // leyyo-define:literal
 const ITEMS = [${values.map((v) => `'${v}'`).join(', ')}] as const;
 export type OrderStatus = (typeof ITEMS)[number];
@@ -39,10 +39,10 @@ function makePackage(version: string, members: string, files?: readonly string[]
       keywords: ['x-be-component'],
       ...(files === undefined ? {} : { files }),
     }),
-    'src/namespace.ts':
+    'src/leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
     'src/order.service.ts': `import { Deprecated, Fqn, Injectable } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Fqn(FQN)
 @Injectable()
 export class OrderService {

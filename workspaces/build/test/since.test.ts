@@ -12,10 +12,10 @@ import { runBuild, SINCE_FILE, sinceLedger, type SinceLedgerFile } from '@leyyo/
 function makePackage(version: string): string {
   return testKit.tempFolder({
     'package.json': JSON.stringify({ name: '@acme/orders', version, keywords: ['x-be-component'] }),
-    'src/namespace.ts':
+    'src/leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
     'src/order.service.ts': `import { Fqn, Injectable } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Fqn(FQN)
 @Injectable()
 export class OrderService {
@@ -34,7 +34,7 @@ export const helper = new Helper();
 function literal(values: readonly string[]): string {
   return `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 // leyyo-define:literal
 const ITEMS = [${values.map((v) => `'${v}'`).join(', ')}] as const;
 export type OrderStatus = (typeof ITEMS)[number];

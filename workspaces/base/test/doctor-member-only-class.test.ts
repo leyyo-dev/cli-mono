@@ -85,7 +85,7 @@ describe(
       const found = hintsOf({
         'linked.ts': [
           "import { Deprecated, Dto, Field, Fqn } from '@leyyo/core';",
-          "import { FQN } from './namespace.ts';",
+          "import { FQN } from './leyyo/namespace.ts';",
           '',
           '@Dto()',
           'export class OrderDto {',

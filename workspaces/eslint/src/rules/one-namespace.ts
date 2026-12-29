@@ -18,7 +18,7 @@ function isDefineNamespace(call: TSESTree.CallExpression): boolean {
 
 /**
  * `leyyo/one-namespace` (cli-724, the user, 2026-12-04): a workspace has one namespace, defined
- * once, in its `src/leyyo/namespace.ts` (`src/namespace.ts` in one that has not moved). A
+ * once, in its `src/leyyo/namespace.ts`. A
  * `defineNamespace` call in another file of `src`, or a second one in that file, is an error: a
  * part of the package is a sub-namespace of the one namespace (`FQN.sub('orders')`), never a
  * namespace of its own. Tests and the `/testing` sources are left out, since their fixtures define

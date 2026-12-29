@@ -10,19 +10,19 @@ interface CachedPrefix {
 
 /**
  * Where a linted file stands in its package: its path below the package (`src/orders/order.ts`)
- * and the FQN prefix of the package's namespace file (`src/leyyo/namespace.ts`, or
- * `src/namespace.ts` in a package that has not moved: `projectLayout`). A package is the folder
+ * and the FQN prefix of the package's namespace file (`src/leyyo/namespace.ts`, `projectLayout`). A package is the folder
  * above the last `src/` of the path, as the manifest reader reads `src` of a package.
  */
 export interface SourceFiles {
   /** The path relative to the package, starting with `src/`; `undefined` outside a `src` folder. */
   relativeOf(filename: string): string | undefined;
+  /**
+   * The folder of the package of a file, absolute; `undefined` outside a `src` folder.
+   */
+  packageOf(filename: string): string | undefined;
   /** The namespace file of the package of a file; `undefined` outside a `src` folder. */
   fqnFileOf(filename: string): string | undefined;
-  /**
-   * Whether a file is the place of the namespace of its package: `src/leyyo/namespace.ts`, or
-   * `src/namespace.ts` while the package has no other.
-   */
+  /** Whether a file is the place of the namespace of its package: `src/leyyo/namespace.ts`. */
   isNamespaceFile(filename: string): boolean;
   /**
    * The prefix of `defineNamespace('<prefix>')` in the package's namespace file, or the one
@@ -31,6 +31,8 @@ export interface SourceFiles {
   fqnPrefixOf(filename: string): string | undefined;
   /** Whether the file is a test (`*.test.ts`, `*.spec.ts`). */
   isTest(filename: string): boolean;
+  /** Whether the file is code the package ships: below `src`, no test and no `src/testing/`. */
+  isShipped(filename: string): boolean;
 }
 
 class SourceFilesImpl implements SourceFiles {
@@ -45,20 +47,18 @@ class SourceFilesImpl implements SourceFiles {
     return at === -1 ? undefined : file.slice(at + 1);
   }
 
+  packageOf(filename: string): string | undefined {
+    const dir = this._dirOf(filename);
+    return dir === undefined ? undefined : path.resolve(dir);
+  }
+
   fqnFileOf(filename: string): string | undefined {
     const dir = this._dirOf(filename);
-    return dir === undefined ? undefined : `${dir}${projectLayout.namespaceIn(dir)}`;
+    return dir === undefined ? undefined : `${dir}${projectLayout.paths.namespace}`;
   }
 
   isNamespaceFile(filename: string): boolean {
-    const relative = this.relativeOf(filename);
-    if (relative === projectLayout.current.namespace) {
-      return true;
-    }
-    return (
-      relative === projectLayout.old.namespace &&
-      !fs.existsSync(`${this._dirOf(filename) ?? ''}${projectLayout.current.namespace}`)
-    );
+    return this.relativeOf(filename) === projectLayout.paths.namespace;
   }
 
   fqnPrefixOf(filename: string): string | undefined {
@@ -90,6 +90,11 @@ class SourceFilesImpl implements SourceFiles {
 
   isTest(filename: string): boolean {
     return /\.(test|spec)\.[cm]?[jt]sx?$/.test(filename);
+  }
+
+  isShipped(filename: string): boolean {
+    const relative = this.relativeOf(filename);
+    return relative !== undefined && !relative.startsWith('src/testing/') && !this.isTest(filename);
   }
 
   /** The package of a file, with a `/` at its end (`''`: the folder ESLint runs in). */

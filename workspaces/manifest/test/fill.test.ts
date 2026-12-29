@@ -10,7 +10,7 @@ import { fillTypes, narrowsType, type Manifest } from '@leyyo/cli-manifest';
 /** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
   const all: Record<string, string> = {
-    'namespace.ts':
+    'leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
     ...files,
   };
@@ -67,7 +67,7 @@ export class A {
   test('[cli-t290] names of a dependency and of the package become their FQNs', () => {
     const dir = makePackage({
       'line.ts': `import { Field, Fqn } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Fqn(FQN)
 export class Line {
   @Field('text') sku!: string;
@@ -250,12 +250,12 @@ export class A {
 export type Status = (typeof StatusItems)[number];
 `,
       'literals.ts': `import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { StatusItems } from './status.ts';
 defineLiteral(StatusItems, FQN.of('Status'));
 `,
       'line.ts': `import { Field, Fqn } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Fqn(FQN)
 export class Line {
   @Field('text') sku!: string;
@@ -297,7 +297,7 @@ export class Missing {
   test('[cli-t299] @Input and @Output get the types of their method', () => {
     const dir = makePackage({
       'line.ts': `import { Field, Fqn } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Fqn(FQN)
 export class Line {
   @Field('text') sku!: string;

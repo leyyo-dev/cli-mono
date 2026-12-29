@@ -8,7 +8,7 @@ import { projectLayout } from './project-layout.ts';
 
 /**
  * The namespace of a package as the CLI sees it (common-220): what its `src/leyyo/namespace.ts`
- * says (`src/namespace.ts` in a package that has not moved, `projectLayout`), and the lock its
+ * says (`projectLayout`), and the lock its
  * package.json keeps (`"leyyo": { "namespace": { prefix, derivedFrom } }`), so a derived namespace
  * never changes silently when the package is renamed. The lock lives in package.json, which is
  * committed, not in `dist/` alone, which every build removes first; the build copies it into
@@ -23,9 +23,9 @@ export interface PackageNamespace {
   of(dir: string): NamespaceLock | undefined;
   /**
    * The file that defines the namespace of the package in `dir`, relative to it:
-   * `src/leyyo/namespace.ts`, else `src/namespace.ts`, else the one `namespace.ts` below `src` that
+   * `src/leyyo/namespace.ts`, else the one `namespace.ts` below `src` that
    * calls `defineNamespace` (`src/shop/namespace.ts`, common-1778); `undefined` when there is none,
-   * or several and none at those places (`filesOf` names them).
+   * or several and none at that place (`filesOf` names them).
    */
   fileOf(dir: string): string | undefined;
   /**
@@ -67,7 +67,7 @@ class PackageNamespaceImpl implements PackageNamespace {
   }
 
   fileOf(dir: string): string | undefined {
-    const own = projectLayout.namespaceIn(dir);
+    const own = projectLayout.paths.namespace;
     if (fs.existsSync(path.join(dir, own))) {
       return own;
     }

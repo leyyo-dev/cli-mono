@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.138 (2026-12-29)
+
+extract without the type checker: the same output, a save in half the time (nvl-1062); lint rules lazy-record, type-name, route-param and text-key; the old project layout is gone
+
 ## 2.0.137 (2026-12-29)
 
 The packages build with leyyo build again and check runs extract, files and lists again: an older leyyo doctor --fix had put the old scripts back

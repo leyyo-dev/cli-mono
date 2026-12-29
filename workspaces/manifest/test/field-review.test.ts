@@ -10,7 +10,7 @@ import { fieldReview } from '@leyyo/cli-manifest';
 function makePackage(files: Readonly<Record<string, string>>): string {
   const all: Record<string, string> = {
     'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3' }),
-    'src/namespace.ts':
+    'src/leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
     'node_modules/@leyyo/rule-types/package.json': JSON.stringify({
       name: '@leyyo/rule-types',
@@ -49,7 +49,7 @@ export const Squash = definePipe({
       'abc.ts': `import { Dto, Email as IsEmail, Field, Fqn, Infer } from '@leyyo/core';
 import type { Email, PlainText } from '@leyyo/rule-types';
 import { IsTrimmed, Squash } from './rules.ts';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Infer()
 @Fqn(FQN.of('Abc'))
@@ -93,7 +93,7 @@ export class Def {
     const dir = makePackage({
       'orders.ts': `import { Dto, Config, Field, Fqn } from '@leyyo/core';
 import type { Email } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Dto()
 @Fqn(FQN.of('Same'))

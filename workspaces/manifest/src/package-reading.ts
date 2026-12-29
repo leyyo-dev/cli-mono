@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { Project, ts } from 'ts-morph';
+import { ModuleKind, ModuleResolutionKind, Project, ts } from 'ts-morph';
 
 /** What a `share` has read. */
 interface Shared {
@@ -41,6 +41,11 @@ export interface PackageReading {
    */
   sideProject(dir: string, kind: string, create: () => Project): Project;
   /**
+   * The declaration files of the packages that the package of `project` (one of `project()`)
+   * imports, read as they are asked for, and its folder; `undefined` for any other project.
+   */
+  library(project: Project): PackageLibrary | undefined;
+  /**
    * The syntax tree of `file` (absolute), its nodes with their parents: the one of the kept
    * package when it holds the file, else parsed now.
    */
@@ -55,6 +60,13 @@ export interface PackageReading {
   lasting(dir: string): LastingReading;
 }
 
+/** The declaration files of the packages a package imports. */
+interface PackageLibrary {
+  /** The folder of the package that imports them. */
+  readonly dir: string;
+  readonly project: Project;
+}
+
 /** The parsed files of one package, kept from one run to the next. */
 export interface LastingReading {
   /** Runs `work` as `keep` runs it, on the kept files brought up to date first. */
@@ -64,6 +76,8 @@ export interface LastingReading {
 class PackageReadingImpl implements PackageReading {
   /** What the running `share` has read; `undefined` outside one. */
   private _shared: Shared | undefined;
+  /** The declaration files beside the sources of a package, by the project of the sources. */
+  private readonly _libraries = new WeakMap<Project, { dir: string; project?: Project }>();
 
   share<T>(work: () => T): T {
     if (this._shared !== undefined) {
@@ -114,8 +128,30 @@ class PackageReadingImpl implements PackageReading {
       if (fs.existsSync(src)) {
         project.addSourceFilesAtPaths(SOURCE_GLOBS(src));
       }
+      this._libraries.set(project, { dir });
       return project;
     });
+  }
+
+  library(project: Project): PackageLibrary | undefined {
+    const library = this._libraries.get(project);
+    if (library === undefined) {
+      return undefined;
+    }
+    library.project ??= this.sideProject(
+      library.dir,
+      'types',
+      () =>
+        new Project({
+          skipAddingFilesFromTsConfig: true,
+          compilerOptions: {
+            module: ModuleKind.NodeNext,
+            moduleResolution: ModuleResolutionKind.NodeNext,
+            allowImportingTsExtensions: true,
+          },
+        }),
+    );
+    return { dir: library.dir, project: library.project };
   }
 
   sideProject(dir: string, kind: string, create: () => Project): Project {

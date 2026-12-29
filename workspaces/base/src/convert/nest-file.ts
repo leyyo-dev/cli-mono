@@ -4039,7 +4039,7 @@ export class NestFile {
       }
       const hasNamespace = this._facts.prefix !== undefined;
       if (hasNamespace) {
-        this._needLocal(projectLayout.namespaceIn(this._root()), 'FQN');
+        this._needLocal(projectLayout.paths.namespace, 'FQN');
       }
       this._edits.replace(
         init.getStart(),
@@ -5017,7 +5017,7 @@ export class NestFile {
     if (this._facts.prefix === undefined) {
       return `'${name}'`;
     }
-    this._needLocal(projectLayout.namespaceIn(this._root()), 'FQN');
+    this._needLocal(projectLayout.paths.namespace, 'FQN');
     return isOwnClass ? 'FQN' : `FQN.of('${name}')`;
   }
 

@@ -17,7 +17,7 @@ function makePackage(files: Readonly<Record<string, string>>): string {
 }
 
 const FILES: Readonly<Record<string, string>> = {
-  'namespace.ts':
+  'leyyo/namespace.ts':
     "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.shop');\n",
   'product-status.ts': `
 // leyyo-define:literal
@@ -27,7 +27,7 @@ export const ProductStatusItems: readonly [ProductStatus, ...ProductStatus[]] = 
 `,
   'literals.ts': `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { ProductStatusItems } from './product-status.ts';
 defineLiteral(ProductStatusItems, FQN.of('ProductStatus'));
 `,
@@ -41,7 +41,7 @@ export abstract class Named {
   'entities/brand.ts': `
 import { Field } from '@leyyo/core';
 import { Entity, InLookup } from '@leyyo/entity';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { Named } from './named.ts';
 @Entity(FQN.of('Brand'), {
   lookup: { color: { from: ['isActive'], compute: (d) => (d.isActive ? 'green' : 'red') } },

@@ -20,10 +20,10 @@ function makePackage(json: Readonly<Record<string, unknown>> = {}): string {
       leyyo: { project: 'shop' },
       ...json,
     }),
-    'src/namespace.ts':
+    'src/leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
     'src/order.error.ts':
-      "import { FQN } from './namespace.ts';\n@ErrorDef(FQN, { message: 'x' })\nexport class OrderError extends BaseError {}\n",
+      "import { FQN } from './leyyo/namespace.ts';\n@ErrorDef(FQN, { message: 'x' })\nexport class OrderError extends BaseError {}\n",
   }).path;
 }
 

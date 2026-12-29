@@ -35,7 +35,7 @@ const packageWith = (files: Readonly<Record<string, string>> = {}): string =>
       version: '1.0.0',
       keywords: ['x-be-component'],
     }),
-    'src/namespace.ts':
+    'src/leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
     ...files,
   }).path;

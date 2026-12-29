@@ -8,12 +8,12 @@ import { baggageCount, listOf, readManifest, type Manifest } from '@leyyo/cli-ma
 function makePackage(): string {
   return testKit.tempFolder({
     'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3' }),
-    'src/namespace.ts':
+    'src/leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
     'src/address.dto.ts': `
 import { Dto, Field, Fqn } from '@leyyo/core';
 import { MaxItems, MaxLength } from '@leyyo/rule';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Dto()
 @Fqn(FQN)
 export class AddressDto {
@@ -25,7 +25,7 @@ export class AddressDto {
     'src/sales.ctx.ts': `
 import { defineAslRules } from '@leyyo/core';
 import { AddressDto } from './address.dto.ts';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export const salesCtx = defineAslRules<SalesCtx>(FQN.of('Ctx'), {
   locale: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 35, attribute: 'app.locale' },
   roles: { type: 'List<leyyo.core.PlainText>', propagate: true, maxItems: 3, maxLength: 10 },

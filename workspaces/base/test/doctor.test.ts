@@ -210,11 +210,11 @@ export class PlainTask {}
     fs.renameSync(moved, old);
     testMatch.same(
       doctor(root).problems.map((p) => `${p.rule} ${p.file}`),
-      ['leyyo.cli.layout workspaces/base/src/guard.ts'],
+      ['leyyo.cli.layout workspaces/base/src/guard.ts', 'one.1.2.1 workspaces/base/src'],
     );
     fs.rmSync(old);
     const found = doctor(root).problems.find((p) => p.rule === 'one.1.2.1');
-    assert.ok(found?.message.includes('in src/leyyo/guard.ts (or src/guard.ts, src/index.ts)'));
+    assert.ok(found?.message.includes('in src/leyyo/guard.ts (or src/index.ts)'));
   });
 
   test('[cli-t142] --fix fixes what it can and leaves the rest', () => {
@@ -758,7 +758,7 @@ export class ReportScheduler {}
         path.join(root, 'src/cart.ts'),
         `import { Fqn, Infer } from '@leyyo/core';
 import type { Coin } from 'coin-lib';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN.of('Cart'))
 @Infer()
@@ -777,7 +777,7 @@ export class Cart {
   );
 
   test(
-    '[cli-t1071] a package with src/leyyo/ and files of the old layout beside it is a problem that names where each goes; one layout alone, old or new, is none',
+    '[cli-t1071] a file of leyyo at a place from before src/leyyo/ is a problem that names its place and the codemod, with src/leyyo/ or without it',
     { timeout: 30_000 },
     () => {
       const root = app();
@@ -789,22 +789,31 @@ export class Cart {
       testMatch.same(layoutOf(root), []);
       const from = (file: string): string => path.join(root, file);
       fs.copyFileSync(from('src/leyyo/namespace.ts'), from('src/namespace.ts'));
-      fs.writeFileSync(from('src/leyyo.models.gen.ts'), 'export {};\n');
       const left = layoutOf(root);
-      assert.equal(left.length, 2);
+      assert.equal(left.length, 1);
       assert.match(
         left[0] ?? '',
         /^src\/namespace\.ts undefined false: .*point the imports of src\/namespace\.ts to src\/leyyo\/namespace\.ts, then delete src\/namespace\.ts$/,
       );
-      assert.match(
-        left[1] ?? '',
-        /^src\/leyyo\.models\.gen\.ts undefined false: .*leyyo extract writes src\/leyyo\/gen\/models\.ts now/,
-      );
-      // Only the old place: a move, since nothing is at the new one.
-      fs.rmSync(from('src/leyyo/namespace.ts'));
-      assert.match(layoutOf(root)[0] ?? '', /move it to src\/leyyo\/namespace\.ts/);
-      // A project that has not moved at all is no finding.
+      // Only the old place: the codemod moves it.
       fs.rmSync(from('src/leyyo'), { recursive: true });
+      fs.writeFileSync(from('src/leyyo.models.gen.ts'), 'export {};\n');
+      const old = layoutOf(root);
+      assert.equal(old.length, 2);
+      assert.match(
+        old[0] ?? '',
+        /its place is src\/leyyo\/namespace\.ts; leyyo codemod layout moves it/,
+      );
+      assert.match(
+        old[1] ?? '',
+        /^src\/leyyo\.models\.gen\.ts undefined false: .*its place is src\/leyyo\/gen\/models\.ts/,
+      );
+      // An interface file of that name is no namespace file.
+      fs.rmSync(from('src/leyyo.models.gen.ts'));
+      fs.writeFileSync(
+        from('src/namespace.ts'),
+        'export interface Namespace {\n  id: string;\n}\n',
+      );
       testMatch.same(layoutOf(root), []);
     },
   );
@@ -873,7 +882,7 @@ export class Order {
     write(
       path.join(root, 'src/orders.controller.ts'),
       `import { Controller, Fqn, Post } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 interface CreateOrder {
   total: number;
 }
@@ -914,7 +923,7 @@ export class OrdersController {
       path.join(root, 'src/orders.resolver.ts'),
       `import { Fqn, Output } from '@leyyo/core';
 import { GraphqlQuery, GraphqlResolver } from '@leyyo/graphql';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN.of('OrdersResolver'))
 @GraphqlResolver()

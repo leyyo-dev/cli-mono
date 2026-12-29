@@ -188,7 +188,7 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
   };
   const drafts: DraftItem[] = [];
   /** The namespace file: the one the project has, else the one the conversion writes. */
-  const namespaceFile = projectLayout.namespaceIn(dir);
+  const namespaceFile = projectLayout.paths.namespace;
   const texts = new Map<string, string>();
   for (const cls of configFacts.classes.values()) {
     const item = draft(ids, 'new', 'config-class', cls.file, {
@@ -326,7 +326,7 @@ export function convertNest(dir: string, options: ConvertOptions = {}): ConvertR
     texts.set(
       namespaceFile,
       `${convertMarkers.note(item.id, 'new', 'namespace-file', item.fields)}\n${appTemplates.fileOf(
-        projectLayout.current.namespace,
+        projectLayout.paths.namespace,
         { __NAMESPACE_ARG__: `'${prefix}'` },
       )}`,
     );

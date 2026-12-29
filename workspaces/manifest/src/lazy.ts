@@ -10,9 +10,11 @@ import {
   type Project,
   type SourceFile,
 } from 'ts-morph';
+import { declaredNames } from './declared-names.ts';
 import { packageJson } from './package-json.ts';
-import { decoratorOf, relativeFileOf, relativeOf, type FillProblem } from './fill.ts';
+import { decoratorOf, relativeOf, type FillProblem } from './fill.ts';
 import { exportedNode } from './exported-node.ts';
+import { fileIndex } from './file-index.ts';
 import type { Manifest } from './manifest.ts';
 import { namespaceExpr } from './namespace-expr.ts';
 import { packageReading } from './package-reading.ts';
@@ -378,9 +380,7 @@ function bytesOf(node: Node, depth = 0): number | undefined {
     return BYTES_OPERATORS.get(node.getOperatorToken().getKind())?.(left, right);
   }
   if (Node.isIdentifier(node)) {
-    const symbol = node.getSymbol();
-    const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
-    for (const declaration of target?.getDeclarations() ?? []) {
+    for (const declaration of declaredNames.of(node)) {
       if (
         !Node.isVariableDeclaration(declaration) ||
         declaration.getVariableStatement()?.getDeclarationKind() !== VariableDeclarationKind.Const
@@ -586,7 +586,7 @@ function chainOf(
     if (written === undefined) {
       return chain;
     }
-    const base = current.getBaseClass();
+    const base = declaredNames.baseOf(current);
     const file = base?.getSourceFile();
     if (base === undefined || file === undefined || file.isDeclarationFile()) {
       problem(
@@ -1110,7 +1110,7 @@ function fqnOfDecorator(
     if (!Node.isIdentifier(identifier)) {
       return undefined;
     }
-    const [declaration] = identifier.getDefinitionNodes();
+    const [declaration] = declaredNames.of(identifier);
     return Node.isVariableDeclaration(declaration) ? declaration.getInitializer() : undefined;
   });
 }
@@ -1151,7 +1151,7 @@ function isolatedModuleOf(
   handles: readonly IsolatedGenHandle[],
   isWrite: boolean,
 ): LazyGenModule | undefined {
-  const module = projectLayout.of(dir).isolated;
+  const module = projectLayout.paths.isolated;
   const target = path.join(dir, module);
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
   if (handles.length === 0 && current === undefined) {
@@ -1193,7 +1193,7 @@ export function isolatedProblems(
       if (decoratorOf(source, decorators, 'Isolated') === undefined) {
         continue;
       }
-      const problem = isolatedProblemOf(cls, source, file, projectLayout.of(dir).isolated);
+      const problem = isolatedProblemOf(cls, source, file, projectLayout.paths.isolated);
       if (problem !== undefined) {
         problems.push(problem);
       }
@@ -1225,8 +1225,7 @@ export function isolatedProblems(
  * A package whose package.json names several entries (`main`, `exports`, `bin`) gets one module
  * per entry instead, `src/leyyo/gen/lazy.<entry>.ts`, with the records that entry reaches, and
  * the routes are checked per entry (`entryModules`). The classes of `@Isolated()` that no area runs
- * get a typed handle each in `src/leyyo/gen/isolated.ts` (`IsolatedGenHandle`). A package without
- * `src/leyyo/` keeps the paths of the old layout (`projectLayout`).
+ * get a typed handle each in `src/leyyo/gen/isolated.ts` (`IsolatedGenHandle`).
  */
 export function generateLazy(
   dir: string,
@@ -1234,7 +1233,7 @@ export function generateLazy(
   project: Project,
   isWrite: boolean,
 ): LazyGenResult {
-  const layout = projectLayout.of(dir);
+  const layout = projectLayout.paths;
   const problems: FillProblem[] = [];
   const records: LazyGenRecord[] = [];
   const controllers: GenController[] = [];
@@ -1243,7 +1242,7 @@ export function generateLazy(
     const file = relativeOf(dir, source);
     for (const cls of source.getClasses()) {
       const decorators = cls.getDecorators();
-      const isolatedProblem = isolatedProblemOf(cls, source, file, projectLayout.of(dir).isolated);
+      const isolatedProblem = isolatedProblemOf(cls, source, file, projectLayout.paths.isolated);
       if (isolatedProblem !== undefined) {
         problems.push(isolatedProblem);
       }
@@ -1486,7 +1485,7 @@ function unitOf(
   const prefix = own.fqnPrefix ?? own.namespace?.prefix;
   if (prefix === undefined) {
     problem(
-      `The unit ${unit} of @Lazy on ${className} needs the namespace of the package for its FQN, and the package has none; add ${projectLayout.current.namespace} (leyyo generate fqn <prefix>), or give the whole FQN: @Lazy({ unit: 'velo.shop.${unit}' })`,
+      `The unit ${unit} of @Lazy on ${className} needs the namespace of the package for its FQN, and the package has none; add ${projectLayout.paths.namespace} (leyyo generate fqn <prefix>), or give the whole FQN: @Lazy({ unit: 'velo.shop.${unit}' })`,
     );
     return false;
   }
@@ -1655,7 +1654,7 @@ function entriesOf(dir: string, project: Project): GenEntry[] {
   walk(json['main']);
   walk(json['exports']);
   walk(json['bin']);
-  const layout = projectLayout.of(dir);
+  const layout = projectLayout.paths;
   const entries: GenEntry[] = [];
   for (const target of targets) {
     const clean = path.posix.normalize(target.replace(/^\.\//, ''));
@@ -1720,7 +1719,7 @@ function reachOf(entry: SourceFile): Reach {
         const specifier = d.getModuleSpecifierValue();
         return specifier === undefined ? [] : [{ specifier, isTypeOnly: d.isTypeOnly() }];
       }),
-      ...file.getDescendantsOfKind(SyntaxKind.CallExpression).flatMap((call) => {
+      ...fileIndex.nodes(file, SyntaxKind.CallExpression).flatMap((call) => {
         const [argument] = call.getArguments();
         return call.getExpression().getKind() === SyntaxKind.ImportKeyword &&
           argument !== undefined &&
@@ -1740,7 +1739,7 @@ function reachOf(entry: SourceFile): Reach {
         }
         continue;
       }
-      const target = relativeFileOf(file, link.specifier);
+      const target = declaredNames.relative(file, link.specifier);
       if (target !== undefined) {
         queue.push({ file: target, isLoaded: isLoaded && !link.isTypeOnly });
       }
@@ -1763,7 +1762,7 @@ function entryModules(
   problems: FillProblem[],
   isWrite: boolean,
 ): LazyGenModule[] {
-  const single = projectLayout.of(dir).lazy;
+  const single = projectLayout.paths.lazy;
   const reaches = new Map(entries.map((e) => [e, reachOf(e.source)]));
   const fileOf = (source: SourceFile): string => relativeOf(dir, source);
   const isReached = (r: LazyGenRecord, reach: Reach): boolean =>

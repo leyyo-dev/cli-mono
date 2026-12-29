@@ -11,9 +11,11 @@ const PLUGIN = '@leyyo/cli-eslint';
 
 /**
  * The rules of `@leyyo/cli-eslint` that `leyyo doctor` reports: the size of classes and the
- * naming rules of single files. The rules of the project's own config (`max-params`, the
+ * naming rules of single files, and names the compiler does not follow. The rules of the project's own config (`max-params`, the
  * TypeScript rules, ...) are not doctor's business, but for the one of typescript-eslint that finds
  * the imports of names used only as types (cli-789): a rule of Leyyo for it would report each twice.
+ * `leyyo/lazy-record` is left out: doctor compares the generated modules itself
+ * (`leyyo.cli.extract`), with the fix that writes them.
  */
 const DOCTOR_RULES = new Set([
   'leyyo/max-methods',
@@ -27,6 +29,9 @@ const DOCTOR_RULES = new Set([
   'leyyo/prefer-fqn-of',
   'leyyo/no-enum',
   'leyyo/prefer-interface',
+  'leyyo/type-name',
+  'leyyo/route-param',
+  'leyyo/text-key',
   '@typescript-eslint/consistent-type-imports',
 ]);
 

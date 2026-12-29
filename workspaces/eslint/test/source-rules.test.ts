@@ -377,7 +377,7 @@ describe('leyyo/developer-error-key and leyyo/developer-warning-key', () => {
 
 describe('leyyo/prefer-fqn-of', () => {
   const root = testKit.tempFolder({
-    'src/namespace.ts':
+    'src/leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
   }).path;
   const file = (name: string): string => path.join(root, name);
@@ -392,7 +392,7 @@ describe('leyyo/prefer-fqn-of', () => {
       // The scope itself and tests.
       {
         code: "export const FQN = defineNamespace('velo.sales');",
-        filename: file('src/namespace.ts'),
+        filename: file('src/leyyo/namespace.ts'),
       },
       { code: `${config}@Config('velo.sales.A') class A {}`, filename: file('src/a.test.ts') },
     ],
@@ -412,10 +412,10 @@ describe('leyyo/prefer-fqn-of', () => {
               "the FQN 'velo.sales.OrdersConfig' is typed by hand; write FQN.of('OrdersConfig') of the namespace file of the package",
           },
         ],
-        output: `${config}import { FQN } from '../namespace.ts';\n@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
+        output: `${config}import { FQN } from '../leyyo/namespace.ts';\n@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })\nexport class OrdersConfig {}\n`,
       },
       {
-        code: "import { FQN } from './namespace.ts';\n@ErrorDef({ fqn: 'velo.sales.OrderLockedError' })\nexport class OrderLockedError {}\n",
+        code: "import { FQN } from './leyyo/namespace.ts';\n@ErrorDef({ fqn: 'velo.sales.OrderLockedError' })\nexport class OrderLockedError {}\n",
         filename: file('src/order-locked.error.ts'),
         errors: [
           {
@@ -423,14 +423,14 @@ describe('leyyo/prefer-fqn-of', () => {
           },
         ],
         output:
-          "import { FQN } from './namespace.ts';\n@ErrorDef({ fqn: FQN.of('OrderLockedError') })\nexport class OrderLockedError {}\n",
+          "import { FQN } from './leyyo/namespace.ts';\n@ErrorDef({ fqn: FQN.of('OrderLockedError') })\nexport class OrderLockedError {}\n",
       },
     ],
   });
 });
 
 describe('leyyo/fqn-short-form', () => {
-  const head = "import { Fqn } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\n";
+  const head = "import { Fqn } from '@leyyo/core';\nimport { FQN } from './leyyo/namespace.ts';\n";
   tester.run('leyyo/fqn-short-form', ruleOf('fqn-short-form'), {
     valid: [
       { code: `${head}@Fqn(FQN)\nexport class OrderService {}\n` },
@@ -459,7 +459,7 @@ describe('leyyo/fqn-short-form', () => {
 
 describe('leyyo/namespace-private', () => {
   const root = testKit.tempFolder({
-    'src/namespace.ts':
+    'src/leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
   }).path;
   const file = (name: string): string => path.join(root, name);
@@ -467,23 +467,27 @@ describe('leyyo/namespace-private', () => {
     valid: [
       {
         code: "export const FQN = defineNamespace('velo.sales');",
-        filename: file('src/namespace.ts'),
+        filename: file('src/leyyo/namespace.ts'),
       },
       {
-        code: "import { FQN } from './namespace.ts';\nexport const NAME = FQN.of('Order');\nexport { Order } from './order.ts';",
+        code: "import { FQN } from './leyyo/namespace.ts';\nexport const NAME = FQN.of('Order');\nexport { Order } from './order.ts';",
         filename: file('src/index.ts'),
       },
       {
         // A file of the same name with something else in it.
-        code: "export type { Namespace } from './namespace.ts';",
+        code: "export type { Namespace } from './leyyo/namespace.ts';",
         filename: file('src/tags.ts'),
       },
     ],
     invalid: [
-      { code: "export { FQN } from './namespace.ts';", filename: file('src/index.ts'), errors: 1 },
-      { code: "export * from './namespace.ts';", filename: file('src/index.ts'), errors: 1 },
       {
-        code: "import { FQN as SALES } from './namespace.ts';\nexport { SALES };",
+        code: "export { FQN } from './leyyo/namespace.ts';",
+        filename: file('src/index.ts'),
+        errors: 1,
+      },
+      { code: "export * from './leyyo/namespace.ts';", filename: file('src/index.ts'), errors: 1 },
+      {
+        code: "import { FQN as SALES } from './leyyo/namespace.ts';\nexport { SALES };",
         filename: file('src/index.ts'),
         errors: 1,
       },
@@ -493,17 +497,14 @@ describe('leyyo/namespace-private', () => {
 
 describe('leyyo/one-namespace', () => {
   const root = testKit.tempFolder({}).path;
-  /** A package that has moved to `src/leyyo/`. */
-  const movedRoot = testKit.tempFolder({ 'src/leyyo/namespace.ts': '' }).path;
   const file = (name: string): string => path.join(root, name);
   const define =
     "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');";
   tester.run('leyyo/one-namespace', ruleOf('one-namespace'), {
     valid: [
-      { code: define, filename: file('src/namespace.ts') },
       { code: define, filename: file('src/leyyo/namespace.ts') },
       {
-        code: "import { FQN } from './namespace.ts';\nexport const ORDERS = FQN.sub('orders');",
+        code: "import { FQN } from './leyyo/namespace.ts';\nexport const ORDERS = FQN.sub('orders');",
         filename: file('src/orders/namespace.ts'),
       },
       // A text that only mentions the call is not a call.
@@ -522,10 +523,10 @@ describe('leyyo/one-namespace', () => {
         filename: file('src/orders/namespace.ts'),
         errors: [{ messageId: 'elsewhere' }],
       },
-      // The old place beside src/leyyo/namespace.ts is a second namespace.
+      // A namespace.ts of src itself is no place for it, also without src/leyyo/.
       {
         code: define,
-        filename: path.join(movedRoot, 'src/namespace.ts'),
+        filename: file('src/namespace.ts'),
         errors: [
           {
             message:
@@ -540,7 +541,7 @@ describe('leyyo/one-namespace', () => {
       },
       {
         code: `${define}\nexport const OTHER = defineNamespace('velo.other');`,
-        filename: file('src/namespace.ts'),
+        filename: file('src/leyyo/namespace.ts'),
         errors: [{ messageId: 'twice' }],
       },
     ],
@@ -594,6 +595,10 @@ describe('recommended config', () => {
         'leyyo/config-folder': 'error',
         'leyyo/hook-import': 'error',
         'leyyo/in-event-field': 'error',
+        'leyyo/type-name': 'error',
+        'leyyo/route-param': 'error',
+        'leyyo/lazy-record': 'error',
+        'leyyo/text-key': 'warn',
         'leyyo/topic-name': 'error',
         'leyyo/value-form': 'warn',
         'leyyo/no-enum': 'warn',

@@ -10,7 +10,7 @@ import { generateTypes, readManifest, TYPES_FILE, typesText } from '@leyyo/cli-m
 /** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
   const all: Record<string, string> = {
-    'namespace.ts':
+    'leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
     ...files,
   };
@@ -26,7 +26,7 @@ function makePackage(files: Readonly<Record<string, string>>): string {
 
 const ORDER = `import { Fqn, Infer } from '@leyyo/core';
 import type { Format } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 type TaxNumber = Format<'velo.IsTaxNumber'>;
 
@@ -224,7 +224,7 @@ describe('what a type says beside it', () => {
     const dir = makePackage({
       'order.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Iban, Secret, ServerSet, leyyo } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Infer()
 @Fqn(FQN.of('Line'))
@@ -266,7 +266,7 @@ export class Order {
     const dir = makePackage({
       'account.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Secret, ServerSet, leyyo } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 export interface AccountShape {
   token: Secret<string> | undefined;
@@ -353,7 +353,7 @@ export interface Bad {
     const dir = makePackage({
       'price.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { leyyo } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Infer()
 @Fqn(FQN.of('Price'))
@@ -746,7 +746,7 @@ export type Loose = Card | Other;
   test('[cli-t321] the signatures of the routes are recorded by class FQN and method', () => {
     const dir = makePackage({
       'orders.ts': `import { Controller, Fqn, Post } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export interface CreateOrder {
   total: number;
 }
@@ -774,7 +774,7 @@ export class OrderController {
   test('[cli-t422] a void input and a void or Promise<void> return are recorded as undefined', () => {
     const dir = makePackage({
       'jobs.ts': `import { Controller, Fqn, Get, Post } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Controller({ path: '/jobs' })
 @Fqn(FQN.of('JobController'))
 export class JobController {
@@ -830,11 +830,11 @@ export class TypedController {
 
   test('[cli-t702] a sub-namespace names a controller: FQN.sub, a const holding one, and .of of it', () => {
     const dir = makePackage({
-      'parts.ts': `import { FQN } from './namespace.ts';
+      'parts.ts': `import { FQN } from './leyyo/namespace.ts';
 export const BILLING = FQN.sub('billing');
 `,
       'billing.ts': `import { Controller, Fqn, Get } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { BILLING } from './parts.ts';
 const TAX = BILLING.sub('tax');
 @Controller({ path: '/a' })
@@ -876,7 +876,7 @@ export class AuditController {
     const dir = makePackage({
       'garage.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Discriminated, DiscriminatedKeys } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 export interface Car {
   model: string;
@@ -913,7 +913,7 @@ export class Garage {
   test('[cli-t323] unions are checked at build time with the rules read from the source', () => {
     const dir = makePackage({
       'garage.ts': `import { Fqn, Infer, variants } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 export interface Car {
   type: 'car';
@@ -1004,7 +1004,7 @@ export type Fleet = Car | Truck;
     const dir = makePackage({
       'contact.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Format } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 type Email = Format<'leyyo.core.Email'>;
 type Integer = Format<'leyyo.core.Integer'>;
@@ -1031,7 +1031,7 @@ export class Contact {
     const dir = makePackage({
       'abc.ts': `import { Dto, Email as IsEmail, Field, Fqn, Infer, ServerSet, Strict } from '@leyyo/core';
 import type { Email, leyyo, ServerSet as Server } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Infer()
 @Dto()
@@ -1087,7 +1087,7 @@ ruleRelations.equate('velo.sales.NoEdges', 'leyyo.rule.Trim');
       'abc.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { leyyo, PlainText } from '@leyyo/rule-types';
 import { IsTrimmed } from './rules.ts';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Infer()
 @Fqn(FQN.of('Abc'))
@@ -1127,7 +1127,7 @@ export const Upper = definePipe({ fqn: 'velo.sales.Upper', mode: 'beforeCast', t
       'abc.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { leyyo, PlainText } from '@leyyo/rule-types';
 import { Squash, Upper } from './rules.ts';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Infer()
 @Fqn(FQN.of('Abc'))
@@ -1181,7 +1181,7 @@ export const IsPlate = defineValidator({
       'abc.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Format } from '@leyyo/rule-types';
 import { ToPlate, Upper } from './rules.ts';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 type Plate = Format<'velo.sales.IsPlate'>;
 
@@ -1311,11 +1311,11 @@ describe('settings, notes and JSDoc', () => {
         name: '@acme/sales',
         leyyo: { fill: { replace: { Decimal: 'string' }, ignore: ['Opaque', 'Never'] } },
       }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'src/price.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Decimal, Opaque } from 'some-lib';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Infer()
 @Fqn(FQN.of('Price'))
@@ -1340,7 +1340,7 @@ export class Price {
     const dir = makePackage({
       'doc.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Format } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 export type Url = Format<'velo.IsUrl'>;
 type Code = Format<'velo.IsCode'>;
@@ -1377,11 +1377,11 @@ describe('other packages and applications', () => {
         keywords,
         dependencies: { '@acme/geo-types': '^1.0.0' },
       }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.shop');\n",
       'src/customer.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Address } from '@acme/geo-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Infer()
 @Fqn(FQN.of('Customer'))
@@ -1581,7 +1581,7 @@ describe('the gaps of a first application (cli-421, cli-436)', () => {
   test('[cli-t448] a handler input that is an interface not exported is told to be exported', () => {
     const dir = makePackage({
       'orders.ts': `import { Controller, Fqn, Post } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 interface CreateOrder {
   total: number;
 }
@@ -1613,7 +1613,7 @@ export class OrderController {
   test('[cli-t449] a stream return records the type of its items', () => {
     const dir = makePackage({
       'feed.ts': `import { Controller, Fqn, Get } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export interface Tick {
   at: string;
 }
@@ -1647,7 +1647,7 @@ export class FeedController {
   test('[cli-t526] a stream parameter records the type of its items, the requests of a client or bidi stream', () => {
     const dir = makePackage({
       'upload.ts': `import { Controller, Fqn, Post } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export interface Line {
   sku: string;
 }
@@ -1692,7 +1692,7 @@ export class UploadController {
   test('[cli-t450] an alias of Pick, Omit, Partial or Record is a record of its expression', () => {
     const dir = makePackage({
       'runs.ts': `import { Fqn, Infer } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export interface RunRecord {
   runId: string;
   status: string;
@@ -1729,7 +1729,7 @@ export class JobState {
   test('[cli-t496] a declare field is no data and is left out of the record (entity-608)', () => {
     const dir = makePackage({
       'bike.ts': `import { Fqn, Infer } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 interface SysUser {
   user?: string;
 }
@@ -1768,7 +1768,7 @@ export type Stored<T> = T & StoredFields;
     const dir = makePackage({
       'view.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Order } from './order.ts';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Infer()
 @Fqn(FQN.of('OrderView'))
 export class OrderView {
@@ -1829,7 +1829,7 @@ export class BaseJob {
     const dir = makePackage({
       'jobs.ts': `import { Controller, Fqn, Injectable, Input, Post } from '@leyyo/core';
 import { BaseJob, Run } from '@acme/jobs';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export interface Batch {
   size: number;
 }
@@ -1888,7 +1888,7 @@ export class LocalChild extends LocalBase {
       'hooks.ts': `import { Controller, Fqn, Get, Input, Output, Post, RawInput, RawOutput } from '@leyyo/core';
 import type { HttpRequest } from '@acme/server';
 import type { PageQuery } from '@acme/http';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export interface Count {
   name: string;
 }
@@ -1928,7 +1928,7 @@ export class HookController {
     const dir = makePackage({
       'customer.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Address } from '@acme/geo';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export class Note {
   text!: string;
 }
@@ -1962,7 +1962,7 @@ export class Customer {
     const dir = makePackage({
       'customer.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { Address, Coords, Page, Region } from 'geo-lib';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Infer()
 @Fqn(FQN.of('Customer'))
@@ -2036,7 +2036,7 @@ export class Customer {
     const dir = makePackage({
       'customer.ts': `import { Fqn, Infer } from '@leyyo/core';
 import type { PageQuery } from '@acme/paging';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 export interface CustomerQuery extends PageQuery {
   name?: string;
@@ -2107,7 +2107,7 @@ export class Customer {
   test('[cli-t1108] a handler whose interceptor answers the result itself needs no type of its output', () => {
     const dir = makePackage({
       'download.ts': `import { defineInterceptor } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 const downloadDef = defineInterceptor<{ name: string }>({
   fqn: FQN.of('Download'),
   tags: ['answers-result', 'route-only'],
@@ -2117,7 +2117,7 @@ export const Download = downloadDef.factory((o: { name: string }) => downloadDef
 `,
       'files.controller.ts': `import { Controller, Get, NoInput } from '@leyyo/common-http';
 import { Fqn } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { Download } from './download.ts';
 @Controller('/files')
 @Fqn(FQN)
@@ -2137,7 +2137,7 @@ export class FilesController {
   test('[cli-t543] an inline object type is a record under the FQN of its path', () => {
     const dir = makePackage({
       'runs.ts': `import { Fqn, Infer } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export interface RunList {
   readonly items: readonly string[];
   readonly pagination: { readonly limit: number; readonly cursor?: { readonly next: string } };
@@ -2247,7 +2247,7 @@ describe('an explicit @Field and one FQN per type (cli-502, cli-503)', () => {
   test('[cli-t530] an explicit @Field wins over the TypeScript type; a callback or a platform global is no data (cli-421)', () => {
     const dir = makePackage({
       'bike.ts': `import { Field, Fqn, Infer } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Infer()
 @Fqn(FQN.of('Brand'))
 export class Brand {
@@ -2336,7 +2336,7 @@ export type Price = { amount: number };
 }
 `,
       'bike.ts': `import { Fqn, Infer } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Infer()
 @Fqn(FQN.of('BikeRef'))
 export class BikeRefDto {
@@ -2455,7 +2455,7 @@ export interface Parts {
         version: '1.2.3',
         leyyo: { gen: { shapes: ['PublicNote', 'Missing'] } },
       }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'src/notes.ts': `export type Params = Record<PropertyKey, unknown>;
 export interface NoteItem {
@@ -2493,7 +2493,7 @@ export interface ServerOptions {
         version: '1.2.3',
         leyyo: { gen: { shapes: [] } },
       }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'src/notes.ts': `export interface PriceTable {
   readonly rows: number[];
@@ -2520,7 +2520,7 @@ export interface ServerOptions {
           keywords: ['x-bare-app'],
           ...(gen === undefined ? {} : { leyyo: { gen } }),
         }),
-        'src/namespace.ts':
+        'src/leyyo/namespace.ts':
           "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
         'src/notes.ts': `export interface PriceTable {
   readonly rows: number[];
@@ -2568,7 +2568,7 @@ export interface ServerOptions {
       }),
       'node_modules/@leyyo/rule-types/index.d.ts':
         'export declare namespace leyyo { interface Namespace<N extends string> {} }\n',
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'src/remotes.ts': `import type { BaseRef } from '@leyyo/entity-types';
 import type { leyyo } from '@leyyo/rule-types';
@@ -2628,7 +2628,7 @@ describe('defaults and composite decorators (tutorial findings, 2026-12-02)', ()
         keywords: ['x-be-component'],
         dependencies: { '@acme/lookup-types': '^1.0.0' },
       }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'src/order.ts': `import type { DisplayLookup } from '@acme/lookup-types';
 export interface Box<T = string> {
@@ -2703,7 +2703,7 @@ export const Chunked = def.factory((path: string) => {
     const dir = makePackage({
       'photos.ts': `import { Controller, Fqn, Output } from '@leyyo/core';
 import { Chunked } from '@acme/uploads';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export interface Photo {
   id: string;
 }
@@ -2743,7 +2743,7 @@ export class PhotoController {
   test('[cli-t718] records the classes and tokens a class takes with inject() while it is built; later calls are left out, a class without an FQN is named by #, a token by its FQN', () => {
     const dir = makePackage({
       'billing.ts': `import { Fqn, Injectable, inject } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { Orders } from './orders.ts';
 import { MAILER as Mail } from './mailer.ts';
 @Fqn(FQN)
@@ -2761,7 +2761,7 @@ export class Billing {
 export const MAILER = new Token<string>('velo.sales.Mailer');
 `,
       'orders.ts': `import { Fqn, Injectable, inject, lazyRef, token } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { Billing } from './billing.ts';
 const URL = token<string>('velo.sales.Url');
 class Plain {}
@@ -2860,7 +2860,7 @@ export class OrdersService {
 
   test('[cli-t729] a namespace below src is read, with a warning to move it; several namespace files are a problem that names them', () => {
     const shop = `import { Fqn, Injectable, inject } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Fqn(FQN)
 @Injectable()
 export class Orders {
@@ -2937,7 +2937,7 @@ describe('fields that went missing from a record (2026-12-24)', () => {
     const dir = makePackage({
       'account.ts': `import { Field, Fqn, Infer } from '@leyyo/core';
 import type { InHeader, leyyo, Secret, ServerSet } from '@leyyo/rule-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Infer()
 @Fqn(FQN)
 export class Account {

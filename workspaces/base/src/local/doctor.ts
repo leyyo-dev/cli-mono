@@ -893,10 +893,9 @@ function variationFindings(
 }
 
 /**
- * The files Leyyo gives a package stand in one folder, `src/leyyo/` (leyyo rule `fil.2`): a
- * package that has the folder and still an old place (`src/namespace.ts`,
- * `src/leyyo.<name>.gen.ts`) has both layouts. The tools read the new place only, so an import of
- * the old one runs with another copy. A package that has not moved at all is no finding.
+ * The files Leyyo gives a package stand in one folder, `src/leyyo/` (leyyo rule `fil.2`). A file at
+ * a place from before that folder (`src/namespace.ts`, `src/leyyo.<name>.gen.ts`) is read by no
+ * tool: an FQN has no prefix, a lazy class no record, an import of it runs with another copy.
  */
 function layoutFindings(dir: string, folder: string): Finding[] {
   return projectLayout.leftovers(dir).map(({ file, target }) => ({
@@ -904,9 +903,7 @@ function layoutFindings(dir: string, folder: string): Finding[] {
     file: path.join(folder, file),
     message: fs.existsSync(path.join(dir, target))
       ? `${file} is left beside ${target}: the tools read ${target} only; point the imports of ${file} to ${target}, then delete ${file}`
-      : projectLayout.isGenerated(file)
-        ? `${file} is left beside src/leyyo/: leyyo extract writes ${target} now; run it, point the imports of ${file} to ${target}, then delete ${file}`
-        : `${file} is left beside src/leyyo/: move it to ${target} and point its imports there`,
+      : `${file} stands at its old place, which no tool reads: its place is ${target}; leyyo codemod layout moves it and its imports`,
     isFixable: false,
   }));
 }
@@ -1007,7 +1004,7 @@ function checkSources(
   if (!isGuarded) {
     return found;
   }
-  const files = [projectLayout.current.guard, projectLayout.old.guard, 'src/index.ts']
+  const files = [projectLayout.paths.guard, 'src/index.ts']
     .map((f) => path.join(dir, f))
     .filter((f) => fs.existsSync(f));
   const call = new RegExp(
@@ -1018,7 +1015,7 @@ function checkSources(
     found.push({
       rule: 'one.1.2.1',
       file: path.join(folder, 'src'),
-      message: `no packageGuard.register('${name}') in ${projectLayout.current.guard} (or ${projectLayout.old.guard}, src/index.ts)`,
+      message: `no packageGuard.register('${name}') in ${projectLayout.paths.guard} (or src/index.ts)`,
       isFixable: false,
     });
     return found;

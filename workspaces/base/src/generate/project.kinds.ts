@@ -298,7 +298,7 @@ const workspaceKind: Kind = {
     } else {
       draft.create(path.join(dir, 'src', 'index.ts'), "import './leyyo/guard.ts';\n");
       draft.create(
-        path.join(dir, projectLayout.current.guard),
+        path.join(dir, projectLayout.paths.guard),
         `import { packageGuard } from '@leyyo/core';\n\npackageGuard.register('${name}', import.meta.url);\n`,
       );
       const prefix = prefixOf(root.dir, root.workspaces, name, mono);
@@ -307,7 +307,7 @@ const workspaceKind: Kind = {
           `no namespace: ${name} gives no valid FQN prefix; write one with leyyo generate fqn <prefix> -w ${folderName}`,
         );
       } else {
-        draft.create(path.join(dir, projectLayout.current.namespace), namespaceText(prefix));
+        draft.create(path.join(dir, projectLayout.paths.namespace), namespaceText(prefix));
       }
     }
     draft.create(path.join(dir, 'src', 'assets', '.gitkeep'), '');

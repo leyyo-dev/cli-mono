@@ -1376,6 +1376,38 @@ The findings are the same: the output of `doctor`, `gen --check`, `fill --dry-ru
 - Tests: cli-t984 (the syntax answers as the type checker does), cli-t985 (what is shared, and
   that nothing is kept).
 
+## The generator without the type checker (2026-12-29, nvl-1062, nvl-1057)
+
+A profile of `leyyo extract` on the application of `vs-nest-mono` `workspaces/build-cost` with 200
+areas (1,805 files) named three costs that grow with the project and say nothing new:
+
+- **The type checker.** One question to it builds a program that reads the types of every
+  dependency, and each save built it again. `declaredNames` answers from the text: the own file, a
+  relative import, the declaration files of a package through its re-exports, default exports. It
+  asks the type checker only for what the text does not say: a name inside a function, a global
+  outside a short list, a base class made by a call, the values of a literal type.
+- **The same walk by many steps.** `fileIndex` keeps the imports and the nodes of a kind for as
+  long as the text of a file stays, by its syntax tree; in the dev loop that is from save to save.
+- **A list made again per class.** The names of the endpoint decorators of every dependency were
+  collected for each class; now once per run.
+
+| Generator, median, load of an ordinary desk | Before   | After    |
+| ------------------------------------------- | -------- | -------- |
+| 200 areas, `leyyo extract --check`          | 2,143 ms | 1,429 ms |
+| 200 areas, one save in the watch            | 965 ms   | 510 ms   |
+| 32 areas, one save in the watch             | 164 ms   | 85 ms    |
+| 32 areas, the first run of the watch        | 742 ms   | 225 ms   |
+
+`leyyo build` itself went only from 2.45 to 2.4 s there: the compiler runs beside the extraction and
+is the longer one now (2.08 s alone).
+
+- **The same answers.** The files, problems and warnings of the extraction were compared before and
+  after for the 679 packages of all repositories, without a difference.
+- **An override of a dependency's handler** now takes its decorators from the manifest also when the
+  declaration files of that package are installed; the type checker found the class there, which has
+  no decorators, and stopped.
+- Tests: cli-t1189 to cli-t1193.
+
 ## The lists of the READMEs, 2026-12-24
 
 About 120 package READMEs in 15 repositories hold a block between `<!-- lists:start -->` and
@@ -1448,22 +1480,21 @@ Decided by proposal, by the session that works the nvl items, not by the user ye
 - Everything else of the banner stays: 80 columns, the split at dashes, `readmeBanner.text`.
 - Test: cli-t1084.
 
-## The files of leyyo stand in `src/leyyo/`, and both layouts are read (2026-12-27)
+## The files of leyyo stand in `src/leyyo/` (2026-12-27)
 
 Decided by the user: the namespace, the attach and the generated sources of a package stand in one
-folder (leyyo `fil.2`). About 130 packages still have `src/namespace.ts`, and they move later.
+folder (leyyo `fil.2`). Every package has moved since.
 
 - **One place for the paths.** `projectLayout` of `@leyyo/cli-manifest/names`; the engine, the ESLint
   plugin, the editor plugin and `leyyo-build` ask it. The names in `gen/` are plain (`lazy.ts`,
   `models.ts`), so a module is recognized by its path below `src`, never by its base name: an
   import is resolved to a file first.
-- **The folder decides, not a setting.** `leyyo extract` writes to `src/leyyo/gen/` once `src/leyyo/`
-  exists. A package without the folder is left as it is, so an update of the CLI changes no
-  committed file. A new namespace goes to `src/leyyo/`, except in a package whose guard or generated
-  files are at the old places: the folder would split them over two layouts.
-- **Both at once is an error of doctor, not fixed.** The tools read the new place only, while code
-  that imports the old one runs with another copy. A fix would have to rewrite the imports, which
-  is the command that moves a project (not built yet).
+- **The old places are read by nothing** (cli-1085, 2026-12-29; until then a package without the
+  folder kept them). They are known in one method only, `projectLayout.leftovers`, so that a project
+  that updates late hears where its files go: an error of `leyyo doctor` (`leyyo.cli.layout`) for
+  every file at an old place, also without `src/leyyo/`. `leyyo codemod layout` stays as its fix.
+- **An old file counts by what it calls**: `src/namespace.ts` by `defineNamespace(`, `src/guard.ts`
+  by `packageGuard.register(`. An application may have an interface or a guard of its own there.
 - **The templates attach in one class.** `src/leyyo/attach.ts` replaces `src/app-setup.service.ts`,
   `src/store.ts`, `src/timing.ts` and `src/broker.ts`; `src/main.ts` (`src/handler.ts` of
   `serverless`) calls `attach.apply()`. The tests of a template attach what they need themselves,
@@ -1473,15 +1504,14 @@ folder (leyyo `fil.2`). About 130 packages still have `src/namespace.ts`, and th
 - **The guard stands there too** (the user, the same day): `src/leyyo/guard.ts`, imported by the
   index as `./leyyo/guard.ts`. It needs the core whose `guardFolder` takes the folder above
   `leyyo/` as the package's (common-t2280 to common-t2282); an older core looks for the texts in
-  `src/leyyo/assets`. `src/guard.ts` counts as the old layout only when it calls
-  `packageGuard.register`, since an application may name a guard of its own so.
+  `src/leyyo/assets`.
 - **Every new workspace has its own namespace** (the user, the same day), a driver too: the prefix
   of the monorepo and the role, `leyyo.legacy.ftp` for `@leyyo/legacy-ftp`, as its config token has
   it. It is written, not derived: the package name alone gives `leyyo.legacyftp`. The types
   package has neither file, as it does not depend on the core. The root's `knip.json` of
   `leyyo new --mono` leaves the namespace file out of the unused files, until the first class
   uses it.
-- Tests: cli-t1065 to cli-t1075.
+- Tests: cli-t1066 to cli-t1075.
 
 ## One place per job (cli-1087, 2026-12-28)
 
@@ -1743,3 +1773,39 @@ repository.
 - It is a `leyyo-build` command, as `files` and `lists` of the same `check` are, and `cli-mono`
   itself keeps `eslint .`: its bin runs from `dist`, which a clean checkout does not have.
 - Tests: cli-t1149 to cli-t1152.
+
+## Names written as strings, checked by lint rules (2026-12-29)
+
+cli-1166, cli-1168 and the check of i18n-154: a rename or a typing mistake in a string that no
+compiler follows. Four rules of `@leyyo/cli-eslint`.
+
+- **Lint, not the editor plugin.** `@leyyo/cli-ts` renames such strings already, but only in an
+  editor that loads it. A rule says it in every editor, in `npm run lint` and in CI, and its fix
+  needs no plugin.
+- **Only what the files of the package say.** The rules follow relative imports and named
+  re-exports, and stay silent where the answer is elsewhere: a class or a base class of another
+  package, a path from the config, a computed key. A finding at `error` must be a real one.
+- **`leyyo/type-name`** has a fix only when the TypeScript type beside the string names exactly one
+  class with an FQN that the string does not have. A guess by similar letters would write a wrong
+  type that compiles.
+- **`leyyo/route-param`** renames the parameter in the path, not the field: the field is what the
+  developer just renamed, and a call sends the same path whatever the parameter is called.
+- **`leyyo/lazy-record`**: nothing of ours runs when `tsc` is called alone, so that build still
+  passes; the rule reports the class before it. Not taken: a type in `@leyyo/core` listing the lazy
+  classes (every package would declare into it, and a forgotten class is just what is missing from
+  the list), and a scan of the files at start (it costs every cold start). Doctor leaves the rule
+  out, since `leyyo.cli.extract` compares the whole module.
+- **`leyyo/text-key`** is a warning: a missing key shows the fallback, and a text may be written
+  after the code. A plural (`key#one`) counts as its key. A package with `i18n.useRemote` is left
+  alone, since the server may have texts the file lacks. Typed keys were not taken: they need a
+  generated type per package, and the texts of dependencies would still be strings.
+- Not covered: a DTO's `import type` (row ide-import-type), the text helper of templates.
+- Tests: cli-t1175 to cli-t1186.
+
+## A type error does not stop the watch loop (cli-1167, 2026-12-29)
+
+`leyyo extract --watch --run` keeps serving code with a type error and names it in a warning right
+after the restart. Refusing to restart would make every save wait for the type check, where the loop
+restarts about 100 ms after it, and a change over several files is half done for a while and still
+worth running. A syntax error keeps the running command, as nothing could start. `npm run check` and
+`leyyo build` refuse type errors, so none is shipped.

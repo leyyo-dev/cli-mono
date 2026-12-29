@@ -25,8 +25,6 @@ import {
   type IndexedAccessTypeNode,
   type InterfaceDeclaration,
   type MappedTypeNode,
-  ModuleKind,
-  ModuleResolutionKind,
   Node,
   Project,
   type PropertyDeclaration,
@@ -42,9 +40,11 @@ import {
 import { installedDir, linkedDir } from './installed.ts';
 import { packageJson } from './package-json.ts';
 import { builtManifest } from './built-manifest.ts';
+import { declaredNames } from './declared-names.ts';
 import { dependencyFile } from './dependency-file.ts';
 import { readManifest } from './extract.ts';
 import { exportedNode } from './exported-node.ts';
+import { fileIndex } from './file-index.ts';
 import type { Manifest, ManifestRuleRelation } from './manifest.ts';
 import { manifestRef } from './manifest-ref.ts';
 import { packageClasses, type ClassReader } from './package-classes.ts';
@@ -295,10 +295,9 @@ export class TypeWriter {
   private readonly _own: Manifest;
   /** The shapes of the package (exported interfaces and type aliases), by name, with their FQN. */
   private _shapes: ReadonlyMap<string, string> = new Map();
-  /** The declaration files of packages, to read their format types; with module resolution. */
-  private _types: Project | undefined;
   private _isTypesOnly: boolean | undefined;
-  private readonly _packageFiles = new Map<string, SourceFile | undefined>();
+  /** What packages export, by `<module>#<name>` (`_exportedBy`). */
+  private readonly _exported = new Map<string, readonly Node[]>();
   private readonly _deps: readonly Manifest[];
   private readonly _imports = new Map<SourceFile, ReadonlyMap<string, Imported>>();
   private readonly _project: Project;
@@ -878,10 +877,8 @@ export class TypeWriter {
     text: string,
     scope: Scope,
   ): ReadRule | undefined {
-    const symbol = name.getSymbol();
-    const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
-    const fqn = target
-      ?.getDeclarations()
+    const fqn = declaredNames
+      .of(name)
       .map((d) =>
         Node.isInterfaceDeclaration(d) || Node.isTypeAliasDeclaration(d) ? tagFqnOf(d) : undefined,
       )
@@ -944,10 +941,15 @@ export class TypeWriter {
     if (imported === undefined || imported.from.startsWith('.')) {
       return undefined;
     }
-    const target = this._packageFile(imported.from)
+    const entry = declaredNames.packageFile(this._project, imported.from);
+    const specifier = entry
       ?.getExportDeclarations()
       .find((d) => d.getNamespaceExport()?.getName() === imported.name)
-      ?.getModuleSpecifierSourceFile();
+      ?.getModuleSpecifierValue();
+    const target =
+      entry === undefined || specifier === undefined
+        ? undefined
+        : declaredNames.relative(entry, specifier);
     const declaration = target?.getInterface(name) ?? target?.getTypeAlias(name);
     const fqn = declaration === undefined ? undefined : tagFqnOf(declaration);
     return fqn === undefined ? undefined : this._withOptions(fqn, typeArgs, text, scope);
@@ -1303,7 +1305,8 @@ export class TypeWriter {
     scope: Scope,
   ): { readonly node: TypeLiteralNode | InterfaceDeclaration; readonly from: string } | undefined {
     const imported = this._importsOf(scope.file).get(name);
-    const isLibraryFile = this._types !== undefined && scope.file.getProject() === this._types;
+    const isLibraryFile =
+      scope.file.getProject() === packageReading.library(this._project)?.project;
     let declarations: readonly Node[];
     let from: string;
     if (imported !== undefined && !imported.from.startsWith('.')) {
@@ -1315,7 +1318,7 @@ export class TypeWriter {
       if (hasRecords) {
         return undefined;
       }
-      declarations = this._packageFile(from)?.getExportedDeclarations().get(imported.name) ?? [];
+      declarations = this._exportedBy(from, imported.name);
     } else if (isLibraryFile) {
       from = packageOfFile(scope.file.getFilePath());
       const file = imported === undefined ? scope.file : imported.target;
@@ -1361,7 +1364,10 @@ export class TypeWriter {
     args: readonly TypeNode[],
     scope: Scope,
   ): readonly TypeNode[] | undefined {
-    const declaration = (declarationsByPath(name) ?? declarationsOf(name)).find(
+    const imported = this._importsOf(scope.file).get(name.getText());
+    const isPackage = imported !== undefined && !imported.from.startsWith('.');
+    const exported = isPackage ? this._exportedBy(imported.from, imported.name) : [];
+    const declaration = (exported.length > 0 ? exported : declaredNames.of(name)).find(
       (d) =>
         (Node.isInterfaceDeclaration(d) ||
           Node.isTypeAliasDeclaration(d) ||
@@ -1477,10 +1483,9 @@ export class TypeWriter {
     if (imported.from.startsWith('.')) {
       return imported.target?.getTypeAlias(imported.name);
     }
-    const declaration = this._packageFile(imported.from)
-      ?.getExportedDeclarations()
-      .get(imported.name)
-      ?.find((d) => Node.isTypeAliasDeclaration(d));
+    const declaration = this._exportedBy(imported.from, imported.name).find((d) =>
+      Node.isTypeAliasDeclaration(d),
+    );
     return declaration !== undefined && Node.isTypeAliasDeclaration(declaration)
       ? declaration
       : undefined;
@@ -1629,41 +1634,12 @@ export class TypeWriter {
       const alias = imported.target?.getTypeAlias(imported.name);
       return alias === undefined ? undefined : formatFqnOf(alias);
     }
-    const declaration = this._packageFile(imported.from)
-      ?.getExportedDeclarations()
-      .get(imported.name)
-      ?.find((d) => Node.isTypeAliasDeclaration(d));
+    const declaration = this._exportedBy(imported.from, imported.name).find((d) =>
+      Node.isTypeAliasDeclaration(d),
+    );
     return declaration !== undefined && Node.isTypeAliasDeclaration(declaration)
       ? formatFqnOf(declaration)
       : undefined;
-  }
-
-  /** The entry declaration file of a package, found from the package's folder up. */
-  private _packageFile(specifier: string): SourceFile | undefined {
-    if (this._packageFiles.has(specifier)) {
-      return this._packageFiles.get(specifier);
-    }
-    const dts = declarationFileOf(this._dir, specifier);
-    let file: SourceFile | undefined;
-    if (dts !== undefined) {
-      this._types ??= packageReading.sideProject(
-        this._dir,
-        'types',
-        () =>
-          new Project({
-            skipAddingFilesFromTsConfig: true,
-            compilerOptions: {
-              module: ModuleKind.NodeNext,
-              moduleResolution: ModuleResolutionKind.NodeNext,
-              allowImportingTsExtensions: true,
-            },
-          }),
-      );
-      file = this._types.addSourceFileAtPath(dts);
-      this._types.resolveSourceFileDependencies();
-    }
-    this._packageFiles.set(specifier, file);
-    return file;
   }
 
   /**
@@ -1694,6 +1670,18 @@ export class TypeWriter {
 
   /** The names of the dependencies in the project's package.json, read once. */
   private _declared: Set<string> | undefined;
+
+  /** What package `from` exports as `name`, read from its declaration files. */
+  private _exportedBy(from: string, name: string): readonly Node[] {
+    const key = `${from}#${name}`;
+    let found = this._exported.get(key);
+    if (found === undefined) {
+      const file = declaredNames.packageFile(this._project, from);
+      found = file === undefined ? [] : declaredNames.exported(file, name);
+      this._exported.set(key, found);
+    }
+    return found;
+  }
 
   /** The FQN of a name of a file: from the package's manifest, or the one it is imported from. */
   private _fqnOf(name: string, scope: Scope): string | undefined {
@@ -1853,7 +1841,7 @@ export class TypeWriter {
       return false;
     }
     return definer.getImportDeclarations().some((d) => {
-      const target = relativeTarget(definer, d) ?? d.getModuleSpecifierSourceFile();
+      const target = declaredNames.relative(definer, d.getModuleSpecifierValue());
       return (
         target === file &&
         d.getNamedImports().some((n) => [name, `${name}Items`].includes(n.getName()))
@@ -2107,9 +2095,7 @@ export class TypeWriter {
       const map = new Map<string, Imported>();
       for (const declaration of file.getImportDeclarations()) {
         const from = declaration.getModuleSpecifierValue();
-        const target = from.startsWith('.')
-          ? (relativeTarget(file, declaration) ?? declaration.getModuleSpecifierSourceFile())
-          : undefined;
+        const target = from.startsWith('.') ? declaredNames.relative(file, from) : undefined;
         for (const named of declaration.getNamedImports()) {
           map.set(named.getAliasNode()?.getText() ?? named.getName(), {
             name: named.getName(),
@@ -2417,69 +2403,6 @@ function formatFqnOf(alias: TypeAliasDeclaration, depth = 0): string | undefined
 }
 
 /**
- * The `types` of an entry of `exports`. It may be split again by condition (axios:
- * `types: { require: './index.d.cts', default: './index.d.ts' }`), or stand below one
- * (`import: { types: ... }`).
- */
-function exportedTypes(entry: unknown, isTypes = false): string | undefined {
-  if (typeof entry === 'string') {
-    return isTypes ? entry : undefined;
-  }
-  if (typeof entry !== 'object' || entry === null) {
-    return undefined;
-  }
-  const conditions = entry as Readonly<Record<string, unknown>>;
-  return (
-    exportedTypes(conditions['types'], true) ??
-    exportedTypes(conditions['import'], isTypes) ??
-    exportedTypes(conditions['default'], isTypes)
-  );
-}
-
-/** The declaration file `types` names, which may leave out `.d.ts` (`dist/index`). */
-function existingTypes(folder: string, types: string | undefined): string | undefined {
-  return types === undefined
-    ? undefined
-    : ['', '.d.ts', '/index.d.ts']
-        .map((end) => path.join(folder, `${types}${end}`))
-        .find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
-}
-
-/**
- * The declaration file of a package's entry (`exports['.'].types`, else `types`) or of one of its
- * subpaths (`@leyyo/rule-tr/types`: `exports['./types'].types`; without `exports`, the `.d.ts`
- * beside the path), found in the `node_modules` of the folder or of one above it. A country
- * package declares its format aliases and tags in such a subpath (cli-861).
- */
-function declarationFileOf(dir: string, specifier: string): string | undefined {
-  const name = specifier.startsWith('@')
-    ? specifier.split('/').slice(0, 2).join('/')
-    : specifier.split('/')[0];
-  if (name === undefined || name === '') {
-    return undefined;
-  }
-  const subpath = `.${specifier.slice(name.length)}`;
-  const folder = installedDir(dir, name);
-  if (folder === undefined) {
-    return undefined;
-  }
-  const json = (dependencyFile.read(folder, 'package.json') ?? {}) as {
-    types?: string;
-    exports?: Record<string, unknown>;
-  };
-  if (subpath === '.') {
-    return existingTypes(folder, exportedTypes(json.exports?.['.']) ?? json.types);
-  }
-  if (json.exports !== undefined) {
-    // Only what the package exports is read, as Node.js and TypeScript resolve it.
-    return existingTypes(folder, exportedTypes(json.exports[subpath]));
-  }
-  return [`${subpath}.d.ts`, `${subpath}/index.d.ts`]
-    .map((f) => path.join(folder, f))
-    .find((f) => fs.existsSync(f));
-}
-
-/**
  * The package a file of `node_modules` belongs to (`@acme/geo` of
  * `.../node_modules/@acme/geo/dist/index.d.ts`); the file's name when it is in none.
  */
@@ -2500,85 +2423,6 @@ function isDeclaredIn(file: SourceFile, name: string): boolean {
     file.getTypeAlias(name) !== undefined ||
     file.getEnum(name) !== undefined
   );
-}
-
-/** The declarations a name of a type stands for, by the type checker. */
-function declarationsOf(name: Node): readonly Node[] {
-  const symbol = name.getSymbol();
-  const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
-  return target?.getDeclarations() ?? [];
-}
-
-/**
- * The same without the type checker, whose program reads the types of every package: a type
- * declared at the top of the file, or at the top of the file it is imported from by a relative
- * path. `undefined` for anything else (a package, a re-export, a name inside a function), which the
- * type checker answers.
- */
-function declarationsByPath(name: Node): readonly Node[] | undefined {
-  if (name.getFirstAncestor((a) => Node.isBlock(a) || Node.isModuleBlock(a)) !== undefined) {
-    return undefined;
-  }
-  const text = name.getText();
-  const typesOf = (file: SourceFile, wanted: string): readonly Node[] | undefined => {
-    const found = [
-      file.getInterface(wanted),
-      file.getTypeAlias(wanted),
-      file.getClass(wanted),
-      file.getEnum(wanted),
-    ].filter((d) => d !== undefined);
-    return found.length === 0 ? undefined : found;
-  };
-  const file = name.getSourceFile();
-  const own = typesOf(file, text);
-  if (own !== undefined) {
-    return own;
-  }
-  for (const declaration of file.getImportDeclarations()) {
-    const named = declaration
-      .getNamedImports()
-      .find((n) => (n.getAliasNode()?.getText() ?? n.getName()) === text);
-    if (named !== undefined) {
-      const target = relativeTarget(file, declaration);
-      return target === undefined ? undefined : typesOf(target, named.getName());
-    }
-  }
-  return undefined;
-}
-
-/**
- * The file of the package a relative import names (`./status`, `./status.ts`, `./status.js`,
- * `./orders/index.ts`), when ts-morph did not resolve it.
- */
-function relativeTarget(
-  file: SourceFile,
-  declaration: ReturnType<SourceFile['getImportDeclarations']>[number],
-): SourceFile | undefined {
-  return relativeFileOf(file, declaration.getModuleSpecifierValue());
-}
-
-/**
- * The file of the package a relative specifier written in `file` names (`./status`, `./status.ts`,
- * `./status.js`, `./orders/index.ts`); `undefined` for a package or a file outside the project.
- */
-export function relativeFileOf(file: SourceFile, specifier: string): SourceFile | undefined {
-  if (!specifier.startsWith('.')) {
-    return undefined;
-  }
-  const base = path.resolve(path.dirname(file.getFilePath()), specifier);
-  const project = file.getProject();
-  for (const candidate of [
-    base,
-    base.replace(/\.js$/, '.ts'),
-    `${base}.ts`,
-    path.join(base, 'index.ts'),
-  ]) {
-    const found = project.getSourceFile(candidate);
-    if (found !== undefined) {
-      return found;
-    }
-  }
-  return undefined;
 }
 
 /** A member of a tuple, named or not: its type, and whether it is optional or a rest. */
@@ -2719,14 +2563,7 @@ function quoted(expression: string): string {
 /** The name a decorator has in its module (`Field` of `Field as F`). */
 function decoratorName(file: SourceFile, decorator: Decorator): string {
   const used = decorator.getName();
-  for (const declaration of file.getImportDeclarations()) {
-    for (const named of declaration.getNamedImports()) {
-      if ((named.getAliasNode()?.getText() ?? named.getName()) === used) {
-        return named.getName();
-      }
-    }
-  }
-  return used;
+  return fileIndex.imports(file).get(used)?.name ?? used;
 }
 
 /** The global names of the libraries of JavaScript, TypeScript and the DOM, read once. */
@@ -3077,7 +2914,7 @@ function fillShapes(
   options: FillOptions,
   touched: Set<SourceFile>,
 ): void {
-  for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of fileIndex.nodes(file, SyntaxKind.CallExpression)) {
     if (call.getExpression().getText() !== 'defineShape') {
       continue;
     }
@@ -3214,8 +3051,8 @@ function addDiscriminator(
  */
 export function classesOf(file: SourceFile): (ClassDeclaration | ClassExpression)[] {
   return [
-    ...file.getDescendantsOfKind(SyntaxKind.ClassDeclaration),
-    ...file.getDescendantsOfKind(SyntaxKind.ClassExpression),
+    ...fileIndex.nodes(file, SyntaxKind.ClassDeclaration),
+    ...fileIndex.nodes(file, SyntaxKind.ClassExpression),
   ];
 }
 

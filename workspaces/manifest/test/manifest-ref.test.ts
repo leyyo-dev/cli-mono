@@ -464,12 +464,12 @@ export class Base { @Field('text') b!: string; }
 
   test('[cli-t945] an error that extends DeveloperError of @leyyo/core needs no text, in each form; a class of that name of another package does', () => {
     const dir = makeApp({
-      'namespace.ts':
+      'leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.app');\n",
       'errors.ts': `
 import { DeveloperError, LateSetupError as Late } from '@leyyo/core';
 import { DeveloperError as KitDeveloperError } from '@acme/kit';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @ErrorDef(FQN, { message: 'x' })
 export class SetupError extends DeveloperError {}
 @ErrorDef(FQN, { message: 'x' })
@@ -653,11 +653,11 @@ export class BaseJob {}
     assert.equal(nightly.usages?.find((u) => u.class === 'TimedJob')?.parent, '@acme/jobs/BaseJob');
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3' }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'src/jobs.ts': `import { Fqn, Injectable } from '@leyyo/core';
 import { TimedJob as Timed, BaseJob as Empty } from '@acme/nightly';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export interface Report {
   total: number;
 }
@@ -686,15 +686,62 @@ export class EmptyJob extends Empty {
     });
   });
 
+  test('[cli-t1193] an override of a handler of an installed package takes its decorators from the manifest, also when the declaration files of the package are there', () => {
+    const jobs = readManifest(
+      testKit.tempFolder({
+        'package.json': JSON.stringify({ name: '@acme/jobs', version: '1.0.0' }),
+        'src/job.ts': `import { builtin, defineEndpoint, Input } from '@leyyo/core';
+const runDef = builtin('velo.jobs.Run', () => defineEndpoint({ fqn: 'velo.jobs.Run', context: 'cron' }));
+export class BaseJob {
+  @runDef.decorate()
+  @Input('unknown')
+  summary(): unknown {
+    return undefined;
+  }
+}
+`,
+      }).path,
+    );
+    const dir = testKit.tempFolder({
+      'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3' }),
+      'node_modules/@acme/jobs/package.json': JSON.stringify({
+        name: '@acme/jobs',
+        version: '1.0.0',
+        types: 'dist/job.d.ts',
+      }),
+      'node_modules/@acme/jobs/dist/job.d.ts':
+        'export declare class BaseJob { summary(): unknown }\n',
+      'src/leyyo/namespace.ts':
+        "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+      'src/jobs.ts': `import { Fqn, Injectable } from '@leyyo/core';
+import { BaseJob } from '@acme/jobs';
+import { FQN } from './leyyo/namespace.ts';
+export interface Report {
+  total: number;
+}
+@Injectable()
+@Fqn(FQN.of('NightlyJob'))
+export class NightlyJob extends BaseJob {
+  override summary(): Report {
+    return { total: 0 };
+  }
+}
+`,
+    }).path;
+    testMatch.same(generateTypes(dir, [jobs]).file.handlers, {
+      'velo.sales.NightlyJob.summary': { output: 'velo.sales.Report' },
+    });
+  });
+
   test('[cli-t948] a listing shows the name of a referenced object; the standard routes of an entity are found by the call its contract extends', () => {
     const manifest = readManifest(
       makeApp({
-        'namespace.ts':
+        'leyyo/namespace.ts':
           "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.app');\n",
         'own.dto.ts': OWN,
         'errors.ts': `
 import { BadInputError, PlainError } from '@acme/kit';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @ErrorDef(FQN, { message: 'a' })
 export class FirstError extends BadInputError {}
 @ErrorDef(FQN, { message: 'b' })

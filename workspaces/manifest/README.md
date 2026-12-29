@@ -369,15 +369,11 @@ driver's, and the rules are those the base packages enforce at start (`@leyyo/br
 `@leyyo/pubsub`, `@leyyo/mqtt`), where a version out of place is only warned about.
 
 `projectLayout` (also of `@leyyo/cli-manifest/names`, without ts-morph) is the one place of the
-paths of leyyo in a package. `current` holds the places in `src/leyyo/` (`namespace.ts`, `guard.ts`,
-`gen/lazy.ts`, `gen/lazy.<entry>.ts` by `lazyOf(entry)`, `gen/isolated.ts`, `gen/models.ts`), `old`
-those of a package that has not moved (`src/namespace.ts`, `src/guard.ts`,
-`src/leyyo.<name>.gen.ts`). `of(dir)`
-answers the paths `leyyo extract` writes (`current` once the package has `src/leyyo/`), `namespaceIn(dir,
-exists?)` the namespace file, the new place before the old one, or where a new one goes;
-`isLazyModule`, `isModelsModule` and `isGenerated` recognize a path of either layout, and
-`leftovers(dir)` lists the files at an old place in a package that has the folder. The paths below
-are those of `current`.
+paths of leyyo in a package. `paths` holds them (`src/leyyo/namespace.ts`, `src/leyyo/guard.ts`,
+`src/leyyo/gen/lazy.ts`, `gen/lazy.<entry>.ts` by `lazyOf(entry)`, `gen/isolated.ts`,
+`gen/models.ts`); `isLazyModule`, `isModelsModule` and `isGenerated` recognize a path. The places
+from before `src/leyyo/` are read by nothing: `leftovers(dir)` names the files still there with
+their place now, for `leyyo doctor` and `leyyo codemod layout`.
 
 `generateLazy(dir, manifest, project, isWrite)` (`LazyGenRecord`, `LazyGenMethod`,
 `LazyGenUnit`, `LazyGenModule`, `LazyGenResult`) writes `src/leyyo/gen/lazy.ts`, the records of the `@Lazy()`

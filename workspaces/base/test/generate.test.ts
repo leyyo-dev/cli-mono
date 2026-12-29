@@ -62,20 +62,25 @@ describe('generate', () => {
     );
   });
 
-  test('[cli-t1072] a package with src/namespace.ts keeps it: the generated files import it, and fqn names it instead of writing a second one', () => {
-    const dir = makePackage(undefined, false);
-    fs.writeFileSync(
-      path.join(dir, 'src/namespace.ts'),
-      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
+  test('[cli-t1072] the generated files import src/leyyo/namespace.ts, and fqn names it instead of writing a second one; src/namespace.ts is not taken for it', () => {
+    const namespace =
+      "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n";
+    const old = makePackage(undefined, false);
+    fs.writeFileSync(path.join(old, 'src/namespace.ts'), namespace);
+    assert.equal(
+      keyOf(testTool.errorOf(() => generate(old, 'service', 'pricing'))),
+      'leyyo.cli.generate.no-fqn',
     );
+    const dir = makePackage(undefined, false);
+    fs.mkdirSync(path.join(dir, 'src/leyyo'));
+    fs.writeFileSync(path.join(dir, 'src/leyyo/namespace.ts'), namespace);
     generate(dir, 'service', 'pricing');
     assert.ok(
-      read(dir, 'src/pricing.service.ts').includes("import { FQN } from './namespace.ts';"),
+      read(dir, 'src/pricing.service.ts').includes("import { FQN } from './leyyo/namespace.ts';"),
     );
     const refused = testTool.errorOf(() => generate(dir, 'fqn', 'velo.other')) as DeveloperError;
     assert.equal(refused.params['$code'], 'leyyo.cli.generate.exists');
-    assert.match(String(refused.params['fix']), /in src\/namespace\.ts by hand/);
-    assert.equal(fs.existsSync(path.join(dir, 'src/leyyo')), false);
+    assert.match(String(refused.params['fix']), /in src\/leyyo\/namespace\.ts by hand/);
   });
 
   test('[cli-t752] --dir stays inside src: .., an absolute path and a symbolic link out of it are refused', () => {
@@ -1849,7 +1854,7 @@ describe('generate', () => {
     assert.equal(fs.existsSync(path.join(legacy, 'workspaces/types/src/leyyo')), false);
     // The base package wrote a prefix of its own, in either layout.
     const billing = makeMono('@acme/', 'billing', {
-      'workspaces/base/src/namespace.ts':
+      'workspaces/base/src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.billing');\n",
     });
     generate(billing, 'workspace', 'pay-pal');

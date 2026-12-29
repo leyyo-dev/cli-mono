@@ -34,7 +34,7 @@ describe('doctor on the fields of a package', { timeout: 30_000 }, () => {
       [
         "import { Dto, Email as IsEmail, Field, Fqn, Infer } from '@leyyo/core';",
         "import type { Format } from '@leyyo/rule-types';",
-        "import { FQN } from './namespace.ts';",
+        "import { FQN } from './leyyo/namespace.ts';",
         '',
         "type Email = Format<'leyyo.core.Email'>;",
         '',

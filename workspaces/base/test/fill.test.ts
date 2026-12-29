@@ -98,10 +98,10 @@ export class OrderDto {
   test('[cli-t426] --watch --run writes the types and the lock, runs the command, starts it again after a change and ends when it ends with 0', async () => {
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({ name: 'my-api', version: '0.1.0' }, null, 2),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace();\n",
       'src/hello.controller.ts': `import { Controller, Fqn, Get } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Controller()
 @Fqn(FQN.of('HelloController'))
 export class HelloController {
@@ -186,7 +186,7 @@ setTimeout(() => process.exit(0), 1500);
     Reflect.deleteProperty(process.env, 'NODE_ENV');
     const files = {
       'package.json': JSON.stringify({ name: 'my-api', version: '0.1.0' }, null, 2),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace();\n",
       'run.cjs': "require('node:fs').writeFileSync('env.txt', String(process.env.DEPLOY_ENV));\n",
     };

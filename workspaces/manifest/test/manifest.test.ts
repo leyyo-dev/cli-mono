@@ -31,11 +31,11 @@ function makePackage(
 }
 
 const FILES: Readonly<Record<string, string>> = {
-  'namespace.ts':
+  'leyyo/namespace.ts':
     "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
   'errors/order-locked.error.ts': `
 import { ConflictError, ErrorDef } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 @ErrorDef(FQN, { message: 'Order {{orderId}} is locked by {{lockedBy}}' })
 export class OrderLockedError extends ConflictError {}
 `,
@@ -56,7 +56,7 @@ export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
 `,
   'literals.ts': `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { OrderStatusItems } from './order-status.ts';
 defineLiteral(OrderStatusItems, FQN.of('OrderStatus'));
 `,
@@ -547,7 +547,7 @@ describe('project group', () => {
 describe('FQN constants', () => {
   test('[cli-t489] a section names its FQN with a const of its file or of another file', () => {
     const dir = makePackage({
-      'namespace.ts':
+      'leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'config/kafka.config.ts': `
 import { Config, Field } from '@leyyo/core';
@@ -558,7 +558,7 @@ export class SalesKafkaConfig {
 }
 `,
       'tokens.ts': `
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export const SALES_SETTINGS = FQN.of('SalesSettings');
 export const ORDER_LOCKED = 'velo.sales.OrderLockedError' as const;
 `,
@@ -615,11 +615,11 @@ export class ChangingConfig {
 describe('docs', () => {
   test('[cli-t491] every entry carries the first sentence of its JSDoc', () => {
     const dir = makePackage({
-      'namespace.ts':
+      'leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'errors/order-locked.error.ts': `
 import { ConflictError, ErrorDef } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 /**
  * An order another user is editing, e.g. in the back office.
  * It is told apart from {@link OrderGoneError} by its status.
@@ -665,7 +665,7 @@ export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
 `,
       'literals.ts': `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { OrderStatusItems } from './order-status.ts';
 defineLiteral(OrderStatusItems, FQN.of('OrderStatus'));
 `,
@@ -718,12 +718,12 @@ export class LinkDto { @Field('text') id!: string; }
 describe('deprecations', () => {
   test('[cli-t570] the manifest records @Deprecated classes and members, deprecated literal values and config aliases, and lone JSDoc tags', () => {
     const dir = makePackage({
-      'namespace.ts':
+      'leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'order.service.ts': `
 import { Deprecated, Fqn, Injectable } from '@leyyo/core';
 import { Deprecated as Old } from '@leyyo/doc';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 /** Places orders. */
 @Fqn(FQN)
 @Injectable()
@@ -758,7 +758,7 @@ export const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
 `,
       'literals.ts': `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { OrderStatusItems } from './order-status.ts';
 defineLiteral(OrderStatusItems, FQN.of('OrderStatus'), {
   deprecated: { 'legacy-hold': { since: '2.4', removeIn: '3.0', use: 'draft' } },
@@ -810,11 +810,11 @@ export class PgConfig {
 
   test('[cli-t691] a part of a deprecation that is no string literal is missing, never guessed', () => {
     const dir = makePackage({
-      'namespace.ts':
+      'leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'order.service.ts': `
 import { Deprecated, Fqn, Injectable } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 const SINCE = '2.4';
 const major = 3;
 @Fqn(FQN)
@@ -1074,12 +1074,12 @@ export class Noted {}
   });
   test('[cli-t881] a remote that extends remoteContract.of(<Api>) names its contract, as one that extends it', () => {
     const dir = makePackage({
-      'namespace.ts':
+      'leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       'order.api.ts': `
 import { Get, HttpApi } from '@leyyo/common-http';
 import { contract, Fqn } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Fqn(FQN)
 @HttpApi('/orders')
 export class OrderApi {

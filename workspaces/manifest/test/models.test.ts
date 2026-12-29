@@ -14,7 +14,7 @@ function makePackage(
   extra: Readonly<Record<string, string>> = {},
 ): string {
   const all: Record<string, string> = {
-    'namespace.ts':
+    'leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.shop');\n",
     ...files,
   };
@@ -31,7 +31,7 @@ function makePackage(
 }
 
 const read = (dir: string): string =>
-  fs.readFileSync(path.join(dir, projectLayout.old.models), 'utf8');
+  fs.readFileSync(path.join(dir, projectLayout.paths.models), 'utf8');
 
 /** The aliases a run would write, as `Name = Type`. */
 const aliasesOf = (dir: string): string[] =>
@@ -46,7 +46,7 @@ const ENTITIES: Readonly<Record<string, string>> = {
   'entities/brand.ts': `
 import { Field } from '@leyyo/core';
 import { Entity, InLookup } from '@leyyo/entity';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 @Entity(FQN.of('Brand'))
 export class Brand {
   @Field('leyyo.core.PlainText') id!: string;
@@ -57,7 +57,7 @@ export class Brand {
   'entities/color.ts': `
 import { Field } from '@leyyo/core';
 import { Entity } from '@leyyo/entity';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 @Entity(FQN.of('Color'), { lookup: { bgColor: { from: ['hex'], compute: (d) => d.hex } } })
 export class Color {
   @Field('integer') id!: number;
@@ -73,7 +73,7 @@ export abstract class Stored {
   'entities/ticket.ts': `
 import { Field } from '@leyyo/core';
 import { Entity, InLookup } from '@leyyo/entity';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { Stored } from './base.ts';
 @Entity(FQN.of('Ticket'))
 export class Ticket extends Stored {
@@ -83,7 +83,7 @@ export class Ticket extends Stored {
   'entities/product.ts': `
 import { Field } from '@leyyo/core';
 import { Entity, Relation } from '@leyyo/entity';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { Brand } from './brand.ts';
 @Entity(FQN.of('Product'))
 export class Product {
@@ -109,7 +109,7 @@ export const SizeItems: readonly [Size, ...Size[]] = ITEMS;
 `,
   'literals.ts': `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { CountryItems } from './country.ts';
 import { SizeItems } from './size.ts';
 import { ChannelItems } from '@acme/shop-types';
@@ -119,7 +119,7 @@ defineLiteral(ChannelItems, FQN.of('Channel'));
 `,
   'status.ts': `
 import { defineEnum } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 export enum Status {
   Open = 'open',
   Closed = 'closed',
@@ -178,9 +178,9 @@ export type TicketRef = BaseRef<bigint>;
       assert.equal(
         read(dir),
         `${HEAD}import type { BaseLookup, BaseRef, DisplayLookup } from '@leyyo/entity-types';
-import type { Country } from './country.ts';
-import type { Size } from './size.ts';
-import type { Status } from './status.ts';
+import type { Country } from '../../country.ts';
+import type { Size } from '../../size.ts';
+import type { Status } from '../../status.ts';
 
 export type CountryLookup = DisplayLookup<Country>;
 export type CountryRef = BaseRef<Country>;
@@ -205,7 +205,7 @@ export type StatusRef = BaseRef<Status>;
         ...ENTITIES,
         'product-ref.ts': `
 import type { BaseRef } from '@leyyo/entity-types';
-import type { BrandRef } from './leyyo.models.gen.ts';
+import type { BrandRef } from './leyyo/gen/models.ts';
 export interface ProductRef extends BaseRef<string> {
   brand: BrandRef;
 }
@@ -239,11 +239,11 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
       const plain = generateTypes(literals, [], { isWrite: true });
       assert.equal(plain.models.isStale, false);
       testMatch.same(plain.models.warnings, []);
-      assert.equal(fs.existsSync(path.join(literals, projectLayout.old.models)), false);
+      assert.equal(fs.existsSync(path.join(literals, projectLayout.paths.models)), false);
 
       const entities = makePackage(ENTITIES, {});
       const result = generateTypes(entities, [], { isWrite: true });
-      assert.equal(fs.existsSync(path.join(entities, projectLayout.old.models)), false);
+      assert.equal(fs.existsSync(path.join(entities, projectLayout.paths.models)), false);
       assert.equal(result.models.warnings.length, 1);
       assert.match(
         result.models.warnings[0]?.message ?? '',
@@ -259,7 +259,7 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
       const dir = makePackage(ENTITIES);
       const before = generateTypes(dir, []);
       assert.equal(before.models.isStale, true);
-      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.models)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.paths.models)), false);
       generateTypes(dir, [], { isWrite: true });
       // A display source added to Ticket moves it to DisplayLookup.
       const ticket = path.join(dir, 'src/entities/ticket.ts');
@@ -275,7 +275,7 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
       assert.equal(generateTypes(dir, []).models.isStale, true);
       generateTypes(dir, [], { isWrite: true });
       assert.match(read(dir), /export type TicketLookup = DisplayLookup<bigint>;/);
-      fs.appendFileSync(path.join(dir, projectLayout.old.models), '// edited\n');
+      fs.appendFileSync(path.join(dir, projectLayout.paths.models), '// edited\n');
       assert.equal(generateTypes(dir, []).models.isStale, true);
       // Every model gone: the module is kept, empty, as its index may export it.
       for (const file of Object.keys(ENTITIES)) {
@@ -299,11 +299,11 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
           .models.warnings.filter((w) => w.file === 'src/index.ts')
           .map((w) => w.message);
       testMatch.same(index(), [
-        "the package does not export its lookup and ref types; add export type * from './leyyo.models.gen.ts';",
+        "the package does not export its lookup and ref types; add export type * from './leyyo/gen/models.ts';",
       ]);
       fs.appendFileSync(
         path.join(dir, 'src/index.ts'),
-        "export type * from './leyyo.models.gen.ts';\n",
+        "export type * from './leyyo/gen/models.ts';\n",
       );
       testMatch.same(index(), []);
       // An application exports nothing: its code imports the module itself.
@@ -328,7 +328,7 @@ export const DEFAULT_COLOR: ColorLookup = { id: 1, name: 'Red' };
       testMatch.same(result.models.aliases, []);
       testMatch.same(result.models.warnings, []);
       assert.equal(result.models.isStale, false);
-      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.models)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.paths.models)), false);
       // Without the dependency either: no warning of its entities.
       const plain = makePackage(ENTITIES, {}, '@leyyo/shop');
       testMatch.same(generateTypes(plain, []).models.warnings, []);
@@ -373,9 +373,9 @@ export const HIDDEN = Hidden.A;
       assert.equal(
         read(dir),
         `${HEAD}import type { BaseLookup, BaseRef } from '@leyyo/entity-types';
-import type { Channel } from './channel.ts';
-import type { Country } from './country.ts';
-import type { Status } from './status.ts';
+import type { Channel } from '../../channel.ts';
+import type { Country } from '../../country.ts';
+import type { Status } from '../../status.ts';
 
 export type ChannelRef = BaseRef<Channel>;
 export type CountryLookup = BaseLookup<Country>;
@@ -397,11 +397,11 @@ export type StatusRef = BaseRef<Status>;
       // The same package without @leyyo/entity-types gets nothing and a warning.
       const plain = makePackage(files, {}, '@acme/shop-types');
       const without = generateTypes(plain, [], { isWrite: true });
-      assert.equal(fs.existsSync(path.join(plain, projectLayout.old.models)), false);
+      assert.equal(fs.existsSync(path.join(plain, projectLayout.paths.models)), false);
       testMatch.same(
         without.models.warnings.map((w) => w.message),
         [
-          'the package has literals or enums for its users but does not depend on @leyyo/entity-types; add it to its dependencies, and leyyo extract writes their lookup and ref types into src/leyyo.models.gen.ts',
+          'the package has literals or enums for its users but does not depend on @leyyo/entity-types; add it to its dependencies, and leyyo extract writes their lookup and ref types into src/leyyo/gen/models.ts',
         ],
       );
     },
@@ -421,7 +421,7 @@ export type StatusRef = BaseRef<Status>;
       const files: Readonly<Record<string, string>> = {
         'literals.ts': `
 import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { ChannelItems } from '@acme/shop-types';
 import { TierItems } from '@acme/shop-types';
 defineLiteral(ChannelItems, FQN.of('Channel'), { display: { web: { icon: 'globe' } } });
@@ -457,7 +457,7 @@ defineLiteral(TierItems, FQN.of('Tier'));
       'brand.entity.ts': `
 import { Field } from '@leyyo/core';
 import { Entity, Enum } from '@leyyo/entity';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 ${head}
 @Entity(FQN.of('Brand'))
 export class Brand {
@@ -494,7 +494,7 @@ export class Brand {
         'brand-country.ts':
           "export const BrandCountryItems = ['IT', 'NL'] as const;\nexport type BrandCountry = (typeof BrandCountryItems)[number];\n",
         'literals.ts':
-          "import { defineLiteral } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\nimport { BrandCountryItems } from './brand-country.ts';\ndefineLiteral(BrandCountryItems, FQN.of('BrandCountry'));\n",
+          "import { defineLiteral } from '@leyyo/core';\nimport { FQN } from './leyyo/namespace.ts';\nimport { BrandCountryItems } from './brand-country.ts';\ndefineLiteral(BrandCountryItems, FQN.of('BrandCountry'));\n",
       }),
       [],
     );

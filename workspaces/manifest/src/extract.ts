@@ -18,9 +18,11 @@ import {
 } from 'ts-morph';
 import { packageJson } from './package-json.ts';
 import { baseClass } from './base-class.ts';
+import { declaredNames } from './declared-names.ts';
 import { dependencyFqns, type DependencyFqnReader, type FqnSource } from './dependency-fqns.ts';
 import { driverDirection, type DirectionReader } from './driver-direction.ts';
 import { exportedNode } from './exported-node.ts';
+import { fileIndex } from './file-index.ts';
 import { manifestRef } from './manifest-ref.ts';
 import { migrationTables } from './migration-tables.ts';
 import { namespaceExpr } from './namespace-expr.ts';
@@ -1212,9 +1214,7 @@ class Extractor {
         : [expr];
     return calls.flatMap((call) => {
       const callee = call.getExpression();
-      const symbol = Node.isIdentifier(callee) ? callee.getSymbol() : undefined;
-      const target = symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol;
-      return (target?.getDeclarations() ?? []).flatMap((d) => {
+      return (Node.isIdentifier(callee) ? declaredNames.of(callee) : []).flatMap((d) => {
         const init = Node.isVariableDeclaration(d) ? d.getInitializer() : undefined;
         const make = Node.isCallExpression(init) ? init.getArguments()[1] : undefined;
         if (
@@ -1958,7 +1958,7 @@ class Extractor {
    * `wsLive` of `@leyyo/websocket-live`, under any local name, or one not imported.
    */
   private _lives(file: SourceFile): void {
-    for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    for (const call of fileIndex.nodes(file, SyntaxKind.CallExpression)) {
       const callee = call.getExpression();
       if (!Node.isIdentifier(callee) || this._nameOf(file, callee.getText()) !== 'wsLive') {
         continue;
@@ -2353,7 +2353,7 @@ class Extractor {
       const [fields, fqnArg, options] = call.getArguments();
       const base =
         fields !== undefined && Node.isIdentifier(fields)
-          ? fields.getDefinitionNodes().find((d) => Node.isClassDeclaration(d))
+          ? declaredNames.of(fields).find((d) => Node.isClassDeclaration(d))
           : undefined;
       const prefix = stringOf(propOf(options, 'prefix'));
       this._entries.push({

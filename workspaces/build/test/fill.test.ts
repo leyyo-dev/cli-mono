@@ -11,7 +11,7 @@ import { unfilledFields } from '@leyyo/cli-manifest';
 /** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
   const all: Record<string, string> = {
-    'namespace.ts':
+    'leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
     ...files,
   };

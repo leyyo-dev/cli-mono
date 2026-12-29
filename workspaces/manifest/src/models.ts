@@ -7,6 +7,7 @@ import {
   type Project,
   type SourceFile,
 } from 'ts-morph';
+import { declaredNames } from './declared-names.ts';
 import { installedDir } from './installed.ts';
 import { packageJson } from './package-json.ts';
 import { exportedNode } from './exported-node.ts';
@@ -95,7 +96,7 @@ export function generateModels(
   project: Project,
   options: ModelsGenOptions,
 ): ModelsGenResult {
-  const module = projectLayout.of(dir).models;
+  const module = projectLayout.paths.models;
   const target = path.join(dir, module);
   const pkg = packageOf(dir);
   if (pkg.name.startsWith(LEYYO_SCOPE)) {
@@ -394,7 +395,7 @@ function unnamedEnumsOf(
     let at = project.getSourceFile(path.join(dir, entry.file))?.getClass(entry.name);
     let property = at?.getProperty(field.field);
     for (let depth = 0; at !== undefined && property === undefined && depth < 5; depth++) {
-      at = at.getBaseClass();
+      at = declaredNames.baseOf(at);
       property = at?.getProperty(field.field);
     }
     const list = property?.getDecorator('Enum')?.getArguments()[0];
@@ -403,10 +404,7 @@ function unnamedEnumsOf(
     }
     const isInline = Node.isArrayLiteralExpression(list);
     // An imported list is read where it is declared; one of a package not installed is skipped.
-    const symbol = Node.isIdentifier(list) ? list.getSymbol() : undefined;
-    const declaration = (symbol?.isAlias() === true ? symbol.getAliasedSymbol() : symbol)
-      ?.getDeclarations()
-      .at(0);
+    const declaration = Node.isIdentifier(list) ? declaredNames.of(list).at(0) : undefined;
     if (!isInline && !declaration?.getSourceFile().getFilePath().startsWith(src)) {
       continue;
     }
@@ -465,7 +463,7 @@ function idTypeOf(cls: ClassDeclaration): string {
           ? 'bigint'
           : 'string';
     }
-    at = at.getBaseClass();
+    at = declaredNames.baseOf(at);
   }
   return 'string';
 }
@@ -592,7 +590,7 @@ function importOfType(
       return specifier;
     }
     const file =
-      declaration.getModuleSpecifierSourceFile() ??
+      declaredNames.relative(source, specifier) ??
       project.getSourceFile(path.resolve(path.dirname(source.getFilePath()), specifier));
     return file !== undefined && declares(file) ? importOf(dir, file) : undefined;
   }
@@ -650,7 +648,7 @@ function isTypeScript(name: string): boolean {
 
 /** The specifier of a file of the package from the generated module. */
 function importOf(dir: string, file: SourceFile): string {
-  const folder = path.dirname(path.join(dir, projectLayout.of(dir).models));
+  const folder = path.dirname(path.join(dir, projectLayout.paths.models));
   const relative = path.relative(folder, file.getFilePath()).split(path.sep).join('/');
   return relative.startsWith('.') ? relative : `./${relative}`;
 }

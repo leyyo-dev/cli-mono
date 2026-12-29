@@ -40,7 +40,7 @@ describe('doctor on context fields (cli-727)', { timeout: 30_000 }, () => {
       path.join(base, 'src/sales.ctx.ts'),
       [
         "import { defineAslRules } from '@leyyo/core';",
-        "import { FQN } from './namespace.ts';",
+        "import { FQN } from './leyyo/namespace.ts';",
         '',
         "export const salesCtx = defineAslRules<{ tenant: string; email: string; locale: string }>(FQN.of('Ctx'), {",
         "  tenant: { type: 'leyyo.core.PlainText', propagate: true },",
@@ -73,7 +73,7 @@ describe('doctor on context fields (cli-727)', { timeout: 30_000 }, () => {
       path.join(base, 'src/sales.ctx.ts'),
       [
         "import { defineAslRules } from '@leyyo/core';",
-        "import { FQN } from './namespace.ts';",
+        "import { FQN } from './leyyo/namespace.ts';",
         '',
         "export const salesCtx = defineAslRules<{ tenant: string; shop: string; apiKey: string }>(FQN.of('Ctx'), {",
         "  tenant: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 36 },",
@@ -108,7 +108,7 @@ describe('doctor on context fields (cli-727)', { timeout: 30_000 }, () => {
       path.join(base, 'src/sales.ctx.ts'),
       [
         "import { defineAslRules } from '@leyyo/core';",
-        "import { FQN } from './namespace.ts';",
+        "import { FQN } from './leyyo/namespace.ts';",
         '',
         "export const salesCtx = defineAslRules<{ tenant: string; client: { device: string } }>(FQN.of('Ctx'), {",
         "  tenant: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 36 },",

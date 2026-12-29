@@ -11,7 +11,7 @@ import { generateTypes, isolatedProblems, projectLayout } from '@leyyo/cli-manif
 /** A package `@acme/sales` (FQN prefix `velo.sales`) with the given files under `src`. */
 function makePackage(files: Readonly<Record<string, string>>): string {
   const all: Record<string, string> = {
-    'namespace.ts':
+    'leyyo/namespace.ts':
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
     ...files,
   };
@@ -27,7 +27,7 @@ const job = (
   head = 'export class',
 ): string => `import { Fqn, Lazy } from '@leyyo/core';
 import { BaseScheduler, Scheduler } from '@leyyo/scheduler';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -36,7 +36,7 @@ ${head} ReportScheduler extends BaseScheduler {}
 `;
 
 const read = (dir: string): string =>
-  fs.readFileSync(path.join(dir, projectLayout.old.lazy), 'utf8');
+  fs.readFileSync(path.join(dir, projectLayout.paths.lazy), 'utf8');
 
 describe('leyyo extract of @Lazy() classes', () => {
   test(
@@ -65,9 +65,9 @@ describe('leyyo extract of @Lazy() classes', () => {
       const text = read(dir);
       // The class only as a type: the module never imports its file at start.
       assert.ok(
-        text.includes("import type { ReportScheduler } from './jobs/report.scheduler.ts';"),
+        text.includes("import type { ReportScheduler } from '../../jobs/report.scheduler.ts';"),
       );
-      assert.ok(text.includes("load: () => import('./jobs/report.scheduler.ts'),"));
+      assert.ok(text.includes("load: () => import('../../jobs/report.scheduler.ts'),"));
       assert.ok(
         text.includes(
           'export const reportSchedulerEntry: LazyEntry<ReportScheduler> = lazyRecords.register({',
@@ -107,7 +107,7 @@ describe('leyyo extract of @Lazy() classes', () => {
 export class Loose {}
 `,
         'e.ts': `import { Fqn, Lazy } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Fqn(FQN)
 @Lazy()
 export class OrderService {}
@@ -125,7 +125,7 @@ export class OrderService {}
       testMatch.same(result.lazy.records, []);
       // Nothing to record and no module yet: nothing is written.
       assert.equal(result.lazy.isWritten, false);
-      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.lazy)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.paths.lazy)), false);
     },
   );
 
@@ -145,7 +145,7 @@ export class OrderService {}
       const plain = makePackage({});
       const none = generateTypes(plain, [], { isWrite: true });
       assert.equal(none.lazy.isStale, false);
-      assert.equal(fs.existsSync(path.join(plain, projectLayout.old.lazy)), false);
+      assert.equal(fs.existsSync(path.join(plain, projectLayout.paths.lazy)), false);
     },
   );
 
@@ -183,7 +183,7 @@ export class OrderService {}
       const dir = makePackage({
         'listeners/order.listener.ts': `import { Fqn, Input, Lazy } from '@leyyo/core';
 import { Listener, OnEvent as On } from '@leyyo/broker';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -201,7 +201,7 @@ export class OrderListener {
 `,
         'listeners/audit.listener.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { Listener, OnEvent } from '@leyyo/broker';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -248,7 +248,7 @@ export class AuditListener {
       ]);
       const text = read(dir);
       assert.ok(text.includes(`  data: ${JSON.stringify(order)},`));
-      assert.ok(text.includes("load: () => import('./listeners/order.listener.ts'),"));
+      assert.ok(text.includes("load: () => import('../../listeners/order.listener.ts'),"));
 
       // A new topic on a method makes the module stale.
       fs.writeFileSync(
@@ -269,7 +269,7 @@ export class AuditListener {
         `import { Fqn, Lazy } from '@leyyo/core';
 import { Listener, OnEvent } from '@leyyo/broker';
 import { OrderCreated } from '@acme/orders-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const TOPIC = 'orders.order-created';
 
@@ -321,7 +321,7 @@ ${methods}
       const dir = makePackage({
         'report.worker.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { OnJob, Worker } from '@leyyo/queue';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -336,7 +336,7 @@ export class ReportWorker {
 `,
         'cache.subscriber.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { OnChannel, Subscriber } from '@leyyo/pubsub';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -348,7 +348,7 @@ export class CacheSubscriber {
 `,
         'report.socket.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { OnMessage, WsController } from '@leyyo/websocket';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -360,7 +360,7 @@ export class ReportSocket {
 `,
         'report.resolver.ts': `import { Fqn, Input, Lazy, Output } from '@leyyo/core';
 import { GraphqlMutation, GraphqlQuery, GraphqlResolver } from '@leyyo/graphql';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -381,7 +381,7 @@ export class ReportResolver {
 `,
         'telemetry.subscriber.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -463,7 +463,7 @@ export class TelemetrySubscriber {
           ],
         ],
       );
-      assert.ok(read(dir).includes("load: () => import('./telemetry.subscriber.ts'),"));
+      assert.ok(read(dir).includes("load: () => import('../../telemetry.subscriber.ts'),"));
     },
   );
 
@@ -474,7 +474,7 @@ export class TelemetrySubscriber {
       const dir = makePackage({
         'a.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { OnJob, Worker } from '@leyyo/queue';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const QUEUE = 'reports.build-report';
 
@@ -489,7 +489,7 @@ export class ConstantWorker {
         'b.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { OnChannel, Subscriber } from '@leyyo/pubsub';
 import { EntryChanged } from '@acme/caches-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -501,7 +501,7 @@ export class PolicySubscriber {
 `,
         'c.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { MqttSubscriber } from '@leyyo/mqtt';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -532,7 +532,7 @@ export class EmptySubscriber {
       const dir = makePackage({
         'orders/orders.api.ts': `import { Fqn } from '@leyyo/core';
 import { contract, EventStream, Get, HttpApi, Post, Version } from '@leyyo/common-http';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Fqn(FQN)
 @HttpApi('/orders')
@@ -563,7 +563,7 @@ export class OrderApi {
         'orders/orders.controller.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { Controller, UploadStorage } from '@leyyo/server';
 import { OrderApi } from './orders.api.ts';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -578,7 +578,7 @@ export class OrderController extends OrderApi {
         'reports.controller.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { Delete, Get as Read } from '@leyyo/common-http';
 import { Controller, UploadStorage } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -655,7 +655,7 @@ export class ReportController {
         },
       ]);
       const text = read(dir);
-      assert.ok(text.includes("load: () => import('./orders/orders.controller.ts'),"));
+      assert.ok(text.includes("load: () => import('../../orders/orders.controller.ts'),"));
       assert.ok(
         text.includes(
           'export const orderControllerEntry: LazyEntry<OrderController> = lazyRecords.register({',
@@ -678,7 +678,7 @@ export class ReportController {
 import { Get, Post } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
 import { OrderApi } from '@acme/orders-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 ${extra}
 @Fqn(FQN)
 @Lazy()
@@ -712,7 +712,7 @@ ${body}
         'f.ts': `import { Fqn } from '@leyyo/core';
 import { Get, Post } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Controller({ path: '/shared' })
@@ -771,12 +771,14 @@ export class SharedController {
       const result = generateTypes(dir, [], { isWrite: true });
       testMatch.same(result.problems, []);
       const text = read(dir);
-      const line = "  url: new URL('./jobs/report.scheduler.ts', import.meta.url).href,";
-      assert.ok(text.includes(`  load: () => import('./jobs/report.scheduler.ts'),\n${line}\n});`));
+      const line = "  url: new URL('../../jobs/report.scheduler.ts', import.meta.url).href,";
+      assert.ok(
+        text.includes(`  load: () => import('../../jobs/report.scheduler.ts'),\n${line}\n});`),
+      );
       // The module's own URL, as import.meta.url gives it, joined as the generated line joins it.
       const url = new URL(
-        './jobs/report.scheduler.ts',
-        pathToFileURL(path.join(dir, projectLayout.old.lazy)),
+        '../../jobs/report.scheduler.ts',
+        pathToFileURL(path.join(dir, projectLayout.paths.lazy)),
       );
       assert.equal(fileURLToPath(url), path.join(dir, 'src/jobs/report.scheduler.ts'));
       assert.ok(fs.existsSync(url));
@@ -813,7 +815,7 @@ export class SharedController {
       const text = read(dir);
       assert.ok(
         text.includes(
-          "  url: new URL('./jobs/report.scheduler.ts', import.meta.url).href,\n  isolated: true,\n});",
+          "  url: new URL('../../jobs/report.scheduler.ts', import.meta.url).href,\n  isolated: true,\n});",
         ),
       );
       assert.equal(text.match(/isolated: true/g)?.length, 1);
@@ -831,7 +833,7 @@ export class SharedController {
       const dir = makePackage({
         'billing.listener.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
 import { Listener, OnEvent } from '@leyyo/broker';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -846,7 +848,7 @@ export class BillingListener {
 `,
         'mail.worker.ts': `import { Fqn, Isolated } from '@leyyo/core';
 import { OnJob, Worker } from '@leyyo/queue';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Isolated()
@@ -897,7 +899,7 @@ export class MailWorker {
         'report.controller.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
 import { Get } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -912,7 +914,7 @@ export class ReportController {
 `,
         'report.worker.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
 import { OnJob, Worker } from '@leyyo/queue';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -937,7 +939,7 @@ export class ReportWorker {
       );
       assert.equal(read(dir).match(/isolated: true/g)?.length, 2);
       // No class of @Isolated() without an area: no module of handles.
-      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.isolated)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.paths.isolated)), false);
     },
   );
 
@@ -952,7 +954,7 @@ export class ReportWorker {
 import { Get } from '@leyyo/common-http';
 import { Authenticate, LoadPermissions, Public } from '@leyyo/security';
 import { Controller } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -1012,7 +1014,7 @@ export class ${name[0]?.toUpperCase() ?? ''}${name.slice(1)}Controller {
       const dir = makePackage({
         'chat.subscriber.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
 import { OnChannel, Subscriber } from '@leyyo/pubsub';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -1027,7 +1029,7 @@ export class ChatSubscriber {
 `,
         'telemetry.subscriber.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
 import { MqttSubscriber, OnTopic } from '@leyyo/mqtt';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -1064,7 +1066,7 @@ export class TelemetrySubscriber {
 export class PlainTask {}
 `,
         'report.task.ts': `import { Fqn, Isolated } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Isolated()
@@ -1075,7 +1077,7 @@ export class ReportTask {}
         isolatedProblems(dir).map((p) => [p.class, p.message.split(';')[0]]),
         [['PlainTask', '@Isolated() PlainTask has no FQN']],
       );
-      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.isolated)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.paths.isolated)), false);
     },
   );
 
@@ -1087,7 +1089,7 @@ export class ReportTask {}
         'feed.controller.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
 import { EventStream, Get } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -1116,7 +1118,7 @@ export class FeedController {
     { timeout: 30_000 },
     () => {
       const task = (name: string): string => `import { Fqn, Isolated } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Isolated()
@@ -1139,23 +1141,23 @@ export class ${name} {
           ['ReportsTask', 'velo.sales.ReportsTask', 'src/isolated/reports.task.ts'],
         ],
       );
-      const text = fs.readFileSync(path.join(dir, projectLayout.old.isolated), 'utf8');
+      const text = fs.readFileSync(path.join(dir, projectLayout.paths.isolated), 'utf8');
       assert.ok(text.includes("import { isolated, type IsolatedEntry } from '@leyyo/core';"));
-      assert.ok(text.includes("import type { AdminTask } from './isolated/admin.task.ts';"));
+      assert.ok(text.includes("import type { AdminTask } from '../../isolated/admin.task.ts';"));
       assert.ok(
         text.includes(
           [
             'export const adminTaskEntry: IsolatedEntry<AdminTask> = isolated.entry<AdminTask>(',
             '  "velo.sales.AdminTask",',
-            "  new URL('./isolated/admin.task.ts', import.meta.url),",
+            "  new URL('../../isolated/admin.task.ts', import.meta.url),",
             ');',
           ].join('\n'),
         ),
       );
       // The URL resolves to the file of the class.
       const url = new URL(
-        './isolated/admin.task.ts',
-        pathToFileURL(path.join(dir, projectLayout.old.isolated)),
+        '../../isolated/admin.task.ts',
+        pathToFileURL(path.join(dir, projectLayout.paths.isolated)),
       );
       assert.ok(fs.existsSync(url));
       assert.equal(generateTypes(dir, []).lazy.isStale, false);
@@ -1166,7 +1168,7 @@ export class ${name} {
       generateTypes(dir, [], { isWrite: true });
       assert.ok(
         fs
-          .readFileSync(path.join(dir, projectLayout.old.isolated), 'utf8')
+          .readFileSync(path.join(dir, projectLayout.paths.isolated), 'utf8')
           .endsWith('export {};\n'),
       );
     },
@@ -1177,7 +1179,7 @@ export class ${name} {
     { timeout: 30_000 },
     () => {
       const dir = makePackage({
-        'parts.ts': `import { FQN } from './namespace.ts';
+        'parts.ts': `import { FQN } from './leyyo/namespace.ts';
 export const BILLING = FQN.sub('billing');
 `,
         'isolated/invoice.task.ts': `import { Fqn, Isolated } from '@leyyo/core';
@@ -1212,7 +1214,7 @@ export class InvoiceTask {
 export class PlainTask {}
 `,
         'hidden.task.ts': `import { Fqn, Isolated } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Isolated()
@@ -1225,7 +1227,7 @@ class HiddenTask {}
         ['PlainTask', '@Isolated() PlainTask has no FQN'],
       ]);
       testMatch.same(result.lazy.handles, []);
-      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.isolated)), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.paths.isolated)), false);
     },
   );
 
@@ -1249,7 +1251,7 @@ export abstract class AuditBase {
 `,
         'listeners/audit.listener.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { Listener, OnEvent } from '@leyyo/broker';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { AuditBase } from './audit.base.ts';
 
 @Fqn(FQN)
@@ -1268,7 +1270,7 @@ export class AuditListener extends AuditBase {
         'listeners/remote.listener.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { Listener, OnEvent } from '@leyyo/broker';
 import { EventsBase } from '@acme/events';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -1383,7 +1385,7 @@ export abstract class MidBase extends RootBase {
 `,
         'listeners/audit.listener.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { Listener, OnEvent } from '@leyyo/broker';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { MidBase } from './mid.base.ts';
 
 @Fqn(FQN)
@@ -1396,7 +1398,7 @@ export class AuditListener extends MidBase {
 `,
         'listeners/tagged.listener.ts': `import { ClearProto, Fqn, Lazy } from '@leyyo/core';
 import { Listener, OnEvent } from '@leyyo/broker';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { RootBase } from './root.base.ts';
 
 @Fqn(FQN)
@@ -1410,7 +1412,7 @@ export class TaggedListener extends RootBase {
 `,
         'listeners/fresh.listener.ts': `import { ClearProto, Fqn, Lazy } from '@leyyo/core';
 import { Listener, OnEvent } from '@leyyo/broker';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { RootBase } from './root.base.ts';
 
 @Fqn(FQN)
@@ -1488,7 +1490,7 @@ export class FreshListener extends RootBase {
   ): string =>
     testKit.tempFolder({
       'package.json': JSON.stringify({ name: '@acme/sales', version: '1.2.3', ...json }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('velo.sales');\n",
       ...Object.fromEntries(Object.entries(files).map(([f, c]) => [`src/${f}`, c])),
     }).path;
@@ -1497,7 +1499,7 @@ export class FreshListener extends RootBase {
     `import { Fqn${isLazy ? ', Lazy' : ''} } from '@leyyo/core';
 import { Get } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 @Fqn(FQN)
 ${isLazy ? '@Lazy()\n' : ''}@Controller({ path: '/orders' })
@@ -1526,27 +1528,27 @@ export class ${name} {
     () => {
       const dir = makeEntries(twoEntries, {
         ...rows,
-        'main.ts': "import './leyyo.lazy.main.gen.ts';\n",
+        'main.ts': "import './leyyo/gen/lazy.main.ts';\n",
       });
       const result = generateTypes(dir, [], { isWrite: true });
       testMatch.same(result.lazy.problems, []);
       testMatch.same(
         result.lazy.modules.map((m) => [m.entry, m.file, m.records.map((r) => r.className)]),
         [
-          ['src/main.ts', 'src/leyyo.lazy.main.gen.ts', ['OrderController']],
-          ['src/eager-main.ts', 'src/leyyo.lazy.eager-main.gen.ts', []],
+          ['src/main.ts', 'src/leyyo/gen/lazy.main.ts', ['OrderController']],
+          ['src/eager-main.ts', 'src/leyyo/gen/lazy.eager-main.ts', []],
         ],
       );
-      const text = fs.readFileSync(path.join(dir, 'src/leyyo.lazy.main.gen.ts'), 'utf8');
+      const text = fs.readFileSync(path.join(dir, 'src/leyyo/gen/lazy.main.ts'), 'utf8');
       assert.ok(text.includes('// src/main.ts imports it before the start, and no other'));
-      assert.ok(text.includes("load: () => import('./records/orders.controller.ts'),"));
+      assert.ok(text.includes("load: () => import('../../records/orders.controller.ts'),"));
       // An entry without records and without a module gets none; the one module is never written.
-      assert.equal(fs.existsSync(path.join(dir, 'src/leyyo.lazy.eager-main.gen.ts')), false);
-      assert.equal(fs.existsSync(path.join(dir, projectLayout.old.lazy)), false);
+      assert.equal(fs.existsSync(path.join(dir, 'src/leyyo/gen/lazy.eager-main.ts')), false);
+      assert.equal(fs.existsSync(path.join(dir, projectLayout.paths.lazy)), false);
       assert.equal(generateTypes(dir, []).lazy.isStale, false);
 
       // The same files as one application: the route is served twice.
-      const one = makeEntries({}, { ...rows, 'main.ts': "import './leyyo.lazy.gen.ts';\n" });
+      const one = makeEntries({}, { ...rows, 'main.ts': "import './leyyo/gen/lazy.ts';\n" });
       testMatch.same(conflictsOf(one), ['OrderController.list']);
     },
   );
@@ -1557,9 +1559,9 @@ export class ${name} {
     () => {
       const dir = makeEntries(twoEntries, {
         ...rows,
-        'main.ts': "import './leyyo.lazy.main.gen.ts';\n",
+        'main.ts': "import './leyyo/gen/lazy.main.ts';\n",
         // The eager entry reaches the lazy class too (a type import is enough) and imports its module.
-        'eager-main.ts': `import './leyyo.lazy.eager-main.gen.ts';
+        'eager-main.ts': `import './leyyo/gen/lazy.eager-main.ts';
 import type { OrderController } from './records/orders.controller.ts';
 import './eager/orders.controller.ts';
 export type Rows = OrderController;
@@ -1585,10 +1587,10 @@ export type Rows = OrderController;
   );
 
   test(
-    '[cli-t657] a package with one entry keeps one src/leyyo.lazy.gen.ts with every record, as before',
+    '[cli-t657] a package with one entry has one src/leyyo/gen/lazy.ts with every record',
     { timeout: 30_000 },
     () => {
-      const files = { ...rows, 'main.ts': "import './leyyo.lazy.gen.ts';\n" };
+      const files = { ...rows, 'main.ts': "import './leyyo/gen/lazy.ts';\n" };
       const named = makeEntries(
         { main: './dist/main.js', bin: { sales: './dist/main.js' } },
         files,
@@ -1598,7 +1600,7 @@ export type Rows = OrderController;
       const before = generateTypes(plain, [], { isWrite: true });
       testMatch.same(
         result.lazy.modules.map((m) => [m.entry, m.file]),
-        [[undefined, projectLayout.old.lazy]],
+        [[undefined, projectLayout.paths.lazy]],
       );
       assert.equal(result.lazy.text, before.lazy.text);
       assert.equal(read(named), read(plain));
@@ -1613,24 +1615,24 @@ export type Rows = OrderController;
   );
 
   test(
-    '[cli-t658] with several entries src/leyyo.lazy.gen.ts is removed, an import of it is a problem, and a record no entry takes is one',
+    '[cli-t658] with several entries src/leyyo/gen/lazy.ts is removed, an import of it is a problem, and a record no entry takes is one',
     { timeout: 30_000 },
     () => {
       const old = makeEntries(twoEntries, {
         ...rows,
-        'main.ts': "import './leyyo.lazy.gen.ts';\n",
-        'leyyo.lazy.gen.ts': 'export {};\n',
+        'main.ts': "import './leyyo/gen/lazy.ts';\n",
+        'leyyo/gen/lazy.ts': 'export {};\n',
       });
       const check = generateTypes(old, []);
-      const removed = check.lazy.modules.find((m) => m.file === projectLayout.old.lazy);
+      const removed = check.lazy.modules.find((m) => m.file === projectLayout.paths.lazy);
       assert.equal(removed?.text, undefined);
       assert.equal(removed?.isStale, true);
       assert.ok(
         check.lazy.problems.some(
           (p) =>
             p.file === 'src/main.ts' &&
-            p.message.includes('imports ./leyyo.lazy.gen.ts') &&
-            p.message.includes('Import ./leyyo.lazy.main.gen.ts instead'),
+            p.message.includes('imports ./leyyo/gen/lazy.ts') &&
+            p.message.includes('Import ./leyyo/gen/lazy.main.ts instead'),
         ),
       );
       // The records no entry reaches still go to the entry that imports a lazy module.
@@ -1639,8 +1641,8 @@ export type Rows = OrderController;
         ['OrderController'],
       );
       generateTypes(old, [], { isWrite: true });
-      assert.equal(fs.existsSync(path.join(old, projectLayout.old.lazy)), false);
-      assert.ok(fs.existsSync(path.join(old, 'src/leyyo.lazy.main.gen.ts')));
+      assert.equal(fs.existsSync(path.join(old, projectLayout.paths.lazy)), false);
+      assert.ok(fs.existsSync(path.join(old, 'src/leyyo/gen/lazy.main.ts')));
 
       // No entry imports a lazy module: the lazy class would never start.
       const none = makeEntries(twoEntries, { ...rows, 'main.ts': 'export {};\n' });
@@ -1665,7 +1667,7 @@ export const LIMITS = { upload: 52_428_800 } as const;
         'notes.controller.ts': `import { Fqn, Lazy } from '@leyyo/core';
 import { BodyLimit, Get, Post, Put } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { LIMITS, MIB } from './limits.ts';
 
 const SMALL = 4_096;
@@ -1690,7 +1692,7 @@ export class NoteController {
         'report.controller.ts': `import { Fqn, Isolated, Lazy } from '@leyyo/core';
 import { BodyLimit, Post } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN)
 @Lazy()
@@ -1750,7 +1752,7 @@ export class ReportController {
         `import { Fqn, Lazy } from '@leyyo/core';
 import { BodyLimit, Post } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 ${extra}
 @Fqn(FQN)
 @Lazy()
@@ -1795,7 +1797,7 @@ const groupedJob = (
   more = '',
 ): string => `import { Fqn, Isolated, Lazy } from '@leyyo/core';
 import { BaseScheduler, Scheduler } from '@leyyo/scheduler';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 export const SHARED = { unit: 'RentalsUnit' };
 
@@ -1850,8 +1852,8 @@ describe('leyyo extract of @Lazy({ unit }) classes', () => {
           [
             'export const rentalsUnit = defineUnit("velo.sales.RentalsUnit", {',
             '  entries: {',
-            '    "velo.sales.PickupScheduler": () => import(\'./jobs/pickup.scheduler.ts\'),',
-            '    "velo.sales.ReturnScheduler": () => import(\'./jobs/return.scheduler.ts\'),',
+            '    "velo.sales.PickupScheduler": () => import(\'../../jobs/pickup.scheduler.ts\'),',
+            '    "velo.sales.ReturnScheduler": () => import(\'../../jobs/return.scheduler.ts\'),',
             '  },',
             '});',
           ].join('\n'),
@@ -1885,7 +1887,7 @@ describe('leyyo extract of @Lazy({ unit }) classes', () => {
         'jobs/e.scheduler.ts': groupedJob('Twin', "{ unit: 'velo.other.ReportsUnit' }"),
         'jobs/f.scheduler.ts': groupedJob('Named', "{ unit: 'TwinSchedulerEntry' }"),
         'units/reports.unit.ts': `import { defineUnit } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 export const reportsUnit = defineUnit(FQN.of('ReportsUnit'), { entries: {} });
 `,
       });
@@ -1921,7 +1923,7 @@ export const reportsUnit = defineUnit(FQN.of('ReportsUnit'), { entries: {} });
       const bare = testKit.tempFolder({
         'package.json': JSON.stringify({ name: '@acme/bare', version: '1.0.0' }),
         'src/job.scheduler.ts': groupedJob('Bare', "{ unit: 'RentalsUnit' }")
-          .replace("import { FQN } from '../namespace.ts';\n", '')
+          .replace("import { FQN } from '../leyyo/namespace.ts';\n", '')
           .replace('@Fqn(FQN)', "@Fqn('velo.bare.BareScheduler')"),
       }).path;
       const problems = generateTypes(bare, [], { isWrite: true }).lazy.problems;

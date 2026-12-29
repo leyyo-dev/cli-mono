@@ -58,7 +58,7 @@ export interface ExtractOptions {
 
 class PackageExtractImpl implements PackageExtract {
   isKept(dir: string): boolean {
-    const layout = projectLayout.of(dir);
+    const layout = projectLayout.paths;
     const files = [TYPES_FILE, layout.lazy, layout.isolated, layout.models];
     return (
       files.some((f) => fs.existsSync(path.join(dir, f))) ||
@@ -69,7 +69,7 @@ class PackageExtractImpl implements PackageExtract {
   run(dir: string, options: ExtractOptions = {}): ExtractResult {
     const isWrite = options.isWrite === true;
     const generated = generateTypes(dir, options.deps ?? dependencyManifests(dir), { isWrite });
-    const layout = projectLayout.of(dir);
+    const layout = projectLayout.paths;
     const state = (
       one: { readonly isStale: boolean; readonly isWritten: boolean },
       isRemoved: boolean,

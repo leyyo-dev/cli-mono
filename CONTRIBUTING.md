@@ -103,7 +103,7 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
   published CLI, so after a change that a published CLI cannot run they are skipped until it is
   published. To run them before, build, pack every workspace into one folder (`npm pack
 --pack-destination <folder>`) and name it: `LEYYO_CLI_PACKS=<folder> npx vitest run new-templates`.
-- A path of leyyo in a package (`src/leyyo/...`, `src/namespace.ts`, a generated module) comes from
+- A path of leyyo in a package (`src/leyyo/...`, a generated module) comes from
   `projectLayout` of `@leyyo/cli-manifest/names`, never from a string typed in another place.
 
 ## Before committing

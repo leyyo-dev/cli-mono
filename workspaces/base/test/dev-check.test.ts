@@ -65,7 +65,7 @@ describe('the checks of the watch loop (nvl-1057)', () => {
     async () => {
       const dir = testKit.tempFolder({
         'package.json': JSON.stringify({ name: 'my-api', version: '0.1.0' }, null, 2),
-        'src/namespace.ts':
+        'src/leyyo/namespace.ts':
           "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace();\n",
         // The command breaks a file and stays: a restart would stop it and start a second run.
         'run.cjs': `const fs = require('node:fs');

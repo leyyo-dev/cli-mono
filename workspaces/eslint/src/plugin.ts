@@ -7,6 +7,7 @@ import { developerWarningKey } from './rules/developer-warning-key.ts';
 import { fileName } from './rules/file-name.ts';
 import { inEventField } from './rules/in-event-field.ts';
 import { hookImport } from './rules/hook-import.ts';
+import { lazyRecord } from './rules/lazy-record.ts';
 import { maxEndpoints } from './rules/max-endpoints.ts';
 import { maxMethods } from './rules/max-methods.ts';
 import { noEnum } from './rules/no-enum.ts';
@@ -18,8 +19,11 @@ import { fqnShortForm } from './rules/fqn-short-form.ts';
 import { namespacePrivate } from './rules/namespace-private.ts';
 import { oneNamespace } from './rules/one-namespace.ts';
 import { errorDefFqn } from './rules/error-def-fqn.ts';
+import { routeParam } from './rules/route-param.ts';
 import { testOnlyCall } from './rules/test-only-call.ts';
+import { textKey } from './rules/text-key.ts';
 import { topicName } from './rules/topic-name.ts';
+import { typeName } from './rules/type-name.ts';
 import { valueForm } from './rules/value-form.ts';
 
 /** The files whose length and nesting are not limited: tests. */
@@ -64,6 +68,10 @@ const rules = {
   'decorator-own-line': decoratorOwnLine,
   'decorator-target': decoratorTarget,
   'in-event-field': inEventField,
+  'type-name': typeName,
+  'route-param': routeParam,
+  'lazy-record': lazyRecord,
+  'text-key': textKey,
 };
 
 /**
@@ -73,10 +81,13 @@ const rules = {
  * `leyyo/fqn-short-form`, `leyyo/namespace-private`, `leyyo/one-namespace`, `leyyo/error-def-fqn`) and the
  * rules of errors and tests (`leyyo/no-native-error`, `leyyo/no-node-assert`,
  * `leyyo/test-only-call`, cli-33: until then every repository wrote them in its own config) and
- * the rules of what an import costs (`leyyo/no-enum`, `leyyo/prefer-interface`) and
+ * the rules of what an import costs (`leyyo/no-enum`, `leyyo/prefer-interface`), the rules of names
+ * the compiler does not follow (`leyyo/type-name`, `leyyo/route-param`, `leyyo/lazy-record`,
+ * `leyyo/text-key`) and
  * the layout rule `leyyo/decorator-own-line` (cli-672), which a project turns on in its own config.
  * `configs.recommended` turns them on with the size rules of ESLint itself: the size rules and
- * `value-form`, `no-enum`, `prefer-interface`, `prefer-fqn-of`, `fqn-short-form` and `error-def-fqn` `warn`, the others `error`; it leaves out the length and nesting of tests, and
+ * `value-form`, `no-enum`, `prefer-interface`, `prefer-fqn-of`, `fqn-short-form`, `error-def-fqn` and
+ * `text-key` `warn`, the others `error`; it leaves out the length and nesting of tests, and
  * lets tests create native errors, import node:assert and call $test methods. A
  * project changes a limit or a level in its own `eslint.config`, after the recommended config.
  */
@@ -112,6 +123,10 @@ plugin.configs.recommended.push(
       'leyyo/test-only-call': 'error',
       'leyyo/decorator-target': 'error',
       'leyyo/in-event-field': 'error',
+      'leyyo/type-name': 'error',
+      'leyyo/route-param': 'error',
+      'leyyo/lazy-record': 'error',
+      'leyyo/text-key': 'warn',
       'max-params': ['warn', 4],
       'max-lines-per-function': ['warn', { max: 60, skipBlankLines: true, skipComments: true }],
       complexity: ['warn', 15],

@@ -58,7 +58,7 @@ const fqn: Kind = {
   run: (input) => {
     // Fails with leyyo.core.fqn.invalid before anything is written.
     new Namespace(input.name);
-    const file = input.workspace.namespaceFile(input.draft);
+    const file = input.workspace.namespaceFile();
     const place = path.relative(input.workspace.dir, file).split(path.sep).join('/');
     input.draft.create(file, namespaceText(input.name), () => {
       const current = currentPrefix(input);

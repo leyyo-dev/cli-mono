@@ -10,6 +10,8 @@ import {
   type TypeNode,
 } from '@leyyo/core';
 import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile } from 'ts-morph';
+import { declaredNames } from './declared-names.ts';
+import { fileIndex } from './file-index.ts';
 import type { FillProblem } from './fill.ts';
 import type { TypeRecord } from './gen.ts';
 
@@ -36,7 +38,7 @@ export function variantRulesOf(
     if (!importsVariants(file)) {
       continue;
     }
-    for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    for (const call of fileIndex.nodes(file, SyntaxKind.CallExpression)) {
       const method = methodOf(call);
       if (method === undefined) {
         continue;
@@ -227,7 +229,7 @@ function valuesOf(node: Node): readonly VariantValue[] | undefined {
     });
   }
   if (Node.isIdentifier(node)) {
-    const declaration = node.getSymbol()?.getDeclarations()[0];
+    const declaration = declaredNames.of(node)[0];
     if (declaration !== undefined && Node.isEnumDeclaration(declaration)) {
       return declaration.getMembers().flatMap((m) => {
         const value = m.getValue();

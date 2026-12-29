@@ -74,7 +74,7 @@ export const credentials = new CredentialsImpl();
 
 const STORE_CONFIG = `import { Alias, Config, Field, forkConfig, Fqn, Secret } from '@leyyo/core';
 import { CloudConfig, credentials } from '@acme/cloud';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const STORE_RETRIES = 3;
 
@@ -139,7 +139,7 @@ describe('configSections', () => {
         version: '1.0.0',
         dependencies: { '@acme/cloud': '^1.0.0' },
       }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.store');\n",
       'src/store.config.ts': STORE_CONFIG,
       'src/index.ts': "export * from './store.config.ts';\n",

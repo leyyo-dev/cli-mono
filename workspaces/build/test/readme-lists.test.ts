@@ -25,7 +25,7 @@ const SOURCES = {
     version: '1.0.0',
     peerDependencies: { '@leyyo/core': '^2.0.0' },
   }),
-  'src/namespace.ts':
+  'src/leyyo/namespace.ts':
     "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.store');\n",
   // What the package takes from the core: the status of a base class.
   'node_modules/@leyyo/core/package.json': JSON.stringify({
@@ -48,7 +48,7 @@ const SOURCES = {
     ],
   }),
   'src/store-mode.ts': `import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 // leyyo-define:literal
 const ITEMS = ['fast', 'safe'] as const;
@@ -57,7 +57,7 @@ export const StoreModeItems: readonly [StoreMode, ...StoreMode[]] = ITEMS;
 defineLiteral(StoreModeItems, FQN.of('StoreMode'));
 `,
   'src/errors.ts': `import { BaseError, ErrorDef, NotFoundError } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @ErrorDef(FQN, { message: 'No row {{id}}' })
 export class RowMissingError extends NotFoundError {}
@@ -66,7 +66,7 @@ export class RowMissingError extends NotFoundError {}
 export class StoreFailedError extends BaseError {}
 `,
   'src/store.config.ts': `import { Config, Field, Secret } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Config(FQN.of('StoreConfig'), { prefix: 'STORE', onDemand: true })
 export class StoreConfig {

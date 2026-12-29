@@ -65,7 +65,7 @@ export function moveLayout(
   for (const [from, to] of moves) {
     changes.push({ file: from, line: 1, before: from, after: to });
   }
-  const target = projectLayout.current.namespace;
+  const target = projectLayout.paths.namespace;
   const current = packageNamespace.of(dir);
   const currentFile = packageNamespace.fileOf(dir);
   const prefix = current?.prefix ?? prefixOf(dir, drafts);
@@ -146,7 +146,7 @@ function isCorePackage(dir: string): boolean {
 
 /** The files to move, each with its new place. */
 function movesOf(dir: string): Map<string, string> {
-  return new Map(projectLayout.pending(dir).map((l) => [l.file, l.target]));
+  return new Map(projectLayout.leftovers(dir).map((l) => [l.file, l.target]));
 }
 
 /** The sources and tests of the package, parsed. */

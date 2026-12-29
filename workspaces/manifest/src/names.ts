@@ -8,6 +8,7 @@
  */
 import { kebabCase } from './kebab-case.ts';
 
+export { editDistance } from './edit-distance.ts';
 export { installedDir, linkedDir } from './installed.ts';
 export {
   projectLayout,

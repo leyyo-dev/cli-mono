@@ -99,7 +99,7 @@ function library(): { root: string; base: string } {
     path.join(base, 'src/sales.ctx.ts'),
     [
       "import { defineAslRules } from '@leyyo/core';",
-      "import { FQN } from './namespace.ts';",
+      "import { FQN } from './leyyo/namespace.ts';",
       '',
       "export const salesCtx = defineAslRules<{ shop: string; email: string; locale: string }>(FQN.of('Ctx'), {",
       "  shop: { type: 'leyyo.core.PlainText' },",
@@ -339,7 +339,7 @@ describe(
         path.join(root, 'src/orders.resolver.ts'),
         `import { Fqn, Output } from '@leyyo/core';
 import { GraphqlQuery, GraphqlResolver } from '@leyyo/graphql';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 @Fqn(FQN.of('OrdersResolver'))
 @GraphqlResolver()
@@ -593,11 +593,11 @@ export class OrdersResolver {
           files: ['dist'],
           peerDependencies: { '@leyyo/core': '*' },
         }),
-        'src/namespace.ts':
+        'src/leyyo/namespace.ts':
           "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.net');\n",
         'src/config/proxies.config.ts': [
           "import { Config, ConfigKey, Field } from '@leyyo/core';",
-          "import { FQN } from '../namespace.ts';",
+          "import { FQN } from '../leyyo/namespace.ts';",
           '',
           "@Config(FQN.of('ProxiesConfig'), { prefix: 'CALLER_IP', path: 'acme.net', keyCase: 'kebab' })",
           'export class ProxiesConfig {',
@@ -649,7 +649,7 @@ export class OrdersResolver {
         path.join(root, 'src/config/limits.config.ts'),
         [
           "import { Config, ConfigKey, Field } from '@leyyo/core';",
-          "import { FQN } from '../namespace.ts';",
+          "import { FQN } from '../leyyo/namespace.ts';",
           '',
           "@Config(FQN.of('LimitsConfig'), { prefix: 'SHOP_LIMITS', path: 'shop.limits' })",
           'export class LimitsConfig {',

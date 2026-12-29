@@ -116,7 +116,7 @@ const entryAt = (manifest: Manifest, file: string, name: string): ManifestEntry 
 describe('two classes of one name in a package', () => {
   test('[cli-t986] a reference to a class whose name is not unique says its file, however the file reaches it; the others stay the bare name', () => {
     const dir = makePackage({
-      'namespace.ts': NAMESPACE,
+      'leyyo/namespace.ts': NAMESPACE,
       'billing/address.ts': `
 import { Field } from '@leyyo/core';
 /** Where the invoice goes. */
@@ -257,16 +257,16 @@ export class AddressController {
 
   test('[cli-t988] doctor, gen, list and the baggage budget read the class the source means, not its namesake', () => {
     const dir = makePackage({
-      'namespace.ts': NAMESPACE,
+      'leyyo/namespace.ts': NAMESPACE,
       'billing/address.ts': `
 import { Dto, Field, Fqn, Infer } from '@leyyo/core';
-import { FQN } from '../namespace';
+import { FQN } from '../leyyo/namespace';
 @Infer() @Dto() @Fqn(FQN.sub('billing'))
 export class Address { @Field('leyyo.core.PlainText<{ max: 5 }>') iban!: string; }
 `,
       'shipping/address.ts': `
 import { Dto, Field, Fqn, Infer } from '@leyyo/core';
-import { FQN } from '../namespace';
+import { FQN } from '../leyyo/namespace';
 @Infer() @Dto() @Fqn(FQN.sub('shipping'))
 export class Address { @Field('text') street!: string; }
 `,
@@ -274,7 +274,7 @@ export class Address { @Field('text') street!: string; }
       'dtos.ts': `
 import { Dto, Field, Fqn, Infer } from '@leyyo/core';
 import { Address } from './index';
-import { FQN } from './namespace';
+import { FQN } from './leyyo/namespace';
 @Infer() @Dto() @Fqn(FQN)
 export class HolderDto { to!: Address; }
 @Infer() @Dto() @Fqn(FQN)
@@ -413,12 +413,12 @@ export class Bad extends Other { @Tick() run(): void {} }
   test('[cli-t990] two classes that get one FQN are told with both files and how one gets its own: the area form, or a name', () => {
     const address = `
 import { Dto, Field, Fqn } from '@leyyo/core';
-import { FQN } from '../namespace';
+import { FQN } from '../leyyo/namespace';
 @Dto() @Fqn(FQN)
 export class Address { @Field('text') a!: string; }
 `;
     const files = {
-      'namespace.ts': NAMESPACE,
+      'leyyo/namespace.ts': NAMESPACE,
       'billing/address.ts': address,
       'back-office/address.ts': address,
     };

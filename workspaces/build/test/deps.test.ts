@@ -139,11 +139,11 @@ describe('assets next to a bundle', () => {
 });
 
 describe('the namespace lock', () => {
-  /** A package `@acme/sales-api` whose src/namespace.ts derives its prefix. */
+  /** A package `@acme/sales-api` whose src/leyyo/namespace.ts derives its prefix. */
   const makeDerived = (): string =>
     testKit.tempFolder({
       'package.json': JSON.stringify({ name: '@acme/sales-api', version: '1.0.0' }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace();\n",
     }).path;
   const lockOf = (dir: string): unknown =>
@@ -200,10 +200,10 @@ describe('the namespace lock', () => {
     },
   );
 
-  test('[cli-t424] a prefix written in src/namespace.ts wins and is not locked', () => {
+  test('[cli-t424] a prefix written in src/leyyo/namespace.ts wins and is not locked', () => {
     const dir = testKit.tempFolder({
       'package.json': JSON.stringify({ name: '@acme/sales-api', version: '1.0.0' }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.sales');\n",
     }).path;
     assert.equal(runBuild(['manifest', '.'], dir, sink().out), 0);
@@ -222,7 +222,7 @@ describe('the namespace lock', () => {
     const json = JSON.parse(fs.readFileSync(file, 'utf8')) as { leyyo: Record<string, unknown> };
     fs.writeFileSync(file, JSON.stringify({ ...json, leyyo: { ...json.leyyo, fqn: 'kept' } }));
     fs.writeFileSync(
-      path.join(dir, 'src/namespace.ts'),
+      path.join(dir, 'src/leyyo/namespace.ts'),
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.sales');\n",
     );
     fs.rmSync(path.join(dir, 'dist'), { recursive: true });
@@ -280,7 +280,7 @@ describe('llms.md', () => {
         '# not a heading',
         '```',
       ].join('\n'),
-      'workspaces/orders/src/namespace.ts':
+      'workspaces/orders/src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
       'workspaces/orders/src/order-locked.error.ts': `import { ErrorDef, BaseError } from '@leyyo/core';
 @ErrorDef({ message: 'The order is locked', status: 423, fqn: 'acme.orders.OrderLockedError' })
@@ -570,10 +570,10 @@ describe('deprecations', () => {
         version: '2.4.0',
         keywords: ['x-be-component'],
       }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
       'src/order.service.ts': `import { Deprecated, Fqn, Injectable } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Fqn(FQN)
 @Injectable()
 export class OrderService {
@@ -637,10 +637,10 @@ export class OrderService {
         version: '2.4.0',
         keywords: ['x-be-component'],
       }),
-      'src/namespace.ts':
+      'src/leyyo/namespace.ts':
         "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('acme.orders');\n",
       'src/order-status.ts': `import { defineLiteral } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 // leyyo-define:literal
 const ITEMS = ['draft', 'legacy-hold'] as const;
 export type OrderStatus = (typeof ITEMS)[number];
@@ -650,7 +650,7 @@ defineLiteral(OrderStatusItems, FQN.of('OrderStatus'), {
 });
 `,
       'src/pg.config.ts': `import { Alias, Config, Field } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 @Config(FQN.of('PgConfig'), { prefix: 'PG' })
 export class PgConfig {
   @Alias('PG_HOSTNAME', { deprecated: { since: '2.4', removeIn: '3.0' } })

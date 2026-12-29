@@ -166,15 +166,11 @@ export class Workspace {
   }
 
   /**
-   * The namespace file of the package, drafted or on disk: `src/leyyo/namespace.ts`, or
-   * `src/namespace.ts` in a package that has not moved; where a new one goes when there is none
-   * (`projectLayout` of `@leyyo/cli-manifest`).
+   * The namespace file of the package, there or not: `src/leyyo/namespace.ts` (`projectLayout` of
+   * `@leyyo/cli-manifest`).
    */
-  namespaceFile(draft: Draft): string {
-    return path.join(
-      this.dir,
-      projectLayout.namespaceIn(this.dir, (file) => draft.exists(file)),
-    );
+  namespaceFile(): string {
+    return path.join(this.dir, projectLayout.paths.namespace);
   }
 
   /**
@@ -185,7 +181,7 @@ export class Workspace {
    * @throws {DeveloperError} `leyyo.cli.generate.no-fqn` without the file or its prefix.
    */
   fqnPrefix(draft: Draft): string {
-    const file = this.namespaceFile(draft);
+    const file = this.namespaceFile();
     const place = path.relative(this.dir, file).split(path.sep).join('/');
     const prefix = sourceNames.fqnPrefixOf(draft.read(file) ?? '', this.name);
     if (prefix === undefined) {

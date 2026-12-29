@@ -1468,12 +1468,12 @@ describe('changelog', () => {
       scripts: { build: 'tsc && leyyo-build manifest' },
     });
     write(
-      path.join(root, 'workspaces/a/src/namespace.ts'),
+      path.join(root, 'workspaces/a/src/leyyo/namespace.ts'),
       "import { defineNamespace } from '@leyyo/core';\nexport const FQN = defineNamespace('demo.a');\n",
     );
     write(
       path.join(root, 'workspaces/a/src/order.ts'),
-      "import { Fqn } from '@leyyo/core';\nimport { FQN } from './namespace.ts';\n@Fqn(FQN)\nexport class Order {}\n",
+      "import { Fqn } from '@leyyo/core';\nimport { FQN } from './leyyo/namespace.ts';\n@Fqn(FQN)\nexport class Order {}\n",
     );
     write(path.join(root, 'workspaces/b/new.txt'), 'b');
     git(root, 'add', 'workspaces');

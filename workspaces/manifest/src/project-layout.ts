@@ -24,45 +24,32 @@ export interface LayoutPaths {
 }
 
 /**
- * Where the files of leyyo stand in a package: in `src/leyyo/` (the user, 2026-12-27), or, in a
- * package that has not moved yet, in `src` itself. The one place of these paths; `@leyyo/cli`,
- * `@leyyo/cli-eslint`, `@leyyo/cli-ts` and `@leyyo/build` ask it.
+ * Where the files of leyyo stand in a package: in `src/leyyo/` (the user, 2026-12-27). The one place
+ * of these paths; `@leyyo/cli`, `@leyyo/cli-eslint`, `@leyyo/cli-ts` and `@leyyo/build` ask it. The
+ * places before that folder (`src/namespace.ts`, `src/leyyo.lazy.gen.ts`, ...) are read by nothing;
+ * they are known only to be reported and moved (`leftovers`).
  */
 export interface ProjectLayout {
   /** The folder of leyyo in a package: `src/leyyo`. */
   readonly folder: string;
-  /** The files in `src/leyyo/`: `src/leyyo/namespace.ts`, `src/leyyo/gen/lazy.ts`, ... */
-  readonly current: LayoutPaths;
-  /** The files of a package that has not moved: `src/namespace.ts`, `src/leyyo.lazy.gen.ts`, ... */
-  readonly old: LayoutPaths;
-  /** The paths `leyyo extract` writes in `dir`: `current` when it has `src/leyyo/`, else `old`. */
-  of(dir: string): LayoutPaths;
-  /**
-   * The namespace file of the package in `dir`: `src/leyyo/namespace.ts`, else `src/namespace.ts`,
-   * whichever exists. Without one, where it is to be written: in `src/leyyo/`, but in `src`
-   * for a package that has not moved (its guard or its generated files stand there). `exists` answers for an absolute path (the
-   * files an editor or a draft holds); the disk by default.
-   */
-  namespaceIn(dir: string, exists?: (file: string) => boolean): string;
-  /** Whether a path below `src` (`src/leyyo/gen/lazy.main.ts`, with any extension or none) is a lazy module of either layout. */
+  /** The files in it: `src/leyyo/namespace.ts`, `src/leyyo/gen/lazy.ts`, ... */
+  readonly paths: LayoutPaths;
+  /** Whether a path, with its extension or without, is a generated lazy module, of one entry too. */
   isLazyModule(file: string): boolean;
-  /** Whether a path below `src`, with any extension or none, is the models module of either layout. */
+  /** Whether a path, with its extension or without, is the generated types module. */
   isModelsModule(file: string): boolean;
-  /**
-   * Whether a path below `src` is generated: a module `leyyo extract` writes in either layout, or
-   * anything in `src/leyyo/gen/`, the folder itself too.
-   */
+  /** Whether a path below `src` is in `src/leyyo/gen/`, the folder itself too. */
   isGenerated(file: string): boolean;
   /**
-   * The files of the old layout in a package that has `src/leyyo/`, each with its place there;
-   * empty for a package in one layout.
+   * The files of leyyo in `dir` that stand at a place from before `src/leyyo/`, each with its place
+   * there: `src/namespace.ts` with a `defineNamespace(...)`, `src/guard.ts` with a
+   * `packageGuard.register(...)`, `src/leyyo.<name>.gen.ts`. `leyyo doctor` reports them and
+   * `leyyo codemod layout` moves them.
    */
   leftovers(dir: string): readonly LayoutLeftover[];
-  /** The files of the old layout in `dir`, each with its place in `src/leyyo/`, with that folder or without. */
-  pending(dir: string): readonly LayoutLeftover[];
 }
 
-/** A file of the old layout beside `src/leyyo/`, relative to the package. */
+/** A file of leyyo outside `src/leyyo/`, relative to the package. */
 export interface LayoutLeftover {
   readonly file: string;
   /** Its place in `src/leyyo/`. */
@@ -70,19 +57,20 @@ export interface LayoutLeftover {
 }
 
 const FOLDER = 'src/leyyo';
-/** The call that makes a file the guard of its package. */
-const GUARD_CALL = /\bpackageGuard\s*\.\s*register\s*\(/;
-const LAZY_MODULE =
-  /(?:^|\/)src\/(?:leyyo\.lazy(?:\.[^/]+)?\.gen|leyyo\/gen\/lazy(?:\.[^/]+)?)(?:\.[cm]?[jt]s)?$/;
-const MODELS_MODULE = /(?:^|\/)src\/(?:leyyo\.models\.gen|leyyo\/gen\/models)(?:\.[cm]?[jt]s)?$/;
-const OLD_ISOLATED_MODULE = /(?:^|\/)src\/leyyo\.isolated\.gen(?:\.[cm]?[jt]s)?$/;
+const LAZY_MODULE = /(?:^|\/)src\/leyyo\/gen\/lazy(?:\.[^/]+)?(?:\.[cm]?[jt]s)?$/;
+const MODELS_MODULE = /(?:^|\/)src\/leyyo\/gen\/models(?:\.[cm]?[jt]s)?$/;
 const GENERATED_FOLDER = /(?:^|\/)src\/leyyo\/gen(?:\/|$)/;
-/** The lazy module of one entry in the old layout: `leyyo.lazy.main.gen.ts`. */
-const OLD_ENTRY_MODULE = /^leyyo\.lazy\.(.+)\.gen\.ts$/;
+/** The files written by hand: the old place, and the call that tells one from another file. */
+const OLD_FILES = [
+  { key: 'namespace', file: 'src/namespace.ts', call: /\bdefineNamespace\s*\(/ },
+  { key: 'guard', file: 'src/guard.ts', call: /\bpackageGuard\s*\.\s*register\s*\(/ },
+] as const;
+/** A generated module at its old place: `leyyo.models.gen.ts`, `leyyo.lazy.main.gen.ts`. */
+const OLD_GENERATED = /^leyyo\.(lazy|isolated|models)(?:\.(.+))?\.gen\.ts$/;
 
 class ProjectLayoutImpl implements ProjectLayout {
   readonly folder = FOLDER;
-  readonly current: LayoutPaths = {
+  readonly paths: LayoutPaths = {
     namespace: `${FOLDER}/namespace.ts`,
     guard: `${FOLDER}/guard.ts`,
     lazy: `${FOLDER}/gen/lazy.ts`,
@@ -90,28 +78,6 @@ class ProjectLayoutImpl implements ProjectLayout {
     models: `${FOLDER}/gen/models.ts`,
     lazyOf: (entry) => `${FOLDER}/gen/lazy.${entry}.ts`,
   };
-  readonly old: LayoutPaths = {
-    namespace: 'src/namespace.ts',
-    guard: 'src/guard.ts',
-    lazy: 'src/leyyo.lazy.gen.ts',
-    isolated: 'src/leyyo.isolated.gen.ts',
-    models: 'src/leyyo.models.gen.ts',
-    lazyOf: (entry) => `src/leyyo.lazy.${entry}.gen.ts`,
-  };
-
-  of(dir: string): LayoutPaths {
-    return this._hasFolder(dir) ? this.current : this.old;
-  }
-
-  namespaceIn(dir: string, exists: (file: string) => boolean = fs.existsSync): string {
-    const found = [this.current, this.old].find((p) => exists(path.join(dir, p.namespace)));
-    if (found !== undefined) {
-      return found.namespace;
-    }
-    const isOld =
-      !this._hasFolder(dir) && (this._hasOldGuard(dir) || this._oldGenerated(dir).length > 0);
-    return (isOld ? this.old : this.current).namespace;
-  }
 
   isLazyModule(file: string): boolean {
     return LAZY_MODULE.test(file);
@@ -122,59 +88,31 @@ class ProjectLayoutImpl implements ProjectLayout {
   }
 
   isGenerated(file: string): boolean {
-    return (
-      GENERATED_FOLDER.test(file) ||
-      this.isLazyModule(file) ||
-      this.isModelsModule(file) ||
-      OLD_ISOLATED_MODULE.test(file)
-    );
+    return GENERATED_FOLDER.test(file);
   }
 
   leftovers(dir: string): readonly LayoutLeftover[] {
-    return this._hasFolder(dir) ? this.pending(dir) : [];
-  }
-
-  pending(dir: string): readonly LayoutLeftover[] {
-    const namespace = fs.existsSync(path.join(dir, this.old.namespace))
-      ? [{ file: this.old.namespace, target: this.current.namespace }]
-      : [];
-    const guard = this._hasOldGuard(dir)
-      ? [{ file: this.old.guard, target: this.current.guard }]
-      : [];
-    return [...namespace, ...guard, ...this._oldGenerated(dir)];
-  }
-
-  /**
-   * Whether `src/guard.ts` is the package's guard: a file of that name may be anything else in an
-   * application, such as a guard of its own.
-   */
-  private _hasOldGuard(dir: string): boolean {
-    const file = path.join(dir, this.old.guard);
-    return fs.existsSync(file) && GUARD_CALL.test(fs.readFileSync(file, 'utf8'));
-  }
-
-  private _hasFolder(dir: string): boolean {
-    return fs.statSync(path.join(dir, FOLDER), { throwIfNoEntry: false })?.isDirectory() === true;
-  }
-
-  /** The generated files of the old layout in `dir`, sorted. */
-  private _oldGenerated(dir: string): LayoutLeftover[] {
     const src = path.join(dir, 'src');
     if (!fs.existsSync(src)) {
       return [];
     }
     const found: LayoutLeftover[] = [];
-    for (const name of fs.readdirSync(src).sort()) {
-      const file = `src/${name}`;
-      const entry = OLD_ENTRY_MODULE.exec(name)?.[1];
-      if (entry !== undefined) {
-        found.push({ file, target: this.current.lazyOf(entry) });
-        continue;
+    for (const { key, file, call } of OLD_FILES) {
+      const full = path.join(dir, file);
+      // A file of that name may be anything else: a guard of the application, a type `Namespace`.
+      if (fs.existsSync(full) && call.test(fs.readFileSync(full, 'utf8'))) {
+        found.push({ file, target: this.paths[key] });
       }
-      for (const key of ['lazy', 'isolated', 'models'] as const) {
-        if (file === this.old[key]) {
-          found.push({ file, target: this.current[key] });
-        }
+    }
+    for (const name of fs.readdirSync(src).sort()) {
+      const [, kind, entry] = OLD_GENERATED.exec(name) ?? [];
+      if (kind === 'lazy' && entry !== undefined) {
+        found.push({ file: `src/${name}`, target: this.paths.lazyOf(entry) });
+      } else if (
+        (kind === 'lazy' || kind === 'isolated' || kind === 'models') &&
+        entry === undefined
+      ) {
+        found.push({ file: `src/${name}`, target: this.paths[kind] });
       }
     }
     return found;
