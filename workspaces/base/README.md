@@ -81,7 +81,7 @@ registry:
   dash goes after `--`; a commit message goes to `-m`.
 - `nodeShell` ends a captured command after 2 minutes (`CAPTURE_TIMEOUT_MS`) and a shown one
   after 30 minutes (`RUN_TIMEOUT_MS`); `leyyo new` asks the registry for 10 seconds at most.
-- `generate(pwd, kind, name, { flags, isDryRun, shell })` writes a new file of a kind (42 of them,
+- `generate(pwd, kind, name, { flags, isDryRun, shell })` writes a new file of a kind (46 of them,
   `generateKinds()`) with its export, its
   text and its test, and answers the files and notes; `generateKinds()` lists the kinds. The
   files of a run are drafted first, so a run that would overwrite a file writes nothing. The

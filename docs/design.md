@@ -585,10 +585,10 @@ running on its port.
 - **Stable output.** Sorted keys and no date: the same files give the same module, so it can be
   committed and a diff shows what changed.
 
-## The coverage a package ships
+## The coverage of a package
 
-`leyyo-build coverage` writes `dist/leyyo.coverage.json` so the published package carries its own
-coverage and a reader (the package status of the leyyo site) needs no CI artifacts.
+`leyyo-build coverage` writes `coverage/leyyo.coverage.json` of a package so a reader (the package
+status of the leyyo site) finds its coverage in the package's folder and needs no CI artifacts.
 
 - **From Vitest's `json-summary`.** It is the reporter that writes per-file counts in a small JSON
   file; the step reads it instead of running the tests again.
@@ -599,9 +599,10 @@ coverage and a reader (the package status of the leyyo site) needs no CI artifac
 - **No date, the package's version.** The file names the version it measured and stays the same
   for the same run.
 - **Fails without a summary.** A missing or foreign summary writes nothing and exits with 1, so a
-  release step never ships stale or empty numbers.
-- **After the last build.** The file lives in `dist`, which `npm run build` empties, so it is
-  written after the build that the publish ships.
+  release step never keeps stale or empty numbers.
+- **Outside `dist`.** The file lives in the package's own `coverage/` folder, which git ignores, so
+  `clean` and a build never remove it, it is never committed and it never ships in the npm
+  package.
 
 ## The stability of a published package (2026-11-28)
 

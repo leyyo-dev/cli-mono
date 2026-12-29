@@ -758,23 +758,24 @@ same for the same files, and the command prints its size.
 
 **cli-u541** cli-t534, cli-t535
 
-## Every published package carries its coverage
+## Every package keeps its coverage
 
 **Situation.** A user picking a package wants to see how well it is tested, for the version they
 install; the numbers sit in a CI run, if anywhere, and a monorepo measures all its workspaces in
 one run.
 
-**In NestJS.** Coverage stays in CI artifacts or a third-party badge; the package carries nothing.
+**In NestJS.** Coverage stays in CI artifacts or a third-party badge; nothing is kept per package.
 
-**What Leyyo offers.** After the build, `leyyo-build coverage` writes `dist/leyyo.coverage.json`
+**What Leyyo offers.** `leyyo-build coverage` writes `coverage/leyyo.coverage.json` of the package
 from Vitest's `json-summary`: the package's version and its lines, statements, functions and
-branches, summed over its own files, so each workspace of a monorepo gets its own numbers. It
-fails without a usable summary instead of writing empty numbers.
+branches, summed over its own files, so each workspace of a monorepo gets its own numbers. The
+file stays in the package's `coverage/` folder, which git ignores: it is never committed and never
+ships in the npm package. It fails without a usable summary instead of writing empty numbers.
 
 **What it brings.**
 
-- The coverage of a version is in the version itself; the site's package status reads it from
-  there.
+- The file names the version it measured; the site's package status reads it from the package's
+  folder.
 - Monorepos need no per-workspace coverage runs.
 
 **cli-u542** cli-t536, cli-t537

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.123 (2026-12-29)
+
+docs: the lint rules, the commands, the 46 kinds and the coverage file as the code has them
+
 ## 2.0.122 (2026-12-29)
 
 The build of @leyyo/cli inlines figlet into the banner font module again; a test guards the step
