@@ -13,6 +13,8 @@ Y88b.    888 888        888  888  888 Y88..88P 888  888 Y88..88P
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Command-line tools for managing Leyyo monorepos, running commands, and publishing packages._
+
 🟩 leyyo
 🟩 monorepo
 
