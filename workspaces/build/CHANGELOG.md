@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.91 (2026-12-29)
+
+The packages build with leyyo build again and check runs extract, files and lists again: an older leyyo doctor --fix had put the old scripts back
+
 ## 2.0.90 (2026-12-29)
 
 The build of @leyyo/cli inlines figlet into the banner font module again; a test guards the step

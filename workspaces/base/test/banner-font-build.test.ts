@@ -19,7 +19,7 @@ describe('the font module of the banner', () => {
     assert.equal(pkg.peerDependencies?.figlet, undefined);
     assert.notEqual(pkg.devDependencies?.figlet, undefined);
     const steps = pkg.scripts.build.split(' && ');
-    const compile = steps.findIndex((s) => s.startsWith('tsc -p tsconfig.build.json'));
+    const compile = steps.findIndex((s) => s === 'leyyo build');
     const bundle = steps.findIndex(
       (s) =>
         s.startsWith('esbuild dist/local/banner-font.js --bundle') &&

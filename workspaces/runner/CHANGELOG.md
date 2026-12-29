@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.124 (2026-12-29)
+
+The packages build with leyyo build again and check runs extract, files and lists again: an older leyyo doctor --fix had put the old scripts back
+
 ## 2.0.123 (2026-12-29)
 
 docs: the lint rules, the commands, the 46 kinds and the coverage file as the code has them
