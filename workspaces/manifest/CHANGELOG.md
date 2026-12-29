@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.136 (2026-12-29)
+
+The build of @leyyo/cli inlines figlet into the banner font module again; a test guards the step
+
 ## 2.0.135 (2026-12-29)
 
 leyyo build compiles the workspaces side by side; watch restarts first on a save that changes no contract; the comparison repository is named vs-nest-mono

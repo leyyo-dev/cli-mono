@@ -412,6 +412,10 @@ function useRegistry(root: string, projects: readonly string[] = [root]): void {
     }
     fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
   }
+  // An install before this one (a workspace of a monorepo installs at its root) left a lock and a
+  // tree with the published packages; npm keeps what a lock resolved, also under a new override.
+  fs.rmSync(path.join(root, 'package-lock.json'), { force: true });
+  fs.rmSync(path.join(root, 'node_modules'), { recursive: true, force: true });
 }
 
 /** A free port of 127.0.0.1. */
