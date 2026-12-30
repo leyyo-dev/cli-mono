@@ -1709,7 +1709,7 @@ each version for good, so it is a contract of its own (`ManifestPublication` and
 `ManifestPublicationResult` of `@leyyo/cli-manifest`):
 
 `PUT /leyyo/manifest/{package}/{version}` with `{ format: 1, project?, package, version, digest, source:
-{ repository?, directory?, commit }, generator, manifest }`
+{ repository?, directory?, commit }, generator, manifest, dependencies? }`
 
 | Case                                          | Status    | `outcome`  |
 | --------------------------------------------- | --------- | ---------- |
@@ -1726,8 +1726,20 @@ each version for good, so it is a contract of its own (`ManifestPublication` and
 - **A conflict** keeps the first one. The others go on and the command fails at the end; the way out is
   a new version. A newer Leyyo may read the same sources differently, so an unchanged version may
   conflict after an upgrade; `generator` tells that case.
+- **The dependencies are a snapshot of their own**: `dependencies: { digest, scope, source, sbom }`, the
+  CycloneDX document of `packageSbom`, read from the lockfile as the command runs. The lockfile may
+  change while the manifest stays, so a server keeps several for one publication, each once, and
+  answers `dependencies: created | same`. A missing one means unknown, never none. A server that
+  answers nothing of them keeps none; the command says `not-kept` and does not fail.
+- **The digest of a snapshot** leaves out `metadata.tools` (`manifestDigest.ofSbom`): the version of the
+  tool would make a new snapshot of every upgrade.
+- **What a snapshot does not say**: where a package is installed (two copies of one version are one
+  component), which optional package a platform left out, and the package's own peers, which its
+  application installs and names.
+- **The same digest everywhere**: `workspaces/manifest/test/fixtures/digest-vectors.json` holds values with
+  their canonical JSON and digest, made by another implementation; a server tests itself with them.
 - **Its own command**, not part of `--all`: a catalog is often another server with another token, and a
-  package with an open change is refused, as the commit would not hold what the manifest says.
+  package or a lockfile with an open change is refused, as the commit would not hold what the manifest says.
 - **The environment** is not in it: one build goes to several. A running service names its manifest by
   the digest (`service.declared`, `docs/hooks.md` of leyyo/common-mono, section 13).
 - **No secret.** A manifest leaves the machine with the package too, so the build writes

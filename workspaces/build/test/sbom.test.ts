@@ -157,4 +157,33 @@ describe('sbom', () => {
       reason: `no package.json with a name and a version in ${path.join(single, 'nothing')}`,
     });
   });
+
+  test('[cli-t1204] an alias is the package it stands for, and the user of a private registry is not told', () => {
+    const root = testKit.tempFolder({
+      'package.json': JSON.stringify({
+        name: '@acme/a',
+        version: '1.0.0',
+        dependencies: { 'ms-old': 'npm:ms@2.0.0', ms: '2.1.3' },
+      }),
+      'package-lock.json': JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          '': { name: '@acme/a', version: '1.0.0' },
+          'node_modules/ms': {
+            version: '2.1.3',
+            resolved: 'https://bot:pw-of-the-url@npm.example.com/ms/-/ms-2.1.3.tgz',
+          },
+          'node_modules/ms-old': { name: 'ms', version: '2.0.0' },
+        },
+      }),
+    }).path;
+    const { document } = packageSbom.of(root);
+    testMatch.same(document?.dependencies[0]?.dependsOn, ['pkg:npm/ms@2.0.0', 'pkg:npm/ms@2.1.3']);
+    testMatch.same(
+      document?.components.flatMap((c) => c.externalReferences ?? []).map((r) => r.url),
+      ['https://npm.example.com/ms/-/ms-2.1.3.tgz'],
+    );
+    // Reading it writes nothing.
+    assert.equal(fs.existsSync(path.join(root, SBOM_FILE)), false);
+  });
 });

@@ -156,12 +156,14 @@ export class SyncServer {
    * @throws {DeveloperError} `leyyo.cli.sync.not-taken` for a server without the route,
    * `leyyo.cli.sync.refused` for a token it does not know, `leyyo.cli.sync.wrong-answer`.
    */
-  async publish(
-    publication: ManifestPublication,
-  ): Promise<{ outcome: 'created' | 'same' | 'conflict' | 'failed'; reason?: string }> {
+  async publish(publication: ManifestPublication): Promise<{
+    outcome: 'created' | 'same' | 'conflict' | 'failed';
+    reason?: string;
+    dependencies?: 'created' | 'same';
+  }> {
     const { package: name, version, digest } = publication;
     const at = `/leyyo/manifest/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
-    let answer: { outcome?: unknown; digest?: unknown } | undefined;
+    let answer: { outcome?: unknown; digest?: unknown; dependencies?: unknown } | undefined;
     try {
       answer = (await this._client.put(at, publication)).body as typeof answer;
     } catch (e) {
@@ -195,7 +197,8 @@ export class SyncServer {
         },
       );
     }
-    return { outcome };
+    const kept = answer.dependencies;
+    return kept === 'created' || kept === 'same' ? { outcome, dependencies: kept } : { outcome };
   }
 
   private _pathOf(kind: string, name: string): string {

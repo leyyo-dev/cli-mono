@@ -65,4 +65,5 @@ export {
   type SbomComponent,
   type SbomDocument,
   type SbomLicense,
+  type PackageSbomDocument,
 } from './sbom.ts';

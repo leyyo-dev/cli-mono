@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.142 (2026-12-31)
+
+leyyo sync manifest sends the dependencies as a snapshot of their own; an alias in the SBOM is its real package
+
 ## 2.0.141 (2026-12-31)
 
 leyyo sync manifest: publish the built manifests, each version once; no default of a secret in a manifest

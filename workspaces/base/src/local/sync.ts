@@ -73,7 +73,7 @@ interface SyncTask {
    */
   manifests(
     packages: readonly SyncPackage[],
-    options: Pick<SyncOptions, 'root' | 'shell' | 'env' | 'url' | 'timeoutMs' | 'isWrite'>,
+    options: Pick<SyncOptions, 'root' | 'shell' | 'env' | 'url' | 'timeoutMs' | 'isWrite' | 'warn'>,
   ): Promise<(ManifestSyncResult | ManifestPublication)[]>;
   /**
    * The definitions of a kind in the packages by name, as `run` would register them; calls no server.
@@ -157,9 +157,9 @@ class SyncTaskImpl implements SyncTask {
 
   async manifests(
     packages: readonly SyncPackage[],
-    options: Pick<SyncOptions, 'root' | 'shell' | 'env' | 'url' | 'timeoutMs' | 'isWrite'>,
+    options: Pick<SyncOptions, 'root' | 'shell' | 'env' | 'url' | 'timeoutMs' | 'isWrite' | 'warn'>,
   ): Promise<(ManifestSyncResult | ManifestPublication)[]> {
-    const publications = syncManifest.publications(packages, options.shell);
+    const publications = syncManifest.publications(packages, options.shell, options.warn);
     return options.isWrite
       ? syncManifest.send(publications, this._serverOf(options))
       : publications;

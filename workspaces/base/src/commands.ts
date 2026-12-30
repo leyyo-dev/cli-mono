@@ -521,7 +521,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   sync: {
     summary: 'registers what the built packages define with a server; lists the kinds without one',
-    description: `Registers what the built packages define (dist) with a server, once per release after publish: sync <kind>... or sync --all, with the kinds ${syncKinds.words.join(', ')} and those the packages of the project bring. What was entered on the server stays, a secret's value is never read, a definition that is gone is marked unused and never deleted. --dry-run shows the difference, --check fails on one; both send nothing. The address comes from --url, ${SYNC_URL} or "leyyo": { "sync": "https://..." } of the root package.json, the token from ${SYNC_TOKEN}. sync i18n --out <dir> [--languages en,tr] writes the catalogs as files { version, name, type, data } instead, sync <kind> --out <file> the definitions of any other kind as one JSON object by name; both call no server. sync manifest publishes the manifests themselves, one call per package, for a catalog of what a project defines: a version once and for good, sent again without harm, another content under the same version is a conflict and fails the command; it names the commit, so the package must have no open change. It is a word of its own, not part of --all.`,
+    description: `Registers what the built packages define (dist) with a server, once per release after publish: sync <kind>... or sync --all, with the kinds ${syncKinds.words.join(', ')} and those the packages of the project bring. What was entered on the server stays, a secret's value is never read, a definition that is gone is marked unused and never deleted. --dry-run shows the difference, --check fails on one; both send nothing. The address comes from --url, ${SYNC_URL} or "leyyo": { "sync": "https://..." } of the root package.json, the token from ${SYNC_TOKEN}. sync i18n --out <dir> [--languages en,tr] writes the catalogs as files { version, name, type, data } instead, sync <kind> --out <file> the definitions of any other kind as one JSON object by name; both call no server. sync manifest publishes the manifests themselves, one call per package, for a catalog of what a project defines: a version once and for good, sent again without harm, another content under the same version is a conflict and fails the command; the dependencies of its lockfile go with it as a snapshot of their own. It names the commit, so neither the package nor a lockfile may have an open change. It is a word of its own, not part of --all.`,
     flags: ['all', 'dry-run', 'check', 'url', 'out', 'languages', 'workspace'],
     run: async (ctx, parsed) => {
       await sync(ctx, parsed);
@@ -1959,14 +1959,21 @@ async function publishManifests(
     shell: ctx.shell,
     env: process.env,
     isWrite: !parsed.isDryRun,
+    warn: (line) => {
+      log.warn(line);
+    },
   });
   const open: string[] = [];
   for (const r of results) {
     const line = { package: r.package, version: r.version, digest: r.digest };
     if (!('outcome' in r)) {
-      log.info('would publish manifest', { ...line, commit: r.source.commit });
+      log.info('would publish manifest', {
+        ...line,
+        commit: r.source.commit,
+        dependencies: r.dependencies?.digest ?? 'unknown',
+      });
     } else if (r.outcome === 'created' || r.outcome === 'same') {
-      log.info('manifest', { ...line, outcome: r.outcome });
+      log.info('manifest', { ...line, outcome: r.outcome, dependencies: r.dependencies });
     } else {
       open.push(`${r.package}@${r.version}`);
       log.warn('manifest', {

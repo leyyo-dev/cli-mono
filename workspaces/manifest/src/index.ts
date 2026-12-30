@@ -39,6 +39,7 @@ export { i18nDefinitions, type I18nDefinition, type I18nDefinitions } from './i1
 export { installedDir, linkedDir, MANIFEST_FILE, SUMMARY_FILE } from './installed.ts';
 export { manifestDigest, type ManifestDigest } from './manifest-digest.ts';
 export type {
+  ManifestDependencies,
   ManifestPublication,
   ManifestPublicationResult,
   ManifestSource,

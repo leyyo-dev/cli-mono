@@ -8,11 +8,29 @@ export interface ManifestDigest {
    * whatever the order of its keys or its indentation, so a server in any language finds it too.
    */
   of(manifest: Manifest): string;
+  /**
+   * The same of a CycloneDX document without `metadata.tools`: the version of the tool that wrote
+   * it changes with every upgrade, the dependencies do not.
+   */
+  ofSbom(sbom: Readonly<Record<string, unknown>>): string;
 }
 
 class ManifestDigestImpl implements ManifestDigest {
   of(manifest: Manifest): string {
-    return `sha256:${createHash('sha256').update(this._canonical(manifest)).digest('hex')}`;
+    return this._digest(manifest);
+  }
+
+  ofSbom(sbom: Readonly<Record<string, unknown>>): string {
+    const metadata = sbom['metadata'];
+    return this._digest(
+      typeof metadata === 'object' && metadata !== null
+        ? { ...sbom, metadata: { ...metadata, tools: undefined } }
+        : sbom,
+    );
+  }
+
+  private _digest(value: unknown): string {
+    return `sha256:${createHash('sha256').update(this._canonical(value)).digest('hex')}`;
   }
 
   /** RFC 8785: keys by their UTF-16 units, no space; numbers and texts as `JSON.stringify` does. */

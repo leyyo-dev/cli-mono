@@ -19,6 +19,35 @@ export interface ManifestPublication {
   readonly generator: { readonly name: string; readonly version: string };
   /** `dist/leyyo.manifest.json`, as it was built. */
   readonly manifest: Manifest;
+  /**
+   * What the package resolved to when it was sent. Missing when it could not be read: the server
+   * then does not know the dependencies, which is not the same as none.
+   */
+  readonly dependencies?: ManifestDependencies;
+}
+
+/**
+ * A snapshot of the dependencies of a package. It has a digest of its own: the lockfile may change
+ * while the manifest stays, so a server keeps several for one publication, each once.
+ */
+export interface ManifestDependencies {
+  /** `manifestDigest.ofSbom(sbom)`. */
+  readonly digest: string;
+  /**
+   * The dependencies and the optional ones, deep, without the development ones and the package's
+   * own peers, which its application installs.
+   */
+  readonly scope: 'production';
+  /**
+   * Where the versions were read: a lockfile, which names the packages of every platform, or the
+   * installed tree.
+   */
+  readonly source: 'package-lock.json' | 'node_modules';
+  /**
+   * CycloneDX JSON (`metadata.component` is the package). It names versions and who needs whom,
+   * not where each is installed: two copies of one version are one component.
+   */
+  readonly sbom: Readonly<Record<string, unknown>>;
 }
 
 /** Where a manifest was built from: with `file` and `line` of an entry, the address of its code. */
@@ -42,4 +71,9 @@ export interface ManifestPublicationResult {
   readonly version: string;
   /** The digest the server holds for the version. */
   readonly digest: string;
+  /**
+   * What became of `dependencies`: a new snapshot, or one it had. Missing when none was sent, on a
+   * conflict, and from a server that keeps none.
+   */
+  readonly dependencies?: 'created' | 'same';
 }

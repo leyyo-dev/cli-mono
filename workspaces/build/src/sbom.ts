@@ -74,6 +74,11 @@ export type PackageSbomResult =
     }
   | { readonly isWritten: false; readonly reason: string };
 
+/** What `packageSbom.of` read. */
+export type PackageSbomDocument =
+  | { readonly document: SbomDocument; readonly source: 'package-lock.json' | 'node_modules' }
+  | { readonly document?: undefined; readonly reason: string };
+
 /**
  * The SBOM a package ships (`dist/leyyo.sbom.json`; `docs/release.md` of leyyo/common-mono,
  * "Supply chain"): its production dependencies, deep, as CycloneDX JSON. The versions come from
@@ -82,6 +87,8 @@ export type PackageSbomResult =
  * (`node_modules`).
  */
 export interface PackageSbom {
+  /** The SBOM of the package in `dir` as `write` would write it; writes nothing. */
+  of(dir: string): PackageSbomDocument;
   /**
    * Writes `dist/leyyo.sbom.json` of the package in `dir`. Its own `dependencies` and
    * `optionalDependencies` are followed, never its `devDependencies` or `peerDependencies` (the
@@ -107,11 +114,11 @@ interface Entry {
 
 /** The packages of a project, by location, and how a name resolves from a location. */
 interface Tree {
-  /** Where it reads from: `package-lock.json`, `node_modules`. */
-  readonly source: string;
+  readonly source: 'package-lock.json' | 'node_modules';
   /** The location of the package itself. */
   readonly start: string;
-  at(location: string): Entry | undefined;
+  /** The package at a location reached by `name`; an alias (`npm:ms@2`) has its real name. */
+  at(location: string, name?: string): Entry | undefined;
   resolve(from: string, name: string): string | undefined;
 }
 
@@ -169,13 +176,13 @@ class LockTree implements Tree {
     readonly start: string,
   ) {}
 
-  at(location: string): Entry | undefined {
+  at(location: string, name = location): Entry | undefined {
     const json = this._packages[location];
     if (json === undefined) {
       return undefined;
     }
-    const name = location.slice(location.lastIndexOf('node_modules/') + 'node_modules/'.length);
-    return entryOf(json, location.includes('node_modules/') ? name : location);
+    // The lockfile names a package only where its folder does not: an alias, a workspace.
+    return entryOf(json, name);
   }
 
   resolve(from: string, name: string): string | undefined {
@@ -215,11 +222,27 @@ class InstalledTree implements Tree {
 
 class PackageSbomImpl implements PackageSbom {
   write(dir: string): PackageSbomResult {
+    const made = this.of(dir);
+    if (made.document === undefined) {
+      return { isWritten: false, reason: made.reason };
+    }
+    const file = path.join(path.resolve(dir), SBOM_FILE);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(made.document, null, 2)}\n`);
+    return {
+      isWritten: true,
+      file,
+      components: made.document.components.length,
+      source: made.source,
+    };
+  }
+
+  of(dir: string): PackageSbomDocument {
     const root = path.resolve(dir);
     const json = readJson(path.join(root, 'package.json'));
     const self = json === undefined ? undefined : entryOf(json, '');
     if (self?.version === undefined || self.name === '') {
-      return { isWritten: false, reason: `no package.json with a name and a version in ${root}` };
+      return { reason: `no package.json with a name and a version in ${root}` };
     }
     const tree = this._treeOf(fs.realpathSync(root));
     const components = new Map<string, SbomComponent>();
@@ -243,24 +266,23 @@ class PackageSbomImpl implements PackageSbom {
       ];
       for (const [name, isOptional] of wanted) {
         const at = tree.resolve(location, name);
-        const found = at === undefined ? undefined : tree.at(at);
+        const found = at === undefined ? undefined : tree.at(at, name);
         if (at === undefined || found?.version === undefined) {
           if (isOptional) {
             continue;
           }
           return {
-            isWritten: false,
             reason: `${name}, a dependency of ${entry.name}, is not in ${tree.source} (run npm install)`,
           };
         }
-        const component = this._component({ ...found, name });
+        const component = this._component(found);
         const target = component['bom-ref'];
         components.set(target, components.get(target) ?? component);
         edges.get(ref)?.add(target);
         if (!seen.has(at)) {
           seen.add(at);
           edges.set(target, edges.get(target) ?? new Set());
-          queue.push({ location: at, ref: target, entry: { ...found, name } });
+          queue.push({ location: at, ref: target, entry: found });
         }
       }
     }
@@ -292,10 +314,7 @@ class PackageSbomImpl implements PackageSbom {
               : a.ref.localeCompare(b.ref, 'en'),
         ),
     };
-    const file = path.join(root, SBOM_FILE);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `${JSON.stringify(document, null, 2)}\n`);
-    return { isWritten: true, file, components: components.size, source: tree.source };
+    return { document, source: tree.source };
   }
 
   /**
@@ -329,7 +348,8 @@ class PackageSbomImpl implements PackageSbom {
     const purl = `pkg:npm/${group === undefined ? '' : `${encodeURIComponent(group)}/`}${encodeURIComponent(name)}@${encodeURIComponent(version)}`;
     const licenses = this._licenses(entry.license);
     const hashes = this._hashes(entry.integrity);
-    const url = entry.resolved;
+    // An address of a private registry may hold a user.
+    const url = entry.resolved?.replace(/^(https?:\/\/)[^/?#]*@/, '$1');
     return {
       type: 'library',
       'bom-ref': purl,

@@ -1,8 +1,10 @@
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
+import { packageSbom } from '@leyyo/build';
 import {
   manifestDigest,
   packageJson,
+  type ManifestDependencies,
   type ManifestPublication,
   type ManifestSource,
 } from '@leyyo/cli-manifest';
@@ -15,6 +17,9 @@ import type { SyncServer } from './sync-server.ts';
 /** The word of `leyyo sync` that publishes the manifests themselves. */
 export const MANIFEST_WORD = 'manifest';
 
+/** The lockfiles of the repository, whose versions a publication names. */
+const LOCKFILES = ':(top,glob)**/package-lock.json';
+
 /** What became of the manifest of a package. */
 export interface ManifestSyncResult {
   readonly package: string;
@@ -24,6 +29,11 @@ export interface ManifestSyncResult {
   readonly outcome: 'created' | 'same' | 'conflict' | 'failed';
   /** Why it failed. */
   readonly reason?: string;
+  /**
+   * What became of its dependencies; `unknown` when they could not be read here, `not-kept` when
+   * the server takes none.
+   */
+  readonly dependencies?: 'created' | 'same' | 'unknown' | 'not-kept';
 }
 
 /**
@@ -32,10 +42,15 @@ export interface ManifestSyncResult {
  */
 export interface SyncManifest {
   /**
-   * The publications of the packages; calls no server.
+   * The publications of the packages; calls no server. `warn` takes the packages whose
+   * dependencies cannot be read, which go without them.
    * @throws {DeveloperError} `leyyo.cli.sync.no-commit`, `leyyo.cli.sync.uncommitted`.
    */
-  publications(packages: readonly SyncPackage[], shell: Shell): ManifestPublication[];
+  publications(
+    packages: readonly SyncPackage[],
+    shell: Shell,
+    warn?: (line: string) => void,
+  ): ManifestPublication[];
   /** Sends them, one call each: a refused one does not stop the others. */
   send(
     publications: readonly ManifestPublication[],
@@ -44,7 +59,11 @@ export interface SyncManifest {
 }
 
 class SyncManifestImpl implements SyncManifest {
-  publications(packages: readonly SyncPackage[], shell: Shell): ManifestPublication[] {
+  publications(
+    packages: readonly SyncPackage[],
+    shell: Shell,
+    warn?: (line: string) => void,
+  ): ManifestPublication[] {
     return packages.map(({ dir, name, version, manifest }) => ({
       format: 1,
       ...(manifest.project === undefined ? {} : { project: manifest.project }),
@@ -54,6 +73,7 @@ class SyncManifestImpl implements SyncManifest {
       source: this._sourceOf(dir, name, shell),
       generator: { name: cliPackage.name, version: cliPackage.version },
       manifest,
+      ...this._dependenciesOf(dir, name, warn),
     }));
   }
 
@@ -65,9 +85,39 @@ class SyncManifestImpl implements SyncManifest {
     for (const publication of publications) {
       const { package: name, version, digest } = publication;
       const answer = await server.publish(publication);
-      results.push({ package: name, version, digest, ...answer });
+      const isKept = answer.outcome === 'created' || answer.outcome === 'same';
+      const dependencies =
+        publication.dependencies === undefined ? 'unknown' : (answer.dependencies ?? 'not-kept');
+      results.push({
+        package: name,
+        version,
+        digest,
+        ...answer,
+        ...(isKept ? { dependencies } : {}),
+      });
     }
     return results;
+  }
+
+  private _dependenciesOf(
+    dir: string,
+    name: string,
+    warn: ((line: string) => void) | undefined,
+  ): { dependencies?: ManifestDependencies } {
+    const made = packageSbom.of(dir);
+    if (made.document === undefined) {
+      warn?.(`${name}: its dependencies are not sent: ${made.reason}`);
+      return {};
+    }
+    const sbom = made.document as unknown as Readonly<Record<string, unknown>>;
+    return {
+      dependencies: {
+        digest: manifestDigest.ofSbom(sbom),
+        scope: 'production',
+        source: made.source,
+        sbom,
+      },
+    };
   }
 
   private _sourceOf(dir: string, name: string, shell: Shell): ManifestSource {
@@ -79,16 +129,16 @@ class SyncManifestImpl implements SyncManifest {
         fix: 'Run leyyo sync manifest in a git checkout of the project.',
       });
     }
-    const changed = tryGit(shell, dir, 'status', '--porcelain', '--', '.');
+    const changed = tryGit(shell, dir, 'status', '--porcelain', '--', '.', LOCKFILES);
     if (changed !== '') {
       throw new DeveloperError(
         'leyyo.cli.sync.uncommitted',
-        `${name} has changes that are not committed`,
+        `${name} or a lockfile has changes that are not committed`,
         {
           dir,
           changed: changed?.split('\n').slice(0, 10),
           hint: 'The manifest would name a commit that does not hold what it says.',
-          fix: 'Commit the changes of the package, build it again and run leyyo sync manifest.',
+          fix: 'Commit the changes below, build it again and run leyyo sync manifest.',
         },
       );
     }

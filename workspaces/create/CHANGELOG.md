@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.151 (2026-12-31)
+
+leyyo sync manifest sends the dependencies as a snapshot of their own; an alias in the SBOM is its real package
+
 ## 2.0.150 (2026-12-31)
 
 Need the manifest package that carries the digest

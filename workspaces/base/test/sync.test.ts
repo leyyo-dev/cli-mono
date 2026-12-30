@@ -114,6 +114,9 @@ class FakeServer {
   kinds: string[] = [...KINDS];
   /** The manifests it keeps, by package and version; `undefined` when it takes none. */
   manifests: Map<string, string> | undefined = new Map();
+  /** The snapshots of dependencies it keeps, by package, version and digest. */
+  readonly snapshots = new Set<string>();
+  keepsSnapshots = true;
   /** The packages the token may not publish. */
   forbidden: string[] = [];
   /** Answers every call with this status. */
@@ -178,6 +181,8 @@ class FakeServer {
     this.states.clear();
     this.kinds = [...KINDS];
     this.manifests = new Map();
+    this.snapshots.clear();
+    this.keepsSnapshots = true;
     this.forbidden = [];
     this.status = undefined;
     this.isSilent = false;
@@ -253,9 +258,21 @@ class FakeServer {
     const held = this.manifests.get(key);
     this.manifests.set(key, held ?? digest);
     const outcome = held === undefined ? 'created' : held === digest ? 'same' : 'conflict';
+    const snapshot = sent.dependencies && `${key} ${manifestDigest.ofSbom(sent.dependencies.sbom)}`;
+    const isKept = snapshot !== undefined && this.keepsSnapshots && outcome !== 'conflict';
+    const dependencies = isKept && this.snapshots.has(snapshot) ? 'same' : 'created';
+    if (isKept) {
+      this.snapshots.add(snapshot);
+    }
     return [
       { created: 201, same: 200, conflict: 409 }[outcome],
-      { outcome, package: sent.package, version: sent.version, digest: held ?? digest },
+      {
+        outcome,
+        package: sent.package,
+        version: sent.version,
+        digest: held ?? digest,
+        ...(isKept ? { dependencies } : {}),
+      },
     ];
   }
 
@@ -1141,6 +1158,74 @@ describe('leyyo sync manifest', () => {
     write(path.join(orders, 'notes.txt'), 'x');
     await assert.rejects(cli.one(['sync', 'manifest'], root), code('leyyo.cli.sync.uncommitted'));
     testMatch.same(server.calls, []);
+  });
+
+  const snapshots = (): unknown[] =>
+    logged.filter((l) => l.message === 'manifest').map((l) => l.fields?.['dependencies']);
+
+  /** Writes the lockfile of `makeCommitted`: `orders` on `kit` and `ms`, `kit` on its own `ms`. */
+  function lock(root: string, ms: string): void {
+    const orders = path.join(root, 'workspaces/orders');
+    const needs = { '@acme/kit': '^3.0.0', ms: '^2.0.0' };
+    write(path.join(orders, 'package.json'), {
+      name: '@acme/orders',
+      version: '1.2.0',
+      dependencies: needs,
+    });
+    write(path.join(root, 'package-lock.json'), {
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'acme-mono' },
+        'workspaces/orders': { name: '@acme/orders', version: '1.2.0', dependencies: needs },
+        'workspaces/kit': { name: '@acme/kit', version: '3.0.0' },
+        'node_modules/@acme/kit': { resolved: 'workspaces/kit', link: true },
+        'node_modules/ms': { version: ms },
+      },
+    });
+  }
+
+  test('[cli-t1206] a dependency that resolves anew is a new snapshot of the same manifest, only of the package that has it', async () => {
+    const { root } = makeCommitted();
+    lock(root, '2.1.2');
+    commitAll(root);
+    await cli.one(['sync', 'manifest'], root);
+    const first = sent()[0]?.dependencies;
+    testMatch.like(first, { scope: 'production', source: 'package-lock.json' });
+    testMatch.like(first?.sbom, {
+      metadata: { component: { purl: 'pkg:npm/%40acme/orders@1.2.0' } },
+      components: [{ purl: 'pkg:npm/%40acme/kit@3.0.0' }, { purl: 'pkg:npm/ms@2.1.2' }],
+    });
+    lock(root, '2.1.3');
+    commitAll(root);
+    await cli.one(['sync', 'manifest'], root);
+    testMatch.same(outcomes(), ['created', 'created', 'same', 'same']);
+    testMatch.same(snapshots(), ['created', 'created', 'created', 'same']);
+    assert.equal(server.snapshots.size, 3);
+  });
+
+  test('[cli-t1207] a lockfile with an open change is refused: the commit would name other versions', async () => {
+    const { root } = makeCommitted();
+    lock(root, '2.1.2');
+    commitAll(root);
+    lock(root, '2.1.3');
+    await assert.rejects(cli.one(['sync', 'manifest'], root), code('leyyo.cli.sync.uncommitted'));
+    testMatch.same(server.calls, []);
+  });
+
+  test('[cli-t1208] a package whose dependencies cannot be read goes without them, and a server that keeps none is told apart', async () => {
+    const { root, orders } = makeCommitted();
+    server.keepsSnapshots = false;
+    write(path.join(orders, 'package.json'), {
+      name: '@acme/orders',
+      version: '1.2.0',
+      dependencies: { 'not-installed-anywhere': '^1.0.0' },
+    });
+    commitAll(root);
+    await cli.one(['sync', 'manifest'], root);
+    assert.equal(sent()[0]?.dependencies, undefined);
+    testMatch.same(outcomes(), ['created', 'created']);
+    testMatch.same(snapshots(), ['unknown', 'not-kept']);
+    assert.ok(output().includes('its dependencies are not sent'));
   });
 
   test('[cli-t1203] a default of a secret, or one that looks like a credential, is in no manifest: only that there is one', () => {
