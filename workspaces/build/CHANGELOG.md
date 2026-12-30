@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.95 (2026-12-31)
+
+Need the manifest package that carries the digest
+
 ## 2.0.94 (2026-12-31)
 
 leyyo sync manifest: publish the built manifests, each version once; no default of a secret in a manifest
