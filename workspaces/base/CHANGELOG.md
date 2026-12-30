@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.210 (2026-12-31)
+
+Need the packages that carry the dependency snapshot
+
 ## 2.0.209 (2026-12-31)
 
 leyyo sync manifest sends the dependencies as a snapshot of their own; an alias in the SBOM is its real package
