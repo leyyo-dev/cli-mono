@@ -34,6 +34,7 @@ import { classRoles, HANDLER_KINDS, HOOK_DECORATORS, OPERATIONS, VERBS } from '.
 export { HANDLER_KINDS, VERBS } from './roles.ts';
 import type {
   Manifest,
+  ManifestCheck,
   ManifestDeprecation,
   ManifestEntry,
   ManifestEnumField,
@@ -83,6 +84,24 @@ const COMPOSABLE: ReadonlySet<string> = new Set([
 
 /** The package of the Live plug, whose `wsLive(...)` calls the manifest reads. */
 const LIVE_PACKAGE = '@leyyo/websocket-live';
+
+/** The package of the decorators that check the caller. */
+const SECURITY_PACKAGE = '@leyyo/security';
+
+/** The decorators of `@leyyo/security` that list names to check, with what the names are. */
+const CHECK_KINDS: Readonly<Record<string, string>> = {
+  HasPermission: 'permission',
+  DenyPermission: 'permission',
+  HasRole: 'role',
+  DenyRole: 'role',
+  HasGroup: 'group',
+  DenyGroup: 'group',
+  RequireScope: 'scope',
+  Gate: 'gate',
+};
+
+/** The field rules of `@leyyo/security`: `@CanView({ permission: ['salary.read'] })`. */
+const FIELD_CHECK = /^(?:Can|Deny)(?:View|Set|Update|Clear)$/;
 
 /** A member of an object literal: its value, left out, or not readable (a spread may set it). */
 type Member = Node | 'absent' | 'unknown';
@@ -1648,7 +1667,59 @@ class Extractor {
       default:
         break;
     }
-    this._entries.push(entry);
+    const checks = this._checksOf(file, cls);
+    this._entries.push(checks.length === 0 ? entry : { ...entry, checks });
+  }
+
+  /** The checks of the caller on a class, its methods and its fields (`@leyyo/security`). */
+  private _checksOf(file: SourceFile, cls: ClassDeclaration): ManifestCheck[] {
+    const isSecurity = (d: Decorator): boolean =>
+      this._importsOf(file).get(d.getName())?.from === SECURITY_PACKAGE;
+    const resourceNode = cls
+      .getDecorators()
+      .find((d) => isSecurity(d) && this._nameOf(file, d.getName()) === 'Resource')
+      ?.getArguments()[0];
+    const resource = stringOf(this._constValue(resourceNode));
+    const read = (decorators: readonly Decorator[], member?: string): ManifestCheck[] =>
+      decorators.filter(isSecurity).flatMap((d) => {
+        const rule = this._nameOf(file, d.getName());
+        const check = (kind: string, node: Node): ManifestCheck => {
+          const name = stringOf(this._constValue(node));
+          return {
+            kind,
+            name: name ?? '',
+            ...(name === undefined ? { unread: node.getText() } : {}),
+            rule,
+            ...(member === undefined ? {} : { member }),
+            ...(kind !== 'permission' ||
+            resource === undefined ||
+            name?.startsWith('this:') === true
+              ? {}
+              : { resource }),
+          };
+        };
+        const kind = CHECK_KINDS[rule];
+        if (kind !== undefined) {
+          return d.getArguments().map((a) => check(kind, a));
+        }
+        if (!FIELD_CHECK.test(rule)) {
+          return [];
+        }
+        const [options] = d.getArguments();
+        return ['permission', 'role', 'group'].flatMap((k) => {
+          const names = this._constValue(propOf(options, k));
+          return Node.isArrayLiteralExpression(names)
+            ? names.getElements().map((n) => check(k, n))
+            : names === undefined
+              ? []
+              : [check(k, names)];
+        });
+      });
+    return [
+      ...read(cls.getDecorators()),
+      ...cls.getMethods().flatMap((m) => read(m.getDecorators(), m.getName())),
+      ...cls.getProperties().flatMap((p) => read(p.getDecorators(), p.getName())),
+    ];
   }
 
   /**

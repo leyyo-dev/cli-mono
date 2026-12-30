@@ -269,7 +269,9 @@ of `leyyo list <word>` (`error`, `literal`, `enum`, `entity`, `model` (entities,
 and enums), `config`, `route`, `command` (the `@Command` classes of `@leyyo/core`: entries of
 kind `command` with `command`, `description` and `options`, the DTO whose fields give the options
 column), `secret` (the secret keys of the config sections), `topic` (a row per topic with who
-sends and who takes it; `ListOptions.direction` keeps one side), `collection` (the names in the
+sends and who takes it; `ListOptions.direction` keeps one side), `permission` (the permissions,
+roles, groups, scopes and gates the decorators of `@leyyo/security` ask, `checks` of an entry, each
+with its method or field and its route), `collection` (the names in the
 repositories, `collection` of an entry), `table` (those the migrations create, `tables` of the
 manifest, read by `migrationTables`), `i18n` (the catalogs of texts the definitions ask for,
 `i18nDefinitions.of(manifest)`), `service`, ... `all`). `LIST_WORDS` names every kind and

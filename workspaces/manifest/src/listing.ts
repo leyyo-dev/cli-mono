@@ -2,6 +2,7 @@ import { baggageCount } from './baggage.ts';
 import { i18nDefinitions } from './i18n-definitions.ts';
 import type {
   Manifest,
+  ManifestCheck,
   ManifestEntry,
   ManifestField,
   ManifestHandler,
@@ -74,6 +75,7 @@ const WORDS: Readonly<Record<string, readonly string[]>> = {
   unit: ['unit'],
   asl: ['asl'],
   view: ['view', 'group'],
+  permission: [],
   all: [],
 };
 
@@ -96,6 +98,7 @@ export const LIST_COVERS: Readonly<Record<string, readonly string[]>> = {
   resolver: ['@leyyo/graphql'],
   entity: ['@leyyo/entity'],
   remote: ['@leyyo/http'],
+  permission: ['@leyyo/security'],
 };
 
 /**
@@ -166,6 +169,62 @@ function liveRows(e: ManifestEntry, pkg: string): string[][] {
   return live.hasEvents !== false && (live.topics === undefined || live.hasUnknownTopics === true)
     ? [...rows, row('event', UNKNOWN, UNKNOWN, UNKNOWN)]
     : rows;
+}
+
+/**
+ * What answers a method: its route (`GET /orders`), also one of the contract its class serves, or
+ * the names of its handlers.
+ */
+function endpointsOf(
+  e: ManifestEntry,
+  member: string,
+  contracts: ReadonlyMap<string, ManifestEntry>,
+): string {
+  const contract = e.contract === undefined ? undefined : contracts.get(e.contract);
+  return [
+    ...[...(e.routes ?? []), ...(contract?.routes ?? [])]
+      .filter((r) => r.member === member)
+      .map((r) => `${r.verb} ${r.path}`),
+    ...(e.handlers ?? []).filter((h) => h.member === member).map(nameOf),
+    ...(e.operations ?? []).filter((o) => o.member === member).map((o) => o.name),
+  ].join(', ');
+}
+
+/** The rows of `leyyo list permission`: every check of the caller, by its name. */
+function permissionRows(manifests: readonly Manifest[]): string[][] {
+  // A contract by its reference: the name in its own package, its FQN from another.
+  const all = new Map<string, ManifestEntry>();
+  for (const e of manifests.flatMap((m) => m.entries)) {
+    if (e.fqn !== undefined && e.routes !== undefined) {
+      all.set(e.fqn, e);
+    }
+  }
+  const text = (check: ManifestCheck): string =>
+    check.unread === undefined ? check.name : `${UNKNOWN} ${check.unread}`;
+  return manifests.flatMap((m) => {
+    const contracts = new Map(all);
+    for (const e of m.entries) {
+      if (e.routes !== undefined) {
+        contracts.set(e.name, e);
+      }
+    }
+    return m.entries
+      .flatMap((e) => (e.checks ?? []).map((check) => ({ e, check })))
+      .sort(
+        (a, b) =>
+          a.check.kind.localeCompare(b.check.kind) || text(a.check).localeCompare(text(b.check)),
+      )
+      .map(({ e, check }) => [
+        m.package.name,
+        check.kind,
+        text(check),
+        check.resource ?? '',
+        `@${check.rule}`,
+        check.member === undefined ? e.name : `${e.name}.${check.member}`,
+        check.member === undefined ? '' : endpointsOf(e, check.member, contracts),
+        where(e),
+      ]);
+  });
 }
 
 /** How `listOf` lists: `leyyo list asl --expand --propagated`. */
@@ -560,6 +619,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   validator: ['package', 'validator', 'message', 'fqn'],
   service: ['package', 'service', 'hooks', 'file'],
   entity: ['package', 'entity', 'path', 'lookup', 'ref', 'search', 'fqn'],
+  permission: ['package', 'kind', 'name', 'resource', 'rule', 'where', 'endpoint', 'file'],
   asl: ['package', 'field', 'type', 'flags', 'limits', 'rule set'],
 };
 
@@ -581,6 +641,9 @@ export function listOf(
   }
   if (word === 'topic') {
     return { columns: COLUMNS['topic'] ?? [], rows: topicRows(manifests, options) };
+  }
+  if (word === 'permission') {
+    return { columns: COLUMNS['permission'] ?? [], rows: permissionRows(manifests) };
   }
   if (word === 'table') {
     return {

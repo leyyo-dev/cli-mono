@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.140 (2026-12-30)
+
+manifest: leyyo list permission, what a project checks (security-400)
+
 ## 2.0.139 (2026-12-29)
 
 The test of declared names runs against the built package too

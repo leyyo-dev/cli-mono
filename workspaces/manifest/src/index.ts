@@ -161,6 +161,7 @@ export type {
   ManifestField,
   ManifestLimits,
   ManifestLive,
+  ManifestCheck,
   ManifestLiveTopic,
   ManifestModel,
   ManifestPropagation,

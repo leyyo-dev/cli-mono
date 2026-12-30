@@ -293,6 +293,26 @@ export interface ManifestModel {
   readonly crud?: ManifestCrud;
 }
 
+/**
+ * A check of the caller that a class, a method or a field carries, by a decorator of
+ * `@leyyo/security`: what an administrator can grant. A running service tells its own list on the
+ * hub (`security.declared`), with what `pipeline.use` adds and `@Public` drops.
+ */
+export interface ManifestCheck {
+  /** `permission`, `role`, `group`, `scope` or `gate`. */
+  readonly kind: string;
+  /** The name asked; a `this:` permission as it is written. Empty when it could not be read. */
+  readonly name: string;
+  /** The name as it is written, when the reader cannot follow it (as of `ManifestHandler`). */
+  readonly unread?: string;
+  /** The decorator: `HasPermission`, `DenyRole`, `CanView`. */
+  readonly rule: string;
+  /** The method or the field; missing on the class itself, whose check holds for all its methods. */
+  readonly member?: string;
+  /** The resource of a permission: the `@Resource` of the class. */
+  readonly resource?: string;
+}
+
 /** One thing the package defines: a class with a role, or a definition (`defineX`). */
 export interface ManifestEntry {
   /**
@@ -447,6 +467,8 @@ export interface ManifestEntry {
   readonly conflicts?: readonly string[];
   /** The model of an entity (kind `entity`). */
   readonly model?: ManifestModel;
+  /** The checks of the caller on the class, its methods and its fields; missing without one. */
+  readonly checks?: readonly ManifestCheck[];
   /** The options of a Live plug (kind `ws-live`, a `wsLive(...)` call). */
   readonly live?: ManifestLive;
 }

@@ -1468,3 +1468,21 @@ product, so a team can put its own server behind them.
 - `--help` on every command prints its description and never runs it.
 
 **cli-u62** cli-t225, cli-t237, cli-t199, cli-t357
+
+## The permissions an application checks (2026-12-30)
+
+**Situation.** An administrator gives a role its permissions and has to know their exact names; a
+reviewer wants to see which routes a permission opens.
+
+**In NestJS.** Guards read free texts from metadata; the list is kept by hand in a wiki or a seed
+script and drifts from the code.
+
+**What Leyyo offers.** `leyyo list permission` reads every `@HasPermission`, `@HasRole`, `@HasGroup`,
+`@RequireScope`, `@Gate` and field rule from the sources, with its resource, its handler and its
+route (`--json`, `--md`). A running service tells the same to the central application on the hub
+(`security.declared`, `accessCatalog` of `@leyyo/security`).
+
+**What it brings.** The list is the code: a renamed permission is renamed in the list, a name that
+is typed wrong in one route stands out next to the right one.
+
+**cli-u1196** cli-t1194, cli-t1195
