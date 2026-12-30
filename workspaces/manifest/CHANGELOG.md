@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.141 (2026-12-31)
+
+leyyo sync manifest: publish the built manifests, each version once; no default of a secret in a manifest
+
 ## 2.0.140 (2026-12-30)
 
 manifest: leyyo list permission, what a project checks (security-400)

@@ -1270,8 +1270,9 @@ cli-t786 (`workspaces/base/test/explain.test.ts`).
 ## The build writes two files: the manifest and its summary (2026-12-23)
 
 `leyyo build` writes `dist/leyyo.summary.json` beside `dist/leyyo.manifest.json`, in the
-same run (`writeManifest` of `@leyyo/build`), with exactly four keys: `version` (the format of the
-summary, `1`), `package` (name, version), `namespace` (`prefix`, `derivedFrom`) and `project`.
+same run (`writeManifest` of `@leyyo/build`), with exactly five keys: `version` (the format of the
+summary, `1`), `package` (name, version), `namespace` (`prefix`, `derivedFrom`), `project` and
+`manifest` (`digest`, the content id of the manifest, 2026-12-31).
 
 - **The rule (the user's).** A running service reads only the summary at its start; the details
   of the manifest are read only when a developer asks for them. A manifest of a large package is
@@ -1699,6 +1700,39 @@ that goes is one that is marked.
 - **An unknown kind** is a 404, and only that: a package never registered is a 200 with `version: null`.
   So an older server refuses what it does not know, and `sync --all` leaves that kind out with a line.
   An unknown `format` is a 400 or 422.
+
+### The manifests, on a server (2026-12-31)
+
+`leyyo sync manifest` publishes the manifests themselves, for a catalog of what the projects define,
+libraries that never run included. The routes above hold the last state of a package; a catalog needs
+each version for good, so it is a contract of its own (`ManifestPublication` and
+`ManifestPublicationResult` of `@leyyo/cli-manifest`):
+
+`PUT /leyyo/manifest/{package}/{version}` with `{ format: 1, project?, package, version, digest, source:
+{ repository?, directory?, commit }, generator, manifest }`
+
+| Case                                          | Status    | `outcome`  |
+| --------------------------------------------- | --------- | ---------- |
+| the version is new                            | 201       | `created`  |
+| the version with this digest                  | 200       | `same`     |
+| the version with another digest               | 409       | `conflict` |
+| no token, an unknown one / not of the package | 401 / 403 |            |
+| the digest is not of the content              | 422       |            |
+
+- **The publication** is the package, its version and the digest. The commit is no part of it: an
+  unchanged library is sent again with every release and answers `same`.
+- **The digest** is the SHA-256 of the manifest as canonical JSON (RFC 8785, `manifestDigest`); the
+  server computes it itself. A 200 or 201 says that the manifest is stored.
+- **A conflict** keeps the first one. The others go on and the command fails at the end; the way out is
+  a new version. A newer Leyyo may read the same sources differently, so an unchanged version may
+  conflict after an upgrade; `generator` tells that case.
+- **Its own command**, not part of `--all`: a catalog is often another server with another token, and a
+  package with an open change is refused, as the commit would not hold what the manifest says.
+- **The environment** is not in it: one build goes to several. A running service names its manifest by
+  the digest (`service.declared`, `docs/hooks.md` of leyyo/common-mono, section 13).
+- **No secret.** A manifest leaves the machine with the package too, so the build writes
+  `isInitialHidden` in the place of the default of a secret, or of one that looks like a credential
+  (`fieldDefaults.hide`).
 
 **The texts of `i18n`** go over the contract that exists, `/leyyo/i18n/catalogs/:name` of `@leyyo/i18n`:
 the catalog is read, the texts it lacks are added, and it is written back at the version it was read at. Nothing in that contract

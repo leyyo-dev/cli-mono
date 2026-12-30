@@ -398,7 +398,9 @@ function commandOptions(e: ManifestEntry, m: Manifest, lookup: readonly Manifest
       const type = (f.type ?? '').replace(/\s*\|\s*undefined$/, '').trim();
       const isFlag = /(^|\.)boolean$/i.test(type);
       const text = `${flagOf(f.name)}${isFlag ? '' : ` <${type === '' ? 'value' : type}>`}${f.initial === undefined ? '' : `=${f.initial}`}`;
-      return f.isOptional || f.initial !== undefined ? `[${text}]` : text;
+      return f.isOptional || f.initial !== undefined || f.isInitialHidden === true
+        ? `[${text}]`
+        : text;
     })
     .join(', ');
 }
@@ -482,7 +484,9 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
         pkg,
         f.env ?? f.name,
         f.type ?? '',
-        f.initial ?? (f.isOptional ? '(optional)' : '(required)'),
+        f.isInitialHidden === true
+          ? '(not shown)'
+          : (f.initial ?? (f.isOptional ? '(optional)' : '(required)')),
         f.isSecret ? 'secret' : '',
         name,
       ]);
@@ -493,7 +497,9 @@ function rowsOf(word: string, e: ManifestEntry, m: Manifest): string[][] {
           pkg,
           f.env ?? f.name,
           f.type ?? '',
-          f.isOptional || f.initial !== undefined ? 'optional' : 'required',
+          f.isOptional || f.initial !== undefined || f.isInitialHidden === true
+            ? 'optional'
+            : 'required',
           name,
         ]);
     case 'collection':

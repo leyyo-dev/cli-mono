@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { MANIFEST_FILE, SUMMARY_FILE } from './installed.ts';
+import { manifestDigest } from './manifest-digest.ts';
 import type { Manifest } from './manifest.ts';
 
 /**
  * The summary of a manifest (`dist/leyyo.summary.json`): what a running service reads of a
  * package at its start, and nothing else. It has exactly the values the manifest carries for
- * these keys and is derived from the manifest just built, never the other way; the details of
+ * these keys, with the digest of the manifest, and is derived from the manifest just built, never the other way; the details of
  * the manifest are read only when a developer asks for them (the tools read the manifest).
  */
 export interface ManifestSummary {
@@ -18,6 +19,11 @@ export interface ManifestSummary {
   readonly namespace?: NonNullable<Manifest['namespace']>;
   /** `project` of the manifest; missing when none is given. */
   readonly project?: string;
+  /**
+   * The content id of the manifest (`manifestDigest`): a running service names with it the
+   * manifest it was built with. Missing in a summary of an older build.
+   */
+  readonly manifest?: { readonly digest: string };
 }
 
 /** What is wrong with the written summary of a package (`ManifestSummaries.problemOf`). */
@@ -48,6 +54,7 @@ class ManifestSummariesImpl implements ManifestSummaries {
       package: manifest.package,
       ...(manifest.namespace === undefined ? {} : { namespace: manifest.namespace }),
       ...(manifest.project === undefined ? {} : { project: manifest.project }),
+      manifest: { digest: manifestDigest.of(manifest) },
     };
   }
 

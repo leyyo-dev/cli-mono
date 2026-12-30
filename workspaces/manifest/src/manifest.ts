@@ -34,6 +34,11 @@ export interface ManifestField {
   readonly type: string | undefined;
   /** The initializer as written, e.g. `3000`, `'tr'`. */
   readonly initial: string | undefined;
+  /**
+   * It has an initializer that is not told: of a secret, or one that looks like a credential.
+   * Missing on the others and in older manifests.
+   */
+  readonly isInitialHidden?: true;
   readonly isOptional: boolean;
   /** Marked `@Secret()`; of a context field (`defineAslRules`): its rule `secret`. */
   readonly isSecret: boolean;

@@ -1,7 +1,8 @@
 import { ts } from 'ts-morph';
+import type { ManifestEntry, ManifestField } from './manifest.ts';
 
-/** What `leyyo sync` may say of the default of a config field. */
-type SyncDefault =
+/** What may be said of the default of a field. */
+export type FieldDefault =
   /** A plain value, sent as it is. */
   | { readonly kind: 'value'; readonly value: unknown }
   /** Code (`os.tmpdir()`, `new RetryConfig()`): there is one, its value is not known here. */
@@ -9,14 +10,20 @@ type SyncDefault =
   /** It looks like a credential: that there is one is said, never what it is. */
   | { readonly kind: 'hidden' };
 
-/** Reads the default of a config field from its initializer, as it is written. */
-export interface SyncDefaults {
+/** Reads the default of a field from its initializer, as it is written, and tells a credential. */
+export interface FieldDefaults {
   /** The default `initial` gives the field `field` of the environment key `env`. */
-  of(field: string, env: string, initial: string): SyncDefault;
+  of(field: string, env: string, initial: string): FieldDefault;
   /** Whether a field of this name holds a credential: `dbPassword`. */
   isSecretName(name: string): boolean;
   /** Whether a value is, or holds, what looks like a credential. */
   isSecret(value: unknown): boolean;
+  /**
+   * The entries as a manifest may hold them: `isInitialHidden` in the place of the initializer of
+   * a secret, and of one that holds what looks like a credential. A manifest leaves the machine
+   * with the package, so a value written into the code by mistake must not be in it.
+   */
+  hide(entries: readonly ManifestEntry[]): ManifestEntry[];
 }
 
 /** The last word of a name whose value is a credential: `dbPassword`, `S3_ACCESS_KEY`. */
@@ -35,8 +42,8 @@ const SECRET_TEXTS: readonly RegExp[] = [
 /** One word long enough for a key. */
 const LONG_WORD = /^[\w+/=-]{24,}$/;
 
-class SyncDefaultsImpl implements SyncDefaults {
-  of(field: string, env: string, initial: string): SyncDefault {
+class FieldDefaultsImpl implements FieldDefaults {
+  of(field: string, env: string, initial: string): FieldDefault {
     if (this.isSecretName(field) || this.isSecretName(env)) {
       return { kind: 'hidden' };
     }
@@ -54,6 +61,47 @@ class SyncDefaultsImpl implements SyncDefaults {
 
   isSecretName(name: string): boolean {
     return SECRET_NAME.test(name);
+  }
+
+  hide(entries: readonly ManifestEntry[]): ManifestEntry[] {
+    return entries.map((e) =>
+      e.fields?.some((f) => this._isHidden(f)) === true
+        ? { ...e, fields: e.fields.map((f) => (this._isHidden(f) ? this._hidden(f) : f)) }
+        : e,
+    );
+  }
+
+  private _hidden(field: ManifestField): ManifestField {
+    return { ...field, initial: undefined, isInitialHidden: true };
+  }
+
+  private _isHidden({ name, initial, isSecret }: ManifestField): boolean {
+    if (initial === undefined || /^undefined\b/.test(initial)) {
+      return false;
+    }
+    // Code is looked at as it is written: `new Key('...')`, `build({ password: '...' })`.
+    return (
+      isSecret ||
+      SECRET_TEXTS.some((t) => t.test(initial)) ||
+      this._textsOf(initial).some((t) => this.isSecret(t) || (t !== '' && this.isSecretName(name)))
+    );
+  }
+
+  /** The texts written in an initializer. */
+  private _textsOf(initial: string): string[] {
+    const texts: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isStringLiteralLike(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddleOrTemplateTail(node)
+      ) {
+        texts.push(node.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ts.createSourceFile('a.ts', `(${initial})`, ts.ScriptTarget.Latest, false));
+    return texts;
   }
 
   /** The value of a literal expression; `undefined` for code. */
@@ -128,5 +176,5 @@ class SyncDefaultsImpl implements SyncDefaults {
   }
 }
 
-/** Reads what `leyyo sync` may say of a default. */
-export const syncDefaults: SyncDefaults = new SyncDefaultsImpl();
+/** Reads what may be said of a default. */
+export const fieldDefaults: FieldDefaults = new FieldDefaultsImpl();

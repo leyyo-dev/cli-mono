@@ -58,6 +58,7 @@ import { minify } from './local/minify.ts';
 import { protoTool } from './local/proto.ts';
 import { runTask } from './local/run-task.ts';
 import { syncCatalogs } from './local/sync-catalogs.ts';
+import { MANIFEST_WORD } from './local/sync-manifest.ts';
 import { syncKinds } from './local/sync-kinds.ts';
 import { SYNC_TOKEN, SYNC_URL } from './local/sync-server.ts';
 import { syncTask } from './local/sync.ts';
@@ -520,7 +521,7 @@ const ONE: Readonly<Record<string, Command>> = {
   },
   sync: {
     summary: 'registers what the built packages define with a server; lists the kinds without one',
-    description: `Registers what the built packages define (dist) with a server, once per release after publish: sync <kind>... or sync --all, with the kinds ${syncKinds.words.join(', ')} and those the packages of the project bring. What was entered on the server stays, a secret's value is never read, a definition that is gone is marked unused and never deleted. --dry-run shows the difference, --check fails on one; both send nothing. The address comes from --url, ${SYNC_URL} or "leyyo": { "sync": "https://..." } of the root package.json, the token from ${SYNC_TOKEN}. sync i18n --out <dir> [--languages en,tr] writes the catalogs as files { version, name, type, data } instead, sync <kind> --out <file> the definitions of any other kind as one JSON object by name; both call no server.`,
+    description: `Registers what the built packages define (dist) with a server, once per release after publish: sync <kind>... or sync --all, with the kinds ${syncKinds.words.join(', ')} and those the packages of the project bring. What was entered on the server stays, a secret's value is never read, a definition that is gone is marked unused and never deleted. --dry-run shows the difference, --check fails on one; both send nothing. The address comes from --url, ${SYNC_URL} or "leyyo": { "sync": "https://..." } of the root package.json, the token from ${SYNC_TOKEN}. sync i18n --out <dir> [--languages en,tr] writes the catalogs as files { version, name, type, data } instead, sync <kind> --out <file> the definitions of any other kind as one JSON object by name; both call no server. sync manifest publishes the manifests themselves, one call per package, for a catalog of what a project defines: a version once and for good, sent again without harm, another content under the same version is a conflict and fails the command; it names the commit, so the package must have no open change. It is a word of its own, not part of --all.`,
     flags: ['all', 'dry-run', 'check', 'url', 'out', 'languages', 'workspace'],
     run: async (ctx, parsed) => {
       await sync(ctx, parsed);
@@ -1825,9 +1826,17 @@ async function sync(ctx: Context, parsed: Parsed): Promise<void> {
         ...(k.isMissing && k.pkg !== undefined ? { add: `leyyo add ${k.pkg} --dev` } : {}),
       });
     }
+    log.info('kind', {
+      name: MANIFEST_WORD,
+      registers: 'the manifests themselves, a version once; alone, not part of --all',
+    });
     return;
   }
   const packages = (): ReturnType<typeof syncTask.packages> => syncTask.packages(dirs());
+  if (words.includes(MANIFEST_WORD)) {
+    await publishManifests(ctx, parsed, packages);
+    return;
+  }
   const out = flags['out'];
   if (out !== undefined || flags['languages'] !== undefined) {
     const [kind = '', ...others] = words;
@@ -1918,6 +1927,63 @@ async function sync(ctx: Context, parsed: Parsed): Promise<void> {
         differences: open,
         hint: 'Each line above is one: + is missing on the server, ~ is another there, - is no longer defined.',
         fix: 'Run leyyo sync with the same kinds in the release pipeline, after the publish.',
+      },
+    );
+  }
+}
+
+/** `leyyo sync manifest`: a line per package, and an error when one was not kept. */
+async function publishManifests(
+  ctx: Context,
+  parsed: Parsed,
+  packages: () => ReturnType<typeof syncTask.packages>,
+): Promise<void> {
+  const { flags, words } = parsed;
+  if (
+    words.length > 1 ||
+    ['all', 'check', 'out', 'languages'].some((f) => flags[f] !== undefined)
+  ) {
+    throw new DeveloperError(
+      'leyyo.cli.sync.manifest-usage',
+      'sync manifest is run alone, with --url, --dry-run and -w only',
+      {
+        words,
+        hint: 'It publishes whole manifests, each version once; the other kinds register single definitions, which a server may keep elsewhere.',
+        fix: 'Run leyyo sync manifest, and the other kinds in a command of their own.',
+      },
+    );
+  }
+  const results = await syncTask.manifests(packages(), {
+    url: flags['url'],
+    root: ctx.root,
+    shell: ctx.shell,
+    env: process.env,
+    isWrite: !parsed.isDryRun,
+  });
+  const open: string[] = [];
+  for (const r of results) {
+    const line = { package: r.package, version: r.version, digest: r.digest };
+    if (!('outcome' in r)) {
+      log.info('would publish manifest', { ...line, commit: r.source.commit });
+    } else if (r.outcome === 'created' || r.outcome === 'same') {
+      log.info('manifest', { ...line, outcome: r.outcome });
+    } else {
+      open.push(`${r.package}@${r.version}`);
+      log.warn('manifest', {
+        ...line,
+        outcome: r.outcome,
+        ...(r.reason === undefined ? {} : { reason: r.reason }),
+      });
+    }
+  }
+  if (open.length > 0) {
+    throw new DeveloperError(
+      'leyyo.cli.sync.manifest-open',
+      `${String(open.length)} of ${String(results.length)} manifests are not kept: ${open.join(', ')}`,
+      {
+        packages: open,
+        hint: 'conflict: the server has another manifest for the version, as the sources changed without a new version, or a newer Leyyo reads them differently. failed: the token may not publish the package, or the server refused the body.',
+        fix: 'Raise the version of a package in conflict, build it and run the command again; what was kept is answered with same.',
       },
     );
   }

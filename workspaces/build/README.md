@@ -52,16 +52,18 @@ the manifest it has just built, never the other way (cli-t950, cli-t951):
   "version": 1,
   "package": { "name": "@acme/orders", "version": "1.2.3" },
   "namespace": { "prefix": "acme.orders", "derivedFrom": "@acme/orders" },
-  "project": "shop"
+  "project": "shop",
+  "manifest": { "digest": "sha256:9f2c…" }
 }
 ```
 
-| Key         | Value                                                                              |
-| ----------- | ---------------------------------------------------------------------------------- |
-| `version`   | the format of the summary (`1`)                                                    |
-| `package`   | `package` of the manifest: the name and the version                                |
-| `namespace` | `namespace` of the manifest (`prefix`, and `derivedFrom` of a derived one), if any |
-| `project`   | `project` of the manifest, if any                                                  |
+| Key         | Value                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------- |
+| `version`   | the format of the summary (`1`)                                                       |
+| `package`   | `package` of the manifest: the name and the version                                   |
+| `namespace` | `namespace` of the manifest (`prefix`, and `derivedFrom` of a derived one), if any    |
+| `project`   | `project` of the manifest, if any                                                     |
+| `manifest`  | `digest`: the content id of the manifest, which `leyyo sync manifest` publishes it by |
 
 The manifest itself carries, of a config section, what a tool needs to say which key a value of
 a config file fills without running the package (`leyyo doctor`, cli-t977, cli-t980):

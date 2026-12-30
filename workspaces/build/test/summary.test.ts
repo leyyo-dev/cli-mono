@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Writable } from 'node:stream';
@@ -6,7 +7,13 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
-import { MANIFEST_FILE, manifestSummaries, SUMMARY_FILE, type Manifest } from '@leyyo/cli-manifest';
+import {
+  MANIFEST_FILE,
+  manifestDigest,
+  manifestSummaries,
+  SUMMARY_FILE,
+  type Manifest,
+} from '@leyyo/cli-manifest';
 import { runBuild } from '@leyyo/build';
 
 /** A package `@acme/orders` 1.2.3 of the project `shop` with the namespace `acme.orders`. */
@@ -50,12 +57,19 @@ describe('the summary of the manifest', () => {
     assert.ok(printed.includes(`summary written: ${SUMMARY_FILE}`), printed);
     const manifest = jsonOf(dir, MANIFEST_FILE);
     const summary = jsonOf(dir, SUMMARY_FILE);
-    testMatch.same(Object.keys(summary), ['version', 'package', 'namespace', 'project']);
+    testMatch.same(Object.keys(summary), [
+      'version',
+      'package',
+      'namespace',
+      'project',
+      'manifest',
+    ]);
     testMatch.same(summary, {
       version: 1,
       package: { name: '@acme/orders', version: '1.2.3' },
       namespace: { prefix: 'acme.orders' },
       project: 'shop',
+      manifest: { digest: manifestDigest.of(manifest as unknown as Manifest) },
     });
     for (const key of ['package', 'namespace', 'project']) {
       testMatch.same(summary[key], manifest[key]);
@@ -76,6 +90,7 @@ describe('the summary of the manifest', () => {
       package: { name: 'bare', version: '0.1.0' },
       ...(bareManifest['namespace'] === undefined ? {} : { namespace: bareManifest['namespace'] }),
       ...(bareManifest['project'] === undefined ? {} : { project: bareManifest['project'] }),
+      manifest: { digest: manifestDigest.of(bareManifest as unknown as Manifest) },
     };
     testMatch.same(jsonOf(bare, SUMMARY_FILE), expected);
   });
@@ -134,5 +149,34 @@ describe('the summary of the manifest', () => {
     const files = (packed[0]?.files ?? []).map((f) => f.path);
     assert.ok(files.includes('dist/leyyo.summary.json'), files.join(', '));
     assert.ok(files.includes('dist/leyyo.manifest.json'), files.join(', '));
+  });
+
+  test('[cli-t1197] the digest is of the content: the same after a second build and in any order of keys, another for another content', () => {
+    const dir = makePackage();
+    const digestOf = (): string => {
+      build(dir);
+      return (jsonOf(dir, SUMMARY_FILE)['manifest'] as { digest: string }).digest;
+    };
+    const first = digestOf();
+    assert.match(first, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(digestOf(), first);
+    const manifest = jsonOf(dir, MANIFEST_FILE) as unknown as Manifest;
+    const turned = Object.fromEntries(Object.entries(manifest).reverse()) as unknown as Manifest;
+    assert.equal(manifestDigest.of(turned), first);
+    fs.appendFileSync(
+      path.join(dir, 'src/order.error.ts'),
+      "@ErrorDef(FQN, { message: 'y' })\nexport class OtherError extends BaseError {}\n",
+    );
+    assert.notEqual(digestOf(), first);
+  });
+
+  test('[cli-t1198] it is the SHA-256 of the canonical JSON of RFC 8785, which a server in another language finds too', () => {
+    // Keys by their UTF-16 units, no space, no key without a value.
+    const given = { b: [1, 'é"\n'], a: { z: true, B: null, y: undefined } };
+    const canonical = '{"a":{"B":null,"z":true},"b":[1,"é\\"\\n"]}';
+    assert.equal(
+      manifestDigest.of(given as unknown as Manifest),
+      `sha256:${createHash('sha256').update(canonical, 'utf8').digest('hex')}`,
+    );
   });
 });

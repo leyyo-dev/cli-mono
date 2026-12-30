@@ -16,6 +16,7 @@ import {
   SyntaxKind,
   VariableDeclarationKind,
 } from 'ts-morph';
+import { fieldDefaults } from './field-defaults.ts';
 import { packageJson } from './package-json.ts';
 import { baseClass } from './base-class.ts';
 import { declaredNames } from './declared-names.ts';
@@ -2668,7 +2669,7 @@ export function scanPackage(dir: string): { manifest: Manifest; objects: Package
   const extractor = new Extractor(dir, fqnPrefix);
   const project = readProject(dir);
   const sameNames = extractor.sameNames();
-  const entries = typesByFqn(extractor.run(), sameNames);
+  const entries = fieldDefaults.hide(typesByFqn(extractor.run(), sameNames));
   const deprecations = extractor.deprecations(entries);
   const tables = migrationTables.of(dir);
   const exports = extractor.exports();

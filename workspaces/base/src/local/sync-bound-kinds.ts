@@ -1,8 +1,8 @@
 import fs from 'node:fs';
+import { fieldDefaults } from '@leyyo/cli-manifest';
 import { DeveloperError } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 import { contributions, type Contribution } from './contributions.ts';
-import { syncDefaults } from './sync-default.ts';
 import type { SyncPackage } from './sync-kinds.ts';
 import type { SyncDefinition } from './sync-server.ts';
 
@@ -188,8 +188,8 @@ class SyncBoundKindsImpl implements SyncBoundKinds {
           return [[key, this._cleanDefinition(value, hidden)]];
         }
         if (
-          syncDefaults.isSecret(value) ||
-          (typeof value === 'string' && syncDefaults.isSecretName(key))
+          fieldDefaults.isSecret(value) ||
+          (typeof value === 'string' && fieldDefaults.isSecretName(key))
         ) {
           hidden.add(key);
           return [];
@@ -206,7 +206,7 @@ class SyncBoundKindsImpl implements SyncBoundKinds {
    */
   private _clean(schema: Json, field: string, hidden: Set<string>): Json {
     const isMarked = schema['writeOnly'] === true;
-    const isNamed = syncDefaults.isSecretName(field);
+    const isNamed = fieldDefaults.isSecretName(field);
     const clean = (value: unknown, name: string): unknown =>
       Array.isArray(value)
         ? value.map((v) => clean(v, name))
@@ -214,7 +214,7 @@ class SyncBoundKindsImpl implements SyncBoundKinds {
           ? this._clean(value, name, hidden)
           : value;
     const parts = Object.entries(schema).flatMap(([key, value]): [string, unknown][] => {
-      if (key === 'default' && (isMarked || isNamed || syncDefaults.isSecret(value))) {
+      if (key === 'default' && (isMarked || isNamed || fieldDefaults.isSecret(value))) {
         if (!isMarked) {
           hidden.add(field);
         }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.94 (2026-12-31)
+
+leyyo sync manifest: publish the built manifests, each version once; no default of a secret in a manifest
+
 ## 2.0.93 (2026-12-29)
 
 extract without the type checker: the same output, a save in half the time (nvl-1062); lint rules lazy-record, type-name, route-param and text-key; the old project layout is gone

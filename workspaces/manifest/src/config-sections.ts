@@ -23,7 +23,7 @@ export interface ConfigSectionKey {
    * missing without one, and always for a secret.
    */
   readonly initial?: string;
-  /** A secret with an initializer: it has a default, which is never told. */
+  /** It has a default, which is never told: of a secret, or one that looks like a credential. */
   readonly isInitialHidden?: true;
   readonly isOptional: boolean;
   readonly isSecret: boolean;
@@ -248,11 +248,13 @@ class ConfigSectionsImpl implements ConfigSections {
           type: field.type,
           home: home.manifest,
           others: home.others,
-          ...(field.initial === undefined || /^undefined\b/.test(field.initial)
-            ? {}
-            : field.isSecret
-              ? { isInitialHidden: true as const }
-              : { initial: this._constant(field.initial, home) ?? field.initial }),
+          ...(field.isInitialHidden === true
+            ? { isInitialHidden: true as const }
+            : field.initial === undefined || /^undefined\b/.test(field.initial)
+              ? {}
+              : field.isSecret
+                ? { isInitialHidden: true as const }
+                : { initial: this._constant(field.initial, home) ?? field.initial }),
           isOptional: field.isOptional,
           isSecret: field.isSecret,
           aliases,

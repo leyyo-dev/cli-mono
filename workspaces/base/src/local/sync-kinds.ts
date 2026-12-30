@@ -2,6 +2,7 @@ import {
   configSections,
   dependencyManifests,
   errorStatus,
+  fieldDefaults,
   manifestRef,
   type ConfigSectionKey,
   type Manifest,
@@ -9,8 +10,8 @@ import {
 import { DeveloperError } from '@leyyo/core';
 import { type I18nCatalog, i18nCatalogFiles, i18nCheck } from '@leyyo/i18n';
 import { syncBoundKinds, type SyncBoundKind, type SyncBoundRun } from './sync-bound-kinds.ts';
+import { MANIFEST_WORD } from './sync-manifest.ts';
 import { syncCatalogs } from './sync-catalogs.ts';
-import { syncDefaults } from './sync-default.ts';
 import type { SyncDefinition, SyncServer } from './sync-server.ts';
 
 /** A built package whose definitions are registered. */
@@ -181,9 +182,11 @@ const KINDS: Readonly<Record<string, SyncKind>> = {
         .filter(({ key }) => !key.isSecret)
         .map(({ section, key, name }) => {
           const initial =
-            key.initial === undefined
-              ? undefined
-              : syncDefaults.of(key.field, key.key, key.initial);
+            key.isInitialHidden === true
+              ? ({ kind: 'hidden' } as const)
+              : key.initial === undefined
+                ? undefined
+                : fieldDefaults.of(key.field, key.key, key.initial);
           if (initial?.kind === 'hidden') {
             warn(
               `${key.key} looks like a credential: its default is not sent; mark the field @Secret()`,
@@ -242,7 +245,7 @@ class SyncKindsImpl implements SyncKinds {
 
   of(dirs: readonly string[], root: string): SyncKindLine[] {
     const bound = syncBoundKinds.of(dirs, root);
-    const taken = bound.find((b) => this.words.includes(b.word));
+    const taken = bound.find((b) => b.word === MANIFEST_WORD || this.words.includes(b.word));
     if (taken !== undefined) {
       throw new DeveloperError(
         'leyyo.cli.contribution-clash',

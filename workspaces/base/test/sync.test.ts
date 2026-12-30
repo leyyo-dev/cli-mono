@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -9,14 +10,20 @@ import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { type DeveloperError, logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import { LIST_WORDS, readManifest } from '@leyyo/cli-manifest';
+import {
+  fieldDefaults,
+  LIST_WORDS,
+  type Manifest,
+  manifestDigest,
+  type ManifestPublication,
+  readManifest,
+} from '@leyyo/cli-manifest';
 import { i18nCatalogFiles } from '@leyyo/i18n';
 // Everything from the sources: the sync classes are not exported, and a second copy of the package
 // (its build, under `--mode dist`) would define the FQNs of its errors twice.
 import { cli, CliCommandError, nodeShell } from '../src/index.ts';
 import { FetchProvider } from '@leyyo/http-fetch';
 import { syncKinds } from '../src/local/sync-kinds.ts';
-import { syncDefaults } from '../src/local/sync-default.ts';
 import { syncTask } from '../src/local/sync.ts';
 
 const KINDS = ['i18n', 'config', 'secret', 'enum', 'error', 'schema'];
@@ -105,6 +112,10 @@ class FakeServer {
   readonly states = new Map<string, { version: string; held: Map<string, Held> }>();
   /** The kinds it knows. */
   kinds: string[] = [...KINDS];
+  /** The manifests it keeps, by package and version; `undefined` when it takes none. */
+  manifests: Map<string, string> | undefined = new Map();
+  /** The packages the token may not publish. */
+  forbidden: string[] = [];
   /** Answers every call with this status. */
   status: number | undefined;
   isSilent = false;
@@ -166,6 +177,8 @@ class FakeServer {
     this.catalogs.clear();
     this.states.clear();
     this.kinds = [...KINDS];
+    this.manifests = new Map();
+    this.forbidden = [];
     this.status = undefined;
     this.isSilent = false;
     this.onCatalogWrite = undefined;
@@ -207,6 +220,9 @@ class FakeServer {
       const found = this.catalogs.get(catalog);
       return found === undefined ? [404, {}] : [200, found];
     }
+    if (at.startsWith('/leyyo/manifest/')) {
+      return this._publish(JSON.parse(body) as ManifestPublication);
+    }
     const [, kind = '', name = ''] = /^\/leyyo\/sync\/([^/]+)\/(.+)$/.exec(at) ?? [];
     if (!this.kinds.includes(kind)) {
       return [404, {}];
@@ -222,6 +238,24 @@ class FakeServer {
         version: state?.version ?? null,
         definitions: [...(state?.held ?? [])].map(([n, h]) => ({ name: n, ...h })),
       },
+    ];
+  }
+
+  private _publish(sent: ManifestPublication): [number, unknown] {
+    if (this.manifests === undefined) {
+      return [404, {}];
+    }
+    if (this.forbidden.includes(sent.package)) {
+      return [403, {}];
+    }
+    const key = `${sent.package}@${sent.version}`;
+    const digest = manifestDigest.of(sent.manifest);
+    const held = this.manifests.get(key);
+    this.manifests.set(key, held ?? digest);
+    const outcome = held === undefined ? 'created' : held === digest ? 'same' : 'conflict';
+    return [
+      { created: 201, same: 200, conflict: 409 }[outcome],
+      { outcome, package: sent.package, version: sent.version, digest: held ?? digest },
     ];
   }
 
@@ -430,7 +464,7 @@ describe('leyyo sync', () => {
     await cli.one(['sync'], root);
     testMatch.same(
       logged.map((e) => e.fields?.['name']),
-      KINDS,
+      [...KINDS, 'manifest'],
     );
     testMatch.same(
       syncKinds.words.filter((w) => !LIST_WORDS.includes(w)),
@@ -666,7 +700,7 @@ describe('leyyo sync', () => {
 
   test('[cli-t1133] a default is a plain value, code, or hidden when it looks like a credential', () => {
     const of = (initial: string, field = 'mode'): unknown =>
-      syncDefaults.of(field, 'APP_MODE', initial);
+      fieldDefaults.of(field, 'APP_MODE', initial);
     testMatch.same(of("'fast'"), { kind: 'value', value: 'fast' });
     testMatch.same(of('10_000'), { kind: 'value', value: 10_000 });
     testMatch.same(of('-1'), { kind: 'value', value: -1 });
@@ -993,5 +1027,159 @@ describe('leyyo sync enum, errors and schemas', () => {
     write(path.join(root, 'node_modules/@leyyo/doc/cli.mjs'), '');
     await assert.rejects(cli.one(['sync', 'schema'], root), code('leyyo.cli.sync.no-result'));
     testMatch.same(server.writes(), []);
+  });
+});
+
+describe('leyyo sync manifest', () => {
+  const git = (root: string, ...args: string[]): string =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+    }).trim();
+
+  const commitAll = (root: string): void => {
+    git(root, 'add', '.');
+    git(root, 'commit', '-q', '-m', 'x');
+  };
+
+  /** The repository of `makeRepo` with a library `kit` that never runs, both built and committed. */
+  function makeCommitted(): { root: string; orders: string; kit: string } {
+    const { root, orders } = makeRepo();
+    const kit = path.join(root, 'workspaces/kit');
+    write(path.join(root, 'package.json'), {
+      name: 'acme-mono',
+      private: true,
+      workspaces: ['workspaces/orders', 'workspaces/kit'],
+      repository: { type: 'git', url: 'git+https://bot:pw-of-the-url@git.example.com/acme.git' },
+    });
+    write(path.join(kit, 'package.json'), { name: '@acme/kit', version: '3.0.0' });
+    write(path.join(kit, 'src/state.ts'), 'export enum State { Open = "open" }\n');
+    build(kit);
+    write(path.join(root, '.gitignore'), 'dist/\n');
+    git(root, 'init', '-q');
+    commitAll(root);
+    return { root, orders, kit };
+  }
+
+  const sent = (): ManifestPublication[] =>
+    server.calls.map((c) => JSON.parse(c.body) as ManifestPublication);
+
+  const outcomes = (): unknown[] =>
+    logged.filter((l) => l.message === 'manifest').map((l) => l.fields?.['outcome']);
+
+  test('[cli-t1199] each workspace goes in a call of its own with its source, a library that never runs too; sent again it is the same', async () => {
+    const { root, orders } = makeCommitted();
+    await cli.one(['sync', 'manifest'], root);
+    testMatch.same(server.writes(), [
+      '/leyyo/manifest/@acme/orders/1.2.0',
+      '/leyyo/manifest/@acme/kit/3.0.0',
+    ]);
+    const [first] = sent();
+    const manifest = read(path.join(orders, 'dist/leyyo.manifest.json')) as Manifest;
+    testMatch.like(first, {
+      format: 1,
+      project: 'acme',
+      package: '@acme/orders',
+      version: '1.2.0',
+      digest: manifestDigest.of(manifest),
+      source: {
+        repository: 'git+https://git.example.com/acme.git',
+        directory: 'workspaces/orders',
+        commit: git(root, 'rev-parse', 'HEAD'),
+      },
+    });
+    testMatch.same(first?.manifest, manifest);
+    assert.ok(server.calls.every((c) => c.auth === `Bearer ${TOKEN}`));
+    await cli.one(['sync', 'manifest'], root);
+    testMatch.same(outcomes(), ['created', 'created', 'same', 'same']);
+  });
+
+  test('[cli-t1200] another content under the same version is a conflict: the others go on, the command fails, the first one stays', async () => {
+    const { root, kit } = makeCommitted();
+    await cli.one(['sync', 'manifest'], root);
+    const held = server.manifests?.get('@acme/kit@3.0.0');
+    write(
+      path.join(kit, 'src/state.ts'),
+      'export enum State { Open = "open" }\nexport class Added {}\n',
+    );
+    build(kit);
+    commitAll(root);
+    logged.length = 0;
+    await assert.rejects(cli.one(['sync', 'manifest'], root), code('leyyo.cli.sync.manifest-open'));
+    testMatch.same(outcomes(), ['same', 'conflict']);
+    assert.equal(server.manifests?.get('@acme/kit@3.0.0'), held);
+    // A new version is a publication of its own.
+    write(path.join(kit, 'package.json'), { name: '@acme/kit', version: '3.0.1' });
+    build(kit);
+    commitAll(root);
+    await cli.one(['sync', 'manifest'], root);
+    assert.equal(server.manifests?.size, 3);
+  });
+
+  test('[cli-t1201] a package the token may not publish fails alone; a server without the route is told', async () => {
+    const { root } = makeCommitted();
+    server.forbidden = ['@acme/orders'];
+    await assert.rejects(cli.one(['sync', 'manifest'], root), code('leyyo.cli.sync.manifest-open'));
+    testMatch.same(outcomes(), ['failed', 'created']);
+    server.manifests = undefined;
+    await assert.rejects(cli.one(['sync', 'manifest'], root), code('leyyo.cli.sync.not-taken'));
+  });
+
+  test('[cli-t1202] nothing is sent with --dry-run, with an open change of the package, or beside another kind', async () => {
+    const { root, orders } = makeCommitted();
+    await cli.one(['sync', 'manifest', '--dry-run'], root);
+    assert.equal(logged.filter((l) => l.message === 'would publish manifest').length, 2);
+    for (const more of [['config'], ['--all'], ['--check'], ['--out', 'x.json']]) {
+      await assert.rejects(
+        cli.one(['sync', 'manifest', ...more], root),
+        code('leyyo.cli.sync.manifest-usage'),
+      );
+    }
+    // A new file outside the packages says nothing of them; one inside does.
+    write(path.join(root, 'notes.txt'), 'x');
+    await cli.one(['sync', 'manifest', '--dry-run'], root);
+    write(path.join(orders, 'notes.txt'), 'x');
+    await assert.rejects(cli.one(['sync', 'manifest'], root), code('leyyo.cli.sync.uncommitted'));
+    testMatch.same(server.calls, []);
+  });
+
+  test('[cli-t1203] a default of a secret, or one that looks like a credential, is in no manifest: only that there is one', () => {
+    const { orders } = makeRepo();
+    write(
+      path.join(orders, 'src/key.config.ts'),
+      [
+        "@Config('velo.orders.KeyConfig', { prefix: 'KEYS' })",
+        'export class KeyConfig {',
+        "  @Field('leyyo.core.PlainText')",
+        '  @Secret()',
+        '  none?: string = undefined;',
+        "  @Field('leyyo.core.PlainText')",
+        "  store = new Store({ password: 'pw-in-the-code' });",
+        "  @Field('leyyo.core.PlainText')",
+        "  apiKey = '';",
+        "  @Field('leyyo.core.PlainText')",
+        "  mode = 'fast';",
+        '}',
+        '',
+      ].join('\n'),
+    );
+    build(orders);
+    const text = fs.readFileSync(path.join(orders, 'dist/leyyo.manifest.json'), 'utf8');
+    assert.ok(!HIDDEN.some((h) => text.includes(h)));
+    const fields = (JSON.parse(text) as Manifest).entries.flatMap((e) => e.fields ?? []);
+    const told = Object.fromEntries(
+      fields.map((f) => [f.name, f.isInitialHidden === true ? '(hidden)' : f.initial]),
+    );
+    testMatch.same(told, {
+      timeoutMs: '30 * 1000',
+      region: undefined,
+      brokerUrl: '(hidden)',
+      adminPassword: '(hidden)',
+      signingKey: '(hidden)',
+      none: 'undefined',
+      store: '(hidden)',
+      apiKey: "''",
+      mode: "'fast'",
+    });
   });
 });

@@ -7,8 +7,10 @@ import {
   packageJson,
   readManifest,
   type Manifest,
+  type ManifestPublication,
 } from '@leyyo/cli-manifest';
 import type { Shell } from '../shell.ts';
+import { syncManifest, type ManifestSyncResult } from './sync-manifest.ts';
 import { syncCatalogs } from './sync-catalogs.ts';
 import { syncKinds, type SyncKind, type SyncKindLine, type SyncPackage } from './sync-kinds.ts';
 import { SYNC_URL, SyncServer, type SyncDefinition, type SyncState } from './sync-server.ts';
@@ -65,6 +67,15 @@ interface SyncTask {
     options: SyncOptions,
   ): Promise<SyncResult[]>;
   /**
+   * Publishes the manifests of the packages; without `isWrite` it answers what would be sent and
+   * calls no server.
+   * @throws {DeveloperError} those of `syncManifest` and of `SyncServer.publish`.
+   */
+  manifests(
+    packages: readonly SyncPackage[],
+    options: Pick<SyncOptions, 'root' | 'shell' | 'env' | 'url' | 'timeoutMs' | 'isWrite'>,
+  ): Promise<(ManifestSyncResult | ManifestPublication)[]>;
+  /**
    * The definitions of a kind in the packages by name, as `run` would register them; calls no server.
    * @throws {DeveloperError} `leyyo.cli.sync.unknown-kind`, and those of the kind.
    */
@@ -111,11 +122,7 @@ class SyncTaskImpl implements SyncTask {
   ): Promise<SyncResult[]> {
     const all = this._linesOf(packages, options.root);
     const kinds = words.map((word) => ({ word, kind: this._kindOf(word, all) }));
-    const server = new SyncServer({
-      url: this._urlOf(options),
-      env: options.env,
-      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-    });
+    const server = this._serverOf(options);
     const results: SyncResult[] = [];
     const refused: string[] = [];
     for (const { word, kind } of kinds) {
@@ -146,6 +153,16 @@ class SyncTaskImpl implements SyncTask {
       options.warn?.(`the server does not know ${word}; it is left out`);
     }
     return results;
+  }
+
+  async manifests(
+    packages: readonly SyncPackage[],
+    options: Pick<SyncOptions, 'root' | 'shell' | 'env' | 'url' | 'timeoutMs' | 'isWrite'>,
+  ): Promise<(ManifestSyncResult | ManifestPublication)[]> {
+    const publications = syncManifest.publications(packages, options.shell);
+    return options.isWrite
+      ? syncManifest.send(publications, this._serverOf(options))
+      : publications;
   }
 
   definitions(
@@ -293,7 +310,15 @@ class SyncTaskImpl implements SyncTask {
     return kind;
   }
 
-  private _urlOf(options: SyncOptions): string {
+  private _serverOf(options: Pick<SyncOptions, 'root' | 'env' | 'url' | 'timeoutMs'>): SyncServer {
+    return new SyncServer({
+      url: this._urlOf(options),
+      env: options.env,
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    });
+  }
+
+  private _urlOf(options: Pick<SyncOptions, 'root' | 'env' | 'url'>): string {
     const json = packageJson.read(options.root) as { leyyo?: { sync?: unknown } } | undefined;
     const url = [options.url, options.env[SYNC_URL], json?.leyyo?.sync].find(
       (u): u is string => typeof u === 'string' && u !== '',

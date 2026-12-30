@@ -1,5 +1,6 @@
 import { BaseError, DeveloperError, NotFoundError } from '@leyyo/core';
 import { HttpClient, type HttpResponse } from '@leyyo/http';
+import type { ManifestPublication } from '@leyyo/cli-manifest';
 import { CliCommandError } from '../cli-command.error.ts';
 
 /** The environment key of the token of the server (`Authorization: Bearer`). */
@@ -147,6 +148,54 @@ export class SyncServer {
     } catch (e) {
       throw this._failure('PUT', at, e);
     }
+  }
+
+  /**
+   * Publishes the manifest of a version. A server that keeps another one for the version answers
+   * `conflict`; one it refuses for itself (403, 422) is `failed`, so the next one still goes.
+   * @throws {DeveloperError} `leyyo.cli.sync.not-taken` for a server without the route,
+   * `leyyo.cli.sync.refused` for a token it does not know, `leyyo.cli.sync.wrong-answer`.
+   */
+  async publish(
+    publication: ManifestPublication,
+  ): Promise<{ outcome: 'created' | 'same' | 'conflict' | 'failed'; reason?: string }> {
+    const { package: name, version, digest } = publication;
+    const at = `/leyyo/manifest/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
+    let answer: { outcome?: unknown; digest?: unknown } | undefined;
+    try {
+      answer = (await this._client.put(at, publication)).body as typeof answer;
+    } catch (e) {
+      const status = this._statusOf(e);
+      if (status === 409) {
+        return { outcome: 'conflict' };
+      }
+      if (status === 404) {
+        throw new DeveloperError(
+          'leyyo.cli.sync.not-taken',
+          'The server does not take manifests (404)',
+          {
+            hint: 'It has no route /leyyo/manifest/{package}/{version}, or the address is another service.',
+            fix: `Check the address (--url, ${SYNC_URL} or leyyo.sync of package.json).`,
+          },
+        );
+      }
+      if (status === 403 || status === 400 || status === 413 || status === 422) {
+        return { outcome: 'failed', reason: `the server answered ${String(status)}` };
+      }
+      throw this._failure('PUT', at, e);
+    }
+    const outcome = answer?.outcome;
+    if ((outcome !== 'created' && outcome !== 'same') || answer?.digest !== digest) {
+      throw new DeveloperError(
+        'leyyo.cli.sync.wrong-answer',
+        `The answer of ${this._client.baseUrl}${at} does not say that the manifest is kept`,
+        {
+          hint: 'It answers { outcome: "created" | "same", package, version, digest } with the digest it was sent, once the manifest is stored.',
+          fix: `Check the address (--url, ${SYNC_URL} or leyyo.sync of package.json).`,
+        },
+      );
+    }
+    return { outcome };
   }
 
   private _pathOf(kind: string, name: string): string {
