@@ -84,6 +84,10 @@ and answers what it defines:
   interceptor made with a factory (`export const Signed = def.factory(...)`) takes the factory's,
   a literal the one of its type (`OrderStatus`, else `OrderStatusItems`), an enum its own. An
   entry without a JSDoc in the package has none (a literal whose list another package defines);
+- the areas of the hub (kind `hub-area`): every `HubArea` the package gives to `hub.area(...)`, holds
+  in a typed variable or returns, with its channels (`hub.channels`): the name, the direction
+  (`upstream`, `downstream`, `request`) and, of a downstream one, the mode (`broadcast`, `shared`).
+  What the hub goes over is the choice of the application (`hub.use(...)`), so it is not here;
 - the Live plugs of `@leyyo/websocket-live` (kind `ws-live`): every `wsLive(options)` call,
   wherever it stands (`.ws({ plugs: [wsLive(...)] })`), with whether the calls are on, whether
   events are given and the topics with their permission and isolation. A value read through a

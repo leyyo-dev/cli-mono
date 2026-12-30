@@ -493,4 +493,77 @@ export class OrderSocket {
       ["(unknown) queueOf('welcome')"],
     );
   });
+
+  test('[cli-t1209] the manifest names the areas of the hub and their channels, by direction', () => {
+    const manifest = readManifest(
+      makePackage({
+        'areas.ts': `
+import { hub, hubSigning, type HubArea } from '@leyyo/core';
+import { hub as other } from 'another-hub';
+const AREA = 'service';
+/** The levels of the loggers. */
+export const levels: HubArea = {
+  name: 'logger',
+  declare: () => ({ loggers: [] }),
+  channels: [
+    { channel: 'logger.levels-changed', mode: 'broadcast', apply: () => undefined },
+    { channel: 'logger.levels-changed', mode: 'broadcast', apply: () => undefined },
+    { channel: 'logger.levels-changed', mode: 'shared', apply: () => undefined },
+  ],
+  resync: { channel: 'logger.levels', isOn: () => true, request: () => ({}), apply: () => undefined },
+};
+export class ServiceArea {
+  area(): HubArea {
+    return { name: AREA, declare: () => this.made() };
+  }
+}
+hub.area({
+  name: 'calls',
+  declare: () => {
+    resume();
+    return undefined;
+  },
+});
+hub.area({
+  name: \`\${area}-commands\`,
+  channels: [{ channel: \`\${area}.pause\`, mode: 'broadcast', apply: () => undefined }],
+});
+other.area({ name: 'not-ours' });
+export const plain = { name: 'not-an-area' };
+`,
+        'reports.ts': `
+import { hubSigning } from '@leyyo/core';
+export const send = (t: unknown): unknown => hubSigning.sendReport(t, 'logger.results', {});
+export const sign = (): unknown => hubSigning.signReport('service.reported', {});
+export const stray = (t: unknown): unknown => hubSigning.sendReport(t, 'elsewhere.told', {});
+`,
+      }),
+    );
+    const areas = manifest.entries.filter((e) => e.kind === 'hub-area');
+    testMatch.same(Object.fromEntries(areas.map((e) => [e.name, e.hub])), {
+      logger: {
+        channels: [
+          { name: 'logger.declared', direction: 'upstream' },
+          { name: 'logger.levels-changed', direction: 'downstream', mode: 'broadcast' },
+          { name: 'logger.levels-changed', direction: 'downstream', mode: 'shared' },
+          { name: 'logger.levels', direction: 'request' },
+          { name: 'logger.results', direction: 'upstream' },
+        ],
+      },
+      service: {
+        channels: [
+          { name: 'service.declared', direction: 'upstream' },
+          { name: 'service.reported', direction: 'upstream' },
+        ],
+      },
+      calls: { channels: [] },
+      '`${area}-commands`': {
+        unread: '`${area}-commands`',
+        channels: [
+          { name: '', unread: '`${area}.pause`', direction: 'downstream', mode: 'broadcast' },
+        ],
+      },
+    });
+    assert.equal(areas.find((e) => e.name === 'logger')?.doc, 'The levels of the loggers.');
+  });
 });

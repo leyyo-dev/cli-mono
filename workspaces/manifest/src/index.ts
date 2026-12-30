@@ -168,6 +168,8 @@ export type {
   ManifestEnumField,
   ManifestField,
   ManifestLimits,
+  ManifestHubArea,
+  ManifestHubChannel,
   ManifestLive,
   ManifestCheck,
   ManifestLiveTopic,

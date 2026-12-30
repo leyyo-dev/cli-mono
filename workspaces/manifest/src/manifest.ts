@@ -318,13 +318,39 @@ export interface ManifestCheck {
   readonly resource?: string;
 }
 
+/** A channel of an area of the hub. */
+export interface ManifestHubChannel {
+  /** `logger.levels-changed`; empty when it could not be read. */
+  readonly name: string;
+  /** The name as it is written, when the reader cannot follow it (as of `ManifestHandler`). */
+  readonly unread?: string;
+  /**
+   * `upstream`: the service sends it; `downstream`: the service listens to it; `request`: the
+   * service asks it and gets an answer.
+   */
+  readonly direction: 'upstream' | 'downstream' | 'request';
+  /** Of a downstream one: every pod takes it (`broadcast`) or one of them (`shared`). */
+  readonly mode?: string;
+}
+
+/**
+ * An area of the hub (`HubArea` of `@leyyo/core`) a package defines. Whether it is on, and over what
+ * it goes (HTTP, a broker), is said by the application that attaches the hub, never here.
+ */
+export interface ManifestHubArea {
+  /** The name of the area as it is written, when the reader cannot follow it. */
+  readonly unread?: string;
+  readonly channels: readonly ManifestHubChannel[];
+}
+
 /** One thing the package defines: a class with a role, or a definition (`defineX`). */
 export interface ManifestEntry {
   /**
    * The stereotype: `error`, `dto`, `entity`, `config`, `literal`, `contract`, `provider`,
    * `driver` (a driver of a data source: a class with `create` and a `static direction`),
    * `host` (an injectable class named `*Host`, or a class under a decorator of `defineHost`),
-   * `area` (a provider area, `provider.defineArea`), `type` (a type of `defineType`)...
+   * `area` (a provider area, `provider.defineArea`), `type` (a type of `defineType`),
+   * `hub-area` (an area of the hub, named by the area)...
    */
   readonly kind: string;
   /** The name in the code: the class or the exported constant. */
@@ -476,6 +502,8 @@ export interface ManifestEntry {
   readonly checks?: readonly ManifestCheck[];
   /** The options of a Live plug (kind `ws-live`, a `wsLive(...)` call). */
   readonly live?: ManifestLive;
+  /** The channels of an area of the hub (kind `hub-area`). */
+  readonly hub?: ManifestHubArea;
 }
 
 /** One use of a decorator on a class or a member. */

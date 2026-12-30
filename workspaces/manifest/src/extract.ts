@@ -41,6 +41,7 @@ import type {
   ManifestEnumField,
   ManifestField,
   ManifestLimits,
+  ManifestHubChannel,
   ManifestLive,
   ManifestLiveTopic,
   ManifestModel,
@@ -84,6 +85,12 @@ const COMPOSABLE: ReadonlySet<string> = new Set([
 ]);
 
 /** The package of the Live plug, whose `wsLive(...)` calls the manifest reads. */
+const CORE_PACKAGE = '@leyyo/core';
+/** What sends a report to the hub, and which argument names the channel. */
+const REPORT_CALLS: ReadonlyMap<string, number> = new Map([
+  ['hubSigning.sendReport', 1],
+  ['hubSigning.signReport', 0],
+]);
 const LIVE_PACKAGE = '@leyyo/websocket-live';
 
 /** The package of the decorators that check the caller. */
@@ -517,7 +524,9 @@ class Extractor {
       }
       this._calls(file);
       this._lives(file);
+      this._hubAreas(file);
     }
+    this._hubReports();
     this._stereotypedClasses();
     const entries = this._entries.map((e) => {
       const original = this._aliases.get(e.name);
@@ -547,7 +556,7 @@ class Extractor {
       // which speaks to the user, not the one of the definition (`injectableDef`).
       const isFactory = e.defVar !== undefined && e.defVar !== e.name;
       const named =
-        (e.doc === undefined || isFactory) && e.kind !== 'ws-live'
+        (e.doc === undefined || isFactory) && e.kind !== 'ws-live' && e.kind !== 'hub-area'
           ? (this._docOfName(e.name, e.file) ??
             (e.kind === 'literal' ? this._docOfName(`${e.name}Items`, e.file) : undefined))
           : undefined;
@@ -665,8 +674,8 @@ class Extractor {
       return false;
     }
     return (
-      imported.from === '@leyyo/core' ||
-      (imported.from.startsWith('.') && this._packageName() === '@leyyo/core')
+      imported.from === CORE_PACKAGE ||
+      (imported.from.startsWith('.') && this._packageName() === CORE_PACKAGE)
     );
   }
 
@@ -2046,6 +2055,172 @@ class Extractor {
     }
   }
 
+  /**
+   * The areas of the hub: an object literal given to `hub.area(...)`, held by a variable typed
+   * `HubArea` or returned by what answers a `HubArea`.
+   */
+  private _hubAreas(file: SourceFile): void {
+    if (!file.getFullText().includes('hub')) {
+      return;
+    }
+    for (const object of fileIndex.nodes(file, SyntaxKind.ObjectLiteralExpression)) {
+      const parent = object.getParent();
+      const isGiven =
+        Node.isCallExpression(parent) &&
+        parent.getArguments()[0] === object &&
+        parent.getExpression().getText() === 'hub.area' &&
+        this._isOfCore(file, 'hub');
+      const typed = Node.isReturnStatement(parent)
+        ? parent.getFirstAncestor(
+            (n) =>
+              Node.isMethodDeclaration(n) ||
+              Node.isFunctionDeclaration(n) ||
+              Node.isArrowFunction(n) ||
+              Node.isFunctionExpression(n) ||
+              Node.isGetAccessorDeclaration(n),
+          )
+        : Node.isVariableDeclaration(parent)
+          ? parent
+          : undefined;
+      const type =
+        typed !== undefined && Node.isReturnTyped(typed)
+          ? typed.getReturnTypeNode()
+          : Node.isVariableDeclaration(typed)
+            ? typed.getTypeNode()
+            : undefined;
+      if (!isGiven && !(type?.getText() === 'HubArea' && this._isOfCore(file, 'HubArea'))) {
+        continue;
+      }
+      const { name, unread } = this._channelName(this._member(object, 'name'));
+      const doc = Node.isVariableDeclaration(parent) ? this._doc(parent) : undefined;
+      this._entries.push({
+        ...this._base(file, object, name === '' ? (unread ?? '') : name, 'hub-area', false),
+        ...(doc === undefined ? {} : { doc }),
+        hub: {
+          ...(unread === undefined ? {} : { unread }),
+          channels: this._hubChannels(object, name),
+        },
+      });
+    }
+  }
+
+  /** Whether `name` comes from `@leyyo/core`, or from a file of the package when it is the core. */
+  private _isOfCore(file: SourceFile, name: string): boolean {
+    const from = this._importsOf(file).get(name)?.from;
+    return (
+      from === CORE_PACKAGE ||
+      (from?.startsWith('.') === true && this._packageName() === CORE_PACKAGE)
+    );
+  }
+
+  private _hubChannels(area: Node, name: string): ManifestHubChannel[] {
+    const channels: ManifestHubChannel[] = [];
+    if (name !== '' && this._isDeclaring(area)) {
+      channels.push({ name: `${name}.declared`, direction: 'upstream' });
+    }
+    const down = this._member(area, 'channels');
+    if (down !== 'absent') {
+      const list = down === 'unknown' ? undefined : this._constValue(down);
+      if (list === undefined || !Node.isArrayLiteralExpression(list)) {
+        const unread = down === 'unknown' ? 'channels' : down.getText();
+        channels.push({ name: '', unread, direction: 'downstream' });
+      } else {
+        for (const element of list.getElements()) {
+          const one = this._constValue(element);
+          const mode = one === undefined ? 'unknown' : this._member(one, 'mode');
+          const modeText = typeof mode === 'string' ? undefined : stringOf(this._constValue(mode));
+          channels.push({
+            ...(one !== undefined && Node.isObjectLiteralExpression(one)
+              ? this._channelName(this._member(one, 'channel'))
+              : { name: '', unread: element.getText() }),
+            direction: 'downstream',
+            ...(modeText === undefined ? {} : { mode: modeText }),
+          });
+        }
+      }
+    }
+    const resync = this._member(area, 'resync');
+    if (resync !== 'absent') {
+      const asked = resync === 'unknown' ? undefined : this._constValue(resync);
+      channels.push({
+        ...(asked === undefined
+          ? { name: '', unread: resync === 'unknown' ? 'resync' : resync.getText() }
+          : this._channelName(this._member(asked, 'channel'))),
+        direction: 'request',
+      });
+    }
+    // Two listeners of one channel (`shared` and `broadcast`) stay two; the same twice is one.
+    const seen = new Set<string>();
+    return channels.filter((c) => {
+      const key = JSON.stringify(c);
+      return !seen.has(key) && seen.add(key);
+    });
+  }
+
+  /** Whether an area declares: it has `declare`, and not one that only answers `undefined`. */
+  private _isDeclaring(area: Node): boolean {
+    if (!Node.isObjectLiteralExpression(area)) {
+      return false;
+    }
+    const member = area.getProperty('declare');
+    if (member === undefined) {
+      return false;
+    }
+    const made = Node.isPropertyAssignment(member) ? member.getInitializer() : member;
+    if (!Node.isArrowFunction(made) && !Node.isMethodDeclaration(made)) {
+      return true;
+    }
+    const body = made.getBody();
+    if (body === undefined || !Node.isBlock(body)) {
+      return body?.getText() !== 'undefined';
+    }
+    return body
+      .getDescendantsOfKind(SyntaxKind.ReturnStatement)
+      .some((r) => (r.getExpression()?.getText() ?? 'undefined') !== 'undefined');
+  }
+
+  private _channelName(member: Member): Pick<ManifestHubChannel, 'name' | 'unread'> {
+    if (typeof member === 'string') {
+      return { name: '', unread: '' };
+    }
+    const text = stringOf(this._constValue(member));
+    return text === undefined ? { name: '', unread: member.getText() } : { name: text };
+  }
+
+  /**
+   * What an area sends beside its declaration: the channels its reports name
+   * (`hubSigning.sendReport(transport, 'errors.raised', ...)`), given to the area of the package with their first part.
+   */
+  private _hubReports(): void {
+    for (const file of this._project.getSourceFiles()) {
+      if (!file.getFullText().includes('hubSigning')) {
+        continue;
+      }
+      for (const call of fileIndex.nodes(file, SyntaxKind.CallExpression)) {
+        const at = REPORT_CALLS.get(call.getExpression().getText());
+        if (at === undefined || !this._isOfCore(file, 'hubSigning')) {
+          continue;
+        }
+        const name = stringOf(this._constValue(call.getArguments()[at]));
+        const index = this._entries.findIndex(
+          (e) => e.kind === 'hub-area' && e.name === name?.split('.')[0],
+        );
+        const area = this._entries[index];
+        if (
+          name === undefined ||
+          area?.hub === undefined ||
+          area.hub.channels.some((c) => c.name === name && c.direction === 'upstream')
+        ) {
+          continue;
+        }
+        this._entries[index] = {
+          ...area,
+          hub: { ...area.hub, channels: [...area.hub.channels, { name, direction: 'upstream' }] },
+        };
+      }
+    }
+  }
+
   /** The options of `wsLive(options)` as far as they are literals. */
   private _live(options: Node | undefined): ManifestLive {
     const object = this._literal(options);
@@ -2420,7 +2595,7 @@ class Extractor {
     if (
       callee === 'forkConfig' &&
       name !== undefined &&
-      this._importsOf(file).get(callee)?.from === '@leyyo/core'
+      this._importsOf(file).get(callee)?.from === CORE_PACKAGE
     ) {
       const [fields, fqnArg, options] = call.getArguments();
       const base =

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.143 (2026-12-31)
+
+The manifest names the areas of the hub and their channels
+
 ## 2.0.142 (2026-12-31)
 
 leyyo sync manifest sends the dependencies as a snapshot of their own; an alias in the SBOM is its real package

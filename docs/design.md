@@ -1738,6 +1738,11 @@ each version for good, so it is a contract of its own (`ManifestPublication` and
   application installs and names.
 - **The same digest everywhere**: `workspaces/manifest/test/fixtures/digest-vectors.json` holds values with
   their canonical JSON and digest, made by another implementation; a server tests itself with them.
+- **The areas of the hub** are entries of the manifest (kind `hub-area`): `hub.channels` with the
+  name, `direction` (`upstream`, `downstream`, `request`) and the `mode` of a downstream one, read from
+  the `HubArea` literals and the reports the package signs. A name made at run time stays as written
+  (`unread`). Whether an area is on and over what it goes (HTTP, a broker) is not in it: the
+  application says that with `hub.use(...)`, and it differs per environment.
 - **Its own command**, not part of `--all`: a catalog is often another server with another token, and a
   package or a lockfile with an open change is refused, as the commit would not hold what the manifest says.
 - **The environment** is not in it: one build goes to several. A running service names its manifest by
