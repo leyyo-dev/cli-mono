@@ -7,6 +7,8 @@ const COMPONENTS: readonly string[] = [
   'x-js-component',
   'x-ng-component',
 ];
+/** The type keywords of what the Angular CLI builds: never `leyyo build`. */
+const ANGULAR: readonly string[] = ['x-ng-app', 'x-ng-component'];
 /** The type keywords of a service on Node.js. */
 const SERVICES: readonly string[] = ['x-bare-app', 'x-nest-app'];
 /** The other types: a front-end application, a monorepo, a static website. */
@@ -23,6 +25,11 @@ export interface PackageTypes {
   /** Whether the package is a component. */
   isComponent(json: PackageJsonFile): boolean;
   /**
+   * Whether the package is an Angular one: the Angular CLI builds it, so it has no manifest and no
+   * generated files of leyyo.
+   */
+  isAngular(json: PackageJsonFile): boolean;
+  /**
    * Whether the package is a service: its keyword says so or, in a package without a type keyword
    * (the leyyo keywords are leyyo's own, a user's project need not have one), it is no monorepo
    * and exports nothing (`exports`, `types`, `main`).
@@ -37,6 +44,10 @@ class PackageTypesImpl implements PackageTypes {
 
   isComponent(json: PackageJsonFile): boolean {
     return this._has(json, COMPONENTS);
+  }
+
+  isAngular(json: PackageJsonFile): boolean {
+    return this._has(json, ANGULAR);
   }
 
   isApplication(json: PackageJsonFile): boolean {

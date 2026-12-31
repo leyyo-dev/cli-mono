@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.145 (2026-12-31)
+
+leyyo build, extract and sync pass over the Angular workspaces of a monorepo
+
 ## 2.0.144 (2026-12-31)
 
 leyyo sync i18n tells the source text of a key; the contract of a sync server is a package of its own, @leyyo/cli-sync

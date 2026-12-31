@@ -3,6 +3,8 @@ import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import {
   dependencyManifests,
+  packageJson,
+  packageTypes,
   projectWorkspaces,
   readManifest,
   type Manifest,
@@ -22,6 +24,13 @@ export interface SelectedPackages {
    * has sources: a command that did nothing would look like one that found nothing wrong.
    */
   dirs(pwd: string, workspace: string | undefined): string[];
+  /**
+   * The folders of `dirs` that leyyo builds (`build`, `extract`, `sync`): at the root of a monorepo
+   * the Angular workspaces are passed over, the Angular CLI builds those.
+   * @throws {DeveloperError} those of `dirs`, and `leyyo.cli.project.angular` when only Angular
+   * packages are left (`-w`, or the folder of one).
+   */
+  builtDirs(pwd: string, workspace: string | undefined): string[];
   /** The manifests of package folders, one per package, with their dependencies' when asked. */
   manifests(dirs: readonly string[], shouldIncludeDeps: boolean): Manifest[];
 }
@@ -43,6 +52,25 @@ class SelectedPackagesImpl implements SelectedPackages {
           packages: all,
           hint: 'The command reads the sources of a package, below its src folder; at the root of a monorepo it takes every workspace of package.json that has one.',
           fix: 'Run it in a package with sources, or correct the "workspaces" of the root package.json.',
+        },
+      );
+    }
+    return dirs;
+  }
+
+  builtDirs(pwd: string, workspace: string | undefined): string[] {
+    const all = this.dirs(pwd, workspace);
+    const dirs = all.filter((d) => !packageTypes.isAngular(packageJson.need(d)));
+    if (dirs.length === 0) {
+      throw new DeveloperError(
+        'leyyo.cli.project.angular',
+        `Only Angular packages in ${pwd}${workspace === undefined ? '' : ` for -w ${workspace}`}`,
+        {
+          pwd,
+          workspace,
+          packages: all,
+          hint: 'The Angular CLI builds an x-ng-app or x-ng-component package, so it has no manifest and no generated files of leyyo.',
+          fix: 'Run the command for a workspace leyyo builds, or correct the type keyword of the package.json.',
         },
       );
     }

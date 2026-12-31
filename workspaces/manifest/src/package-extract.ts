@@ -42,7 +42,7 @@ export interface PackageExtract {
   /**
    * Whether the package keeps generated files, so a build writes them and a missing or old one is
    * a finding: an application always, a library once it has one (its first `leyyo extract`
-   * writes it).
+   * writes it), an Angular package never.
    */
   isKept(dir: string): boolean;
   /** Extracts the package in `dir`; writes the stale files with `isWrite`. */
@@ -58,12 +58,13 @@ export interface ExtractOptions {
 
 class PackageExtractImpl implements PackageExtract {
   isKept(dir: string): boolean {
+    const json = packageJson.need(dir);
+    if (packageTypes.isAngular(json)) {
+      return false;
+    }
     const layout = projectLayout.paths;
     const files = [TYPES_FILE, layout.lazy, layout.isolated, layout.models];
-    return (
-      files.some((f) => fs.existsSync(path.join(dir, f))) ||
-      packageTypes.isApplication(packageJson.need(dir))
-    );
+    return files.some((f) => fs.existsSync(path.join(dir, f))) || packageTypes.isApplication(json);
   }
 
   run(dir: string, options: ExtractOptions = {}): ExtractResult {

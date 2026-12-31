@@ -800,13 +800,16 @@ const ONE: Readonly<Record<string, Command>> = {
     flags: ['minify', 'check', 'workspace'],
     run: async (ctx, parsed) => {
       const isCheck = parsed.flags['check'] === 'true' || isCi();
-      const built = await buildPackages(selectedPackages.dirs(ctx.pwd, parsed.flags['workspace']), {
-        isCheck,
-        isMinified: parsed.flags['minify'] === 'true',
-        out: (dir, line) => {
-          log.info(line, { workspace: path.relative(ctx.pwd, dir) || '.' });
+      const built = await buildPackages(
+        selectedPackages.builtDirs(ctx.pwd, parsed.flags['workspace']),
+        {
+          isCheck,
+          isMinified: parsed.flags['minify'] === 'true',
+          out: (dir, line) => {
+            log.info(line, { workspace: path.relative(ctx.pwd, dir) || '.' });
+          },
         },
-      });
+      );
       for (const { dir, minified } of built) {
         const workspace = path.relative(ctx.pwd, dir) || '.';
         const size = (key: 'before' | 'after'): number =>
@@ -823,10 +826,10 @@ const ONE: Readonly<Record<string, Command>> = {
   extract: {
     summary: 'writes the types and modules derived from the sources',
     description:
-      'Reads the sources and writes the code and the records derived from them: src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs); src/leyyo/gen/lazy.ts, the records of the @Lazy() classes (src/leyyo/gen/lazy.<entry>.ts per entry when package.json names several: main, exports, bin); src/leyyo/gen/isolated.ts, the handles of the @Isolated() classes; and src/leyyo/gen/models.ts, the lookup and ref types of the entities, literals and enums. A package without a src/leyyo folder keeps src/leyyo.<name>.gen.ts. The first step of a build, and of the dev and test scripts: the sources import these modules, so the editor and the tests need them before a build: extract [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]. --check writes nothing and fails when a file is out of date (a library that has none yet is passed over); --watch writes them again on every change of src; --run runs a command next to the watch and starts it again after each write (the server of npm run dev), and --no-type-check leaves out its type check.',
+      'Reads the sources and writes the code and the records derived from them: src/assets/leyyo/types.json, the records of the @Infer classes, the shapes and the handler signatures (names as their FQNs); src/leyyo/gen/lazy.ts, the records of the @Lazy() classes (src/leyyo/gen/lazy.<entry>.ts per entry when package.json names several: main, exports, bin); src/leyyo/gen/isolated.ts, the handles of the @Isolated() classes; and src/leyyo/gen/models.ts, the lookup and ref types of the entities, literals and enums. A package without a src/leyyo folder keeps src/leyyo.<name>.gen.ts. The first step of a build, and of the dev and test scripts: the sources import these modules, so the editor and the tests need them before a build: extract [--check] [--dry-run] [--watch [--run "<command>"]] [-w <workspace>]. --check writes nothing and fails when a file is out of date (a library that has none yet is passed over); an Angular workspace always is; --watch writes them again on every change of src; --run runs a command next to the watch and starts it again after each write (the server of npm run dev), and --no-type-check leaves out its type check.',
     flags: ['check', 'dry-run', 'watch', 'run', 'no-type-check', 'workspace'],
     run: (ctx, parsed): void | Promise<void> => {
-      const dirs = selectedPackages.dirs(ctx.pwd, parsed.flags['workspace']);
+      const dirs = selectedPackages.builtDirs(ctx.pwd, parsed.flags['workspace']);
       if (parsed.flags['watch'] === 'true') {
         return watchExtract(dirs, ctx.pwd, parsed.flags['run'], {
           isTypeCheck: parsed.flags['no-type-check'] !== 'true',
@@ -1816,7 +1819,7 @@ class CliImpl implements Cli {
 async function sync(ctx: Context, parsed: Parsed): Promise<void> {
   const { flags, words } = parsed;
   const isAll = flags['all'] === 'true';
-  const dirs = (): readonly string[] => selectedPackages.dirs(ctx.pwd, flags['workspace']);
+  const dirs = (): readonly string[] => selectedPackages.builtDirs(ctx.pwd, flags['workspace']);
   if (words.length === 0 && !isAll) {
     for (const k of syncKinds.of(dirs(), ctx.root)) {
       log.info('kind', {

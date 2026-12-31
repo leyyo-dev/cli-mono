@@ -1568,7 +1568,9 @@ The known problems and their causes:
 Decided by proposal (2026-12-28), not the user's word; reversible:
 
 - **Target.** `-w <workspace>` (name, folder or package name); without it the package of the current
-  folder, at a monorepo root every workspace. No command takes a folder. `bump`, `commit`, `reset`,
+  folder, at a monorepo root every workspace. `build`, `extract` and `sync` pass over the Angular
+  workspaces there (`x-ng-app`, `x-ng-component`: the Angular CLI builds them) and refuse one asked
+  for by name (`leyyo.cli.project.angular`). No command takes a folder. `bump`, `commit`, `reset`,
   `publish`, `doctor`, `update` and `info` are about the repository; `leyyo new` makes a folder.
 - **No argument.** A command that needs a name lists the names (`generate`, `list`, `codemod`,
   `run`); one that needs none works on the target.

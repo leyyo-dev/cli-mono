@@ -5,6 +5,7 @@ import { afterEach, describe, test } from 'vitest';
 import { logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
+import { packageExtract, readManifest } from '@leyyo/cli-manifest';
 import { cli, updateDependencies, versionFiles } from '@leyyo/cli';
 import { selectedPackages } from '../src/local/selected-packages.ts';
 import { FakeShell } from './fixture.ts';
@@ -116,5 +117,68 @@ describe('one answer for the same project', () => {
         args.join(' '),
       );
     }
+  });
+});
+
+/** A monorepo of a library leyyo builds and two Angular workspaces. */
+function withAngular(): string {
+  const angular = (type: string): Record<string, unknown> => ({ keywords: [type, 'angular'] });
+  // An interface: extract asks for the FQN prefix of the package, which an Angular one has not.
+  const source = 'export interface Row {\n  id: string;\n}\n';
+  const root = testKit.tempFolder({
+    'package.json': pkg('@acme/shop-mono', { workspaces: ['packages/*'] }),
+    'packages/base/package.json': pkg('@acme/shop'),
+    'packages/base/src/order.ts': 'export const order = 1;\n',
+    'packages/base/src/assets/i18n/en.json': '{ "acme.shop.Order": { "title": "Order" } }\n',
+    'packages/ui/package.json': pkg('@acme/shop-ui', angular('x-ng-app')),
+    'packages/ui/src/row.ts': source,
+    'packages/ng/package.json': pkg('@acme/shop-ng', angular('x-ng-component')),
+    'packages/ng/src/row.ts': source,
+  }).path;
+  const base = path.join(root, 'packages/base');
+  fs.mkdirSync(path.join(base, 'dist'));
+  fs.writeFileSync(path.join(base, 'dist/leyyo.manifest.json'), JSON.stringify(readManifest(base)));
+  fs.cpSync(path.join(base, 'src/assets'), path.join(base, 'dist/assets'), { recursive: true });
+  return root;
+}
+
+describe('a monorepo with Angular workspaces', () => {
+  test('[cli-t1217] extract at the root writes nothing into them, and --check passes afterwards', async () => {
+    const root = withAngular();
+    await cli.one(['extract'], root, new FakeShell());
+    assert.ok(fs.existsSync(path.join(root, 'packages/base/src/assets/leyyo/types.json')));
+    for (const name of ['ui', 'ng']) {
+      testMatch.same(fs.readdirSync(path.join(root, 'packages', name, 'src')), ['row.ts']);
+    }
+    await cli.one(['extract', '--check'], root, new FakeShell());
+  });
+
+  test('[cli-t1218] sync at the root takes the packages leyyo builds', async () => {
+    const root = withAngular();
+    await cli.one(['sync', 'i18n', '--out', 'texts'], root, new FakeShell());
+    assert.ok(fs.readdirSync(path.join(root, 'texts')).length > 0);
+  });
+
+  test('[cli-t1219] asked for by name one is an error that says why, and a types.json left in it is no generated file', async () => {
+    const root = withAngular();
+    const ui = path.join(root, 'packages/ui');
+    for (const args of [
+      ['extract'],
+      ['extract', '--check'],
+      ['build'],
+      ['sync', 'i18n', '--check'],
+    ]) {
+      await assert.rejects(
+        cli.one([...args, '-w', 'ui'], root, new FakeShell()),
+        testMatch.error({ code: 'leyyo.cli.project.angular' }),
+        args.join(' '),
+      );
+    }
+    // The other commands still read its sources.
+    testMatch.same(selectedPackages.dirs(root, 'ui'), [ui]);
+    fs.mkdirSync(path.join(ui, 'src/assets/leyyo'), { recursive: true });
+    fs.writeFileSync(path.join(ui, 'src/assets/leyyo/types.json'), '{}');
+    assert.equal(packageExtract.isKept(ui), false);
+    await cli.one(['extract', '--check'], root, new FakeShell());
   });
 });
