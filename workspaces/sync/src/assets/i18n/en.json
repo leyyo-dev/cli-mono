@@ -1,0 +1,7 @@
+{
+  "leyyo.cli.sync.error": {
+    "InvalidPublicationError": "The publication of {{package}} {{version}} is not valid: {{reason}}",
+    "ManifestConflictError": "{{package}} {{version}} was published with another content; it needs a new version",
+    "UnknownSyncKindError": "The server keeps no definitions of the kind {{kind}}"
+  }
+}

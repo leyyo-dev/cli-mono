@@ -10,14 +10,8 @@ import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { type DeveloperError, logger } from '@leyyo/core';
 import { testKit } from '@leyyo/test';
-import {
-  fieldDefaults,
-  LIST_WORDS,
-  type Manifest,
-  manifestDigest,
-  type ManifestPublication,
-  readManifest,
-} from '@leyyo/cli-manifest';
+import { fieldDefaults, LIST_WORDS, type Manifest, readManifest } from '@leyyo/cli-manifest';
+import { manifestDigest, type ManifestPublication } from '@leyyo/cli-sync';
 import { i18nCatalogFiles } from '@leyyo/i18n';
 // Everything from the sources: the sync classes are not exported, and a second copy of the package
 // (its build, under `--mode dist`) would define the FQNs of its errors twice.
@@ -415,10 +409,48 @@ describe('leyyo sync', () => {
       },
     });
     testMatch.same(server.held('i18n', 'velo.orders#errors/OrderGoneError'), {
-      definition: { catalog: 'velo.orders#errors', type: 'errors', key: 'OrderGoneError' },
+      definition: {
+        catalog: 'velo.orders#errors',
+        type: 'errors',
+        key: 'OrderGoneError',
+        source: { language: 'en', text: 'Order {{orderId}} is gone' },
+      },
       isUnused: false,
     });
     assert.ok(server.calls.every((c) => c.auth === `Bearer ${TOKEN}`));
+  });
+
+  test('[cli-t1215] a source text changed in the code is told with its definition; the text of the server stays, and a key without a text has none', async () => {
+    const { root, orders } = makeRepo();
+    const file = path.join(orders, 'src/assets/i18n/en.json');
+    const texts = read(file) as Record<string, Record<string, unknown>>;
+    write(file, { ...texts, 'velo.orders.OrderStatus': { open: 'Open' } });
+    write(path.join(orders, 'src/assets/i18n/tr.json'), {
+      'velo.orders.OrderStatus': { closed: 'Kapalı' },
+    });
+    build(orders);
+    await cli.one(['sync', 'i18n'], root);
+    // No text in English: nothing says what the others are translated from.
+    testMatch.same(server.held('i18n', 'velo.orders.OrderStatus/closed')?.definition, {
+      catalog: 'velo.orders.OrderStatus',
+      type: 'enum',
+      key: 'closed',
+    });
+    write(file, { ...texts, 'velo.orders.OrderStatus': { open: 'Open for changes' } });
+    build(orders);
+    clearOutput();
+    await assert.rejects(cli.one(['sync', 'i18n', '--check'], root));
+    assert.ok(output().includes('~ velo.orders.OrderStatus/open (source)'), output());
+    assert.ok(!output().includes('Open for changes'));
+    await cli.one(['sync', 'i18n'], root);
+    testMatch.like(server.held('i18n', 'velo.orders.OrderStatus/open'), {
+      definition: { source: { language: 'en', text: 'Open for changes' } },
+    });
+    testMatch.like(server.catalogs.get('velo.orders.OrderStatus')?.values, {
+      open: { en: 'Open' },
+      closed: { tr: 'Kapalı' },
+    });
+    await cli.one(['sync', 'i18n', '--check'], root);
   });
 
   test('[cli-t1134] a text a translator saves between the read and the write stays: the catalog is read and merged again', async () => {

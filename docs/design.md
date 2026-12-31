@@ -1673,7 +1673,7 @@ interface SyncState {
 | -------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
 | `config` | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`, `hasDefault`, `default`, `isDefaultHidden` |
 | `secret` | `{class}#{field}` | `section`, `field`, `env`, `aliases`, `type`, `isRequired`                                             |
-| `i18n`   | `{catalog}/{key}` | `catalog`, `type`, `key`                                                                               |
+| `i18n`   | `{catalog}/{key}` | `catalog`, `type`, `key`, `source` (`{ language, text }`)                                              |
 | `enum`   | the FQN           | `kind` (`literal`, `enum`), `values`                                                                   |
 | `error`  | the FQN           | `status`, `message`, `params`, `extends`                                                               |
 | `schema` | the FQN           | `kind` (`dto`, `entity`), `schema` (JSON Schema 2020-12)                                               |
@@ -1681,6 +1681,15 @@ interface SyncState {
 `{class}` is the FQN of the config class. `section` and `field` are the names of the schema the config area of the hub declares (the path of
 the section, its FQN without one), so a server joins the two. A field is one definition, so one field
 that goes is one that is marked.
+
+`source` of a text is the one the code has in English, the language the others are translated from;
+a key without one has none. It is told, never written into the catalog: a server that sees another
+source than it held knows that the translations are outdated, and what a person entered stays. A
+definition that had no `source` before (an older CLI sent it) says nothing of a change.
+
+**A server built with leyyo** extends `SyncApi` of `@leyyo/cli-sync/api`; a route of its own under
+`/leyyo/` is refused. The package has the types, the errors and `manifestDigest` too, and depends on
+nothing of the CLI. Its routes read a body up to 16 MiB, whatever the limit of the server.
 
 - **Auth.** `Authorization: Bearer <token>`, `https` only; plain `http` to this machine alone. 401 and
   403 for a missing or a refused token.
@@ -1706,7 +1715,7 @@ that goes is one that is marked.
 `leyyo sync manifest` publishes the manifests themselves, for a catalog of what the projects define,
 libraries that never run included. The routes above hold the last state of a package; a catalog needs
 each version for good, so it is a contract of its own (`ManifestPublication` and
-`ManifestPublicationResult` of `@leyyo/cli-manifest`):
+`ManifestPublicationResult` of `@leyyo/cli-sync`; a leyyo server extends `ManifestApi` of its `/api`):
 
 `PUT /leyyo/manifest/{package}/{version}` with `{ format: 1, project?, package, version, digest, source:
 { repository?, directory?, commit }, generator, manifest, dependencies? }`
@@ -1736,7 +1745,7 @@ each version for good, so it is a contract of its own (`ManifestPublication` and
 - **What a snapshot does not say**: where a package is installed (two copies of one version are one
   component), which optional package a platform left out, and the package's own peers, which its
   application installs and names.
-- **The same digest everywhere**: `workspaces/manifest/test/fixtures/digest-vectors.json` holds values with
+- **The same digest everywhere**: `workspaces/sync/test/fixtures/digest-vectors.json` holds values with
   their canonical JSON and digest, made by another implementation; a server tests itself with them.
 - **The areas of the hub** are entries of the manifest (kind `hub-area`): `hub.channels` with the
   name, `direction` (`upstream`, `downstream`, `request`) and the `mode` of a downstream one, read from

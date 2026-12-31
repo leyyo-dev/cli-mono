@@ -4,7 +4,7 @@ import { DeveloperError } from '@leyyo/core';
 import type { Shell } from '../shell.ts';
 import { contributions, type Contribution } from './contributions.ts';
 import type { SyncPackage } from './sync-kinds.ts';
-import type { SyncDefinition } from './sync-server.ts';
+import type { SyncDefinition } from '@leyyo/cli-sync';
 
 /** The command of the CLI the kinds belong to. */
 const COMMAND = 'sync';

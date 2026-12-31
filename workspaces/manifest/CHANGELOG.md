@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.144 (2026-12-31)
+
+leyyo sync i18n tells the source text of a key; the contract of a sync server is a package of its own, @leyyo/cli-sync
+
 ## 2.0.143 (2026-12-31)
 
 The manifest names the areas of the hub and their channels

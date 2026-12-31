@@ -14,13 +14,16 @@ installed globally (`npm i -g @leyyo/cli-runner`); there is no `commands/` folde
 - `workspaces/base` (`@leyyo/cli`) is the base of the monorepo (the leyyo `mon.3.11`). The static
   manifest reader (`readManifest`, the listings, the checks, `fillTypes`; ts-morph) is the light
   workspace `@leyyo/cli-manifest` in `workspaces/manifest`, the exception of `mon.3.11`: it
-  depends only on `@leyyo/core` and `ts-morph`, and both the base and `@leyyo/build` (the
+  depends only on `@leyyo/core`, `@leyyo/cli-sync` and `ts-morph`, and both the base and `@leyyo/build` (the
   `leyyo-build` bin, every project's dev dependency) depend on it as a peer, linked with `"*"`.
   So `@leyyo/build` never depends on `@leyyo/cli` and a project does not install the engine of
   the CLI (`@leyyo/common-http`, `@leyyo/http`, `@leyyo/i18n`, figlet, js-yaml, terser) to build. The base
   depends on no other workspace; it imports the reader from `@leyyo/cli-manifest` and does not
   re-export it. The tests of the reader live in `workspaces/manifest/test` (their ids kept);
   `@leyyo/build` keeps only `runBuild` and `writeManifest` and their tests.
+- `@leyyo/cli-sync` (`workspaces/sync`) is the contract of the server `leyyo sync` registers with: types,
+  errors and the digest at its root, the routes in `@leyyo/cli-sync/api`. A server installs it, so it
+  depends on no other workspace, and only `/api` needs `@leyyo/common-http` (an optional peer).
 - Editor support lives here, next to the engine, so the terminal, CI and the editor show the same
   findings (user, 2026-11-15; not a separate `editor-mono`): `@leyyo/cli-ts` (`workspaces/ts`, a
   TypeScript language service plugin for VS Code and IntelliJ: completions such as the FQN prefix

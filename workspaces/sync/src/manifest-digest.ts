@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto';
-import type { Manifest } from './manifest.ts';
 
-/** The content id of a manifest. */
+/** The content id of a manifest (`dist/leyyo.manifest.json`) and of a dependency document. */
 export interface ManifestDigest {
   /**
    * `sha256:<hex>` of the manifest as canonical JSON (RFC 8785): the same for the same content,
    * whatever the order of its keys or its indentation, so a server in any language finds it too.
    */
-  of(manifest: Manifest): string;
+  of(manifest: object): string;
   /**
    * The same of a CycloneDX document without `metadata.tools`: the version of the tool that wrote
    * it changes with every upgrade, the dependencies do not.
@@ -16,7 +15,7 @@ export interface ManifestDigest {
 }
 
 class ManifestDigestImpl implements ManifestDigest {
-  of(manifest: Manifest): string {
+  of(manifest: object): string {
     return this._digest(manifest);
   }
 

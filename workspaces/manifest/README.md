@@ -475,7 +475,7 @@ The README of `@leyyo/cli-runner` ("The records of `leyyo extract`") has the exa
 end of every package's `build` (`cli.3.5`), so the manifest ships with the package.
 In the same run it writes `dist/leyyo.summary.json` (`SUMMARY_FILE`, type `ManifestSummary`):
 only `version` (the format of the summary), `package`, `namespace` and `project`, each exactly as
-the manifest has it, and `manifest.digest`, the content id of the manifest (`manifestDigest`), derived
+the manifest has it, and `manifest.digest`, the content id of the manifest (`manifestDigest` of `@leyyo/cli-sync`), derived
 from the manifest just built. A running service reads only the
 summary at its start; the details of the manifest are read only when a developer asks for them, so
 the tools here read the manifest only. `manifestSummaries` derives it (`of(manifest)`), writes it

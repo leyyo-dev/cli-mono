@@ -2911,8 +2911,7 @@ export class ApiKeyGuard implements CanActivate {
     () => {
       const dir = makeApi();
       convertNest(dir, { isWrite: true, shell: noGit });
-      // The packages of the monorepo, and a declaration of @leyyo/server-node, which is no
-      // dependency of leyyo/cli-mono (the tutorial installs it with leyyo add).
+      // The packages of the monorepo.
       const modules = path.resolve(import.meta.dirname, '../../../node_modules');
       const own = path.join(dir, 'node_modules');
       fs.mkdirSync(path.join(own, '@leyyo'), { recursive: true });
@@ -2924,15 +2923,6 @@ export class ApiKeyGuard implements CanActivate {
       for (const name of fs.readdirSync(path.join(modules, '@leyyo'))) {
         fs.symlinkSync(path.join(modules, '@leyyo', name), path.join(own, '@leyyo', name));
       }
-      fs.mkdirSync(path.join(own, '@leyyo/server-node'));
-      fs.writeFileSync(
-        path.join(own, '@leyyo/server-node/package.json'),
-        JSON.stringify({ name: '@leyyo/server-node', type: 'module', types: 'index.d.ts' }),
-      );
-      fs.writeFileSync(
-        path.join(own, '@leyyo/server-node/index.d.ts'),
-        'export declare class NodeHttpProvider {\n  static create(): { http(options: { port: number }): { attach(): unknown } };\n}\n',
-      );
       const tsc = path.join(modules, 'typescript/bin/tsc');
       const result = spawnSync(process.execPath, [tsc, '--noEmit', '-p', dir], {
         encoding: 'utf8',

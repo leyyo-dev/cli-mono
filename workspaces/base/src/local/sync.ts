@@ -7,13 +7,13 @@ import {
   packageJson,
   readManifest,
   type Manifest,
-  type ManifestPublication,
 } from '@leyyo/cli-manifest';
+import type { ManifestPublication, SyncDefinition, SyncState } from '@leyyo/cli-sync';
 import type { Shell } from '../shell.ts';
 import { syncManifest, type ManifestSyncResult } from './sync-manifest.ts';
 import { syncCatalogs } from './sync-catalogs.ts';
 import { syncKinds, type SyncKind, type SyncKindLine, type SyncPackage } from './sync-kinds.ts';
-import { SYNC_URL, SyncServer, type SyncDefinition, type SyncState } from './sync-server.ts';
+import { SYNC_URL, SyncServer } from './sync-server.ts';
 
 /** Options of `syncTask.run`. */
 interface SyncOptions {

@@ -1,13 +1,13 @@
 import path from 'node:path';
 import { DeveloperError } from '@leyyo/core';
 import { packageSbom } from '@leyyo/build';
+import { packageJson } from '@leyyo/cli-manifest';
 import {
   manifestDigest,
-  packageJson,
   type ManifestDependencies,
   type ManifestPublication,
   type ManifestSource,
-} from '@leyyo/cli-manifest';
+} from '@leyyo/cli-sync';
 import cliPackage from '../../package.json' with { type: 'json' };
 import type { Shell } from '../shell.ts';
 import { tryGit } from './git.ts';

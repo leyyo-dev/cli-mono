@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { manifestDigest } from '@leyyo/cli-sync';
 import { MANIFEST_FILE, SUMMARY_FILE } from './installed.ts';
-import { manifestDigest } from './manifest-digest.ts';
 import type { Manifest } from './manifest.ts';
 
 /**

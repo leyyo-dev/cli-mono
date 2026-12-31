@@ -22,6 +22,7 @@
   },
   "type": "module",
   "workspaces": [
+    "workspaces/sync",
     "workspaces/manifest",
     "workspaces/build",
     "workspaces/base",
@@ -37,7 +38,7 @@
   },
   "scripts": {
     "build": "npm run build --workspaces",
-    "prebuild": "tsc -p workspaces/manifest/tsconfig.build.json && tsc -p workspaces/build/tsconfig.build.json && tsc -p workspaces/base/tsconfig.build.json && tsc -p workspaces/runner/tsconfig.build.json",
+    "prebuild": "tsc -p workspaces/sync/tsconfig.build.json && tsc -p workspaces/manifest/tsconfig.build.json && tsc -p workspaces/build/tsconfig.build.json && tsc -p workspaces/base/tsconfig.build.json && tsc -p workspaces/runner/tsconfig.build.json",
     "test": "vitest run",
     "lint": "leyyo-build lint",
     "lint:fix": "leyyo-build lint --fix",

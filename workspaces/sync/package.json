@@ -1,0 +1,77 @@
+{
+  "name": "@leyyo/cli-sync",
+  "version": "2.0.0",
+  "description": "The contract of a server that leyyo sync registers with: the definitions and the manifests of packages, their digests and errors",
+  "keywords": [
+    "leyyo",
+    "stable",
+    "typescript",
+    "x-be-component",
+    "x-mr-child"
+  ],
+  "homepage": "https://github.com/leyyo-dev/cli-mono#readme",
+  "bugs": {
+    "url": "https://github.com/leyyo-dev/cli-mono/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leyyo-dev/cli-mono.git",
+    "directory": "workspaces/sync"
+  },
+  "license": "ISC",
+  "author": {
+    "name": "Mustafa Yelmer"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "@leyyo/cli-mono": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./api": {
+      "@leyyo/cli-mono": "./src/api.ts",
+      "types": "./dist/api.d.ts",
+      "default": "./dist/api.js"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "leyyo build",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "test:fix": "vitest run --update",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run x:type && npm run lint && npm run format && npm run test",
+    "fix": "npm run lint:fix && npm run format:fix",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist",
+    "x:type": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@leyyo/common-http": "^2.0.104",
+    "@leyyo/core": "^2.0.324"
+  },
+  "peerDependenciesMeta": {
+    "@leyyo/common-http": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@leyyo/common-http": "^2.0.104",
+    "@leyyo/core": "^2.0.324",
+    "@leyyo/server": "^2.0.172",
+    "@leyyo/server-node": "^2.0.49",
+    "@leyyo/test": "^2.0.53"
+  }
+}

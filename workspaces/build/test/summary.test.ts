@@ -7,13 +7,8 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { testKit } from '@leyyo/test';
-import {
-  MANIFEST_FILE,
-  manifestDigest,
-  manifestSummaries,
-  SUMMARY_FILE,
-  type Manifest,
-} from '@leyyo/cli-manifest';
+import { MANIFEST_FILE, manifestSummaries, SUMMARY_FILE, type Manifest } from '@leyyo/cli-manifest';
+import { manifestDigest } from '@leyyo/cli-sync';
 import { runBuild } from '@leyyo/build';
 
 /** A package `@acme/orders` 1.2.3 of the project `shop` with the namespace `acme.orders`. */
@@ -69,7 +64,7 @@ describe('the summary of the manifest', () => {
       package: { name: '@acme/orders', version: '1.2.3' },
       namespace: { prefix: 'acme.orders' },
       project: 'shop',
-      manifest: { digest: manifestDigest.of(manifest as unknown as Manifest) },
+      manifest: { digest: manifestDigest.of(manifest) },
     });
     for (const key of ['package', 'namespace', 'project']) {
       testMatch.same(summary[key], manifest[key]);
@@ -90,7 +85,7 @@ describe('the summary of the manifest', () => {
       package: { name: 'bare', version: '0.1.0' },
       ...(bareManifest['namespace'] === undefined ? {} : { namespace: bareManifest['namespace'] }),
       ...(bareManifest['project'] === undefined ? {} : { project: bareManifest['project'] }),
-      manifest: { digest: manifestDigest.of(bareManifest as unknown as Manifest) },
+      manifest: { digest: manifestDigest.of(bareManifest) },
     };
     testMatch.same(jsonOf(bare, SUMMARY_FILE), expected);
   });

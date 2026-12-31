@@ -7,12 +7,19 @@ import {
   type ConfigSectionKey,
   type Manifest,
 } from '@leyyo/cli-manifest';
+import type { SyncDefinition } from '@leyyo/cli-sync';
 import { DeveloperError } from '@leyyo/core';
 import { type I18nCatalog, i18nCatalogFiles, i18nCheck } from '@leyyo/i18n';
 import { syncBoundKinds, type SyncBoundKind, type SyncBoundRun } from './sync-bound-kinds.ts';
 import { MANIFEST_WORD } from './sync-manifest.ts';
 import { syncCatalogs } from './sync-catalogs.ts';
-import type { SyncDefinition, SyncServer } from './sync-server.ts';
+import type { SyncServer } from './sync-server.ts';
+
+/**
+ * The language of the texts in the code, which the others are translated from: a server that sees
+ * another source text knows that they are outdated.
+ */
+const SOURCE_LANGUAGE = 'en';
 
 /** A built package whose definitions are registered. */
 export interface SyncPackage {
@@ -159,13 +166,22 @@ async function addTexts(
 /** The kinds by their word of `leyyo list`, in the order of `--all`. */
 const KINDS: Readonly<Record<string, SyncKind>> = {
   i18n: {
-    summary: 'the catalogs of texts: their keys, and the texts the server lacks',
+    summary:
+      'the catalogs of texts: their keys with the source text, and the texts the server lacks',
     definitions: (pkg) =>
       syncCatalogs.of([pkg]).flatMap((c) =>
-        Object.keys(c.values).map((key) => ({
-          name: `${c.name}/${key}`,
-          definition: { catalog: c.name, type: c.type, key },
-        })),
+        Object.entries(c.values).map(([key, value]) => {
+          const text = value[SOURCE_LANGUAGE];
+          return {
+            name: `${c.name}/${key}`,
+            definition: {
+              catalog: c.name,
+              type: c.type,
+              key,
+              ...(text === undefined ? {} : { source: { language: SOURCE_LANGUAGE, text } }),
+            },
+          };
+        }),
       ),
     beside: async (server, pkg, isWrite) => {
       const lines: string[] = [];

@@ -1,6 +1,6 @@
 import { BaseError, DeveloperError, NotFoundError } from '@leyyo/core';
 import { HttpClient, type HttpResponse } from '@leyyo/http';
-import type { ManifestPublication } from '@leyyo/cli-manifest';
+import type { ManifestPublication, SyncDefinition, SyncState } from '@leyyo/cli-sync';
 import { CliCommandError } from '../cli-command.error.ts';
 
 /** The environment key of the token of the server (`Authorization: Bearer`). */
@@ -11,20 +11,6 @@ export const SYNC_URL = 'LEYYO_SYNC_URL';
 const TIMEOUT_MS = 30_000;
 /** The hosts plain `http` may go to: this machine only. */
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-
-/** One definition of a package, as the server keeps it (`docs/design.md`, "The contract"). */
-export interface SyncDefinition {
-  /** Unique in the kind and the package. */
-  readonly name: string;
-  readonly definition: Readonly<Record<string, unknown>>;
-}
-
-/** What the server holds of a package. */
-export interface SyncState {
-  /** The highest version registered; `null` for a package never registered. */
-  readonly version: string | null;
-  readonly definitions: readonly (SyncDefinition & { readonly isUnused: boolean })[];
-}
 
 /** What a path answers and its version. */
 export interface SyncVersioned {

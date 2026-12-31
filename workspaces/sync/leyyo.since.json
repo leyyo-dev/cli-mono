@@ -1,0 +1,20 @@
+{
+  "leyyo.cli.sync.InvalidPublicationError": "2.0.0",
+  "leyyo.cli.sync.ManifestApi": "2.0.0",
+  "leyyo.cli.sync.ManifestApi.put": "2.0.0",
+  "leyyo.cli.sync.ManifestConflictError": "2.0.0",
+  "leyyo.cli.sync.ManifestDependenciesDto": "2.0.0",
+  "leyyo.cli.sync.ManifestDependenciesDto.digest": "2.0.0",
+  "leyyo.cli.sync.ManifestDependenciesDto.sbom": "2.0.0",
+  "leyyo.cli.sync.ManifestDependenciesDto.scope": "2.0.0",
+  "leyyo.cli.sync.ManifestDependenciesDto.source": "2.0.0",
+  "leyyo.cli.sync.SyncApi": "2.0.0",
+  "leyyo.cli.sync.SyncApi.get": "2.0.0",
+  "leyyo.cli.sync.SyncApi.put": "2.0.0",
+  "leyyo.cli.sync.SyncDefinitionDto": "2.0.0",
+  "leyyo.cli.sync.SyncDefinitionDto.definition": "2.0.0",
+  "leyyo.cli.sync.SyncDefinitionDto.name": "2.0.0",
+  "leyyo.cli.sync.SyncHeldDefinitionDto": "2.0.0",
+  "leyyo.cli.sync.SyncHeldDefinitionDto.isUnused": "2.0.0",
+  "leyyo.cli.sync.UnknownSyncKindError": "2.0.0"
+}

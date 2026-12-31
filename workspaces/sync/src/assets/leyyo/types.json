@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "package": {
+    "name": "@leyyo/cli-sync"
+  },
+  "packages": {},
+  "versions": {},
+  "types": {
+    "leyyo.cli.sync.ManifestDependencies": {
+      "fields": {
+        "digest": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "'production'"
+        },
+        "source": {
+          "type": "'package-lock.json' | 'node_modules'"
+        },
+        "sbom": {
+          "type": "Record<string, unknown>"
+        }
+      }
+    },
+    "leyyo.cli.sync.ManifestDigest": {
+      "fields": {}
+    },
+    "leyyo.cli.sync.ManifestPublication": {
+      "fields": {
+        "format": {
+          "type": "1"
+        },
+        "project": {
+          "type": "string | undefined"
+        },
+        "package": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "source": {
+          "type": "leyyo.cli.sync.ManifestSource"
+        },
+        "generator": {
+          "type": "leyyo.cli.sync.ManifestPublication.generator"
+        },
+        "manifest": {
+          "type": "object"
+        },
+        "dependencies": {
+          "type": "leyyo.cli.sync.ManifestDependencies | undefined"
+        }
+      }
+    },
+    "leyyo.cli.sync.ManifestPublication.generator": {
+      "fields": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.cli.sync.ManifestPublicationResult": {
+      "fields": {
+        "outcome": {
+          "type": "'created' | 'same' | 'conflict'"
+        },
+        "package": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "dependencies": {
+          "type": "'created' | 'same' | undefined"
+        }
+      }
+    },
+    "leyyo.cli.sync.ManifestSource": {
+      "fields": {
+        "repository": {
+          "type": "string | undefined"
+        },
+        "directory": {
+          "type": "string | undefined"
+        },
+        "commit": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.cli.sync.SyncDefinition": {
+      "fields": {
+        "name": {
+          "type": "string"
+        },
+        "definition": {
+          "type": "Record<string, unknown>"
+        }
+      }
+    },
+    "leyyo.cli.sync.SyncHeldDefinition": {
+      "extends": [
+        "leyyo.cli.sync.SyncDefinition"
+      ],
+      "fields": {
+        "isUnused": {
+          "type": "boolean"
+        }
+      }
+    },
+    "leyyo.cli.sync.SyncState": {
+      "fields": {
+        "version": {
+          "type": "string | null"
+        },
+        "definitions": {
+          "type": "leyyo.cli.sync.SyncHeldDefinition[]"
+        }
+      }
+    }
+  },
+  "handlers": {
+    "leyyo.cli.sync.ManifestApi.put": {
+      "output": "leyyo.cli.sync.ManifestPublicationResult"
+    },
+    "leyyo.cli.sync.SyncApi.get": {
+      "output": "leyyo.cli.sync.SyncState"
+    },
+    "leyyo.cli.sync.SyncApi.put": {
+      "output": "leyyo.cli.sync.SyncState"
+    }
+  }
+}

@@ -1,5 +1,3 @@
-import type { Manifest } from './manifest.ts';
-
 /**
  * What `leyyo sync manifest` sends for one package: `PUT /leyyo/manifest/{package}/{version}`
  * (`docs/design.md`, "The manifests, on a server"). The package, its version and the digest name
@@ -17,8 +15,8 @@ export interface ManifestPublication {
   readonly source: ManifestSource;
   /** The reader that found the manifest to be that of the sources. */
   readonly generator: { readonly name: string; readonly version: string };
-  /** `dist/leyyo.manifest.json`, as it was built. */
-  readonly manifest: Manifest;
+  /** `dist/leyyo.manifest.json`, as it was built (`Manifest` of `@leyyo/cli-manifest`). */
+  readonly manifest: object;
   /**
    * What the package resolved to when it was sent. Missing when it could not be read: the server
    * then does not know the dependencies, which is not the same as none.
