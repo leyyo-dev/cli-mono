@@ -503,6 +503,27 @@ describe('checks', () => {
     'txt.1.5 src/assets/i18n/en.json no text for error ProviderError under "velo.sales.error"',
   ];
 
+  test('[cli-t1222] the texts of a literal whose list another package exports may stand in that package', () => {
+    const root = testKit.tempFolder({
+      'types/package.json': JSON.stringify({ name: '@acme/types', version: '1.0.0' }),
+      'types/src/index.ts': "export const KindItems = ['new', 'old', 'lost'] as const;\n",
+      'types/src/assets/i18n/en.json': JSON.stringify({ 'velo.app.Kind': { new: 'New' } }),
+      'app/package.json': JSON.stringify({
+        name: '@acme/app',
+        version: '1.0.0',
+        dependencies: { '@acme/types': '*', '@acme/gone': '*' },
+      }),
+      'app/src/assets/i18n/en.json': JSON.stringify({ 'velo.app.Kind': { old: 'Old' } }),
+      'app/src/literals.ts':
+        "import { KindItems } from '@acme/types';\ndefineLiteral(KindItems, 'velo.app.Kind');\n",
+    }).path;
+    fs.mkdirSync(path.join(root, 'app/node_modules/@acme'), { recursive: true });
+    fs.symlinkSync(path.join(root, 'types'), path.join(root, 'app/node_modules/@acme/types'));
+    assert.deepEqual(problemsOf(path.join(root, 'app')), [
+      'txt.1.5 src/assets/i18n/en.json no text for Kind values lost under "velo.app.Kind"',
+    ]);
+  });
+
   test('[cli-t770] an app without the i18n packages needs no texts of its errors and validators; one with them does', () => {
     testMatch.same(
       problemsOf(makePackage(TEXT_FILES, { keywords: ['x-bare-app'] })),
@@ -972,6 +993,77 @@ export class BrokerNats extends NatsBase { static create() { return 1; } }
       manifest.entries.find((e) => e.name === 'BrokerNats'),
       undefined,
     );
+  });
+
+  test('[cli-t1220] the values of a literal and an enum are read from the package that exports the list: its sources when it is linked, its declaration files when it is installed', () => {
+    const list = (values: string): string => `
+// leyyo-define:literal
+const ITEMS = ${values} as const;
+export type Kind = (typeof ITEMS)[number];
+export const KindItems: readonly [Kind, ...Kind[]] = ITEMS;
+`;
+    const root = testKit.tempFolder({
+      'linked/package.json': JSON.stringify({ name: '@acme/types', version: '1.0.0' }),
+      'linked/src/index.ts':
+        "export { KindItems } from './kind.ts';\nexport { Way } from './way.ts';\n",
+      'linked/src/kind.ts': list("['new', 'old']"),
+      'linked/src/way.ts': "export enum Way { In = 'in', Out = 'out' }\n",
+      'app/package.json': JSON.stringify({ name: '@acme/app', version: '1.0.0' }),
+      'app/node_modules/@acme/far/package.json': JSON.stringify({
+        name: '@acme/far',
+        version: '1.0.0',
+        exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } },
+      }),
+      'app/node_modules/@acme/far/dist/index.d.ts': `
+export { ZoneItems } from './zone.js';
+export type { Zone } from './zone.js';
+export { PlaceItems } from './place.js';
+export declare enum Side { Left = "left", Right = "right" }
+export declare const OpenItems: readonly string[];
+`,
+      'app/node_modules/@acme/far/dist/zone.d.ts': `
+declare const ITEMS: readonly ["west", "east", "a-b"];
+export type Zone = (typeof ITEMS)[number];
+export declare const ZoneItems: readonly [Zone, ...Zone[]];
+export {};
+`,
+      'app/node_modules/@acme/far/dist/place.d.ts': `
+import type { Zone } from './zone.js';
+export declare const PlaceItems: readonly (Zone | "sea")[];
+`,
+      'app/src/literals.ts': `
+import { defineEnum, defineLiteral } from '@leyyo/core';
+import { KindItems as Kinds, Way } from '@acme/types';
+import { OpenItems, PlaceItems, Side, ZoneItems } from '@acme/far';
+import { GoneItems } from '@acme/gone';
+defineLiteral(Kinds, 'velo.app.Kind');
+defineLiteral([...Kinds, 'lost'], 'velo.app.MoreKind');
+defineEnum(Way, 'velo.app.Way');
+defineEnum(Side, 'velo.app.Side');
+defineLiteral(ZoneItems, 'velo.app.Zone');
+defineLiteral(PlaceItems, 'velo.app.Place');
+defineLiteral(OpenItems, 'velo.app.Open');
+defineLiteral([...OpenItems, 'x'], 'velo.app.MoreOpen');
+defineLiteral(GoneItems, 'velo.app.Gone');
+`,
+      // A list of the package with the name of the imported one is not taken for it.
+      'app/src/gone.ts': list("['mine']").replaceAll('Kind', 'Open'),
+    }).path;
+    fs.mkdirSync(path.join(root, 'app/node_modules/@acme'), { recursive: true });
+    fs.symlinkSync(path.join(root, 'linked'), path.join(root, 'app/node_modules/@acme/types'));
+    const { entries } = readManifest(path.join(root, 'app'));
+    testMatch.same(Object.fromEntries(entries.map((e) => [e.fqn, e.values])), {
+      'velo.app.Kind': ['new', 'old'],
+      'velo.app.MoreKind': ['new', 'old', 'lost'],
+      'velo.app.Way': ['in', 'out'],
+      'velo.app.Side': ['left', 'right'],
+      'velo.app.Zone': ['west', 'east', 'a-b'],
+      'velo.app.Place': ['west', 'east', 'a-b', 'sea'],
+      // A list of any strings, and one of a package that is not there: not told, never empty.
+      'velo.app.Open': undefined,
+      'velo.app.MoreOpen': undefined,
+      'velo.app.Gone': undefined,
+    });
   });
 
   test('[cli-t665] a static direction not written as one of the literals gives no direction, stops the search and is a warning of leyyo extract', () => {

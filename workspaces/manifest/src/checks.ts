@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { dependencyFile } from './dependency-file.ts';
 import { errorTexts } from './error-texts.ts';
+import { linkedDir } from './installed.ts';
 import type { Manifest } from './manifest.ts';
 import { manifestRef, type RefTarget } from './manifest-ref.ts';
+import { packageJson } from './package-json.ts';
 
 /** A rule the sources of a package break, found in its manifest. */
 export interface ManifestProblem {
@@ -34,6 +37,25 @@ function textsOf(dir: string): Texts | undefined {
   }
 }
 
+/**
+ * The texts of the packages the package in `dir` depends on: a literal whose list a types-only
+ * package exports has its texts there, beside the list.
+ */
+function dependencyTextsOf(dir: string): Texts[] {
+  const json = packageJson.need(dir) as Partial<
+    Record<'dependencies' | 'peerDependencies', Record<string, string>>
+  >;
+  return Object.keys({ ...json.dependencies, ...json.peerDependencies }).flatMap((name) => {
+    const folder = linkedDir(dir, name);
+    const file = ['src', 'dist']
+      .map((sub) => path.join(sub, 'assets', 'i18n', 'en.json'))
+      .find((f) => folder !== undefined && fs.existsSync(path.join(folder, f)));
+    const texts =
+      folder === undefined || file === undefined ? undefined : dependencyFile.read(folder, file);
+    return texts === undefined ? [] : [texts as Texts];
+  });
+}
+
 /** The root key of the error texts of an FQN (`leyyo.bulk.X` → `leyyo.bulk.error`). */
 function errorRootOf(fqn: string): string {
   return `${fqn.split('.').slice(0, -1).join('.')}.error`;
@@ -45,6 +67,8 @@ function errorRootOf(fqn: string): string {
  */
 function checkTexts(dir: string, manifest: Manifest): ManifestProblem[] {
   const texts = textsOf(dir);
+  // Read only when a text is missing here.
+  let others: Texts[] | undefined;
   // An application without the i18n packages keeps the messages of its errors in the code only.
   const hasErrorTexts = errorTexts.isKeptIn(dir);
   const file = 'src/assets/i18n/en.json';
@@ -68,7 +92,14 @@ function checkTexts(dir: string, manifest: Manifest): ManifestProblem[] {
         });
       }
     } else if ((e.kind === 'literal' || e.kind === 'enum') && e.values !== undefined) {
-      const missing = e.values.filter((v) => texts?.[e.fqn ?? '']?.[v] === undefined);
+      const { fqn } = e;
+      let missing = e.values.filter((v) => texts?.[fqn]?.[v] === undefined);
+      if (missing.length > 0) {
+        others ??= dependencyTextsOf(dir);
+        for (const other of others) {
+          missing = missing.filter((v) => other[fqn]?.[v] === undefined);
+        }
+      }
       if (missing.length > 0) {
         problems.push({
           rule: 'txt.1.5',

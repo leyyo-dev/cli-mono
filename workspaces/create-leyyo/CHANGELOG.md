@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.153 (2027-01-01)
+
+leyyo sync enum tells the values of a list another package exports; one that cannot be read goes without values and is told, never as an empty list
+
 ## 2.0.152 (2026-12-31)
 
 leyyo build, extract and sync pass over the Angular workspaces of a monorepo

@@ -20,10 +20,12 @@ import { fieldDefaults } from './field-defaults.ts';
 import { packageJson } from './package-json.ts';
 import { baseClass } from './base-class.ts';
 import { declaredNames } from './declared-names.ts';
+import { declaredValues } from './declared-values.ts';
 import { dependencyFqns, type DependencyFqnReader, type FqnSource } from './dependency-fqns.ts';
 import { driverDirection, type DirectionReader } from './driver-direction.ts';
 import { exportedNode } from './exported-node.ts';
 import { fileIndex } from './file-index.ts';
+import { linkedDir } from './installed.ts';
 import { manifestRef } from './manifest-ref.ts';
 import { migrationTables } from './migration-tables.ts';
 import { namespaceExpr } from './namespace-expr.ts';
@@ -479,6 +481,9 @@ class Extractor {
    * while a dependency itself is read for its FQNs, whose references nobody reads.
    */
   private readonly _fqns: DependencyFqnReader | undefined;
+
+  /** The packages whose lists were read, by name (`_packageOf`). */
+  private readonly _packages = new Map<string, Extractor | 'installed' | undefined>();
 
   constructor(dir: string, prefix: string | undefined, isShallow = false) {
     this._dir = dir;
@@ -2433,46 +2438,120 @@ class Extractor {
     return values;
   }
 
-  /** The strings an identifier holds: an array literal, or another identifier or a spread of one. */
+  /**
+   * The strings of a list: an array literal with its spreads, or the identifier of one, also of
+   * another package. `undefined` when any of them cannot be read, so a list is never told short.
+   */
   private _valuesOf(node: Node | undefined, depth = 0): string[] | undefined {
-    if (node === undefined || depth > 5) {
+    let at = node;
+    while (
+      Node.isAsExpression(at) ||
+      Node.isSatisfiesExpression(at) ||
+      Node.isParenthesizedExpression(at)
+    ) {
+      at = at.getExpression();
+    }
+    if (at === undefined || depth > 5) {
       return undefined;
     }
-    const direct = stringsOf(node);
-    if (direct !== undefined) {
-      if (Node.isArrayLiteralExpression(node)) {
-        const spread = node.getElements().find((e) => Node.isSpreadElement(e));
-        if (spread !== undefined && Node.isSpreadElement(spread)) {
-          return this._valuesOf(spread.getExpression(), depth + 1);
+    if (Node.isArrayLiteralExpression(at)) {
+      const parts = at.getElements().map((e) => {
+        if (Node.isSpreadElement(e)) {
+          return this._valuesOf(e.getExpression(), depth + 1);
         }
-      }
-      return direct;
+        const text = stringOf(e);
+        return text === undefined ? undefined : [text];
+      });
+      return parts.every((p) => p !== undefined) ? parts.flat() : undefined;
     }
-    if (!Node.isIdentifier(node)) {
+    // `defineLiteral(ITEMS, ...)` answers its list.
+    if (Node.isCallExpression(at) && at.getExpression().getText() === 'defineLiteral') {
+      return this._valuesOf(at.getArguments()[0], depth + 1);
+    }
+    if (!Node.isIdentifier(at)) {
       return undefined;
     }
-    const name = node.getText();
-    const local = node.getSourceFile().getVariableDeclaration(name);
-    const declaration =
-      local ??
-      this._project
-        .getSourceFiles()
-        .map((f) => f.getVariableDeclaration(name))
-        .find((d) => d !== undefined && exportedNode.is(d));
-    return this._valuesOf(declaration?.getInitializer(), depth + 1);
+    const file = at.getSourceFile();
+    const local = file.getVariableDeclaration(at.getText());
+    if (local !== undefined) {
+      return this._valuesOf(local.getInitializer(), depth + 1);
+    }
+    const imported = this._importsOf(file).get(at.getText());
+    const source = this._packageOf(imported?.from);
+    if (imported !== undefined && source !== undefined) {
+      return source instanceof Extractor
+        ? source._exportedValues(imported.name, depth + 1)
+        : this._declaredValues(imported);
+    }
+    return this._exportedValues(imported?.name ?? at.getText(), depth + 1);
   }
 
-  private _enumValues(name: string): string[] | undefined {
+  /** The strings of the list that a file of this package exports as `name`. */
+  private _exportedValues(name: string, depth: number): string[] | undefined {
+    const declaration = this._project
+      .getSourceFiles()
+      .map((f) => f.getVariableDeclaration(name))
+      .find((d) => d !== undefined && exportedNode.is(d));
+    return this._valuesOf(declaration?.getInitializer(), depth);
+  }
+
+  /** The values of the enum `name` of `file`, also of one another package exports. */
+  private _enumValues(file: SourceFile, name: string): string[] | undefined {
+    const imported = this._importsOf(file).get(name);
+    const source = this._packageOf(imported?.from);
+    if (imported !== undefined && source !== undefined) {
+      return source instanceof Extractor
+        ? source._ownEnumValues(imported.name)
+        : this._declaredValues(imported);
+    }
+    return this._ownEnumValues(imported?.name ?? name);
+  }
+
+  private _ownEnumValues(name: string): string[] | undefined {
     for (const file of this._project.getSourceFiles()) {
       const found = file.getEnum(name);
       if (found !== undefined) {
-        return found.getMembers().flatMap((m) => {
-          const value = m.getValue();
-          return typeof value === 'string' ? [value] : [];
-        });
+        const values = found.getMembers().map((m) => m.getValue());
+        return values.every((v) => typeof v === 'string') ? values : undefined;
       }
     }
     return undefined;
+  }
+
+  /**
+   * The package a module names: a reader of its sources when it is linked (a package of the same
+   * monorepo, which may not be built yet), `'installed'` when only its declaration files are
+   * there; `undefined` for a file of this package or a package that is not found.
+   */
+  private _packageOf(module: string | undefined): Extractor | 'installed' | undefined {
+    if (module === undefined || module.startsWith('.')) {
+      return undefined;
+    }
+    const pkg = manifestRef.packageOf(module);
+    if (!this._packages.has(pkg)) {
+      const dir = linkedDir(this._dir, pkg);
+      const isLinked = dir !== undefined && !dir.split(path.sep).includes('node_modules');
+      this._packages.set(
+        pkg,
+        dir === undefined
+          ? undefined
+          : isLinked && fs.existsSync(path.join(dir, 'src'))
+            ? new Extractor(dir, undefined, true)
+            : 'installed',
+      );
+    }
+    return this._packages.get(pkg);
+  }
+
+  /** The values of a list or an enum from the declaration files of an installed package. */
+  private _declaredValues({ from, name }: ImportedName): string[] | undefined {
+    const file = declaredNames.packageFile(this._project, from);
+    return file === undefined
+      ? undefined
+      : declaredNames
+          .exported(file, name)
+          .map((d) => declaredValues.of(d))
+          .find((v) => v !== undefined);
   }
 
   /** The top-level definitions of a file: `export const X = defineY(...)` and `defineY(...);`. */
@@ -2693,7 +2772,7 @@ class Extractor {
       }
       case 'defineEnum': {
         const target = first?.getText() ?? '';
-        const values = this._enumValues(target);
+        const values = this._enumValues(file, target);
         const fqn = this._fqn(second, target);
         this._valuesDeprecated(file, fqn ?? target, call.getArguments()[2]);
         add('enum', target, {

@@ -865,6 +865,29 @@ describe('leyyo sync enum, errors and schemas', () => {
     assert.ok(output().includes('OrderGoneError: its status is not known'), output());
   });
 
+  test('[cli-t1221] a literal whose values cannot be read is told by its name and place and goes without values, never with an empty list; the others go as they are', async () => {
+    const { root, orders } = makeRepo();
+    addObjects(orders);
+    write(
+      path.join(orders, 'src/zone.ts'),
+      "import { ZoneItems } from '@acme/gone';\ndefineLiteral(ZoneItems, 'velo.orders.Zone');\n",
+    );
+    build(orders);
+    clearOutput();
+    await cli.one(['sync', 'enum'], root);
+    assert.ok(
+      output().includes(
+        'Zone: its values are not known, as its list cannot be read from the sources (src/zone.ts:2)',
+      ),
+      output(),
+    );
+    testMatch.same(server.held('enum', 'velo.orders.Zone')?.definition, { kind: 'literal' });
+    testMatch.same(server.held('enum', 'velo.orders.OrderStatus')?.definition, {
+      kind: 'literal',
+      values: ['open', 'closed'],
+    });
+  });
+
   test('[cli-t1139] schemas are made by the @leyyo/doc of the project; no default or example of a credential is sent', async () => {
     const { root, orders } = makeRepo();
     addObjects(orders);

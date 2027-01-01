@@ -84,13 +84,23 @@ function fieldOf(section: string, key: ConfigSectionKey): Record<string, unknown
   };
 }
 
-/** The exported literals and enums; both are lists of values a field may have. */
-function enumsOf({ manifest }: SyncPackage): SyncDefinition[] {
-  return manifest.entries.flatMap((e) =>
-    (e.kind === 'literal' || e.kind === 'enum') && e.isExported && e.fqn !== undefined
-      ? [{ name: e.fqn, definition: { kind: e.kind, values: e.values ?? [] } }]
-      : [],
-  );
+/**
+ * The exported literals and enums; both are lists of values a field may have. One whose values
+ * cannot be read (a list made at run time) goes without `values`, as an error without its status:
+ * an empty list would say that it has none, and leaving it out that it is gone.
+ */
+function enumsOf({ manifest }: SyncPackage, warn: (line: string) => void): SyncDefinition[] {
+  return manifest.entries.flatMap(({ fqn, name, kind, values, isExported, file, line }) => {
+    if ((kind !== 'literal' && kind !== 'enum') || !isExported || fqn === undefined) {
+      return [];
+    }
+    if (values === undefined) {
+      warn(
+        `${name}: its values are not known, as its list cannot be read from the sources (${file}:${String(line)})`,
+      );
+    }
+    return [{ name: fqn, definition: { kind, ...(values === undefined ? {} : { values }) } }];
+  });
 }
 
 /** The exported error classes: what a caller tells them apart by and gets with them. */
